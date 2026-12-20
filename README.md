@@ -78,7 +78,7 @@ npm run assets:gen   # (선택) `images` 명령으로 소프트 3D 원본 에셋
 ### 유지한 것
 - `src/domain/`, `src/db/`, `src/store/`(토스트 문구 제외), `src/audio/`의 검증된 게임 로직과 단위 테스트 40/40
 - 모든 `data-testid`, PixiJS 검증 API(`__MT_VILLAGE__`, `__MT_INTERIOR__`, `__MT_BAKER__`, `__MT_BAKER_STAGE__`, `__MY_TOWN__`, `__MY_TOWN_AUDIO__`)
-- 외부 배포(GitHub/Vercel)는 보류(로컬 검증만)
+- 2026-12-20 **테스트 배포 완료** — GitHub [`bope28s/my-town`](https://github.com/bope28s/my-town) · Vercel 라이브 <https://my-town-bope28s-projects.vercel.app> (`jake82.com` 메인 목록 페이지에는 아직 연결하지 않음)
 
 ---
 
@@ -98,7 +98,7 @@ npm run assets:gen   # (선택) `images` 명령으로 소프트 3D 원본 에셋
 | 오늘의 마을 | 지금 받은 주문 / 다음 주문과 조건, 마을 현황, 팁 |
 | 설정·백업 | 배경음·효과음 볼륨, 전체 음소거, 움직임 줄이기, **JSON 백업 내보내기/불러오기**, 슬롯 삭제 |
 | 세로 화면 | 가로 회전 안내 오버레이 |
-| PWA | 매니페스트(가로 고정·테마 `#A8BCA1`)·서비스워커·오프라인 캐시(에셋 포함) — 배포 보류 |
+| PWA | 매니페스트(가로 고정·테마 `#A8BCA1`)·서비스워커·오프라인 캐시(에셋 포함) — Vercel 라이브에서 동작 |
 
 ### 🔊 사운드 (Web Audio API 합성 — 외부 음원 파일 없음)
 - **효과음**: `tap`, `select`, `snap`, `place`, `remove`, `softError`, `coin`, `unlock`, `ovenStart`, `ovenDone`, `pop`, `cream`, `fanfare`, `levelUp`, `whoosh`, `page`
@@ -132,7 +132,8 @@ work/my-town/
 │  ├─ gen_assets_v2.py            # v2 원본 생성 (scenery / furniture(iso-sheet) / baker(baker2))
 │  ├─ gen_assets.py               # (v1) 원본 생성 스크립트
 │  ├─ process_assets.py           # 배경 제거·방 원근 보정·시트 분할·크롭·리사이즈 → public/assets
-│  └─ screenshots.mjs             # 실제 플레이 루프 Playwright 검증 + 스크린샷
+│  ├─ screenshots.mjs             # 실제 플레이 루프 Playwright 검증 + 스크린샷(로컬)
+│  └─ live-check.mjs              # 라이브 Vercel URL 검증(타이틀→슬롯→마을→빵집→제빵 · 오류 0)
 ├─ tests/ domain.test.ts(26) · db.test.ts(7) · baker.test.ts(7)
 └─ src/
    ├─ assets.ts                   # 에셋 사전 로더(6개씩 분할 로딩)
@@ -176,8 +177,16 @@ work/my-town/
 
 ---
 
+## 🚀 테스트 배포 (2026-12-20)
+- **GitHub**: <https://github.com/bope28s/my-town> (public, `main` 브랜치, 최초 커밋 `b6ac470`). 소스·`public/`·`scripts/`·`tests/`·설정만 커밋하며 `node_modules/`·`dist/`·`asset-src/`·`screenshots/`·`tmp-*`는 `.gitignore`로 제외.
+- **Vercel**: 프로젝트 `my-town` (팀 `bope28s-projects` · Hobby · Vite 프리셋 자동 감지 · `main` 푸시 시 자동 배포).
+  - 라이브 URL: **<https://my-town-bope28s-projects.vercel.app>** (`my-town.vercel.app`는 타 계정이 사용 중이라 팀 도메인 사용)
+  - Deployment Protection(Vercel Authentication) 해제 — 공개 접근 가능. `vercel.json`으로 `index.html`·`sw.js`·`workbox-*.js`·`manifest.webmanifest`는 `no-cache`.
+  - `jake82.com` 메인 목록(`domain_main`)에는 아직 연결하지 않음(테스트 배포).
+- **라이브 검증**: `node scripts/live-check.mjs` (모바일 844×390·데스크톱 1280×800) — 타이틀 → 슬롯 모달 → 마을 만들기 → 주민 만들기 → 마을 → 빵집 내부 → 제빵(오븐 단계까지) **17/17 통과 × 2기기**, 콘솔 에러 0 · 페이지 에러 0 · 네트워크 실패 0. 라이브 번들 `assets/index-Ba2NegRR.js` · `assets/index-DKigGMWV.css`가 로컬 빌드와 SHA-256 일치. 스크린샷은 `screenshots/live/{mobile,desktop}/`(01-title.png · 01b-slots.png · 04-village.png · 05-interior.png · 08-baker-dough.png · 09-baker-oven.png, gitignored).
+
 ## 📌 범위와 다음 단계 메모
-- **이번 단계에서 하지 않은 것**: GitHub 저장소 생성·푸시·Vercel 배포(사용자 지시로 보류), 원격 DB, 나머지 9개 직업 플레이 루프, 주민 외모 재편집 화면
-- 다음 단계 후보: ① GitHub `bope28s/my-town` 생성 + Vercel 배포 ② 플로리스트·수의사·패션디자이너 오더 ③ 부지 해금·마을 티어 진행 ④ 작업대에서 주민 외모/이름 수정
+- **이번 단계에서 하지 않은 것**: `jake82.com` 메인 목록 연결(테스트 배포라 보류), 원격 DB, 나머지 9개 직업 플레이 루프, 주민 외모 재편집 화면
+- 다음 단계 후보: ① `jake82.com` `Kids Game` 카테고리에 『나만의 마을』 카드 연결 ② 플로리스트·수의사·패션디자이너 오더 ③ 부지 해금·마을 티어 진행 ④ 작업대에서 주민 외모/이름 수정
 - 게임 이름 **『나만의 마을』** 은 잠정명입니다.
 - 폰트: Jua(OFL) · Gowun Dodum(OFL) — `public/fonts/`에 라이선스 포함
