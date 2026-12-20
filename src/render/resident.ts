@@ -398,6 +398,103 @@ function getRecoloredLayer(path: string, baseName: string, app: NormalizedAppear
   return res;
 }
 
+type FaceAnchor = [number, number, number, number];
+
+/** Match the patch to skin sampled at its existing feather, without repainting the texture. */
+function getBlendedSkinPatch(
+  path: string,
+  baseName: string,
+  app: NormalizedAppearance,
+  base: HTMLCanvasElement | null,
+  anchors: FaceAnchor[],
+): HTMLCanvasElement | null {
+  const key = `matched-skin|${path}|${recolorKey(app)}`;
+  const cached = layerCache.get(key);
+  if (cached) return cached;
+  const fallback = getRecoloredLayer(path, baseName, app, true);
+  const mask = loadAssetCanvas(`char-v032/${baseName}.mask.png`);
+  if (!fallback || !base || !mask || !anchors.length) return fallback;
+  const out = document.createElement('canvas');
+  out.width = FW;
+  out.height = FH;
+  const outCtx = out.getContext('2d', { willReadFrequently: true });
+  const baseCtx = base.getContext('2d');
+  const maskCtx = mask.getContext('2d');
+  if (!outCtx || !baseCtx || !maskCtx) return fallback;
+  try {
+    outCtx.drawImage(fallback, 0, 0, FW, FH);
+    const data = outCtx.getImageData(0, 0, FW, FH);
+    const patch = data.data;
+    const face = baseCtx.getImageData(0, 0, FW, FH).data;
+    const skin = maskCtx.getImageData(0, 0, FW, FH).data;
+    const sorted = [...anchors].sort((a, b) => a[0] - b[0]);
+    for (let n = 0; n < sorted.length; n++) {
+      const [ax, ay, aw, ah] = sorted[n];
+      if (aw <= 0 || ah <= 0) continue;
+      const cx = ax * DPR, cy = ay * DPR;
+      const rx = aw * 1.17 * DPR + 12, ry = ah * 1.28 * DPR + 12;
+      const prev = sorted[n - 1], next = sorted[n + 1];
+      // Match each eye to its own cheek instead of averaging the whole face.
+      const minX = Math.max(0, Math.floor(cx - rx), prev ? Math.ceil((ax + prev[0]) * DPR / 2) : 0);
+      const maxX = Math.min(FW, Math.ceil(cx + rx), next ? Math.ceil((ax + next[0]) * DPR / 2) : FW);
+      const minY = Math.max(0, Math.floor(cy - ry)), maxY = Math.min(FH, Math.ceil(cy + ry));
+      const differences: number[][] = [[], [], []];
+      const lightDelta: number[] = [];
+      const above: number[] = [], below: number[] = [];
+      for (let y = minY; y < maxY; y++) {
+        for (let x = minX; x < maxX; x++) {
+          const p = (y * FW + x) * 4;
+          const alpha = patch[p + 3];
+          if (alpha > 145 || face[p + 3] < 246 || skin[p + 1] < 145 || skin[p] > 35 || skin[p + 2] > 85) continue;
+          const r = face[p], g = face[p + 1], blue = face[p + 2];
+          // Measure at the existing feather, excluding lashes, hair and reflected light.
+          if (r < 157 || g < 95 || r - blue < 16 || r - g < 7 || r - g > 93) continue;
+          if (alpha < 17) {
+            const donors = y < cy ? above : below;
+            donors.push(r * .299 + g * .587 + blue * .114);
+            continue;
+          }
+          const dr = r - patch[p], dg = g - patch[p + 1], db = blue - patch[p + 2];
+          lightDelta.push(dr * .299 + dg * .587 + db * .114);
+          differences[0].push(dr);
+          differences[1].push(dg);
+          differences[2].push(db);
+        }
+      }
+      if (lightDelta.length < 22) continue;
+      const median = (d: number[]) => d.sort((a, b) => a - b)[Math.floor(d.length / 2)];
+      const localLight = median(lightDelta);
+      // Preserve the inpainted shading, including the feather itself. A full
+      // color replacement exposes the patch as a pair of circular overlays.
+      const edgeLift = Math.max(0, Math.min(9, localLight * .72));
+      const colors = differences.map((d) =>
+        Math.max(-4, Math.min(4, median(d) - localLight)) * .62,
+      );
+      const topTone = above.length >= 22 ? median(above) : (below.length >= 22 ? median(below) : null);
+      const bottomTone = below.length >= 22 ? median(below) : topTone;
+      for (let y = minY; y < maxY; y++) {
+        const t = clamp01((y - cy) / (ry * .9) + .5);
+        const target = topTone === null || bottomTone === null ? null : topTone * (1 - t) + bottomTone * t;
+        for (let x = minX; x < maxX; x++) {
+          const p = (y * FW + x) * 4;
+          const q = clamp01((patch[p + 3] - 91) / 147);
+          if (!q) continue;
+          const mix = q * q * (3 - 2 * q);
+          const light = patch[p] * .299 + patch[p + 1] * .587 + patch[p + 2] * .114;
+          const donorLift = target === null ? 0 : Math.max(0, Math.min(17, (target - light - 1.5) * .7));
+          const lift = Math.max(edgeLift, donorLift);
+          for (let k = 0; k < 3; k++) patch[p + k] = Math.round(patch[p + k] + (lift + colors[k]) * mix);
+        }
+      }
+    }
+    outCtx.putImageData(data, 0, 0);
+    layerCache.set(key, out);
+    return out;
+  } catch {
+    return fallback;
+  }
+}
+
 /** 소품 5종 배치 규칙 (얼굴 좌표 meta 기준 — 통짜 인형마다 얼굴 크기·위치가 달라도 자연스럽게 얹힌다) */
 interface AccCfg {
   anchor: 'eyes' | 'eyes_pouch' | 'top' | 'eye_pair';
@@ -528,10 +625,12 @@ function drawSmileEyes(
   ctx.save();
   ctx.strokeStyle = glasses ? 'rgba(67,43,36,0.82)' : '#654331';
   ctx.lineCap = 'round';
+  const lensY = (eyes[0][1] + eyes[1][1]) / 2;
   for (const [cx, cy, eyeW] of eyes) {
     const x = cx * DPR;
-    const y = (cy + (glasses ? 1.35 : 0)) * DPR;
-    const rx = eyeW * DPR * (glasses ? 0.34 : 0.50);
+    // drawAccessory() centers both lenses on this same shared vertical axis.
+    const y = (glasses ? lensY - 0.65 : cy) * DPR;
+    const rx = eyeW * DPR * (glasses ? 0.40 : 0.50);
     ctx.lineWidth = Math.max(1.4, eyeW * (glasses ? 0.072 : 0.122)) * DPR;
     ctx.beginPath();
     ctx.moveTo(x - rx, y + rx * 0.17);
@@ -556,13 +655,13 @@ function composeResident(app: NormalizedAppearance): HTMLCanvasElement {
   // 2) 표정 (기본 미소는 원본 그대로)
   const meta = CHAR_FACE_META[`${app.hairStyle}|${app.outfitStyle}`];
   if (app.expression === 'eyeSmile' && meta && meta.eyes.length === 2) {
-    const patch = getRecoloredLayer(`char-v032/${baseName}.pe.png`, baseName, app, true);
+    const patch = getBlendedSkinPatch(`char-v032/${baseName}.pe.png`, baseName, app, base, meta.eyes);
     if (patch) {
       ctx.drawImage(patch, 0, 0, FW, FH);
       drawSmileEyes(ctx, meta.eyes, app.accessory === 'glasses');
     }
   } else if (app.expression === 'bigSmile' && meta && meta.mouth) {
-    const patch = getRecoloredLayer(`char-v032/${baseName}.pm.png`, baseName, app, true);
+    const patch = getBlendedSkinPatch(`char-v032/${baseName}.pm.png`, baseName, app, base, [meta.mouth]);
     if (patch) ctx.drawImage(patch, 0, 0, FW, FH);
     const spr = loadAssetCanvas('char-v032/expr-mouth-open.png');
     if (spr) {

@@ -530,6 +530,53 @@ def protect_ear_skin(canvas, mask, eyes, variant=""):
     return Image.fromarray(m, "RGB")
 
 
+# Small source-specific fixes for visible slivers partially covered by hair.
+# Positions are in the final 480x680 frame, not raw image coordinates.
+EXPOSED_EAR_DETAILS = {
+    "bob|hoodie": [(165, 226, 6, 12), (340, 241, 10, 19)],
+    "bob|tee": [(154, 239, 7, 17), (403, 240, 8, 17)],
+    "long|hoodie": [(344, 226, 7, 13)],
+    "ponytail|dress": [(123, 246, 8, 19), (339, 242, 10, 24)],
+    "ponytail|hoodie": [(141, 225, 9, 26), (334, 234, 8, 17)],
+    "ponytail|overalls": [(107, 229, 9, 25), (318, 235, 8, 21)],
+    "ponytail|tee": [(87, 250, 8, 24), (316, 249, 8, 26)],
+}
+
+
+def protect_facial_features(canvas, mask, eyes, variant):
+    """Keep iris, pupil and white neutral; remove residual hair weights from visible ears."""
+    a = np.asarray(canvas.convert("RGBA"))
+    m = np.array(mask.convert("RGB"))
+    h, w = m.shape[:2]
+    yy, xx = np.ogrid[:h, :w]
+    r, g, b = np.moveaxis(a[..., :3].astype(np.int16), 2, 0)
+    fg = a[..., 3] > 45
+    warm_skin = fg & (r >= 158) & (g >= 109) & (r - g >= 10) & (r - g < 85) & (r - b >= 23)
+    for cx, cy, rx, ry in EXPOSED_EAR_DETAILS.get(variant, ()):
+        d = ((xx - cx) / rx) ** 2 + ((yy - cy) / ry) ** 2
+        amount = np.clip((1.03 - d) * 4.8, 0, 1) * warm_skin
+        moved = np.rint(m[..., 0] * amount).astype(np.uint8)
+        m[..., 0] -= moved
+        m[..., 1] = np.maximum(m[..., 1], moved)
+
+    protection = np.zeros((h, w), dtype=np.float32)
+    for cx, cy, ew, eh in eyes:
+        if ew <= 0 or eh <= 0:
+            continue
+        relative = ((xx - cx * S) / (ew * S * .62)) ** 2 + ((yy - cy * S) / (eh * S * .62)) ** 2
+        # The central iris is unconditional; the outer rim must look like an
+        # eyelash/iris or a whitish sclera, not surrounding warm eyelid skin.
+        dark_eye = (r < 149) & (g < 129) & (b < 124)
+        sclera = (r > 160) & (r - g < 29) & (g - b < 28)
+        core = (relative < .63) | dark_eye | sclera
+        weight = np.clip((1.08 - relative) / .29, 0, 1) * core * fg
+        protection = np.maximum(protection, weight)
+    # This pass is a hair-dye veto; keep the existing skin and cloth masks
+    # so selecting a skin tone doesn't leave a hard, pale ellipse around the eye.
+    m[..., 0] = np.rint(m[..., 0] * (1.0 - protection)).astype(np.uint8)
+    return Image.fromarray(m, "RGB")
+
+
 def finish_frame_masks(canvas, mask, hair_kind, outfit_kind, eyes=()):
     """Apply the same finishing pass to fresh frames or the checked-in PNGs."""
     m = np.array(mask.convert("RGB"))
@@ -582,7 +629,23 @@ def finish_frame_masks(canvas, mask, hair_kind, outfit_kind, eyes=()):
     strength[collar | towel | ~fg] = 0
     m[..., 0] = np.rint(strength * 255).astype(np.uint8)
     m[rgba[..., 3] == 0] = 0
-    return canvas, protect_ear_skin(canvas, Image.fromarray(m, "RGB"), eyes, f"{hair_kind}|{outfit_kind}")
+    variant = f"{hair_kind}|{outfit_kind}"
+    skin_mask = protect_ear_skin(canvas, Image.fromarray(m, "RGB"), eyes, variant)
+    return canvas, protect_facial_features(canvas, skin_mask, eyes, variant)
+
+
+def trim_lower_lip_matte(im):
+    """Keep the mouth cavity and lips; feather the shadow baked below the lip."""
+    rgba = np.array(im.convert("RGBA"))
+    h, w = rgba.shape[:2]
+    y = np.linspace(0, 1, h)[:, None]
+    x = np.abs(np.linspace(-1, 1, w)[None, :])
+    # Outer boundary measured on the existing open-smile art; the corners
+    # rise, while the center of the lower lip reaches about 82% of the image.
+    lower_edge = .821 - .61 * x ** 2.48
+    taper = np.clip((lower_edge + .033 - y) / .066, 0, 1)
+    rgba[..., 3] = np.minimum(rgba[..., 3], np.rint(taper * 255).astype(np.uint8))
+    return Image.fromarray(rgba, "RGBA")
 
 
 def finish_smile_matte(im):
@@ -597,7 +660,7 @@ def finish_smile_matte(im):
     a = arr[..., 3].astype(np.float32)
     arr[..., 3] = np.rint(a * (1 - .83 * fringe)).astype(np.uint8)
     arr[..., 2] = np.rint(np.clip(b - fringe * 7, 0, 255)).astype(np.uint8)
-    return Image.fromarray(arr, "RGBA")
+    return trim_lower_lip_matte(Image.fromarray(arr, "RGBA"))
 
 
 def build_base(debug=False):
