@@ -23,7 +23,7 @@ export const BAKER_SHAPE_IDS = ['cookie', 'star', 'heart', 'toast'] as const;
 export const DISH_SHAPE_IDS = ['round', 'lace', 'wood', 'tray'] as const;
 export const TOPPING_IDS = ['strawberry', 'blueberry', 'candle', 'chocochip', 'star_candy', 'heart_candy'] as const;
 
-/** 통짜 v2 인형 베이스 30종 (char/char-{hair}-{outfit}.png) + 마스크·표정 패치 */
+/** 통짜 v2 인형 베이스 30종 (char-v032/char-{hair}-{outfit}.png) + 마스크·표정 패치 — v0.2의 238×400 `char/` 캐시와 URL을 분리한다 */
 export const CHAR_BASE_IDS: string[] = CHAR_HAIRS.flatMap((h) => CHAR_OUTFITS.map((o) => `char-${h}-${o}`));
 /** 소품 5종 레이어 */
 export const CHAR_ACC_IDS = ['baker_hat', 'beret', 'hairpin', 'glasses', 'bag'] as const;
@@ -44,9 +44,9 @@ export const ASSET_PATHS: string[] = [
   ...TOPPING_IDS.map((t) => `baker/topping-${t}.png`),
   ...FURNITURE_IDS.map((f) => `furniture/${f}.png`),
   ...FURNITURE_BACK_IDS.map((f) => `furniture/${f}_back.png`),
-  ...CHAR_BASE_IDS.flatMap((b) => [`char/${b}.png`, `char/${b}.mask.png`, `char/${b}.pe.png`, `char/${b}.pm.png`]),
-  ...CHAR_ACC_IDS.map((a) => `char/acc-${a}.png`),
-  ...CHAR_EXPR_IDS.map((e) => `char/${e}.png`),
+  ...CHAR_BASE_IDS.flatMap((b) => [`char-v032/${b}.png`, `char-v032/${b}.mask.png`, `char-v032/${b}.pe.png`, `char-v032/${b}.pm.png`]),
+  ...CHAR_ACC_IDS.map((a) => `char-v032/acc-${a}.png`),
+  ...CHAR_EXPR_IDS.map((e) => `char-v032/${e}.png`),
 ];
 
 const images = new Map<string, HTMLImageElement>();

@@ -11,7 +11,8 @@ import { CHAR_FACE_META } from './charMeta';
 
 /**
  * 주민 캐릭터 — v0.3.2 통짜 v2 인형 렌더러
- *  - `public/assets/char/char-{hair}-{outfit}.png` (480×680 정규 프레임 투명 PNG):
+ *  - `public/assets/char-v032/char-{hair}-{outfit}.png` (480×680 정규 프레임 투명 PNG):
+ *    (경로를 v0.2의 238×400 `char/`와 분리해 브라우저·SW 캐시의 옛 이미지가 절대 히트하지 않게 한다)
  *    v2 소프트 3D 통짜 인형(3등신 피규어 톤) 5헤어 × 6의상 = 30종.
  *  - 피부색(4) · 머리색(6) · 옷 색(6) 재칠은 에셋 빌드 시 만든
  *    **분리 마스크**(`char-*.mask.png`: R=머리, G=피부, B=의상)**의 가중치로만** 적용해
@@ -223,21 +224,22 @@ const CH_KEYS: Array<{ ch: 0 | 1 | 2; key: 'hair' | 'skin' | 'fabric' }> = [
 
 /** 캔버스 픽셀을 분리 마스크 가중치로만 재칠한다 (마스크 밖 픽셀은 손대지 않음) */
 function recolorWithMask(src: HTMLCanvasElement, mask: HTMLCanvasElement, targets: Targets): HTMLCanvasElement {
+  // 원본 크기와 무관하게 항상 정규 프레임(FW×FH = 480×680) 기준으로 재칠한다
   const out = document.createElement('canvas');
-  out.width = src.width;
-  out.height = src.height;
+  out.width = FW;
+  out.height = FH;
   const ctx = out.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
-  ctx.drawImage(src, 0, 0);
+  ctx.drawImage(src, 0, 0, FW, FH);
   let img: ImageData;
   let maskData: Uint8ClampedArray;
   try {
-    img = ctx.getImageData(0, 0, out.width, out.height);
+    img = ctx.getImageData(0, 0, FW, FH);
     const mc = document.createElement('canvas');
-    mc.width = out.width;
-    mc.height = out.height;
+    mc.width = FW;
+    mc.height = FH;
     const m2 = mc.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
-    m2.drawImage(mask, 0, 0, out.width, out.height);
-    maskData = m2.getImageData(0, 0, out.width, out.height).data;
+    m2.drawImage(mask, 0, 0, FW, FH);
+    maskData = m2.getImageData(0, 0, FW, FH).data;
   } catch {
     return out;
   }
@@ -348,7 +350,7 @@ function getRecoloredLayer(path: string, baseName: string, app: NormalizedAppear
   if (!targets) {
     res = src;
   } else {
-    const mask = loadAssetCanvas(`char/${baseName}.mask.png`);
+    const mask = loadAssetCanvas(`char-v032/${baseName}.mask.png`);
     res = mask ? recolorWithMask(src, mask, targets) : src;
   }
   layerCache.set(key, res);
@@ -378,13 +380,13 @@ function getAccessorySprite(acc: AccessoryId, outfitColor: string): HTMLCanvasEl
     const key = `acc-beret|${outfitColor}`;
     const hit = layerCache.get(key);
     if (hit) return hit;
-    const src = loadAssetCanvas('char/acc-beret.png');
+    const src = loadAssetCanvas('char-v032/acc-beret.png');
     if (!src) return null;
     const res = recolorSolid(src, outfitColor);
     layerCache.set(key, res);
     return res;
   }
-  return loadAssetCanvas(`char/acc-${acc}.png`);
+  return loadAssetCanvas(`char-v032/acc-${acc}.png`);
 }
 
 function drawAccessory(ctx: CanvasRenderingContext2D, acc: AccessoryId, outfitColor: string, meta: (typeof CHAR_FACE_META)[string] | undefined): void {
@@ -424,15 +426,15 @@ function composeResident(app: NormalizedAppearance): HTMLCanvasElement {
   const baseName = `char-${app.hairStyle}-${app.outfitStyle}`;
 
   // 1) 통짜 인형 베이스 (마스크 재칠 포함)
-  const base = getRecoloredLayer(`char/${baseName}.png`, baseName, app);
-  if (base) ctx.drawImage(base, 0, 0);
+  const base = getRecoloredLayer(`char-v032/${baseName}.png`, baseName, app);
+  if (base) ctx.drawImage(base, 0, 0, FW, FH);
 
   // 2) 표정 (기본 미소는 원본 그대로)
   const meta = CHAR_FACE_META[`${app.hairStyle}|${app.outfitStyle}`];
   if (app.expression === 'eyeSmile' && meta && meta.eyes.length === 2) {
-    const patch = getRecoloredLayer(`char/${baseName}.pe.png`, baseName, app);
-    if (patch) ctx.drawImage(patch, 0, 0);
-    const spr = loadAssetCanvas('char/expr-eyes-happy.png');
+    const patch = getRecoloredLayer(`char-v032/${baseName}.pe.png`, baseName, app);
+    if (patch) ctx.drawImage(patch, 0, 0, FW, FH);
+    const spr = loadAssetCanvas('char-v032/expr-eyes-happy.png');
     if (spr) {
       const x0 = meta.eyes[0][0] - meta.eyes[0][2] / 2;
       const x1 = meta.eyes[1][0] + meta.eyes[1][2] / 2;
@@ -444,9 +446,9 @@ function composeResident(app: NormalizedAppearance): HTMLCanvasElement {
       ctx.drawImage(spr, cx - sw / 2, cy - sh / 2, sw, sh);
     }
   } else if (app.expression === 'bigSmile' && meta && meta.mouth) {
-    const patch = getRecoloredLayer(`char/${baseName}.pm.png`, baseName, app);
-    if (patch) ctx.drawImage(patch, 0, 0);
-    const spr = loadAssetCanvas('char/expr-mouth-open.png');
+    const patch = getRecoloredLayer(`char-v032/${baseName}.pm.png`, baseName, app);
+    if (patch) ctx.drawImage(patch, 0, 0, FW, FH);
+    const spr = loadAssetCanvas('char-v032/expr-mouth-open.png');
     if (spr) {
       const mc = meta.mouth;
       const sw = mc[2] * 1.18 * DPR;
@@ -577,7 +579,7 @@ export function residentThumbUrl(
 /** @deprecated v0.3.2 통짜 인형 체계 — 호환용으로만 남김 */
 export function residentImagePath(app: ResidentAppearance): string {
   const a = normalizeAppearance(app);
-  return `char/char-${a.hairStyle}-${a.outfitStyle}.png`;
+  return `char-v032/char-${a.hairStyle}-${a.outfitStyle}.png`;
 }
 
 export { getImage };

@@ -33,6 +33,9 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         navigateFallback: '/index.html',
         cleanupOutdatedCaches: true,
+        // 새 버전 배포 시 기존 서비스워커를 기다리지 않고 즉시 교체·제어한다
+        skipWaiting: true,
+        clientsClaim: true,
       },
     }),
   ],

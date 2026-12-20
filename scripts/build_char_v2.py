@@ -2,12 +2,12 @@
 """v0.3.2 통짜 v2 인형 파이프라인.
 
 asset-src/raw/char-{hair}-{outfit}.png (소프트 3D 통짜 인형 원본, 1024 정사각)
-  → public/assets/char/char-{hair}-{outfit}.png        (480×680 정규 프레임 투명 PNG)
-  → public/assets/char/char-{hair}-{outfit}.mask.png   (R=머리, G=피부, B=의상 가중치 마스크)
-  → public/assets/char/char-{hair}-{outfit}.pe.png     (눈 지우기 패치: 주변 피부로 인페인팅)
-  → public/assets/char/char-{hair}-{outfit}.pm.png     (입 지우기 패치)
-  → public/assets/char/acc-*.png                       (소품 5종 레이어)
-  → public/assets/char/expr-eyes-happy.png / expr-mouth-open.png (표정 오버레이)
+  → public/assets/char-v032/char-{hair}-{outfit}.png        (480×680 정규 프레임 투명 PNG)
+  → public/assets/char-v032/char-{hair}-{outfit}.mask.png   (R=머리, G=피부, B=의상 가중치 마스크)
+  → public/assets/char-v032/char-{hair}-{outfit}.pe.png     (눈 지우기 패치: 주변 피부로 인페인팅)
+  → public/assets/char-v032/char-{hair}-{outfit}.pm.png     (입 지우기 패치)
+  → public/assets/char-v032/acc-*.png                       (소품 5종 레이어)
+  → public/assets/char-v032/expr-eyes-happy.png / expr-mouth-open.png (표정 오버레이)
   → src/render/charMeta.ts (얼굴 좌표), src/render/charPartRefs.ts (재칠 기준 HSL)
 
 사용: python3 scripts/build_char_v2.py [base|acc|expr|meta|all] [--debug]
@@ -22,7 +22,7 @@ from scipy import ndimage
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, "asset-src", "raw")
-OUT = os.path.join(ROOT, "public", "assets", "char")
+OUT = os.path.join(ROOT, "public", "assets", "char-v032")
 DEBUG = "--debug" in sys.argv
 DBG = os.path.join(ROOT, "tmp-inspect", "mask-debug")
 os.makedirs(OUT, exist_ok=True)

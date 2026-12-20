@@ -11,7 +11,7 @@ scripts/gen_assets.py 의 CHAR_HEAD 프롬프트 그대로 생성된 원본을 �
 (cap 은 헤어가 아니라 소품 '베레모'로 옮겨졌고, 기준 헤어는 bob·short·ponytail·bun·long 5종)
 
 이후 `scripts/build_char_v2.py` 가 투명 프레임·분리 마스크·표정 패치·소품 스프라이트를
-public/assets/char/ 에 만든다.
+public/assets/char-v032/ 에 만든다.
 
 사용: python3 scripts/gen_char_v2.py [long|apron|chef|glasses|all]
   환경변수 FORCE=1 이면 기존 파일도 다시 생성.

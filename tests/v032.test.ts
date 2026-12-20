@@ -8,6 +8,8 @@ import {
   ACCESSORY_OPTIONS,
   normalizeAppearance,
 } from '../src/render/resident';
+import { ASSET_PATHS } from '../src/assets';
+import { residentImagePath } from '../src/render/resident';
 import type { ResidentAppearance } from '../src/domain/types';
 
 const HAIRS = ['bob', 'short', 'ponytail', 'bun', 'long'];
@@ -71,6 +73,15 @@ describe('v0.3.2 통짜 v2 인형 메타 & 의자 4방향', () => {
       expect(l).toBeGreaterThan(0.2);
       expect(l).toBeLessThan(0.85);
     }
+  });
+
+  it('인형 에셋은 캐시 버스팅된 char-v032/ 경로만 쓴다 (옛 char/ 238×400 캐시 히트 차단)', () => {
+    const charPaths = ASSET_PATHS.filter((p) => p.startsWith('char'));
+    // 통짜 인형 30×4(본체·마스크·눈패치·입패치) + 소품 5 + 표정 3 = 128
+    expect(charPaths).toHaveLength(128);
+    expect(charPaths.every((p) => p.startsWith('char-v032/'))).toBe(true);
+    expect(ASSET_PATHS.some((p) => p.startsWith('char/'))).toBe(false);
+    expect(residentImagePath(APP)).toBe('char-v032/char-bob-dress.png');
   });
 
   it('표정 기본값은 smile 이고 알 수 없는 값은 안전하게 보정된다', () => {
