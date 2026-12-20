@@ -547,7 +547,7 @@ def build_rugs():
         res = Image.fromarray(arr4.astype(np.uint8), "RGBA")
         # 바깥 2px 은 완전히 투명하게 정리
         path = os.path.join(outdir, f"{rid}.png")
-        res.save(path, "PNG", optimize=True)
+        pa.finish_furniture_matte(res, rid).save(path, "PNG", optimize=True)
         print("saved", os.path.relpath(path, ROOT), res.size, f"{os.path.getsize(path)//1024}KB")
 
 

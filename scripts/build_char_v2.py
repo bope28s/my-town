@@ -465,6 +465,141 @@ def to_frame(x_img, y_img, w_img=400.0):
     return CX + (x_img - w_img / 2.0) * SCALE, DOLL_TOP + y_img * SCALE
 
 
+
+def protect_ear_skin(canvas, mask, eyes, variant=""):
+    """Transfer warm ear pixels mislabeled as hair, preserving the dark hair between ear and cheek."""
+    if len(eyes) != 2:
+        return mask
+    e0, e1 = sorted(eyes, key=lambda eye: eye[0])
+    span = (e1[0] - e0[0]) * S
+    if span < 30:
+        return mask
+
+    rgba = np.asarray(canvas.convert("RGBA"))
+    m = np.array(mask.convert("RGB"))
+    r, g, b = np.moveaxis(rgba[..., :3].astype(np.float32), 2, 0)
+    hair, skin, outfit = np.moveaxis(m, 2, 0)
+    h, w = hair.shape
+    yy, xx = np.ogrid[:h, :w]
+    mx = (e0[0] + e1[0]) * S / 2
+    my = (e0[1] + e1[1]) * S / 2
+    dx = np.abs(xx - mx) / span
+    dy = (yy - my) / span
+    fg = rgba[..., 3] > 55
+
+    cheek = fg & (skin >= 200) & (dx < .78) & (dy > .14) & (dy < .47)
+    if cheek.sum() < 40:
+        return mask
+    red_ref, green_ref, _ = np.median(rgba[..., :3][cheek], axis=0)
+    # Ears can be completely cut off from the face's G region by a strand of
+    # hair, notably in bob/long styles. Seed from the real ear's skin color
+    # inside a face-relative window instead of dilating the cheek through hair.
+    window = (((dx - 1.12) / .28) ** 2 + ((dy - .15) / .38) ** 2 <= 1) & (dx < 1.29)
+    colored = (r - g > 13) & (r - b > 27) & (g - b > 4) & (r - g < 98)
+    base = window & fg & colored & (outfit < 100)
+    solid = base & (r > max(157, red_ref * .74)) & (g > max(102, green_ref * .58))
+    edge = base & (r > max(141, red_ref * .66)) & (g > max(84, green_ref * .49))
+    detail = np.zeros((h, w), dtype=bool)
+    if variant == "bob|overalls":
+        # This framing has a far-side ear beyond the default window and in
+        # shadow. Use an eye-relative oval confined to that visible lobe.
+        detail_d = (((xx - mx) / span - 1.28) / .128) ** 2 + (dy / .25) ** 2
+        detail = (detail_d <= 1) & fg & colored & (outfit < 100)
+        solid |= detail & (r >= 149) & (g >= 99)
+        edge |= detail & (r >= 137) & (g >= 85)
+    labs, n = ndimage.label(solid, structure=np.ones((3, 3), dtype=bool))
+    if not n:
+        return mask
+    areas = np.bincount(labs.ravel())
+    # Start next to the face; pale outer highlights on a long lock are not ears.
+    seeds = (labs > 0) & (areas[labs] >= 18) & ((dx < 1.20) | detail)
+    ears = ndimage.binary_propagation(seeds, mask=edge)
+    if not ears.any():
+        return mask
+
+    # Never desaturate neighboring hair: the feather is applied only to the
+    # selected skin pixels, and the transferred weight keeps the old coverage.
+    soft = ndimage.gaussian_filter(ears.astype(np.float32), .8, truncate=2.)
+    inner_weight = np.broadcast_to(np.clip((1.29 - dx) / .055, 0, 1), (h, w)).copy()
+    if variant == "bob|overalls":
+        inner_weight[detail] = np.maximum(inner_weight[detail], np.clip((1 - detail_d[detail]) * 5, 0, 1))
+    amount = np.where(ears, np.clip(soft * 1.2, 0, 1) * inner_weight, 0)
+    carried = np.rint(hair.astype(np.float32) * amount).astype(np.uint8)
+    m[..., 0] = hair - carried
+    m[..., 1] = np.maximum(skin, carried)
+    return Image.fromarray(m, "RGB")
+
+
+def finish_frame_masks(canvas, mask, hair_kind, outfit_kind, eyes=()):
+    """Apply the same finishing pass to fresh frames or the checked-in PNGs."""
+    m = np.array(mask.convert("RGB"))
+    canvas = pa.finish_character_matte(canvas, hair_kind, m)
+    rgba = np.asarray(canvas)
+    h, w = rgba.shape[:2]
+    yy, xx = np.ogrid[:h, :w]
+    x, y = xx / w, yy / h
+    fg = rgba[..., 3] > 32
+    r, g, b = np.moveaxis(rgba[..., :3].astype(np.int16), 2, 0)
+    hair, skin, fabric = np.moveaxis(m, 2, 0)
+    head = y < .579
+    neck_window = (outfit_kind == "overalls") & (abs(x - .5) < .129) & (y > .442) & (y < .526)
+    # The long-haired variants have genuine dark hair right behind the collar.
+    # Select only cream/mint textile pixels there, never the dark hair by location alone.
+    collar = neck_window & (skin < 105) & (g > 113) & (r - g < 17)
+    short_neck = neck_window & (hair_kind == "short") & (abs(x - .5) < .099) & (hair > 28)
+    neck_skin = short_neck & (r > 112) & (r - g >= 24) & (r - b >= 40)
+    neck_fabric = short_neck & ~neck_skin & (g > 96) & (r - g < 20) & (g - b >= 9)
+    skin[neck_skin] = np.maximum(skin[neck_skin], hair[neck_skin])
+    fabric[neck_fabric] = np.maximum(fabric[neck_fabric], hair[neck_fabric])
+    collar |= neck_skin | neck_fabric
+    towel = (outfit_kind == "baker_apron") & (abs(x - .5) > .125) & (y > .597) & (y < .817) & (skin < 110)
+    protected = collar | towel | (skin > 181) | (fabric > 168) | ~fg
+    core = (hair > 127) & ~protected
+    original = (hair > 9) & ~protected
+    if hair_kind == "short":
+        # Ear/nape browns must be close to a real hair edge; don't absorb the eye/face.
+        short_sides = (abs(x - .5) > .148) & (y > .262) & (y < .457)
+        nape = short_sides & (r - g > 22) & (r - b > 39) & (g < 127) & (skin < 100)
+        repair = nape & ndimage.binary_dilation(core, iterations=3) & ~protected
+        # Fill only enclosed gaps above the eyebrow line.
+        closed = ndimage.binary_closing(core, structure=disk(2))
+        holes = ndimage.binary_fill_holes(closed) & ~core & (y < .293) & fg & ~protected
+        labels, n = ndimage.label(holes)
+        if n:
+            count = np.bincount(labels.ravel())
+            holes &= (count[labels] <= 360)
+        core |= repair | holes
+        original |= repair | holes
+    # 1–2 output pixels of edge feather, bounded by the foreground and
+    # existing material assignments. Preserve fine interior details.
+    smooth = ndimage.gaussian_filter(core.astype(np.float32), sigma=.9, truncate=2.)
+    edge = ndimage.binary_dilation(original, iterations=1) & head & ~protected
+    strength = hair.astype(np.float32) / 255
+    strength[edge] = .35 * strength[edge] + .65 * smooth[edge]
+    strength[core & (smooth >= .86)] = np.maximum(strength[core & (smooth >= .86)], .9)
+    if hair_kind == "short":
+        strength[repair | holes] = np.maximum(strength[repair | holes], smooth[repair | holes])
+    strength[collar | towel | ~fg] = 0
+    m[..., 0] = np.rint(strength * 255).astype(np.uint8)
+    m[rgba[..., 3] == 0] = 0
+    return canvas, protect_ear_skin(canvas, Image.fromarray(m, "RGB"), eyes, f"{hair_kind}|{outfit_kind}")
+
+
+def finish_smile_matte(im):
+    """Soften the pale/cool padding below the lip without changing the mouth interior."""
+    arr = np.array(im.convert("RGBA"))
+    h, w = arr.shape[:2]
+    yy = np.arange(h)[:, None] / h
+    r, g, b = np.moveaxis(arr[..., :3].astype(np.float32), 2, 0)
+    # Preserve saturated lip and teeth; only lighten the outer skin-colored fringe.
+    warmth = r - g
+    fringe = np.clip((39 - warmth) / 24, 0, 1) * np.clip((yy - .63) / .32, 0, 1)
+    a = arr[..., 3].astype(np.float32)
+    arr[..., 3] = np.rint(a * (1 - .83 * fringe)).astype(np.uint8)
+    arr[..., 2] = np.rint(np.clip(b - fringe * 7, 0, 255)).astype(np.uint8)
+    return Image.fromarray(arr, "RGBA")
+
+
 def build_base(debug=False):
     meta = {}
     refs = {"skin": [], "hair": [], "fabric": []}
@@ -539,7 +674,6 @@ def build_base(debug=False):
 
             # 캔버스 저장
             canvas, x0, y0, nw, nh = place_base_canvas(im)
-            canvas.save(os.path.join(OUT, f"{name}.png"), "PNG", optimize=True)
 
             def weight_canvas(wmask):
                 wim = Image.fromarray((np.clip(wmask, 0, 1) * 255).astype(np.uint8), "L").resize((nw, nh), Image.BILINEAR)
@@ -549,9 +683,10 @@ def build_base(debug=False):
 
             whc, wsc, woc = weight_canvas(wh), weight_canvas(ws), weight_canvas(wo)
             mask_rgb = np.dstack([whc, wsc, woc, np.ones_like(whc)])
-            Image.fromarray((np.clip(mask_rgb, 0, 1) * 255).astype(np.uint8), "RGBA").convert("RGB").save(
-                os.path.join(OUT, f"{name}.mask.png"), "PNG", optimize=True
-            )
+            mask = Image.fromarray((np.clip(mask_rgb, 0, 1) * 255).astype(np.uint8), "RGBA").convert("RGB")
+            canvas, mask = finish_frame_masks(canvas, mask, hair, outfit, geo["eyes"])
+            canvas.save(os.path.join(OUT, f"{name}.png"), "PNG", optimize=True)
+            mask.save(os.path.join(OUT, f"{name}.mask.png"), "PNG", optimize=True)
 
             def save_patch(inp_rgb, pmask, suffix):
                 if not pmask.any():
@@ -804,6 +939,8 @@ def build_expr():
     mc = bp.split_cells_raw(ms, 2, 2)
     for idx, key in [(1, "open"), (2, "cat")]:
         m = bp.crop_alpha(pa.remove_bg(mc[idx]), pad=2)
+        if key == "open":
+            m = finish_smile_matte(m)
         m.save(os.path.join(OUT, f"expr-mouth-{key}.png"), "PNG", optimize=True)
         print("expr mouth", key, m.size)
 

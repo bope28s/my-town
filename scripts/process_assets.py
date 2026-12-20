@@ -89,6 +89,78 @@ def remove_bg(im, t_main=28, t_shadow=92, sat_max=0.16, ratio_min=0.68):
     return out
 
 
+
+def _cap_matte(arr, remove, feather=1.25):
+    """Clear a selected matte in-place; cap (do not multiply) the adjacent alpha."""
+    if not remove.any():
+        return
+    dist = ndimage.distance_transform_edt(~remove)
+    ceiling = np.rint(np.clip(dist / feather, 0, 1) * 255).astype(np.uint8)
+    arr[..., 3] = np.minimum(arr[..., 3], ceiling)
+
+
+def finish_furniture_matte(im, item_id):
+    """Trim only the documented studio spill, after centering at output size."""
+    if item_id not in ("shelf", "rug_flower"):
+        return im
+    arr = np.array(im.convert("RGBA"))
+    h, w = arr.shape[:2]
+    yy, xx = np.ogrid[:h, :w]
+    x, y = xx / w, yy / h
+    work = arr[..., :3].astype(np.int16)
+    r, g, b = np.moveaxis(work, 2, 0)
+    if item_id == "shelf":
+        # Open spaces between uprights; exclude cream pottery above the middle shelf.
+        openings = (((x > .13) & (x < .36) & (y > .25) & (y < .68)) |
+                    ((x > .64) & (x < .88) & (y > .36) & (y < .76)) |
+                    ((x > .36) & (x < .45) & (y > .330) & (y < .372)) |
+                    ((x > .535) & (x < .64) & (y > .389) & (y < .448)))
+        white = (b >= 205) & (r >= 222) & (g >= 215) & (r - g < 14) & (g - b < 24)
+        remove = white & openings
+    else:
+        # The 2:1 framed flower rug has a gray studio strip outside its woven right edge.
+        # Keep the corner and the green binding; this line is in normalized output space.
+        right_edge = np.minimum(np.minimum(.470 + 1.02 * y, 1.460 - y), .944)
+        remove = (x > right_edge) & (x > .495)
+    _cap_matte(arr, remove, feather=1.6)
+    return Image.fromarray(arr, "RGBA")
+
+
+def finish_character_matte(im, hair_kind, region_mask):
+    """Remove leftover studio ground and narrow light gaps from a framed doll."""
+    arr = np.array(im.convert("RGBA"))
+    h, w = arr.shape[:2]
+    yy, xx = np.ogrid[:h, :w]
+    x, y = xx / w, yy / h
+    r, g, b = np.moveaxis(arr[..., :3].astype(np.int16), 2, 0)
+    skin = region_mask[..., 1]
+    near_neutral = (r - g < 23) & (g - b < 33) & (r - b < 46)
+    # Canvas height and the shoe contact row are fixed by place_base_canvas.
+    # Above the shoe bed, only clear spill past the feet (not pale trouser fabric).
+    floor_roi = ((y > .883) & (region_mask[..., 2] < 89)) | (
+        (y > .865) & ((x < .385) | (x > .623)) & (region_mask[..., 2] < 50)
+    )
+    floor_color = (r - g < 26) & (g - b < 35) & (r - b < 50)
+    ground = floor_roi & (b >= 154) & floor_color & (skin < 80)
+    # Include the dotted pale edge of the matte, without clipping warm brown shoes.
+    ground |= ndimage.binary_dilation(ground, iterations=1) & floor_roi & near_neutral & (b >= 133) & (skin < 60)
+    _cap_matte(arr, ground)
+    if hair_kind == "long":
+        cheek_zones = ((x > .225) & (x < .425) | (x > .575) & (x < .785)) & (y > .335) & (y < .438)
+        pale = cheek_zones & near_neutral & (b > 169) & (skin < 106) & (arr[..., 3] > 40)
+        labels, _ = ndimage.label(pale, structure=np.ones((3, 3), dtype=bool))
+        gaps = np.zeros((h, w), dtype=bool)
+        for k, box in enumerate(ndimage.find_objects(labels), start=1):
+            if box is None:
+                continue
+            dy, dx = (sl.stop - sl.start for sl in box)
+            hit = labels[box] == k
+            if 6 <= hit.sum() <= 210 and dy > 1.12 * dx:
+                gaps[box] |= hit
+        _cap_matte(arr, gaps, feather=1.3)
+    return Image.fromarray(arr, "RGBA")
+
+
 def bbox_crop(im, pad_ratio=0.03):
     a = np.asarray(im.getchannel("A"))
     ys, xs = np.where(a > 16)
@@ -127,6 +199,8 @@ def save_png(im, path, max_dim=None, crop=True):
         im = bbox_crop(im)
     if max_dim:
         im = fit_resize(im, max_dim)
+    if os.path.basename(os.path.dirname(path)) == "furniture":
+        im = finish_furniture_matte(im, os.path.splitext(os.path.basename(path))[0])
     os.makedirs(os.path.dirname(path), exist_ok=True)
     im.save(path, "PNG", optimize=True)
     print("saved", os.path.relpath(path, ROOT), im.size, f"{os.path.getsize(path)//1024}KB")

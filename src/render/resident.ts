@@ -259,11 +259,13 @@ function recolorWithMask(src: HTMLCanvasElement, mask: HTMLCanvasElement | null,
   try {
     img = ctx.getImageData(0, 0, FW, FH);
     if (alphaMask) {
-      // 패치 자체의 알파(가장자리 페더 포함)를 피부 마스크 가중치로 사용
+      // 패치 RGB 전체를 피부색으로 맞추고 원본 알파를 합성 단계에 그대로 쓴다.
       maskData = new Uint8ClampedArray(FW * FH * 4);
       for (let i = 0; i < img.data.length; i += 4) {
         maskData[i] = 0;
-        maskData[i + 1] = img.data[i + 3];
+        // Source alpha already blends the feathered edge into the base. Applying
+        // it again to the color leaves the old skin tone around the patch.
+        maskData[i + 1] = 255;
         maskData[i + 2] = 0;
         maskData[i + 3] = 255;
       }
@@ -412,7 +414,7 @@ const ACC_DRAW: Record<string, AccCfg> = {
   // (acc-glasses.png 781×331 실측: 렌즈 중심 x 191.5/587.7, y 164.7)
   glasses: { anchor: 'eye_pair', w: 1.0, dx: 0, dy: 0, lens: { sepFrac: 396.3 / 781, midX: 389.6 / 781, yFrac: 164.7 / 331 } },
   hairpin: { anchor: 'eyes', w: 0.42, dx: 0.59, dy: -0.417 },
-  baker_hat: { anchor: 'top', w: 1.12, dx: 0.0, bottom: 0.447 },
+  baker_hat: { anchor: 'top', w: 1.12, dx: 0.0, bottom: 0.49 },
   beret: { anchor: 'top', w: 1.45, dx: 0.03, bottom: 0.517 },
   bag: { anchor: 'eyes_pouch', w: 0.86, dx: 0.55, dy: 1.625, pouch: [0.6608, 0.7417] },
 };
@@ -471,7 +473,72 @@ function drawAccessory(ctx: CanvasRenderingContext2D, acc: AccessoryId, outfitCo
       y = bottomY - dh;
     }
   }
+  if (acc === 'baker_hat') {
+    // Paint the contact shadow only on opaque hair; it must not float beside the head.
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-atop';
+    paintSoftEllipse(ctx, x + dw / 2, y + dh * 0.94, dw * 0.43, span * 0.085 * DPR, 0.24);
+    ctx.restore();
+  }
   ctx.drawImage(spr, x, y, dw, dh);
+}
+
+function paintSoftEllipse(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  rx: number,
+  ry: number,
+  opacity: number,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(rx, ry);
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+  g.addColorStop(0, `rgba(45,45,45,${opacity})`);
+  g.addColorStop(0.55, `rgba(45,45,45,${opacity * 0.55})`);
+  g.addColorStop(1, 'rgba(45,45,45,0)');
+  ctx.beginPath();
+  ctx.arc(0, 0, 1, 0, Math.PI * 2);
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.restore();
+}
+
+let residentGroundShadow: HTMLCanvasElement | undefined;
+/** Separate from the doll's sprite, so it never mirrors or hops with the body. */
+export function getResidentGroundShadow(): HTMLCanvasElement {
+  if (residentGroundShadow) return residentGroundShadow;
+  const c = document.createElement('canvas');
+  c.width = 192;
+  c.height = 96;
+  const ctx = c.getContext('2d');
+  if (ctx) paintSoftEllipse(ctx, 96, 48, 92, 46, 0.45);
+  residentGroundShadow = c;
+  return c;
+}
+
+function drawSmileEyes(
+  ctx: CanvasRenderingContext2D,
+  eyes: (typeof CHAR_FACE_META)[string]['eyes'],
+  glasses: boolean,
+): void {
+  // Render exactly one arc per eye. Don't composite the source sprite's
+  // extra bright rim or interior shadow under the doll's existing brows.
+  ctx.save();
+  ctx.strokeStyle = glasses ? 'rgba(67,43,36,0.82)' : '#654331';
+  ctx.lineCap = 'round';
+  for (const [cx, cy, eyeW] of eyes) {
+    const x = cx * DPR;
+    const y = (cy + (glasses ? 1.35 : 0)) * DPR;
+    const rx = eyeW * DPR * (glasses ? 0.34 : 0.50);
+    ctx.lineWidth = Math.max(1.4, eyeW * (glasses ? 0.072 : 0.122)) * DPR;
+    ctx.beginPath();
+    ctx.moveTo(x - rx, y + rx * 0.17);
+    ctx.quadraticCurveTo(x, y - rx * 0.88, x + rx, y + rx * 0.17);
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 // ── 합성 ─────────────────────────────────────────────────────
@@ -490,21 +557,9 @@ function composeResident(app: NormalizedAppearance): HTMLCanvasElement {
   const meta = CHAR_FACE_META[`${app.hairStyle}|${app.outfitStyle}`];
   if (app.expression === 'eyeSmile' && meta && meta.eyes.length === 2) {
     const patch = getRecoloredLayer(`char-v032/${baseName}.pe.png`, baseName, app, true);
-    if (patch) ctx.drawImage(patch, 0, 0, FW, FH);
-    const spr = loadAssetCanvas('char-v032/expr-eyes-happy.png');
-    if (spr) {
-      // 웃는 호 2개(눈썹 제외) 스프라이트 — 실측: 왼호 중심 (57.3, 31.9), 오른호 중심 (256.2, 32.0) / 320×69
-      // 두 호의 중심 간격을 두 눈(meta.eyes) 중심 간격에 맞춰 각 호가 눈동자 바로 위에 오게 한다
-      const [e0, e1] = meta.eyes;
-      const eyeSep = Math.hypot(e1[0] - e0[0], e1[1] - e0[1]);
-      const eyeMidX = (e0[0] + e1[0]) / 2;
-      const eyeMidY = (e0[1] + e1[1]) / 2;
-      const HAPPY = { sepFrac: 198.9 / 320, midX: 156.75 / 320, cyFrac: 32.0 / 69 };
-      const sw = (eyeSep / HAPPY.sepFrac) * DPR;
-      const sh = (spr.height / spr.width) * sw;
-      const x = eyeMidX * DPR - HAPPY.midX * sw;
-      const y = eyeMidY * DPR - HAPPY.cyFrac * sh;
-      ctx.drawImage(spr, x, y, sw, sh);
+    if (patch) {
+      ctx.drawImage(patch, 0, 0, FW, FH);
+      drawSmileEyes(ctx, meta.eyes, app.accessory === 'glasses');
     }
   } else if (app.expression === 'bigSmile' && meta && meta.mouth) {
     const patch = getRecoloredLayer(`char-v032/${baseName}.pm.png`, baseName, app, true);

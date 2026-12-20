@@ -20,13 +20,12 @@ import {
   getPlotLabelSprite,
   getPlotBadgeSprite,
   getBubbleSprite,
-  getBlobShadowCanvas,
   jobAccent,
   BAKERY_SPRITE,
   PLOT_SPRITE,
   BODY_FONT,
 } from '../render/village';
-import { getResidentSprite } from '../render/resident';
+import { getResidentGroundShadow, getResidentSprite } from '../render/resident';
 import { makeSurface, rrPath } from '../render/canvas';
 import { getImage, assetSize } from '../assets';
 
@@ -285,7 +284,7 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
       sprite.anchor.set(0.5, 1);
       body.addChild(sprite);
       // 발밑 부드러운 접지 그림자
-      const shadow = new Sprite(texFromCanvas(getBlobShadowCanvas()));
+      const shadow = new Sprite(texFromCanvas(getResidentGroundShadow()));
       shadow.anchor.set(0.5, 0.5);
       shadow.position.set(0, 2);
       shadow.scale.set(0.385, 0.3125);

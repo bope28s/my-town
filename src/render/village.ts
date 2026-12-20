@@ -559,27 +559,3 @@ export function getBubbleSprite(text: string, accent = '#A8BCA1'): BubbleSprite 
 }
 
 export { linGrad, rrPath, withShadow };
-
-// ── 주민 발밑 부드러운 접지 그림자 (v0.3) ────────────────
-let blobShadowCanvas: HTMLCanvasElement | null = null;
-export function getBlobShadowCanvas(): HTMLCanvasElement {
-  if (blobShadowCanvas) return blobShadowCanvas;
-  const c = document.createElement('canvas');
-  c.width = 192;
-  c.height = 96;
-  const ctx = c.getContext('2d') as CanvasRenderingContext2D;
-  ctx.save();
-  ctx.translate(96, 48);
-  ctx.scale(1, 0.5);
-  const g = ctx.createRadialGradient(0, 0, 4, 0, 0, 92);
-  g.addColorStop(0, 'rgba(70, 56, 45, 0.5)');
-  g.addColorStop(0.55, 'rgba(70, 56, 45, 0.26)');
-  g.addColorStop(1, 'rgba(70, 56, 45, 0)');
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.arc(0, 0, 92, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-  blobShadowCanvas = c;
-  return c;
-}
