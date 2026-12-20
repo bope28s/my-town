@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="103" viewBox="0 0 100 43">
+  <defs>
+    <linearGradient id="inside" x2="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#713d33"/>
+      <stop offset=".55" stop-color="#834a40"/>
+      <stop offset="1" stop-color="#b07162"/>
+    </linearGradient>
+    <linearGradient id="ivory" x2="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#e1bc9c"/>
+      <stop offset=".68" stop-color="#fff0d8"/>
+      <stop offset="1" stop-color="#f8ddc3"/>
+    </linearGradient>
+    <path id="mouth" d="M 7,8 C 17,10 26,16.1 43,16.2 Q 50,16.8 57,16.2 C 74,16.1 83,10 93,8 C 88,19 81,28 70,34 C 59.4,39.2 41,40 29.8,34 C 19,28 12,19 7,8 Z"/>
+    <clipPath id="opening"><use href="#mouth"/></clipPath>
+  </defs>
+  <use href="#mouth" fill="url(#inside)"/>
+  <g clip-path="url(#opening)">
+    <path d="M 19,9 Q 49,15 81,9 C 80,14 78,19 70,21.4 C 59,25 41,25 30,21.4 C 22.2,19 20,13.5 19,9 Z" fill="url(#ivory)"/>
+    <path d="M 23,38 C 33,31 42,30 50,30 C 58,30 68,31 77,38 L 77,42 L 23,42 Z" fill="#ce8a7e" opacity=".28"/>
+  </g>
+</svg>

@@ -5,7 +5,7 @@ import type {
   OutfitStyleId,
   ResidentAppearance,
 } from '../domain/types';
-import { assetSize, getImage, imageToCanvas } from '../assets';
+import { assetSize, BIG_SMILE_ASSET, getImage, imageToCanvas } from '../assets';
 import { CHAR_PART_REFS, type HslRef } from './charPartRefs';
 import { CHAR_FACE_META } from './charMeta';
 
@@ -733,13 +733,13 @@ function composeResident(app: NormalizedAppearance): HTMLCanvasElement {
   } else if (app.expression === 'bigSmile' && meta && meta.mouth) {
     const patch = getBlendedSkinPatch(`char-v032/${baseName}.pm.png`, baseName, app, base, [meta.mouth]);
     if (patch) ctx.drawImage(patch, 0, 0, FW, FH);
-    const spr = loadAssetCanvas('char-v032/expr-mouth-open.png');
+    const spr = loadAssetCanvas(BIG_SMILE_ASSET);
     if (spr) {
       const mc = meta.mouth;
-      const sw = mc[2] * 1.18 * DPR;
+      const sw = mc[2] * .99 * DPR;
       const sh = (spr.height / spr.width) * sw;
       const cx = mc[0] * DPR;
-      const cy = mc[1] * DPR + 1 * DPR;
+      const cy = (mc[1] + .35) * DPR;
       ctx.drawImage(spr, cx - sw / 2, cy - sh / 2, sw, sh);
     }
   }

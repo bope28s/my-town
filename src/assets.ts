@@ -28,7 +28,8 @@ export const CHAR_BASE_IDS: string[] = CHAR_HAIRS.flatMap((h) => CHAR_OUTFITS.ma
 /** 소품 5종 레이어 */
 export const CHAR_ACC_IDS = ['baker_hat', 'beret', 'hairpin', 'glasses', 'bag'] as const;
 /** 표정 오버레이 스프라이트 */
-export const CHAR_EXPR_IDS = ['expr-eyes-happy', 'expr-mouth-open', 'expr-mouth-cat'] as const;
+export const CHAR_EXPR_IDS = ['expr-eyes-happy', 'expr-mouth-cat'] as const;
+export const BIG_SMILE_ASSET = 'char-v032/expr-mouth-soft.svg';
 
 // Use a fresh URL for the restored tabletop, even on devices with old assets cached.
 export function furnitureAssetPath(itemId: string): string {
@@ -52,6 +53,7 @@ export const ASSET_PATHS: string[] = [
   ...CHAR_BASE_IDS.flatMap((b) => [`char-v032/${b}.png`, `char-v032/${b}.mask.png`, `char-v032/${b}.pe.png`, `char-v032/${b}.pm.png`]),
   ...CHAR_ACC_IDS.map((a) => `char-v032/acc-${a}.png`),
   ...CHAR_EXPR_IDS.map((e) => `char-v032/${e}.png`),
+  BIG_SMILE_ASSET,
 ];
 
 const images = new Map<string, HTMLImageElement>();
