@@ -1,0 +1,28 @@
+# dependencies
+node_modules/
+
+# build output (Vercel builds from source)
+dist/
+.vite/
+
+# raw source assets / verification screenshots (large, not needed to build)
+asset-src/
+screenshots/
+
+# temp files
+tmp-*
+*.log
+.preview.log
+
+# python cache
+__pycache__/
+*.pyc
+
+# local env / editor / OS
+.env.local
+.env*.local
+.DS_Store
+*.local
+
+# vercel
+.vercel

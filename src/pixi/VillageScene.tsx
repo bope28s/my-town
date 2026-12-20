@@ -1,0 +1,757 @@
+import { useEffect, useRef } from 'react';
+import type { Application, Container, Texture } from 'pixi.js';
+import { usePixiApp, canvasSprite, addTickerFn, Graphics, makeLayer, texFromCanvas, texFromImage, Sprite } from './kit';
+import type { GameData } from '../domain/types';
+import { JOB_BY_ID, JOBS, type JobDefinition } from '../data/jobs';
+import {
+  VILLAGE_W,
+  VILLAGE_H,
+  PLOT_LAYOUT,
+  PLAZA_WALK,
+  TOTO_PATH,
+  PLAYER_HOME,
+  FOCUS,
+  buildGuideLines,
+  makeGuideResidents,
+} from '../data/npc';
+import {
+  getBakerySprite,
+  getPlotSprite,
+  getPlotLabelSprite,
+  getBubbleSprite,
+  jobAccent,
+  BAKERY_SPRITE,
+  PLOT_SPRITE,
+  BODY_FONT,
+} from '../render/village';
+import { getResidentSprite } from '../render/resident';
+import { makeSurface, rrPath } from '../render/canvas';
+import { getImage, assetSize } from '../assets';
+
+/** 부지/건물 표준 크기 — 달콤 베이커리(0.5)와 빈 부지(0.52)의 비율을 통일 */
+export const BAKERY_SCALE = 0.5;
+export const PLOT_SCALE = 0.52;
+/** 주민 키 — 베이커리 문 높이(≈115 논리 px)에 맞춘 비율 */
+export const RESIDENT_DPR = 3.1;
+
+export interface VillageApi {
+  zoomBy(factor: number): void;
+  /** 전체 보기 (마을 전체가 한 화면에) */
+  resetView(): void;
+  /** 기본 줌인(포커스) 보기로 */
+  focusView(): void;
+  logicalToClient(lx: number, ly: number): { x: number; y: number } | null;
+  getBakeryClientPoint(): { x: number; y: number } | null;
+  getPlotClientPoint(plotId: string): { x: number; y: number } | null;
+  selectPlot(plotId: string | null): void;
+  showNpcBubble(who: 'mina' | 'toto' | 'player', text?: string): void;
+  getSnapshot(): {
+    view: {
+      scale: number;
+      fitScale: number;
+      focusScale: number;
+      z: number;
+      ox: number;
+      oy: number;
+      vw: number;
+      vh: number;
+      cx: number;
+      cy: number;
+      whole: boolean;
+    };
+    guides: Record<'mina' | 'toto' | 'player', { x: number; y: number; bubble: string | null; tagFlip?: number }>;
+    bakery: { x: number; y: number } | null;
+    plots: { selected: string | null; labelsVisible: string[]; count: number };
+  };
+}
+
+interface Props {
+  data: GameData;
+  reducedMotion: boolean;
+  onEnterBuilding: () => void;
+  onPlotTap: (job: JobDefinition) => void;
+  onNpcTalk: (name: string, text: string) => void;
+  bindApi?: (api: VillageApi | null) => void;
+}
+
+function makeNameTag(name: string, color: string): HTMLCanvasElement {
+  const w = Math.max(54, name.length * 15.5 + 24);
+  const h = 28;
+  const { canvas, ctx } = makeSurface(w, h, 2);
+  ctx.save();
+  ctx.shadowColor = 'rgba(85,75,69,0.16)';
+  ctx.shadowBlur = 4;
+  ctx.shadowOffsetY = 1.5;
+  rrPath(ctx, 2, 2, w - 4, h - 8, 10);
+  ctx.fillStyle = 'rgba(250, 245, 234, 0.97)';
+  ctx.fill();
+  ctx.restore();
+  rrPath(ctx, 2, 2, w - 4, h - 8, 10);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+  ctx.font = `15px ${BODY_FONT}`;
+  ctx.fillStyle = '#554B45';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(name, w / 2, h / 2 - 2);
+  return canvas;
+}
+
+export default function VillageScene({ data, reducedMotion, onEnterBuilding, onPlotTap, onNpcTalk, bindApi }: Props) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const latest = useRef({ data, reducedMotion, onEnterBuilding, onPlotTap, onNpcTalk });
+  latest.current = { data, reducedMotion, onEnterBuilding, onPlotTap, onNpcTalk };
+  const bindApiRef = useRef(bindApi);
+  bindApiRef.current = bindApi;
+
+  useEffect(() => {
+    return () => bindApiRef.current?.(null);
+  }, []);
+
+  usePixiApp(hostRef, (app: Application, host: HTMLDivElement) => {
+    const d0 = latest.current.data;
+    const world = makeLayer('world');
+    app.stage.addChild(world);
+
+    // ── 마을 월드 배경 (2400×1600 넓은 초원 디오라마) ──
+    const groundLayer = makeLayer('ground');
+    world.addChild(groundLayer);
+    if (assetSize('img/village-bg.jpg').w > 1) {
+      const bgTex = texFromImage(getImage('img/village-bg.jpg') as HTMLImageElement);
+      const bg = new Sprite(bgTex);
+      bg.width = VILLAGE_W;
+      bg.height = VILLAGE_H;
+      bg.position.set(0, 0);
+      groundLayer.addChild(bg);
+    }
+
+    // ── 빈 부지 표지판 (직업 이름표는 기본 숨김 · 선택 시에만 표시) ──
+    const plotLayer = makeLayer('plots');
+    const plotLabelLayer = makeLayer('plot-labels');
+    world.addChild(plotLayer, plotLabelLayer);
+
+    interface PlotObj {
+      job: JobDefinition;
+      def: { x: number; y: number };
+      sign: Sprite;
+      label: Sprite;
+      ring: Graphics;
+    }
+    const plotObjs: PlotObj[] = [];
+    for (const job of JOBS) {
+      if (job.id === 'baker') continue;
+      const def = PLOT_LAYOUT[job.plotId];
+      if (!def) continue;
+      const ring = new Graphics();
+      ring.ellipse(def.x, def.y + 6, 96, 40).fill({ color: jobAccent(job.id), alpha: 0.16 });
+      ring.ellipse(def.x, def.y + 6, 96, 40).stroke({ width: 3, color: jobAccent(job.id), alpha: 0.9 });
+      ring.visible = false;
+      groundLayer.addChild(ring);
+
+      const sp = canvasSprite(getPlotSprite(job), 2);
+      sp.anchor.set(0.5, PLOT_SPRITE.GROUND_Y / PLOT_SPRITE.H);
+      sp.scale.set(PLOT_SCALE);
+      sp.position.set(def.x, def.y);
+      plotLayer.addChild(sp);
+
+      const label = canvasSprite(getPlotLabelSprite(job), 2);
+      label.anchor.set(0.5, 0);
+      label.scale.set(0.8);
+      label.position.set(def.x, def.y + 12);
+      label.visible = false;
+      plotLabelLayer.addChild(label);
+
+      plotObjs.push({ job, def, sign: sp, label, ring });
+    }
+    let selectedPlot: string | null = null;
+    const syncPlotSelection = () => {
+      for (const p of plotObjs) {
+        const on = p.job.plotId === selectedPlot;
+        p.label.visible = on;
+        p.ring.visible = on;
+      }
+    };
+
+    // ── 달콤 베이커리 건물 ──
+    let pulseRing: Graphics | null = null;
+    let bakeryPos: { x: number; y: number } | null = null;
+    const buildingLayer = makeLayer('buildings');
+    world.addChild(buildingLayer);
+    const buildingSprites: Array<{ sprite: Sprite; baseY: number; phase: number }> = [];
+
+    for (const b of d0.buildings) {
+      const def = PLOT_LAYOUT[b.plotId];
+      if (!def) continue;
+      if (b.jobId === 'baker') {
+        const sp = canvasSprite(getBakerySprite({ roofColor: b.facade.roofColor, signText: b.facade.signText, awningColor: b.facade.awningColor }), 2);
+        sp.anchor.set(0.5, BAKERY_SPRITE.GROUND_Y / BAKERY_SPRITE.H);
+        sp.scale.set(BAKERY_SCALE);
+        sp.position.set(def.x, def.y);
+        buildingLayer.addChild(sp);
+        buildingSprites.push({ sprite: sp, baseY: def.y, phase: 0.4 });
+        bakeryPos = { x: def.x, y: def.y };
+
+        pulseRing = new Graphics();
+        pulseRing.ellipse(def.x, def.y + 18, 152, 46).stroke({ width: 3, color: 0xe8b6b5, alpha: 0.9 });
+        groundLayer.addChild(pulseRing);
+      }
+    }
+
+    // ── 주민(안내 NPC + 내 주민) ──
+    const residentLayer = makeLayer('residents');
+    const bubbleLayer = makeLayer('bubbles');
+    world.addChild(residentLayer, bubbleLayer);
+
+    interface Actor {
+      key: 'mina' | 'toto' | 'player';
+      name: string;
+      container: Container;
+      body: Container;
+      sprite: Sprite;
+      normTex: Texture;
+      happyTex: Texture;
+      tag: Sprite;
+      x: number;
+      y: number;
+      facing: 1 | -1;
+      phase: number;
+      bob: number;
+      bubble: string | null;
+      bubbleCooldown: number;
+      lines: string[];
+      lineIdx: number;
+      waveTimer: number;
+    }
+
+    const guideResidents = makeGuideResidents(d0.village.id);
+    const playerResident = d0.residents.find((r) => !r.isGuide) ?? d0.residents[0];
+    const lines = buildGuideLines(latest.current.data);
+
+    const makeActor = (key: Actor['key'], name: string, appearance: typeof playerResident.appearance, color: string, linesArr: string[]): Actor => {
+      const container = makeLayer(`actor-${key}`);
+      const body = makeLayer(`actor-body-${key}`);
+      const norm = getResidentSprite(appearance, false);
+      const happy = getResidentSprite(appearance, true);
+      const sprite = canvasSprite(norm.canvas, RESIDENT_DPR); // 400px 에셋 → 약 129 논리 px
+      sprite.anchor.set(0.5, 1);
+      body.addChild(sprite);
+      container.addChild(body);
+      // 이름표는 몸통과 분리해서 좌우 반전의 영향을 받지 않는다
+      const tagSp = canvasSprite(makeNameTag(name, color), 2);
+      tagSp.anchor.set(0.5, 0);
+      tagSp.position.set(0, 4);
+      container.addChild(tagSp);
+      residentLayer.addChild(container);
+      return {
+        key,
+        name,
+        container,
+        body,
+        sprite,
+        normTex: texFromCanvas(norm.canvas),
+        happyTex: texFromCanvas(happy.canvas),
+        tag: tagSp,
+        x: 0,
+        y: 0,
+        facing: 1,
+        phase: Math.random() * 6,
+        bob: 0,
+        bubble: null,
+        bubbleCooldown: 0.8 + Math.random() * 1.2,
+        lines: linesArr,
+        lineIdx: 0,
+        waveTimer: 0,
+      };
+    };
+
+    const minaApp = guideResidents[0].appearance;
+    const totoApp = guideResidents[1].appearance;
+    const mina = makeActor('mina', guideResidents[0].name, minaApp, '#A8BCA1', lines.mina);
+    const toto = makeActor('toto', guideResidents[1].name, totoApp, '#7598B2', lines.toto);
+    const player = makeActor('player', playerResident?.name ?? '나', playerResident.appearance, '#D9A07F', [
+      `안녕! 나는 ${playerResident?.name ?? '나'}야. ${playerResident?.jobId ? JOB_BY_ID[playerResident.jobId].name : ''}야!`,
+      '빵집 안을 구경해 볼까?',
+      '나는 마음대로 꾸미는 게 제일 좋아!',
+    ]);
+
+    mina.x = PLAZA_WALK.cx + Math.cos(PLAZA_WALK.startAngle) * PLAZA_WALK.rx;
+    mina.y = PLAZA_WALK.cy + Math.sin(PLAZA_WALK.startAngle) * PLAZA_WALK.ry;
+    let totoSeg = 0;
+    let totoT = 0;
+    let totoDir = 1;
+    toto.x = TOTO_PATH[0][0];
+    toto.y = TOTO_PATH[0][1];
+    player.x = PLAYER_HOME.x;
+    player.y = PLAYER_HOME.y;
+    player.facing = -1; // 왼쪽을 바라볼 때도 이름표는 그대로여야 한다
+
+    const actors: Actor[] = [mina, toto, player];
+
+    // ── 말풍선: 한 번에 딱 1개만 (겹침 없음) ──
+    let activeBubble: { actor: Actor; sprite: Sprite; timer: number; dur: number } | null = null;
+    const clearBubble = () => {
+      if (!activeBubble) return;
+      const a = activeBubble.actor;
+      if (activeBubble.sprite.parent) bubbleLayer.removeChild(activeBubble.sprite);
+      activeBubble.sprite.destroy();
+      a.bubble = null;
+      a.sprite.texture = a.normTex;
+      activeBubble = null;
+    };
+    const showBubble = (a: Actor, text: string, dur = 4.4) => {
+      clearBubble();
+      const accent = a.key === 'mina' ? '#A8BCA1' : a.key === 'toto' ? '#7598B2' : '#D9A07F';
+      const bub = getBubbleSprite(text, accent);
+      const sp = canvasSprite(bub.canvas, 2);
+      sp.anchor.set(0.5, 1);
+      sp.position.set(a.x, a.y - 124 - a.bob);
+      bubbleLayer.addChild(sp);
+      activeBubble = { actor: a, sprite: sp, timer: dur, dur };
+      a.bubble = text;
+      a.waveTimer = 1.6;
+      a.sprite.texture = a.happyTex;
+    };
+
+    const nextLine = (a: Actor) => {
+      if (a.lines.length === 0) return;
+      const text = a.lines[a.lineIdx % a.lines.length];
+      a.lineIdx += 1;
+      showBubble(a, text);
+      if (a.key !== 'player') latest.current.onNpcTalk(a.name, text);
+    };
+
+    showBubble(mina, lines.mina[0], 4.8);
+    mina.lineIdx = 1;
+    toto.lineIdx = 1;
+    toto.bubbleCooldown = 3.2;
+
+    // ── 카메라: 기본은 줌인 포커스 뷰, `전체 보기`는 월드 전체 fit ──
+    const view = {
+      vw: app.screen.width,
+      vh: app.screen.height,
+      fitScale: 0.4,
+      focusScale: 0.7,
+      z: 1,
+      cx: FOCUS.cx,
+      cy: FOCUS.cy,
+      whole: false,
+    };
+    let hostRect = host.getBoundingClientRect();
+
+    const scaleOf = () => view.focusScale * view.z;
+
+    const clampCenter = () => {
+      const S = scaleOf();
+      const hw = view.vw / (2 * S);
+      const hh = view.vh / (2 * S);
+      if (VILLAGE_W * S <= view.vw + 0.5) view.cx = VILLAGE_W / 2;
+      else view.cx = Math.max(hw, Math.min(VILLAGE_W - hw, view.cx));
+      if (VILLAGE_H * S <= view.vh + 0.5) view.cy = VILLAGE_H / 2;
+      else view.cy = Math.max(hh, Math.min(VILLAGE_H - hh, view.cy));
+    };
+
+    const syncView = () => {
+      view.vw = app.screen.width;
+      view.vh = app.screen.height;
+      view.fitScale = Math.min(view.vw / VILLAGE_W, view.vh / VILLAGE_H);
+      view.focusScale = Math.min(1.3, Math.max(view.vw / FOCUS.w, view.vh / FOCUS.h));
+      const zMin = view.fitScale / view.focusScale;
+      if (view.whole) {
+        view.z = zMin;
+        view.cx = VILLAGE_W / 2;
+        view.cy = VILLAGE_H / 2;
+      } else {
+        view.z = Math.max(zMin, Math.min(2.4, view.z));
+      }
+      clampCenter();
+      const S = scaleOf();
+      const ox = view.vw / 2 - view.cx * S;
+      const oy = view.vh / 2 - view.cy * S;
+      world.scale.set(S);
+      world.position.set(ox, oy);
+    };
+
+    const viewToLogical = (clientX: number, clientY: number): { lx: number; ly: number; ox: number; oy: number; S: number } => {
+      const S = scaleOf();
+      const ox = view.vw / 2 - view.cx * S;
+      const oy = view.vh / 2 - view.cy * S;
+      return { lx: (clientX - hostRect.left - ox) / S, ly: (clientY - hostRect.top - oy) / S, ox, oy, S };
+    };
+    const logicalToClient = (lx: number, ly: number) => {
+      hostRect = host.getBoundingClientRect();
+      const S = scaleOf();
+      const ox = view.vw / 2 - view.cx * S;
+      const oy = view.vh / 2 - view.cy * S;
+      return { x: hostRect.left + ox + lx * S, y: hostRect.top + oy + ly * S };
+    };
+
+    // ── 포인터 상호작용 ──
+    const pointers = new Map<number, { x: number; y: number }>();
+    let dragStart: { x: number; y: number; cx: number; cy: number; moved: boolean; pinchDist: number; pinchZ: number } | null = null;
+
+    const hitActor = (lx: number, ly: number): Actor | null => {
+      let best: Actor | null = null;
+      let bestD = Infinity;
+      for (const a of actors) {
+        if (Math.abs(lx - a.x) < 32 && ly > a.y - 122 && ly < a.y + 12) {
+          const d = Math.hypot(lx - a.x, ly - (a.y - 50));
+          if (d < bestD) {
+            bestD = d;
+            best = a;
+          }
+        }
+      }
+      return best;
+    };
+
+    const handleTap = (clientX: number, clientY: number) => {
+      const { lx, ly } = viewToLogical(clientX, clientY);
+      const actor = hitActor(lx, ly);
+      if (actor) {
+        if (actor.key === 'player') {
+          actor.lineIdx = (actor.lineIdx + 1) % actor.lines.length;
+        }
+        nextLine(actor);
+        return;
+      }
+      // 빵집 건물
+      const p1 = PLOT_LAYOUT.p1;
+      if (Math.abs(lx - p1.x) < 132 && ly > p1.y - 272 && ly < p1.y + 54) {
+        if (latest.current.data.buildings.some((b) => b.jobId === 'baker')) {
+          selectedPlot = null;
+          syncPlotSelection();
+          latest.current.onEnterBuilding();
+          return;
+        }
+      }
+      // 다른 부지
+      for (const job of JOBS) {
+        if (job.id === 'baker') continue;
+        const def = PLOT_LAYOUT[job.plotId];
+        if (!def) continue;
+        if (Math.abs(lx - def.x) < 88 && ly > def.y - 122 && ly < def.y + 30) {
+          selectedPlot = job.plotId;
+          syncPlotSelection();
+          latest.current.onPlotTap(job);
+          return;
+        }
+      }
+      // 빈 땅을 누르면 선택 해제
+      if (selectedPlot) {
+        selectedPlot = null;
+        syncPlotSelection();
+      }
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      hostRect = host.getBoundingClientRect();
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      try {
+        host.setPointerCapture(e.pointerId);
+      } catch {
+        /* noop */
+      }
+      if (pointers.size === 1) {
+        dragStart = { x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy, moved: false, pinchDist: 0, pinchZ: view.z };
+      } else if (pointers.size === 2 && dragStart) {
+        const pts = [...pointers.values()];
+        dragStart.pinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        dragStart.pinchZ = view.z;
+        dragStart.moved = true;
+        view.whole = false;
+      }
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (!dragStart) return;
+      if (pointers.size === 2 && dragStart.pinchDist > 0) {
+        const pts = [...pointers.values()];
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        const zMin = view.fitScale / view.focusScale;
+        view.whole = false;
+        view.z = Math.max(zMin, Math.min(2.4, dragStart.pinchZ * (dist / dragStart.pinchDist)));
+        return;
+      }
+      const dx = e.clientX - dragStart.x;
+      const dy = e.clientY - dragStart.y;
+      if (!dragStart.moved && Math.hypot(dx, dy) > 8) dragStart.moved = true;
+      if (dragStart.moved) {
+        const S = scaleOf();
+        view.whole = false;
+        view.cx = dragStart.cx - dx / S;
+        view.cy = dragStart.cy - dy / S;
+        clampCenter();
+      }
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      pointers.delete(e.pointerId);
+      try {
+        host.releasePointerCapture(e.pointerId);
+      } catch {
+        /* noop */
+      }
+      if (dragStart && !dragStart.moved && pointers.size === 0) {
+        handleTap(e.clientX, e.clientY);
+      }
+      if (pointers.size === 0) dragStart = null;
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      hostRect = host.getBoundingClientRect();
+      const before = viewToLogical(e.clientX, e.clientY);
+      const factor = e.deltaY > 0 ? 0.9 : 1.1;
+      const zMin = view.fitScale / view.focusScale;
+      const nextZ = Math.max(zMin, Math.min(2.4, view.z * factor));
+      if (nextZ === view.z) return;
+      view.whole = false;
+      view.z = nextZ;
+      const S2 = scaleOf();
+      view.cx = before.lx + (view.vw / 2 - (e.clientX - hostRect.left)) / S2;
+      view.cy = before.ly + (view.vh / 2 - (e.clientY - hostRect.top)) / S2;
+      clampCenter();
+    };
+
+    host.addEventListener('pointerdown', onPointerDown);
+    host.addEventListener('pointermove', onPointerMove);
+    host.addEventListener('pointerup', onPointerUp);
+    host.addEventListener('pointercancel', onPointerUp);
+    host.addEventListener('wheel', onWheel, { passive: false });
+
+    const api: VillageApi = {
+      zoomBy(factor: number) {
+        const zMin = view.fitScale / view.focusScale;
+        if (view.whole) {
+          view.whole = false;
+          view.z = Math.max(zMin, Math.min(2.4, view.z * factor));
+          return;
+        }
+        view.z = Math.max(zMin, Math.min(2.4, view.z * factor));
+      },
+      resetView() {
+        view.whole = true;
+      },
+      focusView() {
+        view.whole = false;
+        view.z = 1;
+        view.cx = FOCUS.cx;
+        view.cy = FOCUS.cy;
+        clampCenter();
+      },
+      logicalToClient(lx: number, ly: number) {
+        return logicalToClient(lx, ly);
+      },
+      getBakeryClientPoint() {
+        const p1 = PLOT_LAYOUT.p1;
+        return logicalToClient(p1.x, p1.y - 90);
+      },
+      getPlotClientPoint(plotId: string) {
+        const def = PLOT_LAYOUT[plotId];
+        if (!def) return null;
+        return logicalToClient(def.x, def.y - 40);
+      },
+      selectPlot(plotId: string | null) {
+        selectedPlot = plotId;
+        syncPlotSelection();
+      },
+      showNpcBubble(who, text) {
+        const a = actors.find((x) => x.key === who);
+        if (!a) return;
+        if (text) {
+          showBubble(a, text);
+          return;
+        }
+        nextLine(a);
+      },
+      getSnapshot() {
+        const S = scaleOf();
+        const ox = view.vw / 2 - view.cx * S;
+        const oy = view.vh / 2 - view.cy * S;
+        return {
+          view: {
+            scale: S,
+            fitScale: view.fitScale,
+            focusScale: view.focusScale,
+            z: view.z,
+            ox,
+            oy,
+            vw: view.vw,
+            vh: view.vh,
+            cx: view.cx,
+            cy: view.cy,
+            whole: view.whole,
+          },
+          guides: {
+            mina: { x: mina.x, y: mina.y, bubble: mina.bubble, tagFlip: mina.tag.scale.x },
+            toto: { x: toto.x, y: toto.y, bubble: toto.bubble, tagFlip: toto.tag.scale.x },
+            player: { x: player.x, y: player.y, bubble: player.bubble, tagFlip: player.tag.scale.x },
+          },
+          bakery: bakeryPos,
+          plots: {
+            selected: selectedPlot,
+            labelsVisible: plotObjs.filter((p) => p.label.visible).map((p) => p.job.plotId),
+            count: plotObjs.length,
+          },
+        };
+      },
+    };
+    bindApiRef.current?.(api);
+    (window as unknown as { __MT_VILLAGE__?: VillageApi }).__MT_VILLAGE__ = api;
+
+    // ── 매 프레임 애니메이션 ──
+    let elapsed = 0;
+    const stopTick = addTickerFn(app, (dt) => {
+      elapsed += dt;
+      syncView();
+      const calm = latest.current.reducedMotion;
+      const t = elapsed;
+
+      // 건물 숨쉬기 + 빵집 안내 링
+      for (const b of buildingSprites) {
+        if (calm) {
+          b.sprite.y = b.baseY;
+        } else {
+          b.sprite.y = b.baseY + Math.sin(t * 1.4 + b.phase) * 1.4;
+        }
+      }
+      const firstDone = latest.current.data.missions.some((m) => m.templateId === 'baker-first' && m.status === 'completed');
+      if (pulseRing) {
+        pulseRing.visible = !firstDone;
+        if (!calm && !firstDone) {
+          const k = 1 + Math.sin(t * 2.6) * 0.045;
+          pulseRing.scale.set(k);
+          pulseRing.alpha = 0.45 + Math.sin(t * 2.6) * 0.25;
+        } else {
+          pulseRing.alpha = 0.5;
+        }
+      }
+
+      // 미나: 광장 타원 산책
+      if (!calm) {
+        mina.phase += dt * 1.1;
+        const a = PLAZA_WALK.startAngle + t * PLAZA_WALK.speed;
+        const nx = PLAZA_WALK.cx + Math.cos(a) * PLAZA_WALK.rx;
+        const ny = PLAZA_WALK.cy + Math.sin(a) * PLAZA_WALK.ry;
+        mina.facing = nx >= mina.x ? 1 : -1;
+        mina.x = nx;
+        mina.y = ny;
+      } else {
+        mina.x = PLAZA_WALK.cx + Math.cos(PLAZA_WALK.startAngle) * PLAZA_WALK.rx;
+        mina.y = PLAZA_WALK.cy + Math.sin(PLAZA_WALK.startAngle) * PLAZA_WALK.ry;
+        mina.facing = 1;
+      }
+
+      // 토토: 돌길과 나무 다리 왕복
+      if (!calm) {
+        toto.phase += dt * 1.1;
+        const speed = 52;
+        let remain = speed * dt;
+        let guard = 0;
+        while (remain > 0 && guard < 5) {
+          guard += 1;
+          const from = TOTO_PATH[totoSeg];
+          const to = TOTO_PATH[Math.min(TOTO_PATH.length - 1, totoSeg + totoDir)];
+          const segLen = Math.max(0.01, Math.hypot(to[0] - from[0], to[1] - from[1]));
+          const distLeft = (1 - totoT) * segLen;
+          if (remain < distLeft) {
+            totoT += remain / segLen;
+            remain = 0;
+          } else {
+            remain -= distLeft;
+            totoT = 0;
+            if (totoSeg + totoDir >= TOTO_PATH.length - 1) {
+              totoSeg = TOTO_PATH.length - 1;
+              totoDir = -1;
+            } else if (totoSeg + totoDir <= 0) {
+              totoSeg = 0;
+              totoDir = 1;
+            } else {
+              totoSeg += totoDir;
+            }
+          }
+        }
+        const from = TOTO_PATH[totoSeg];
+        const to = TOTO_PATH[Math.min(TOTO_PATH.length - 1, Math.max(0, totoSeg + totoDir))];
+        const px = from[0] + (to[0] - from[0]) * totoT;
+        const py = from[1] + (to[1] - from[1]) * totoT;
+        if (Math.abs(px - toto.x) > 0.05) toto.facing = px >= toto.x ? 1 : -1;
+        toto.x = px;
+        toto.y = py;
+      } else {
+        toto.x = TOTO_PATH[0][0];
+        toto.y = TOTO_PATH[0][1];
+        toto.facing = 1;
+      }
+      player.phase += dt * 0.8;
+
+      for (const a of actors) {
+        const bob = calm ? 0 : Math.abs(Math.sin(a.phase * Math.PI * 2)) * (a.key === 'player' ? 1.0 : 2.0);
+        a.bob = bob;
+        a.container.position.set(a.x, a.y - bob);
+        // 몸통(스프라이트)만 좌우 반전, 이름표·말풍선은 그대로
+        a.body.scale.set(a.facing, 1);
+        a.tag.scale.set(1, 1);
+      }
+
+      // 말풍선은 한 번에 1개만 유지
+      if (activeBubble) {
+        const a = activeBubble.actor;
+        activeBubble.timer -= dt;
+        activeBubble.sprite.position.set(a.x, a.y - 124 - a.bob);
+        activeBubble.sprite.alpha = Math.min(1, activeBubble.timer * 3);
+        if (activeBubble.timer <= 0) {
+          const who = a;
+          clearBubble();
+          who.waveTimer = 0;
+          who.bubbleCooldown = who.key === 'player' ? 7 : 4.2 + Math.random() * 2.8;
+          // 안내 친구끼리 말풍선을 번갈아 이어서 말하게 한다 (한 번에 1개 유지)
+          if (who.key !== 'player') {
+            for (const other of actors) {
+              if (other.key !== 'player' && other !== who) other.bubbleCooldown = Math.min(other.bubbleCooldown, 0.45);
+            }
+          }
+        }
+      } else {
+        for (const a of actors) {
+          a.waveTimer = Math.max(0, a.waveTimer - dt);
+          a.sprite.texture = a.waveTimer > 0 ? a.happyTex : a.normTex;
+        }
+        for (const a of actors) {
+          if (a.key === 'player') continue;
+          a.bubbleCooldown -= dt;
+          if (a.bubbleCooldown <= 0 && !activeBubble) {
+            nextLine(a);
+            break;
+          }
+        }
+      }
+    });
+
+    const onResize = () => {
+      hostRect = host.getBoundingClientRect();
+      syncView();
+    };
+    window.addEventListener('resize', onResize);
+    syncView();
+
+    return () => {
+      stopTick();
+      window.removeEventListener('resize', onResize);
+      host.removeEventListener('pointerdown', onPointerDown);
+      host.removeEventListener('pointermove', onPointerMove);
+      host.removeEventListener('pointerup', onPointerUp);
+      host.removeEventListener('pointercancel', onPointerUp);
+      host.removeEventListener('wheel', onWheel);
+      bindApiRef.current?.(null);
+      if ((window as unknown as { __MT_VILLAGE__?: VillageApi }).__MT_VILLAGE__ === api) {
+        delete (window as unknown as { __MT_VILLAGE__?: VillageApi }).__MT_VILLAGE__;
+      }
+    };
+  });
+
+  return <div ref={hostRef} className="pixi-host village-canvas" data-testid="village-canvas" />;
+}

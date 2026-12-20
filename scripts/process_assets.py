@@ -1,0 +1,303 @@
+#!/usr/bin/env python3
+"""Process raw generated art into optimized game assets (v2).
+
+v2 changes:
+ - Wide full-bleed village world (2400x1600) + title panorama
+ - Clean low-wall wide 2:1 isometric room shell: the raw herringbone floor diamond is
+   perspective-corrected into an exact 2:1 isometric diamond (so the floor grid is exact 2:1)
+ - 33 furniture items from the unified exact-2:1 isometric sheets (iso-sheet-*)
+ - Matte clay toy miniature baker foods (baker2-*)
+
+Run: python3 scripts/process_assets.py [scenery|furniture|baker|chars]
+"""
+import os
+import sys
+
+import numpy as np
+from PIL import Image, ImageFilter
+from scipy import ndimage
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RAW = os.path.join(ROOT, "asset-src", "raw")
+OUT = os.path.join(ROOT, "public", "assets")
+
+for sub in ["img", "char", "room", "baker", "furniture"]:
+    os.makedirs(os.path.join(OUT, sub), exist_ok=True)
+
+WORLD_W, WORLD_H = 2400, 1600
+TITLE_W, TITLE_H = 1600, 1067
+
+# Exact 2:1 isometric floor target used for the room shell (see InteriorScene ROOM constants)
+ROOM_FLOOR = {
+    "src_T": (575, 300), "src_R": (990, 522), "src_B": (585, 750), "src_L": (165, 520),
+    "cx": 578, "cy": 523, "half_w": 413, "half_h": 206.5,
+}
+
+
+def border_bg_color(arr):
+    h, w, _ = arr.shape
+    ring = np.concatenate(
+        [
+            arr[:8, :, :].reshape(-1, 3),
+            arr[-8:, :, :].reshape(-1, 3),
+            arr[:, :8, :].reshape(-1, 3),
+            arr[:, -8:, :].reshape(-1, 3),
+        ]
+    )
+    return np.median(ring, axis=0)
+
+
+def remove_bg(im, t_main=28, t_shadow=92, sat_max=0.16, ratio_min=0.68):
+    """Return RGBA PIL image with the cream studio background (and soft shadow) removed."""
+    rgb = im.convert("RGB")
+    arr = np.asarray(rgb).astype(np.float32)
+    bg = border_bg_color(arr)
+    dist = np.sqrt(((arr - bg) ** 2).sum(axis=2))
+    lum = arr @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
+    bg_lum = float(bg @ np.array([0.299, 0.587, 0.114], dtype=np.float32))
+    ratio = lum / max(1.0, bg_lum)
+    mx = arr.max(axis=2)
+    mn = arr.min(axis=2)
+    sat = (mx - mn) / np.maximum(1.0, mx)
+    # shadow: darker, desaturated version of the cream background
+    shadow_like = (ratio > ratio_min) & (ratio < 1.03) & (sat < sat_max) & (dist < 110)
+    cand = (dist < t_main) | (shadow_like & (dist < t_shadow))
+
+    # keep only candidate regions connected to the image border
+    labels, n = ndimage.label(cand)
+    border = set(np.unique(labels[0, :])) | set(np.unique(labels[-1, :])) | set(np.unique(labels[:, 0])) | set(np.unique(labels[:, -1]))
+    border.discard(0)
+    bg_mask = np.isin(labels, list(border))
+    fg = ~bg_mask
+    # clean tiny speckles in the background and stray foreground islands
+    fg = ndimage.binary_opening(fg, iterations=1)
+    labels2, n2 = ndimage.label(fg)
+    if n2 > 1:
+        sizes = ndimage.sum(fg, labels2, range(1, n2 + 1))
+        keep = {i + 1 for i, s in enumerate(sizes) if s >= max(60, sizes.max() * 0.01)}
+        fg = np.isin(labels2, list(keep))
+
+    alpha = (fg * 255).astype(np.float32)
+    # soften the alpha edge by 1px and slightly erode to avoid cream fringes
+    alpha_img = Image.fromarray(alpha.astype(np.uint8), mode="L")
+    eroded = alpha_img.filter(ImageFilter.MinFilter(3))
+    alpha_img = Image.blend(eroded, alpha_img, 0.55)
+    alpha_img = alpha_img.filter(ImageFilter.GaussianBlur(0.8))
+    alpha_img = alpha_img.point(lambda v: 0 if v < 12 else (255 if v > 243 else int(v)))
+    out = rgb.convert("RGBA")
+    out.putalpha(alpha_img)
+    return out
+
+
+def bbox_crop(im, pad_ratio=0.03):
+    a = np.asarray(im.getchannel("A"))
+    ys, xs = np.where(a > 16)
+    if len(xs) == 0:
+        return im
+    x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
+    pad = int(max(x1 - x0, y1 - y0) * pad_ratio)
+    x0 = max(0, x0 - pad)
+    y0 = max(0, y0 - pad)
+    x1 = min(im.width, x1 + pad)
+    y1 = min(im.height, y1 + pad)
+    return im.crop((x0, y0, x1, y1))
+
+
+def find_homography(dst_pts, src_pts):
+    """Homography mapping dst(x,y) -> src(u,v), returned in PIL PERSPECTIVE coefficient order."""
+    A, b = [], []
+    for (x, y), (u, v) in zip(dst_pts, src_pts):
+        A.append([x, y, 1, 0, 0, 0, -u * x, -u * y])
+        b.append(u)
+        A.append([0, 0, 0, x, y, 1, -v * x, -v * y])
+        b.append(v)
+    return np.linalg.solve(np.array(A, dtype=np.float64), np.array(b, dtype=np.float64))
+
+
+def fit_resize(im, max_dim):
+    w, h = im.size
+    s = max_dim / max(w, h)
+    if s != 1:
+        im = im.resize((max(1, round(w * s)), max(1, round(h * s))), Image.LANCZOS)
+    return im
+
+
+def save_png(im, path, max_dim=None, crop=True):
+    if crop:
+        im = bbox_crop(im)
+    if max_dim:
+        im = fit_resize(im, max_dim)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    im.save(path, "PNG", optimize=True)
+    print("saved", os.path.relpath(path, ROOT), im.size, f"{os.path.getsize(path)//1024}KB")
+
+
+def save_jpg(im, path, quality=86, max_dim=None):
+    if max_dim:
+        im = fit_resize(im.convert("RGB"), max_dim)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    im.convert("RGB").save(path, "JPEG", quality=quality, optimize=True, progressive=True)
+    print("saved", os.path.relpath(path, ROOT), im.size, f"{os.path.getsize(path)//1024}KB")
+
+
+def src(name):
+    return Image.open(os.path.join(RAW, name + ".png")).convert("RGBA")
+
+
+# ── 1. Scenery ────────────────────────────────────────────────────────
+def build_scenery():
+    # Wide full-bleed world background 2400x1600
+    bg = src("village-bg-wide").convert("RGB")
+    bg = bg.resize((WORLD_W, WORLD_H), Image.LANCZOS)
+    save_jpg(bg, os.path.join(OUT, "img", "village-bg.jpg"), quality=84)
+
+    # Title panorama
+    tb = src("title-bg").convert("RGB")
+    tb = tb.resize((TITLE_W, TITLE_H), Image.LANCZOS)
+    save_jpg(tb, os.path.join(OUT, "img", "title-bg.jpg"), quality=86)
+
+    # Room shell: perspective-correct the herringbone floor into an exact 2:1 diamond
+    room = src("room-shell-empty").convert("RGB")
+    W, H = room.size
+    f = ROOM_FLOOR
+    T, R, B, L = f["src_T"], f["src_R"], f["src_B"], f["src_L"]
+    cx, cy, hw, hh = f["cx"], f["cy"], f["half_w"], f["half_h"]
+    Tp, Rp, Bp, Lp = (cx, cy - hh), (cx + hw, cy), (cx, cy + hh), (cx - hw, cy)
+    h = find_homography([Tp, Rp, Bp, Lp], [T, R, B, L])
+    warp = room.transform((W, H), Image.PERSPECTIVE, tuple(h.tolist()), resample=Image.BICUBIC, fillcolor=(247, 243, 231))
+    arr = np.asarray(warp).astype(np.float32)
+    border = border_bg_color(arr)
+    dist = np.sqrt(((arr - border) ** 2).sum(axis=2))
+    ys, xs = np.where(dist > 40)
+    pad = 14
+    box = (int(max(0, xs.min() - pad)), int(max(0, ys.min() - pad)), int(min(W, xs.max() + 1 + pad)), int(min(H, ys.max() + 1 + pad)))
+    room_c = warp.crop(box)
+    save_jpg(room_c, os.path.join(OUT, "room", "room-shell.jpg"), quality=90)
+    ox, oy = box[0], box[1]
+    rw, rh = room_c.size
+    print("ROOM crop box:", box, "size:", room_c.size)
+    print("ROOM floor corners (in room-shell.jpg):")
+    for name, p in [("T", Tp), ("R", Rp), ("B", Bp), ("L", Lp)]:
+        print(f"  {name}: ({p[0]-ox:.1f}, {p[1]-oy:.1f})")
+    print(f"  U = ({(Rp[0]-Tp[0])/9:.3f}, {(Rp[1]-Tp[1])/9:.3f})  V = ({(Lp[0]-Tp[0])/5:.3f}, {(Lp[1]-Tp[1])/5:.3f})")
+    # save a gridded debug copy for the repo's asset-src (useful when tuning the grid)
+    dbg = room_c.copy()
+    from PIL import ImageDraw
+    d = ImageDraw.Draw(dbg)
+    def iso(u, v):
+        return (Tp[0]-ox + u*(Rp[0]-Tp[0])/9 + v*(Lp[0]-Tp[0])/5, Tp[1]-oy + u*(Rp[1]-Tp[1])/9 + v*(Lp[1]-Tp[1])/5)
+    for i in range(10):
+        d.line([iso(i, 0), iso(i, 5)], fill=(220, 60, 60), width=2)
+    for j in range(6):
+        d.line([iso(0, j), iso(9, j)], fill=(60, 90, 220), width=2)
+    dbg.save(os.path.join(RAW, "room-shell-grid-debug.png"))
+
+    # Keep the bakery building & plot signpost assets (unchanged soft 3D sprites)
+    if os.path.exists(os.path.join(RAW, "bakery.png")):
+        save_png(remove_bg(src("bakery")), os.path.join(OUT, "img", "bakery.png"), 560)
+    if os.path.exists(os.path.join(RAW, "plot.png")):
+        save_png(remove_bg(src("plot")), os.path.join(OUT, "img", "plot.png"), 420)
+
+
+# ── 2. Furniture sheets (unified 2:1 isometric v2) ────────────────────
+SHEET_ITEMS = {
+    "iso-sheet-1": ["oven", "dough_table", "display_case", "mixer"],
+    "iso-sheet-2": ["counter", "cake_stand", "table_round", "table_long"],
+    "iso-sheet-3": ["chair_pink", "chair_mint", "bench", "shelf"],
+    "iso-sheet-4": ["bookcase", "sofa", "stool", "flower_stand"],
+    "iso-sheet-5": ["balloon", "teddy", "cake_model", "lamp"],
+    "iso-sheet-6": ["star_lamp", "plant_monstera", "plant_tulip", "plant_cactus"],
+    "iso-sheet-7": ["plant_sunflower", "frame_croissant", "window_round", "clock"],
+    "iso-sheet-8": ["bunting", "wall_shelf", "rug_flower", "rug_star"],
+}
+
+WALL_ITEMS = {"frame_croissant", "window_round", "clock", "bunting", "wall_shelf"}
+
+
+def build_furniture():
+    for sheet, ids in SHEET_ITEMS.items():
+        if not os.path.exists(os.path.join(RAW, sheet + ".png")):
+            print("skip missing", sheet)
+            continue
+        im = remove_bg(src(sheet))
+        w, h = im.size
+        hw, hh = w // 2, h // 2
+        quads = [(0, 0, hw, hh), (hw, 0, w, hh), (0, hh, hw, h), (hw, hh, w, h)]
+        for item_id, box in zip(ids, quads):
+            cell = im.crop(box)
+            is_rug = item_id.startswith("rug_")
+            max_dim = 320 if is_rug else 300
+            save_png(cell, os.path.join(OUT, "furniture", f"{item_id}.png"), max_dim)
+
+    # rugs sheet: 3 flat 2:1 isometric diamond rugs in a horizontal row
+    if os.path.exists(os.path.join(RAW, "iso-sheet-rugs.png")):
+        im = remove_bg(src("iso-sheet-rugs"), t_main=26, t_shadow=48, sat_max=0.12)
+        w, h = im.size
+        tw = w // 3
+        for i, item_id in enumerate(["rug_flower", "rug_star", "rug_rainbow"]):
+            cell = im.crop((i * tw, 0, (i + 1) * tw if i < 2 else w, h))
+            save_png(cell, os.path.join(OUT, "furniture", f"{item_id}.png"), 320)
+
+
+# ── 3. Baker stage (matte clay toy miniature food) ────────────────────
+def build_baker():
+    if os.path.exists(os.path.join(RAW, "baker-bench.png")):
+        save_jpg(src("baker-bench"), os.path.join(OUT, "baker", "bench-bg.jpg"), quality=86)
+
+    plate_src = "baker-plate2" if os.path.exists(os.path.join(RAW, "baker-plate2.png")) else "baker-plate"
+    if os.path.exists(os.path.join(RAW, plate_src + ".png")):
+        plate = Image.open(os.path.join(RAW, plate_src + ".png")).convert("RGBA")
+        arr = np.asarray(plate.convert("RGB")).astype(np.float32)
+        bg = border_bg_color(arr)
+        dist = np.sqrt(((arr - bg) ** 2).sum(axis=2))
+        ys, xs = np.where(dist > 16)
+        cx, cy = (xs.min() + xs.max()) / 2, (ys.min() + ys.max()) / 2
+        rx, ry = (xs.max() - xs.min()) / 2, (ys.max() - ys.min()) / 2
+        yy, xx = np.mgrid[0 : plate.height, 0 : plate.width]
+        e = ((xx - cx) / (rx * 1.0)) ** 2 + ((yy - cy) / (ry * 1.0)) ** 2
+        mask = np.clip((1.06 - e) / 0.08, 0, 1)
+        alpha = (mask * 255).astype(np.uint8)
+        plate.putalpha(Image.fromarray(alpha, mode="L"))
+        save_png(plate, os.path.join(OUT, "baker", "plate.png"), 560)
+
+    suffix = "2" if os.path.exists(os.path.join(RAW, "baker2-cookie.png")) else ""
+    for shape in ["cookie", "star", "heart", "toast"]:
+        save_png(remove_bg(src(f"baker{suffix}-{shape}")), os.path.join(OUT, "baker", f"{shape}.png"), 360)
+    save_png(remove_bg(src(f"baker{suffix}-cream"), t_main=30, t_shadow=70), os.path.join(OUT, "baker", "cream.png"), 360)
+
+    # toppings sheet 3x2
+    im = remove_bg(src(f"baker{suffix}-toppings"))
+    w, h = im.size
+    cw, ch = w // 3, h // 2
+    ids = ["strawberry", "blueberry", "candle", "chocochip", "star_candy", "heart_candy"]
+    k = 0
+    for r in range(2):
+        for c in range(3):
+            cell = im.crop((c * cw, r * ch, (c + 1) * cw, (r + 1) * ch))
+            save_png(cell, os.path.join(OUT, "baker", f"topping-{ids[k]}.png"), 150)
+            k += 1
+
+
+# ── 4. Characters (unchanged soft 3D doll assets) ─────────────────────
+def build_chars():
+    hairs = ["bob", "short", "ponytail", "bun", "cap"]
+    outfits = ["dress", "overalls", "tee", "hoodie"]
+    for hair in hairs:
+        for outfit in outfits:
+            name = f"char-{hair}-{outfit}"
+            if not os.path.exists(os.path.join(RAW, name + ".png")):
+                continue
+            save_png(remove_bg(src(name)), os.path.join(OUT, "char", f"{name}.png"), 400)
+
+
+if __name__ == "__main__":
+    groups = sys.argv[1:] or ["scenery", "furniture", "baker", "chars"]
+    if "scenery" in groups:
+        build_scenery()
+    if "furniture" in groups:
+        build_furniture()
+    if "baker" in groups:
+        build_baker()
+    if "chars" in groups:
+        build_chars()
+    print("done")

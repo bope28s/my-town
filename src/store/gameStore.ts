@@ -1,0 +1,738 @@
+import { create } from 'zustand';
+import type {
+  BakerWorkPayload,
+  GameData,
+  JobId,
+  Mission,
+  Placement,
+  ResidentAppearance,
+  RewardResult,
+  Rotation,
+  SlotId,
+  SlotSummary,
+  SurfaceId,
+} from '../domain/types';
+import {
+  addPlacement as domAddPlacement,
+  applyFreeWork,
+  applyMissionCompletion,
+  applyTheme,
+  createInitialGame,
+  deleteWork as domDeleteWork,
+  makeBakerMissionFromTemplate,
+  movePlacement as domMovePlacement,
+  removePlacement as domRemovePlacement,
+  renameWork as domRenameWork,
+  resetLayout as domResetLayout,
+  rotatePlacement as domRotatePlacement,
+  unlockItem as domUnlockItem,
+  setCheckpoint,
+  checkInvariants,
+} from '../domain/logic';
+import {
+  deleteSlot as repoDeleteSlot,
+  exportBackupText,
+  importBackupText,
+  listSlotSummaries,
+  loadGame,
+  saveGame,
+} from '../db/repository';
+import { getDb } from '../db/db';
+import { BAKER_ORDER_POOL } from '../data/baker';
+import { sound, type MusicTheme } from '../audio/sound';
+
+export type Screen = 'title' | 'create-village' | 'create-resident' | 'village' | 'interior' | 'baker' | 'album';
+export type ModalId = 'settings' | 'shop' | 'today' | 'help' | null;
+
+export interface ToastMsg {
+  id: number;
+  text: string;
+  icon?: string;
+  tone?: 'good' | 'info' | 'soft';
+}
+
+export interface CreationDraft {
+  slotId: SlotId;
+  villageName: string;
+  jobId: JobId;
+  residentName: string;
+  appearance: ResidentAppearance;
+}
+
+export interface BakerSession {
+  mode: 'order' | 'free';
+  missionId: string | null;
+  seedWorkId: string | null;
+}
+
+export interface GameStore {
+  booted: boolean;
+  dbError: string | null;
+  screen: Screen;
+  modal: ModalId;
+  slots: SlotSummary[];
+  data: GameData | null;
+  draft: CreationDraft | null;
+  toast: ToastMsg | null;
+  selectedPlacementId: string | null;
+  baker: BakerSession | null;
+  lastReward: RewardResult | null;
+  history: { past: Placement[][]; future: Placement[][] };
+  saving: boolean;
+  saveError: string | null;
+  busy: boolean;
+  tutorialSeen: string[];
+
+  boot: () => Promise<void>;
+  refreshSlots: () => Promise<void>;
+  beginNewGame: (slotId: SlotId) => void;
+  updateDraft: (partial: Partial<CreationDraft>) => void;
+  confirmVillage: () => void;
+  backToVillageStep: () => void;
+  clearDraft: () => void;
+  createGame: () => Promise<boolean>;
+  continueGame: (slotId: SlotId) => Promise<boolean>;
+  backToTitle: () => Promise<void>;
+  deleteSaveSlot: (slotId: SlotId) => Promise<void>;
+  goVillage: () => void;
+  enterInterior: () => void;
+  leaveInterior: () => void;
+  openBaker: (mode: 'order' | 'free', seedWorkId?: string | null) => Promise<void>;
+  leaveBaker: () => void;
+  openAlbum: () => void;
+  openModal: (m: ModalId) => void;
+  closeModal: () => void;
+  setToast: (text: string, icon?: string, tone?: ToastMsg['tone']) => void;
+  clearToast: () => void;
+  markTutorial: (key: string) => void;
+
+  ensureBakerMission: () => Promise<Mission | null>;
+  completeOrder: (title: string, payload: BakerWorkPayload) => Promise<RewardResult>;
+  saveFreeCreation: (title: string, payload: BakerWorkPayload) => Promise<RewardResult>;
+  unlockItem: (itemId: string) => Promise<{ ok: boolean; reason?: string }>;
+  nextDay: () => Promise<void>;
+
+  selectPlacement: (id: string | null) => void;
+  addPlacement: (itemId: string, x: number, y: number, rotation: Rotation, surface: SurfaceId) => Promise<boolean>;
+  movePlacement: (placementId: string, x: number, y: number, rotation?: Rotation, recordHistory?: boolean) => Promise<boolean>;
+  rotatePlacement: (placementId: string) => Promise<boolean>;
+  removePlacement: (placementId: string) => Promise<void>;
+  undoPlacement: () => Promise<void>;
+  redoPlacement: () => Promise<void>;
+  resetLayout: () => Promise<void>;
+  applyThemeItem: (itemId: string) => Promise<boolean>;
+
+  renameWork: (workId: string, title: string) => Promise<void>;
+  deleteWork: (workId: string) => Promise<void>;
+
+  updateSettings: (partial: Partial<GameData['settings']>) => Promise<void>;
+
+  exportBackup: () => Promise<string | null>;
+  importBackup: (text: string, slotId: SlotId) => Promise<{ ok: boolean; errors: string[] }>;
+  _saveNow: (next: GameData | null) => Promise<void>;
+}
+
+const DEFAULT_APPEARANCE: ResidentAppearance = {
+  skin: '#FBE3CE',
+  hairStyle: 'bob',
+  hairColor: '#8A5E45',
+  outfitStyle: 'dress',
+  outfitColor: '#E8B6B5',
+};
+
+const MUSIC_FOR: Record<Screen, MusicTheme> = {
+  title: 'title',
+  'create-village': 'title',
+  'create-resident': 'title',
+  village: 'village',
+  interior: 'interior',
+  baker: 'baker',
+  album: 'interior',
+};
+
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+
+export const useGame = create<GameStore>()((set, get) => {
+  const applyAudioSettings = (data: GameData | null) => {
+    if (!data) return;
+    sound.setVolumes({
+      musicVolume: data.settings.musicVolume,
+      sfxVolume: data.settings.sfxVolume,
+      muted: data.settings.muted,
+    });
+  };
+
+  const playScreenMusic = (screen: Screen) => {
+    sound.startMusic(MUSIC_FOR[screen]);
+  };
+
+  // 저장은 UI를 막지 않도록 백그라운드에서 합쳐 저장한다 (마지막 상태가 항상 이김)
+  let pendingSave: GameData | null = null;
+  let saveLoop: Promise<void> | null = null;
+  const runSaveLoop = (): Promise<void> => {
+    if (saveLoop) return saveLoop;
+    saveLoop = (async () => {
+      set({ saving: true });
+      while (pendingSave) {
+        const next = pendingSave;
+        pendingSave = null;
+        try {
+          await saveGame(getDb(), next);
+          set({ saveError: null });
+        } catch (err) {
+          set({ saveError: err instanceof Error ? err.message : '저장하지 못했어요' });
+        }
+      }
+      set({ saving: false });
+      saveLoop = null;
+    })();
+    return saveLoop;
+  };
+  /** 저장 예약(즉시 시작, 기다리지 않음) */
+  const queuePersist = (next: GameData | null): void => {
+    if (!next) return;
+    pendingSave = next;
+    void runSaveLoop();
+  };
+  /** 예약된 저장이 모두 끝날 때까지 기다림 (백업 내보내기·타이틀 이동 등) */
+  const flushPersist = async (): Promise<void> => {
+    while (pendingSave || saveLoop) {
+      await runSaveLoop();
+    }
+  };
+
+  const refreshSlotsInternal = async () => {
+    try {
+      const slots = await listSlotSummaries(getDb());
+      set({ slots });
+    } catch (err) {
+      set({ dbError: err instanceof Error ? err.message : '저장소를 읽지 못했어요' });
+    }
+  };
+
+  return {
+    booted: false,
+    dbError: null,
+    screen: 'title',
+    modal: null,
+    slots: [],
+    data: null,
+    draft: null,
+    toast: null,
+    selectedPlacementId: null,
+    baker: null,
+    lastReward: null,
+    history: { past: [], future: [] },
+    saving: false,
+    saveError: null,
+    busy: false,
+    tutorialSeen: [],
+
+    async boot() {
+      await get().refreshSlots();
+      set({ booted: true, screen: 'title' });
+      sound.startMusic('title');
+    },
+
+    async refreshSlots() {
+      await refreshSlotsInternal();
+    },
+
+    beginNewGame(slotId) {
+      sound.play('tap');
+      set({
+        screen: 'create-village',
+        modal: null,
+        draft: {
+          slotId,
+          villageName: '',
+          jobId: 'baker',
+          residentName: '',
+          appearance: { ...DEFAULT_APPEARANCE },
+        },
+      });
+    },
+
+    updateDraft(partial) {
+      const d = get().draft;
+      if (!d) return;
+      set({ draft: { ...d, ...partial } });
+    },
+
+    confirmVillage() {
+      const d = get().draft;
+      if (!d) return;
+      sound.play('select');
+      set({ screen: 'create-resident' });
+    },
+
+    backToVillageStep() {
+      set({ screen: 'create-village' });
+    },
+
+    clearDraft() {
+      set({ draft: null });
+    },
+
+    async createGame() {
+      const d = get().draft;
+      if (!d) return false;
+      set({ busy: true });
+      try {
+        const data = createInitialGame(d.slotId, d.villageName, d.jobId, d.residentName, d.appearance);
+        const issues = checkInvariants(data);
+        if (issues.length > 0) {
+          set({ dbError: issues.join(', ') });
+        }
+        await saveGame(getDb(), data);
+        applyAudioSettings(data);
+        set({
+          data,
+          screen: 'village',
+          draft: null,
+          history: { past: [], future: [] },
+          selectedPlacementId: null,
+          baker: null,
+          lastReward: null,
+          busy: false,
+          saveError: null,
+        });
+        await refreshSlotsInternal();
+        sound.play('fanfare');
+        playScreenMusic('village');
+        return true;
+      } catch (err) {
+        set({ busy: false, dbError: err instanceof Error ? err.message : '마을을 만들지 못했어요.' });
+        return false;
+      }
+    },
+
+    async continueGame(slotId) {
+      set({ busy: true });
+      try {
+        const data = await loadGame(getDb(), slotId);
+        if (!data) {
+          set({ busy: false, dbError: '저장된 마을을 찾지 못했어요.' });
+          await refreshSlotsInternal();
+          return false;
+        }
+        applyAudioSettings(data);
+        set({
+          data,
+          screen: 'village',
+          modal: null,
+          baker: null,
+          lastReward: null,
+          history: { past: [], future: [] },
+          selectedPlacementId: null,
+          busy: false,
+        });
+        sound.play('whoosh');
+        playScreenMusic('village');
+        return true;
+      } catch (err) {
+        set({ busy: false, dbError: err instanceof Error ? err.message : '불러오지 못했어요.' });
+        return false;
+      }
+    },
+
+    async backToTitle() {
+      const data = get().data;
+      if (data) {
+        queuePersist(data);
+        await flushPersist();
+      }
+      await refreshSlotsInternal();
+      set({ screen: 'title', modal: null, data: null, baker: null, lastReward: null, selectedPlacementId: null });
+      sound.play('whoosh');
+      playScreenMusic('title');
+    },
+
+    async deleteSaveSlot(slotId) {
+      try {
+        await repoDeleteSlot(getDb(), slotId);
+        if (get().data?.slot.slotId === slotId) {
+          set({ data: null, screen: 'title' });
+        }
+        await refreshSlotsInternal();
+      } catch (err) {
+        set({ dbError: err instanceof Error ? err.message : '삭제하지 못했어요.' });
+      }
+    },
+
+    goVillage() {
+      const cur = get().data;
+      if (!cur) return;
+      const next = setCheckpoint(cur, 'village');
+      set({ data: next, screen: 'village', modal: null, selectedPlacementId: null, baker: null });
+      sound.play('whoosh');
+      playScreenMusic('village');
+      queuePersist(next);
+    },
+
+    enterInterior() {
+      const cur = get().data;
+      if (!cur) return;
+      const next = setCheckpoint(cur, 'interior');
+      set({ data: next, screen: 'interior', modal: null, selectedPlacementId: null });
+      sound.play('page');
+      playScreenMusic('interior');
+      queuePersist(next);
+    },
+
+    leaveInterior() {
+      get().goVillage();
+    },
+
+    async openBaker(mode, seedWorkId = null) {
+      const cur = get().data;
+      if (!cur) return;
+      sound.play('tap');
+      if (mode === 'free') {
+        const next = setCheckpoint(cur, 'baker');
+        set({ data: next, baker: { mode: 'free', missionId: null, seedWorkId }, lastReward: null, screen: 'baker', modal: null });
+        playScreenMusic('baker');
+        queuePersist(next);
+        return;
+      }
+      const mission = await get().ensureBakerMission();
+      if (!mission) return;
+      set({ baker: { mode: 'order', missionId: mission.id, seedWorkId: null }, lastReward: null, screen: 'baker', modal: null });
+      playScreenMusic('baker');
+    },
+
+    leaveBaker() {
+      const cur = get().data;
+      if (!cur) return;
+      set({ baker: null });
+      set({ screen: 'interior', modal: null });
+      sound.play('whoosh');
+      playScreenMusic('interior');
+    },
+
+    openAlbum() {
+      sound.play('page');
+      set({ screen: 'album', modal: null });
+      playScreenMusic('album');
+    },
+
+    openModal(m) {
+      sound.play('tap');
+      set({ modal: m });
+    },
+
+    closeModal() {
+      sound.play('tap');
+      set({ modal: null });
+    },
+
+    setToast(text, icon, tone = 'info') {
+      if (toastTimer) clearTimeout(toastTimer);
+      const toast = { id: Date.now(), text, icon, tone };
+      set({ toast });
+      toastTimer = setTimeout(() => {
+        if (get().toast?.id === toast.id) set({ toast: null });
+      }, 2600);
+    },
+
+    clearToast() {
+      set({ toast: null });
+    },
+
+    markTutorial(key) {
+      const cur = get().data;
+      if (!cur) return;
+      if (cur.settings.tutorialState.includes(key)) return;
+      const next: GameData = {
+        ...cur,
+        settings: { ...cur.settings, tutorialState: [...cur.settings.tutorialState, key] },
+      };
+      set({ data: next, tutorialSeen: next.settings.tutorialState });
+      queuePersist(next);
+    },
+
+    async ensureBakerMission() {
+      const cur = get().data;
+      if (!cur) return null;
+      const existing = cur.missions.find((m) => m.jobId === 'baker' && m.status === 'open');
+      if (existing) {
+        set({ baker: { mode: 'order', missionId: existing.id, seedWorkId: null } });
+        return existing;
+      }
+      const completedCount = cur.missions.filter((m) => m.jobId === 'baker' && m.status === 'completed').length;
+      const tpl = BAKER_ORDER_POOL[(Math.max(0, completedCount - 1)) % BAKER_ORDER_POOL.length];
+      const mission = makeBakerMissionFromTemplate(cur.village.id, cur.slot.slotId, {
+        templateId: tpl.templateId,
+        title: tpl.title,
+        icon: tpl.icon,
+        fromName: tpl.fromName,
+        type: tpl.type,
+        conditions: tpl.conditions,
+        reward: tpl.reward,
+      }, cur.village.day);
+      const next: GameData = setCheckpoint({ ...cur, missions: [...cur.missions, mission] }, 'baker');
+      set({ data: next });
+      queuePersist(next);
+      return mission;
+    },
+
+    async completeOrder(title, payload) {
+      const cur = get().data;
+      const sess = get().baker;
+      if (!cur || !sess || sess.mode !== 'order' || !sess.missionId) {
+        return { ok: false, reason: 'mission_not_found', checks: [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: 1 };
+      }
+      // 중복 클릭 방지: busy 중이면 거절
+      if (get().busy) {
+        return { ok: false, reason: 'already_completed', checks: [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: 1 };
+      }
+      set({ busy: true });
+      const { data: next, result } = applyMissionCompletion(cur, { missionId: sess.missionId, work: { title, payload } });
+      if (result.ok) {
+        set({ data: next, lastReward: result });
+        queuePersist(next);
+      }
+      set({ busy: false });
+      return result;
+    },
+
+    async saveFreeCreation(title, payload) {
+      const cur = get().data;
+      if (!cur) {
+        return { ok: false, reason: 'mission_not_found', checks: [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: 1 };
+      }
+      if (get().busy) {
+        return { ok: false, reason: 'already_completed', checks: [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: 1 };
+      }
+      set({ busy: true });
+      const { data: next, result } = applyFreeWork(cur, payload, title);
+      if (result.ok) {
+        set({ data: next, lastReward: result });
+        queuePersist(next);
+      }
+      set({ busy: false });
+      return result;
+    },
+
+    async unlockItem(itemId) {
+      const cur = get().data;
+      if (!cur) return { ok: false, reason: 'no_data' };
+      const { data: next, ok, reason } = domUnlockItem(cur, itemId);
+      if (ok) {
+        set({ data: next });
+        queuePersist(next);
+      }
+      return { ok, reason };
+    },
+
+    async nextDay() {
+      const cur = get().data;
+      if (!cur) return;
+      const next: GameData = {
+        ...cur,
+        village: { ...cur.village, day: cur.village.day + 1, updatedAt: Date.now() },
+      };
+      set({ data: next });
+      queuePersist(next);
+      sound.play('select');
+      get().setToast(`${next.village.day}일차 아침이 밝았어요! 오늘도 즐겁게 만들어 봐요.`, 'sun', 'good');
+    },
+
+    selectPlacement(id) {
+      set({ selectedPlacementId: id });
+    },
+
+    async addPlacement(itemId, x, y, rotation, surface) {
+      const cur = get().data;
+      if (!cur) return false;
+      const buildingId = cur.buildings[0]?.id;
+      if (!buildingId) return false;
+      const { data: next, ok, reason } = domAddPlacement(cur, buildingId, itemId, x, y, rotation, surface);
+      if (!ok) {
+        if (reason === 'not_unlocked') get().setToast('아직 열리지 않은 가구예요. 상점에서 열어 봐요!', 'lock', 'soft');
+        return false;
+      }
+      const prevBuilding = cur.placements.filter((p) => p.buildingId === buildingId);
+      const history = { past: [...get().history.past.slice(-29), prevBuilding], future: [] };
+      set({ data: next, history });
+      queuePersist(next);
+      return true;
+    },
+
+    async movePlacement(placementId, x, y, rotation, recordHistory = true) {
+      const cur = get().data;
+      if (!cur) return false;
+      const { data: next, ok } = domMovePlacement(cur, placementId, x, y, rotation);
+      if (!ok) return false;
+      const buildingId = cur.buildings[0]?.id;
+      const prevBuilding = cur.placements.filter((p) => p.buildingId === buildingId);
+      const history = recordHistory
+        ? { past: [...get().history.past.slice(-29), prevBuilding], future: [] }
+        : get().history;
+      set({ data: next, history });
+      queuePersist(next);
+      return true;
+    },
+
+    async rotatePlacement(placementId) {
+      const cur = get().data;
+      if (!cur) return false;
+      const { data: next, ok, reason } = domRotatePlacement(cur, placementId);
+      if (!ok) {
+        if (reason === 'occupied' || reason === 'out_of_bounds') get().setToast('여기서는 돌리면 자리가 좁아요!', 'info', 'soft');
+        return false;
+      }
+      const buildingId = cur.buildings[0]?.id;
+      const prevBuilding = cur.placements.filter((p) => p.buildingId === buildingId);
+      set({ data: next, history: { past: [...get().history.past.slice(-29), prevBuilding], future: [] } });
+      queuePersist(next);
+      return true;
+    },
+
+    async removePlacement(placementId) {
+      const cur = get().data;
+      if (!cur) return;
+      const buildingId = cur.buildings[0]?.id;
+      const prevBuilding = cur.placements.filter((p) => p.buildingId === buildingId);
+      const next = domRemovePlacement(cur, placementId);
+      set({
+        data: next,
+        selectedPlacementId: get().selectedPlacementId === placementId ? null : get().selectedPlacementId,
+        history: { past: [...get().history.past.slice(-29), prevBuilding], future: [] },
+      });
+      queuePersist(next);
+    },
+
+    async undoPlacement() {
+      const cur = get().data;
+      const { past, future } = get().history;
+      if (!cur || past.length === 0) return;
+      const buildingId = cur.buildings[0]?.id;
+      const prev = past[past.length - 1];
+      const curBuilding = cur.placements.filter((p) => p.buildingId === buildingId);
+      const next: GameData = {
+        ...cur,
+        placements: [...cur.placements.filter((p) => p.buildingId !== buildingId), ...prev],
+      };
+      set({
+        data: next,
+        history: { past: past.slice(0, -1), future: [curBuilding, ...future].slice(0, 30) },
+        selectedPlacementId: null,
+      });
+      queuePersist(next);
+    },
+
+    async redoPlacement() {
+      const cur = get().data;
+      const { past, future } = get().history;
+      if (!cur || future.length === 0) return;
+      const buildingId = cur.buildings[0]?.id;
+      const nextState = future[0];
+      const curBuilding = cur.placements.filter((p) => p.buildingId === buildingId);
+      const next: GameData = {
+        ...cur,
+        placements: [...cur.placements.filter((p) => p.buildingId !== buildingId), ...nextState],
+      };
+      set({
+        data: next,
+        history: { past: [...past, curBuilding], future: future.slice(1) },
+        selectedPlacementId: null,
+      });
+      queuePersist(next);
+    },
+
+    async resetLayout() {
+      const cur = get().data;
+      if (!cur) return;
+      const buildingId = cur.buildings[0]?.id;
+      if (!buildingId) return;
+      const prevBuilding = cur.placements.filter((p) => p.buildingId === buildingId);
+      const next = domResetLayout(cur, buildingId, cur.slot.slotId);
+      set({
+        data: next,
+        selectedPlacementId: null,
+        history: { past: [...get().history.past.slice(-29), prevBuilding], future: [] },
+      });
+      queuePersist(next);
+    },
+
+    async applyThemeItem(itemId) {
+      const cur = get().data;
+      if (!cur) return false;
+      const buildingId = cur.buildings[0]?.id;
+      if (!buildingId) return false;
+      const { data: next, ok } = applyTheme(cur, buildingId, itemId);
+      if (ok) {
+        set({ data: next });
+        queuePersist(next);
+      }
+      return ok;
+    },
+
+    async renameWork(workId, title) {
+      const cur = get().data;
+      if (!cur) return;
+      const next = domRenameWork(cur, workId, title);
+      set({ data: next });
+      queuePersist(next);
+    },
+
+    async deleteWork(workId) {
+      const cur = get().data;
+      if (!cur) return;
+      const next = domDeleteWork(cur, workId);
+      set({ data: next });
+      queuePersist(next);
+    },
+
+    async updateSettings(partial) {
+      const cur = get().data;
+      if (!cur) return;
+      const next: GameData = { ...cur, settings: { ...cur.settings, ...partial } };
+      set({ data: next });
+      applyAudioSettings(next);
+      queuePersist(next);
+    },
+
+    async exportBackup() {
+      const cur = get().data;
+      if (!cur) return null;
+      queuePersist(cur);
+      await flushPersist();
+      try {
+        return await exportBackupText(getDb(), cur.slot.slotId);
+      } catch {
+        return null;
+      }
+    },
+
+    async importBackup(text, slotId) {
+      const res = await importBackupText(getDb(), text, slotId);
+      if (res.ok) {
+        await refreshSlotsInternal();
+        const active = get().data;
+        if (active && active.slot.slotId === slotId && res.data) {
+          applyAudioSettings(res.data);
+          set({ data: res.data, screen: 'village', baker: null, modal: null, selectedPlacementId: null, history: { past: [], future: [] } });
+          playScreenMusic('village');
+        }
+      }
+      return { ok: res.ok, errors: res.errors };
+    },
+
+    async _saveNow(next) {
+      if (next) set({ data: next });
+      queuePersist(next ?? get().data);
+      await flushPersist();
+    },
+  };
+});
+
+/** 디버그·검증용 전역 핸들 */
+export function installDebugHandle(): void {
+  if (typeof window === 'undefined') return;
+  (window as unknown as { __MY_TOWN__?: unknown }).__MY_TOWN__ = {
+    getState: () => useGame.getState(),
+    getData: () => useGame.getState().data,
+  };
+}

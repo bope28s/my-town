@@ -1,0 +1,254 @@
+import { useEffect, useState } from 'react';
+import { useGame } from '../store/gameStore';
+import type { SlotId, SlotSummary } from '../domain/types';
+import { JOB_BY_ID } from '../data/jobs';
+import { AvatarImg, Modal } from '../components/common';
+import { Icon, jobIcon } from '../components/Icon';
+import { sound } from '../audio/sound';
+
+const MASCOT = {
+  skin: '#FBE3CE',
+  hairStyle: 'bob' as const,
+  hairColor: '#8A5E45',
+  outfitStyle: 'dress' as const,
+  outfitColor: '#E8B6B5',
+};
+
+export default function TitleScreen() {
+  const slots = useGame((s) => s.slots);
+  const booted = useGame((s) => s.booted);
+  const dbError = useGame((s) => s.dbError);
+  const beginNewGame = useGame((s) => s.beginNewGame);
+  const continueGame = useGame((s) => s.continueGame);
+  const deleteSaveSlot = useGame((s) => s.deleteSaveSlot);
+  const openModal = useGame((s) => s.openModal);
+  const refreshSlots = useGame((s) => s.refreshSlots);
+  const [slotOpen, setSlotOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<SlotSummary | null>(null);
+
+  useEffect(() => {
+    void refreshSlots();
+  }, [refreshSlots]);
+
+  const savedCount = slots.filter((s) => s.exists).length;
+
+  const openSlots = () => {
+    sound.play('tap');
+    setSlotOpen(true);
+  };
+
+  return (
+    <div className="screen title-screen" data-testid="title-screen">
+      <div className="title-bg" aria-hidden="true">
+        <div className="title-bg-img" />
+        <div className="title-veil" />
+      </div>
+
+      <header className="title-head">
+        <div className="title-logo-wrap">
+          <div className="title-mascot">
+            <AvatarImg appearance={MASCOT} size={96} happy />
+          </div>
+          <div className="title-logo-text">
+            <h1 className="game-logo" data-testid="game-logo">
+              나만의 마을
+            </h1>
+            <p className="game-tagline">
+              <Icon name="sparkle" size={15} /> 상상하고, 만들고, 나만의 세상을 완성해!
+            </p>
+          </div>
+        </div>
+        <div className="title-top-btns">
+          <button className="btn btn-ghost btn-sm" onClick={() => openModal('settings')} data-testid="title-settings-btn">
+            <Icon name="settings" size={15} /> 설정 · 백업
+          </button>
+          <button className="btn btn-ghost btn-sm" onClick={() => openModal('help')} data-testid="title-help-btn">
+            <Icon name="help" size={15} /> 도움말
+          </button>
+        </div>
+      </header>
+
+      <main className="title-hero">
+        <div className="title-hero-card">
+          <p className="title-hero-kicker">
+            <Icon name="bread" size={16} /> 달콤 베이커리에서 시작하는 이야기
+          </p>
+          <h2 className="title-hero-title">
+            쿠키를 굽고, 빵집을 꾸미고,
+            <br />
+            나만의 마을을 만들어 보세요!
+          </h2>
+          <div className="title-actions">
+            <button className="btn btn-primary btn-xl title-main-btn" data-testid="title-start-btn" onClick={openSlots}>
+              <Icon name="sprout" size={20} /> 시작하기
+            </button>
+            <button className="btn btn-sage btn-xl title-main-btn" data-testid="title-continue-btn" onClick={openSlots}>
+              <Icon name="play" size={19} /> 이어하기
+              {savedCount > 0 && <span className="title-saved-count">{savedCount}</span>}
+            </button>
+          </div>
+          <p className="title-saved-hint">
+            {savedCount > 0 ? `저장된 마을이 ${savedCount}개 있어요. 슬롯을 골라 이어서 놀아요!` : '아직 저장된 마을이 없어요. 새 마을을 시작해 볼까요?'}
+          </p>
+        </div>
+      </main>
+
+      <footer className="title-foot">
+        <span>
+          <Icon name="download" size={14} /> 이 기기에 자동 저장돼요 · 슬롯 3개 · 백업 파일로 옮길 수 있어요
+        </span>
+        <span className="title-ver">1단계 프로토타입 v0.2</span>
+      </footer>
+
+      {dbError && (
+        <div className="title-error" role="alert">
+          <Icon name="warn" size={16} /> {dbError}
+        </div>
+      )}
+
+      {slotOpen && (
+        <Modal
+          title="어떤 마을로 놀아 볼까?"
+          icon="home"
+          onClose={() => setSlotOpen(false)}
+          className="slot-modal"
+          testId="slot-select-modal"
+        >
+          <main className="slot-row in-modal" aria-label="저장 슬롯 3개">
+            {([1, 2, 3] as SlotId[]).map((id) => {
+              const sum = slots.find((s) => s.slotId === id);
+              const exists = !!sum?.exists;
+              if (!exists) {
+                return (
+                  <button
+                    key={id}
+                    className="slot-card slot-empty"
+                    data-testid={`slot-${id}`}
+                    data-state={booted ? 'empty' : 'loading'}
+                    onClick={() => {
+                      sound.play('tap');
+                      setSlotOpen(false);
+                      beginNewGame(id);
+                    }}
+                  >
+                    <span className="slot-num">슬롯 {id}</span>
+                    <span className="slot-plus" aria-hidden="true">
+                      <Icon name="plus" size={26} />
+                    </span>
+                    <span className="slot-empty-title">빈 슬롯이에요</span>
+                    <span className="slot-empty-sub">
+                      <Icon name="sprout" size={15} /> 새 마을 시작하기
+                    </span>
+                  </button>
+                );
+              }
+              const job = sum!.jobId ? JOB_BY_ID[sum!.jobId] : null;
+              return (
+                <div
+                  key={id}
+                  className="slot-card slot-filled"
+                  data-testid={`slot-${id}`}
+                  data-state="filled"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    sound.play('select');
+                    setSlotOpen(false);
+                    void continueGame(id);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      setSlotOpen(false);
+                      void continueGame(id);
+                    }
+                  }}
+                >
+                  <div className="slot-top">
+                    <span className="slot-num">슬롯 {id}</span>
+                    <button
+                      className="slot-del"
+                      aria-label={`슬롯 ${id} 지우기`}
+                      data-testid={`slot-${id}-delete`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        sound.play('tap');
+                        setDeleteTarget(sum!);
+                      }}
+                    >
+                      <Icon name="trash" size={15} />
+                    </button>
+                  </div>
+                  <div className="slot-job">
+                    <Icon name={jobIcon(sum!.jobId ?? 'baker')} size={28} strokeWidth={1.4} />
+                  </div>
+                  <div className="slot-name" data-testid={`slot-${id}-name`}>
+                    {sum!.villageName}
+                  </div>
+                  <div className="slot-sub">
+                    {sum!.residentName} · {job?.name ?? '주민'}
+                  </div>
+                  <div className="slot-stats">
+                    <span>
+                      <Icon name="coin" size={13} /> {sum!.coins}
+                    </span>
+                    <span>
+                      <Icon name="sun" size={13} /> {sum!.day}일차
+                    </span>
+                    <span>
+                      <Icon name="palette" size={13} /> {sum!.workCount}개
+                    </span>
+                  </div>
+                  <button
+                    className="btn btn-primary btn-sm slot-go"
+                    data-testid={`slot-${id}-continue`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      sound.play('select');
+                      setSlotOpen(false);
+                      void continueGame(id);
+                    }}
+                  >
+                    <Icon name="play" size={14} /> 이어하기
+                  </button>
+                </div>
+              );
+            })}
+          </main>
+          <p className="slot-modal-note">
+            <Icon name="download" size={14} /> 이 기기에 자동 저장돼요 · 백업 파일은 <b>설정 · 백업</b>에서 옮길 수 있어요
+          </p>
+        </Modal>
+      )}
+
+      {deleteTarget && (
+        <Modal
+          title={`슬롯 ${deleteTarget.slotId}을(를) 지울까요?`}
+          icon="trash"
+          onClose={() => setDeleteTarget(null)}
+          className="confirm-card"
+        >
+          <p className="modal-text">
+            <b>{deleteTarget.villageName}</b> 마을과 만든 작품 {deleteTarget.workCount}개가 모두 사라져요. 되돌릴 수 없어요.
+          </p>
+          <p className="modal-text soft">필요하면 먼저 그 마을에 들어가 설정에서 백업 파일을 내려받아 두세요.</p>
+          <div className="modal-actions">
+            <button className="btn btn-ghost" onClick={() => setDeleteTarget(null)} data-testid="cancel-delete-slot">
+              그만두기
+            </button>
+            <button
+              className="btn btn-rose"
+              data-testid="confirm-delete-slot"
+              onClick={async () => {
+                sound.play('remove');
+                await deleteSaveSlot(deleteTarget.slotId);
+                setDeleteTarget(null);
+              }}
+            >
+              <Icon name="trash" size={15} /> 정말 지우기
+            </button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}

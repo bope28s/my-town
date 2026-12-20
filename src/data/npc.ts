@@ -1,0 +1,141 @@
+import type { GameData, Resident } from '../domain/types';
+
+/**
+ * 마을 디오라마 월드 (2400×1600 넓은 초원 배경 — `img/village-bg.jpg`)
+ *  - 10개 구역(부지)을 넉넉한 간격으로 미리 배치한 마스터 배치도
+ *  - p1: 달콤 베이커리(광장 위쪽), 나머지 9곳: 빈 부지(표지판)
+ */
+export const VILLAGE_W = 2400;
+export const VILLAGE_H = 1600;
+
+/** 중앙 광장(곡선 돌길이 모이는 큰 원형 광장) — 시각적 타원 */
+export const PLAZA = { cx: 700, cy: 780, rx: 380, ry: 190 };
+/** 광장 안쪽 산책 타원 (미나) */
+export const PLAZA_WALK = { cx: 700, cy: 760, rx: 170, ry: 62, speed: 0.24, startAngle: Math.PI * 1.1 };
+
+export interface PlotDef {
+  id: string;
+  x: number;
+  y: number;
+  heading: 'down' | 'up' | 'left' | 'right';
+}
+
+/** 10개 구역 마스터 배치도 (y는 스프라이트 발밑 기준점, 간격 370px 이상) */
+export const PLOT_LAYOUT: Record<string, PlotDef> = {
+  p1: { id: 'p1', x: 700, y: 690, heading: 'down' }, // 달콤 베이커리 — 광장 위쪽
+  p2: { id: 'p2', x: 640, y: 225, heading: 'down' }, // 위쪽 왼편 울타리 빈터
+  p3: { id: 'p3', x: 1010, y: 200, heading: 'down' }, // 위쪽 가운데 나무 그늘 옆
+  p4: { id: 'p4', x: 1700, y: 290, heading: 'down' }, // 시냇가 위쪽 데이지 들판
+  p5: { id: 'p5', x: 1950, y: 720, heading: 'left' }, // 오른쪽 울타리 초원 (텃밭 위)
+  p6: { id: 'p6', x: 190, y: 560, heading: 'right' }, // 왼쪽 작은 초원
+  p7: { id: 'p7', x: 335, y: 975, heading: 'right' }, // 왼쪽 아래 큰 나무 옆
+  p8: { id: 'p8', x: 620, y: 1280, heading: 'up' }, // 아래쪽 큰 초원 왼편
+  p9: { id: 'p9', x: 990, y: 1290, heading: 'up' }, // 아래쪽 큰 초원 오른편
+  p10: { id: 'p10', x: 1670, y: 985, heading: 'up' }, // 시냇가 아래 들꽃 초원
+};
+
+export const BAKERY_DOOR = { x: 700, y: 760 };
+export const PLAYER_HOME = { x: 600, y: 900 };
+
+/** 첫 화면(줌인 포커스 뷰)에 담기는 논리 영역 — 베이커리+광장+다리+인근 부지 3~4곳 */
+export const FOCUS = { cx: 920, cy: 690, w: 1780, h: 1150 };
+
+/** 토토가 걷는 돌길·나무 다리 코스 (광장 → 다리 → 오른쪽 초원) */
+export const TOTO_PATH: Array<[number, number]> = [
+  [430, 500],
+  [500, 548],
+  [580, 608],
+  [660, 678],
+  [722, 735],
+  [792, 778],
+  [870, 800],
+  [948, 800],
+  [1030, 784],
+  [1110, 756],
+  [1190, 745],
+  [1270, 760],
+  [1350, 772],
+  [1430, 772],
+  [1510, 760],
+  [1590, 745],
+  [1670, 750],
+  [1750, 765],
+  [1840, 766],
+  [1930, 755],
+];
+
+export function makeGuideResidents(villageId: string): Resident[] {
+  return [
+    {
+      id: `${villageId}-npc-mina`,
+      villageId,
+      name: '미나',
+      jobId: null,
+      appearance: {
+        skin: '#FBE3CE',
+        hairStyle: 'ponytail',
+        hairColor: '#8A5E45',
+        outfitStyle: 'dress',
+        outfitColor: '#A8BCA1',
+      },
+      outfitRefs: [],
+      personality: '다정다감한 안내 친구',
+      preferences: { color: '세이지색', food: '딸기 우유', hobby: '꽃 구경' },
+      fictionalBirthday: '봄 3일',
+      petRef: null,
+      isGuide: true,
+      guideColor: '#A8BCA1',
+    },
+    {
+      id: `${villageId}-npc-toto`,
+      villageId,
+      name: '토토',
+      jobId: null,
+      appearance: {
+        skin: '#F1CCA9',
+        hairStyle: 'cap',
+        hairColor: '#5A463C',
+        outfitStyle: 'overalls',
+        outfitColor: '#9DBBD1',
+      },
+      outfitRefs: [],
+      personality: '씩씩하고 장난기 많은 안내 친구',
+      preferences: { color: '하늘색', food: '갓 구운 빵', hobby: '나무 다리 건너기' },
+      fictionalBirthday: '가을 7일',
+      petRef: null,
+      isGuide: true,
+      guideColor: '#7598B2',
+    },
+  ];
+}
+
+export function buildGuideLines(data: GameData): Record<'mina' | 'toto', string[]> {
+  const firstDone = data.missions.some((m) => m.templateId === 'baker-first' && m.status === 'completed');
+  const workCount = data.works.length;
+  const shopUnlocked = data.itemUnlocks.filter((u) => u.source === 'purchase').length;
+  const openMission = data.missions.find((m) => m.jobId === 'baker' && m.status === 'open');
+
+  const mina: string[] = [];
+  const toto: string[] = [];
+
+  if (!firstDone) {
+    mina.push('달콤 베이커리를 눌러 봐! 빵집 안으로 들어갈 수 있어.');
+    if (openMission) {
+      mina.push(`첫 주문은 ${openMission.orderTitle}! 분홍 크림이랑 딸기만 넣으면 돼.`);
+    }
+    toto.push('쿠키 모양이랑 반죽색은 네 마음대로 골라도 돼!');
+    toto.push('가구를 끌어서 빵집 안을 예쁘게 꾸며 봐!');
+  } else {
+    mina.push('우와, 멋진 쿠키를 만들었구나! 작품 앨범에서 다시 볼 수 있어.');
+    mina.push('모양도 색도 마음대로! 또 다른 쿠키도 만들어 볼까?');
+    toto.push('상점에서 새 가구를 열어서 방을 꾸며 봐!');
+    toto.push('다음 주문은 또 다른 친구가 기다리고 있어!');
+  }
+  if (workCount > 0 && shopUnlocked === 0) toto.push('코인이 모였어! 가구 상점을 눌러 새 가구를 열어 봐.');
+  if (workCount >= 2) mina.push('네가 만든 작품이 벌써 여러 개야! 앨범이 반짝반짝해.');
+  toto.push('나무 다리 위로 시냇물이 졸졸 흘러!');
+  toto.push('네가 만든 건 다 특별해! 천천히 꾸며도 괜찮아.');
+  mina.push('천천히 둘러보고, 마음에 드는 대로 꾸며 봐!');
+
+  return { mina, toto };
+}

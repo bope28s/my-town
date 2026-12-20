@@ -1,0 +1,469 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useGame } from '../store/gameStore';
+import InteriorScene, { type InteriorApi, type PreviewState } from '../pixi/InteriorScene';
+import { CoinPill, XpPill, TopBar, Modal } from '../components/common';
+import { Icon, tabIcon } from '../components/Icon';
+import { DOCK_TABS, ITEM_BY_ID, itemsForTab, type DockTab } from '../data/catalog';
+import type { ItemDefinition } from '../domain/types';
+import { itemThumbUrl, themeSwatchUrl } from '../render/items';
+import { sound } from '../audio/sound';
+
+const thumbCache = new Map<string, string>();
+function thumbFor(item: ItemDefinition): string {
+  let url = thumbCache.get(item.id);
+  if (!url) {
+    url = item.category === 'wallpaper' || item.category === 'floor' ? themeSwatchUrl(item.id) : itemThumbUrl(item.id);
+    thumbCache.set(item.id, url);
+  }
+  return url;
+}
+
+const REASON_TEXT: Record<string, string> = {
+  occupied: '여기는 다른 가구가 있어요! 다른 칸을 눌러 봐요.',
+  out_of_bounds: '방 안에 놓아 주세요!',
+  wrong_surface: '벽에 거는 소품은 벽에, 바닥 가구는 바닥에 놓아요!',
+  limit: '가구가 너무 많아요! 하나를 치우고 놓아요.',
+  not_unlocked: '아직 열리지 않은 가구예요. 상점에서 열어 봐요!',
+  no_item: '이 가구는 놓을 수 없어요.',
+};
+
+export default function InteriorScreen() {
+  const data = useGame((s) => s.data);
+  const selectedPlacementId = useGame((s) => s.selectedPlacementId);
+  const selectPlacement = useGame((s) => s.selectPlacement);
+  const addPlacement = useGame((s) => s.addPlacement);
+  const movePlacement = useGame((s) => s.movePlacement);
+  const rotatePlacement = useGame((s) => s.rotatePlacement);
+  const removePlacement = useGame((s) => s.removePlacement);
+  const undoPlacement = useGame((s) => s.undoPlacement);
+  const redoPlacement = useGame((s) => s.redoPlacement);
+  const resetLayout = useGame((s) => s.resetLayout);
+  const applyThemeItem = useGame((s) => s.applyThemeItem);
+  const unlockItem = useGame((s) => s.unlockItem);
+  const openBaker = useGame((s) => s.openBaker);
+  const leaveInterior = useGame((s) => s.leaveInterior);
+  const openAlbum = useGame((s) => s.openAlbum);
+  const openModal = useGame((s) => s.openModal);
+  const setToast = useGame((s) => s.setToast);
+  const markTutorial = useGame((s) => s.markTutorial);
+  const history = useGame((s) => s.history);
+
+  const [tab, setTab] = useState<DockTab>('equipment');
+  const [pendingItemId, setPendingItemId] = useState<string | null>(null);
+  const [dragGhost, setDragGhost] = useState<{ itemId: string; clientX: number; clientY: number } | null>(null);
+  const [unlockPromptId, setUnlockPromptId] = useState<string | null>(null);
+  const apiRef = useRef<InteriorApi | null>(null);
+  const dragRef = useRef<{ itemId: string; pointerId: number; startX: number; startY: number; moved: boolean } | null>(null);
+  const suppressClickRef = useRef(false);
+
+  const building = data?.buildings.find((b) => b.jobId === 'baker') ?? data?.buildings[0];
+  const placements = useMemo(
+    () => (data && building ? data.placements.filter((p) => p.buildingId === building.id) : []),
+    [data, building],
+  );
+  const tutorialSeen = data?.settings.tutorialState.includes('interior-guided') ?? true;
+  const [showTutorial, setShowTutorial] = useState(!tutorialSeen);
+  useEffect(() => {
+    if (tutorialSeen) setShowTutorial(false);
+  }, [tutorialSeen]);
+
+  useEffect(() => {
+    return () => {
+      window.removeEventListener('pointermove', onWindowMove);
+      window.removeEventListener('pointerup', onWindowUp);
+      window.removeEventListener('pointercancel', onWindowUp);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  if (!data || !building) return null;
+  const baker = data.jobProgress.find((p) => p.jobId === 'baker');
+  const unlockedIds = new Set(data.itemUnlocks.map((u) => u.itemId));
+  const selected = placements.find((p) => p.placementId === selectedPlacementId) ?? null;
+  const selectedItem = selected?.itemId ? ITEM_BY_ID[selected.itemId] : null;
+  const tabDef = DOCK_TABS.find((t) => t.id === tab)!;
+  const items = itemsForTab(tab);
+  const isTheme = (item: ItemDefinition) => item.category === 'wallpaper' || item.category === 'floor';
+  const currentTheme = (item: ItemDefinition) =>
+    (item.category === 'wallpaper' && building.interiorLayout.wallpaper === item.id) ||
+    (item.category === 'floor' && building.interiorLayout.floor === item.id);
+
+  const finishTutorial = () => {
+    setShowTutorial(false);
+    markTutorial('interior-guided');
+  };
+
+  const showReason = (reason?: string) => {
+    setToast(REASON_TEXT[reason ?? ''] ?? '여기에는 놓을 수 없어요. 다른 곳을 눌러 봐요.', 'info', 'soft');
+  };
+
+  async function onRequestAdd(preview: PreviewState) {
+    if (!preview.valid) {
+      sound.play('softError');
+      showReason(preview.reason);
+      return;
+    }
+    const ok = await addPlacement(preview.itemId, preview.x, preview.y, preview.rotation, preview.surface);
+    if (ok) {
+      sound.play('place');
+      setPendingItemId(null);
+      finishTutorial();
+    }
+  }
+
+  const onRequestMove = async (placementId: string, x: number, y: number) => {
+    await movePlacement(placementId, x, y);
+    finishTutorial();
+  };
+
+  function onWindowMove(e: PointerEvent) {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    if (!d.moved && Math.hypot(e.clientX - d.startX, e.clientY - d.startY) > 9) d.moved = true;
+    if (d.moved) setDragGhost({ itemId: d.itemId, clientX: e.clientX, clientY: e.clientY });
+  }
+
+  async function onWindowUp(e: PointerEvent) {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    dragRef.current = null;
+    window.removeEventListener('pointermove', onWindowMove);
+    window.removeEventListener('pointerup', onWindowUp);
+    window.removeEventListener('pointercancel', onWindowUp);
+    setDragGhost(null);
+    if (!d.moved) return;
+    suppressClickRef.current = true;
+    setTimeout(() => {
+      suppressClickRef.current = false;
+    }, 80);
+    const api = apiRef.current;
+    if (!api) return;
+    const preview = api.computePreview(d.itemId, e.clientX, e.clientY, 0);
+    if (preview.valid) {
+      const ok = await addPlacement(d.itemId, preview.x, preview.y, preview.rotation, preview.surface);
+      if (ok) {
+        sound.play('place');
+        setPendingItemId(null);
+        finishTutorial();
+      }
+    } else {
+      sound.play('softError');
+      showReason(preview.reason);
+    }
+  }
+
+  const onCardPointerDown = (e: React.PointerEvent, item: ItemDefinition) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (!unlockedIds.has(item.id) || isTheme(item)) return;
+    dragRef.current = { itemId: item.id, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, moved: false };
+    window.addEventListener('pointermove', onWindowMove);
+    window.addEventListener('pointerup', onWindowUp);
+    window.addEventListener('pointercancel', onWindowUp);
+  };
+
+  const onCardClick = async (item: ItemDefinition) => {
+    if (suppressClickRef.current) return;
+    if (!unlockedIds.has(item.id)) {
+      sound.play('tap');
+      setUnlockPromptId(item.id);
+      return;
+    }
+    if (isTheme(item)) {
+      if (currentTheme(item)) return;
+      const ok = await applyThemeItem(item.id);
+      if (ok) {
+        sound.play('place');
+        setToast(
+          item.category === 'wallpaper' ? `벽지를 ${item.name}(으)로 바꿨어요!` : `바닥을 ${item.name}(으)로 바꿨어요!`,
+          'check',
+          'good',
+        );
+      }
+      return;
+    }
+    sound.play('select');
+    setPendingItemId((cur) => (cur === item.id ? null : item.id));
+  };
+
+  const promptItem = unlockPromptId ? ITEM_BY_ID[unlockPromptId] : null;
+  const coinsAfter = promptItem ? data.village.coins - promptItem.cost : 0;
+
+  const doUnlock = async () => {
+    if (!promptItem) return;
+    const res = await unlockItem(promptItem.id);
+    if (res.ok) {
+      sound.play('unlock');
+      setToast(`${promptItem.name}을(를) 열었어요! 이제 어디에든 놓을 수 있어요.`, 'check', 'good');
+      setUnlockPromptId(null);
+    } else if (res.reason === 'insufficient_coins') {
+      sound.play('softError');
+      setToast('코인이 조금 모자라요! 주문을 완성해서 코인을 모아 봐요.', 'info', 'soft');
+    } else if (res.reason === 'already_unlocked') {
+      setUnlockPromptId(null);
+    }
+  };
+
+  const doReset = async () => {
+    await resetLayout();
+    sound.play('place');
+    setToast('기본 배치로 돌렸어요! 되돌리려면 되돌리기 버튼을 눌러요.', 'info', 'info');
+  };
+
+  return (
+    <div className="screen interior-screen" data-testid="interior-screen" data-pending={pendingItemId ?? ''} data-selected={selectedPlacementId ?? ''}>
+      <TopBar
+        left={
+          <>
+            <button
+              className="btn btn-ghost btn-sm back-btn"
+              data-testid="interior-back-btn"
+              onClick={() => {
+                sound.play('whoosh');
+                leaveInterior();
+              }}
+            >
+              <Icon name="arrowLeft" size={15} /> <span>마을로</span>
+            </button>
+            <span className="hud-village">
+              <Icon name="bread" size={16} /> {building.facade.signText}
+            </span>
+          </>
+        }
+        center={
+          <>
+            <CoinPill coins={data.village.coins} />
+            <XpPill progress={baker} compact />
+          </>
+        }
+        right={
+          <>
+            <button className="btn btn-hud btn-sage" data-testid="interior-album-btn" onClick={() => openAlbum()}>
+              <Icon name="book" size={18} />
+              <span className="hud-btn-label">앨범</span>
+            </button>
+            <button className="btn btn-hud btn-ghost" data-testid="interior-shop-btn" onClick={() => openModal('shop')}>
+              <Icon name="shop" size={18} />
+              <span className="hud-btn-label">상점</span>
+            </button>
+            <button className="btn btn-hud btn-ghost" data-testid="interior-settings-btn" onClick={() => openModal('settings')}>
+              <Icon name="settings" size={18} />
+              <span className="hud-btn-label">설정</span>
+            </button>
+            <button
+              className="btn btn-hud btn-primary bake-cta"
+              data-testid="bake-start-btn"
+              onClick={() => void openBaker('order')}
+            >
+              <Icon name="chef" size={18} />
+              <span className="hud-btn-label">주문 받기</span>
+            </button>
+          </>
+        }
+      />
+
+      <div className="interior-body">
+        <div className="interior-stage">
+          <InteriorScene
+            data={data}
+            building={building}
+            placements={placements}
+            selectedPlacementId={selectedPlacementId}
+            pendingItemId={pendingItemId}
+            dragGhost={dragGhost}
+            reducedMotion={data.settings.reducedMotion}
+            onSelect={selectPlacement}
+            onRequestMove={(id, x, y) => void onRequestMove(id, x, y)}
+            onRequestAdd={(p) => void onRequestAdd(p)}
+            bindApi={(api) => {
+              apiRef.current = api;
+            }}
+          />
+
+          <div className="stage-tools">
+            <button
+              className="tool-btn"
+              data-testid="undo-btn"
+              disabled={history.past.length === 0}
+              onClick={() => {
+                sound.play('tap');
+                void undoPlacement();
+              }}
+            >
+              <Icon name="undo" size={15} /> 되돌리기
+            </button>
+            <button
+              className="tool-btn"
+              data-testid="redo-btn"
+              disabled={history.future.length === 0}
+              onClick={() => {
+                sound.play('tap');
+                void redoPlacement();
+              }}
+            >
+              <Icon name="redo" size={15} /> 다시
+            </button>
+            <button className="tool-btn" data-testid="reset-layout-btn" onClick={() => void doReset()}>
+              <Icon name="refresh" size={15} /> 기본 배치
+            </button>
+          </div>
+
+          {selected && selectedItem && (
+            <div className="placement-bar" data-testid="placement-bar">
+              <span className="placement-name">{selectedItem.name}</span>
+              {selectedItem.rotatable && (
+                <button
+                  className="btn btn-info btn-sm"
+                  data-testid="rotate-placement-btn"
+                  onClick={async () => {
+                    const ok = await rotatePlacement(selected.placementId);
+                    if (ok) sound.play('snap');
+                  }}
+                >
+                  <Icon name="rotate" size={14} /> 돌리기
+                </button>
+              )}
+              <button
+                className="btn btn-rose btn-sm"
+                data-testid="remove-placement-btn"
+                onClick={() => {
+                  sound.play('remove');
+                  void removePlacement(selected.placementId);
+                }}
+              >
+                <Icon name="trash" size={14} /> 치우기
+              </button>
+              <button className="btn btn-ghost btn-sm btn-round" aria-label="선택 해제" onClick={() => selectPlacement(null)}>
+                <Icon name="close" size={14} />
+              </button>
+            </div>
+          )}
+
+          {pendingItemId && !dragGhost && (
+            <div className="pending-banner" data-testid="pending-banner">
+              <Icon name="tap" size={16} /> 방에서 놓고 싶은 칸을 눌러 주세요! <span className="pending-name">{ITEM_BY_ID[pendingItemId]?.name}</span>
+              <button className="btn btn-ghost btn-xs" onClick={() => setPendingItemId(null)}>
+                취소
+              </button>
+            </div>
+          )}
+
+          {showTutorial && (
+            <div className="interior-hint" data-testid="interior-hint">
+              <Icon name="tap" size={16} />
+              <span>
+                가구를 방으로 <b>끌어다 놓거나</b>, 가구를 누른 뒤 <b>초록 칸</b>을 눌러요! 빨간 칸은 이미 가구가 있어요.
+              </span>
+              <button className="hint-close" aria-label="안내 닫기" onClick={() => finishTutorial()}>
+                <Icon name="close" size={12} />
+              </button>
+            </div>
+          )}
+        </div>
+
+        <aside className="dock" data-testid="furniture-dock">
+          <div className="dock-tabs" role="tablist" aria-label="가구 종류">
+            {DOCK_TABS.map((t) => (
+              <button
+                key={t.id}
+                role="tab"
+                aria-selected={tab === t.id}
+                aria-label={t.label}
+                title={t.label}
+                className={`dock-tab ${tab === t.id ? 'on' : ''}`}
+                data-testid={`dock-tab-${t.id}`}
+                onClick={() => {
+                  sound.play('tap');
+                  setTab(t.id);
+                }}
+              >
+                <Icon name={tabIcon(t.id)} size={18} />
+              </button>
+            ))}
+          </div>
+          <div className="dock-title" data-testid="dock-title">
+            <span>
+              <Icon name={tabIcon(tab)} size={15} /> {tabDef.label}
+            </span>
+            <span className="dock-count">{items.length}개</span>
+          </div>
+          <div className="dock-cards">
+            {items.map((item) => {
+              const unl = unlockedIds.has(item.id);
+              return (
+                <button
+                  key={item.id}
+                  className={`dock-card ${!unl ? 'locked' : ''} ${pendingItemId === item.id ? 'pending' : ''} ${currentTheme(item) ? 'current' : ''}`}
+                  data-testid={`dock-item-${item.id}`}
+                  data-locked={unl ? 'false' : 'true'}
+                  title={item.description}
+                  onPointerDown={(e) => onCardPointerDown(e, item)}
+                  onClick={() => void onCardClick(item)}
+                >
+                  <span className="dock-thumb">
+                    <img src={thumbFor(item)} alt="" draggable={false} />
+                  </span>
+                  {!unl && (
+                    <span className="dock-lock">
+                      <Icon name="lock" size={10} /> {item.cost}
+                    </span>
+                  )}
+                  {currentTheme(item) && (
+                    <span className="dock-check">
+                      <Icon name="check" size={11} strokeWidth={2.2} />
+                    </span>
+                  )}
+                  {pendingItemId === item.id && <span className="dock-pending-tag">놓는 중</span>}
+                  <span className="dock-name">{item.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        </aside>
+      </div>
+
+      {dragGhost && (
+        <div className="drag-ghost" style={{ left: dragGhost.clientX, top: dragGhost.clientY }} aria-hidden="true">
+          <img src={thumbFor(ITEM_BY_ID[dragGhost.itemId])} alt="" />
+        </div>
+      )}
+
+      {promptItem && (
+        <Modal
+          title={`${promptItem.name}을(를) 열까요?`}
+          icon="shop"
+          onClose={() => setUnlockPromptId(null)}
+          className="unlock-card"
+          testId="unlock-prompt"
+        >
+          <div className="unlock-preview">
+            <img src={thumbFor(promptItem)} alt="" />
+          </div>
+          <p className="modal-text">{promptItem.description}.</p>
+          <p className="modal-text soft">한 번 열면 이 마을 어디에든 마음껏 놓을 수 있어요!</p>
+          <div className="unlock-price-row">
+            <span className="pill coin-pill">
+              <Icon name="coin" size={14} />
+              <span className="pill-val">{promptItem.cost}코인</span>
+            </span>
+            <span className={`unlock-after ${coinsAfter < 0 ? 'short' : ''}`}>
+              {coinsAfter >= 0 ? `열면 ${coinsAfter}코인이 남아요` : `${-coinsAfter}코인이 더 필요해요`}
+            </span>
+          </div>
+          <div className="modal-actions">
+            <button className="btn btn-ghost" onClick={() => setUnlockPromptId(null)} data-testid="unlock-cancel">
+              다음에
+            </button>
+            <button
+              className="btn btn-wood"
+              onClick={() => void doUnlock()}
+              disabled={coinsAfter < 0}
+              data-testid="unlock-confirm"
+            >
+              <Icon name="coin" size={15} /> 열기
+            </button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}

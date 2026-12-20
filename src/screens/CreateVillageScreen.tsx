@@ -1,0 +1,188 @@
+import { useEffect, useState } from 'react';
+import { useGame } from '../store/gameStore';
+import { FIRST_JOBS, VILLAGE_NAME_SUGGESTIONS, ENGINE_INFO, JOB_BY_ID } from '../data/jobs';
+import { BackButton } from '../components/common';
+import { Icon, engineIcon, jobIcon } from '../components/Icon';
+import { jobAccent } from '../render/village';
+import { sound } from '../audio/sound';
+
+export const JOB_SOFT: Record<string, string> = {
+  baker: '#F7E6E4',
+  florist: '#F7E6E4',
+  vet: '#E4EDF3',
+  fashion: '#EEE8F5',
+  farmer: '#E8EEE3',
+  artist: '#F5EEDD',
+  composer: '#EEEAF5',
+  firefighter: '#F5E4DF',
+  teacher: '#F0E7DA',
+  hotelier: '#E4EEEC',
+};
+
+function StepDots({ step }: { step: 1 | 2 | 3 }) {
+  const labels = ['마을 이름·직업', '내 주민 만들기', '마을 입장'];
+  return (
+    <div className="step-dots" aria-label={`${step}단계 / 3단계`}>
+      {labels.map((l, i) => (
+        <span key={l} className={`step-dot ${step === i + 1 ? 'now' : step > i + 1 ? 'done' : ''}`}>
+          <span className="step-num">{step > i + 1 ? <Icon name="check" size={11} strokeWidth={2} /> : i + 1}</span>
+          <span className="step-label">{l}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+export { StepDots };
+
+export default function CreateVillageScreen() {
+  const draft = useGame((s) => s.draft);
+  const updateDraft = useGame((s) => s.updateDraft);
+  const confirmVillage = useGame((s) => s.confirmVillage);
+  const backToTitle = useGame((s) => s.backToTitle);
+  const setToast = useGame((s) => s.setToast);
+  const [shakeJob, setShakeJob] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!draft) {
+      void backToTitle();
+    }
+  }, [draft, backToTitle]);
+
+  if (!draft) return null;
+  const selectedJob = JOB_BY_ID[draft.jobId];
+
+  const pickSuggestion = () => {
+    const pool = VILLAGE_NAME_SUGGESTIONS.filter((n) => n !== draft.villageName);
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    updateDraft({ villageName: pick });
+    sound.play('pop');
+  };
+
+  return (
+    <div className="screen create-screen create-village" data-testid="create-village-screen">
+      <header className="hud">
+        <div className="hud-left">
+          <BackButton label="타이틀" onClick={() => void backToTitle()} testId="back-to-title" />
+        </div>
+        <div className="hud-center">
+          <StepDots step={1} />
+        </div>
+        <div className="hud-right">
+          <span className="hud-badge">슬롯 {draft.slotId}</span>
+        </div>
+      </header>
+
+      <main className="create-body">
+        <section className="panel name-panel">
+          <h2 className="panel-title">
+            <Icon name="home" size={20} /> 우리 마을 이름을 지어요
+          </h2>
+          <p className="panel-sub">마음에 드는 이름을 골라도 되고, 직접 써도 돼요!</p>
+          <div className="name-field">
+            <input
+              className="text-input big-input"
+              data-testid="village-name-input"
+              value={draft.villageName}
+              maxLength={16}
+              placeholder="예: 초록빛 마을"
+              onChange={(e) => updateDraft({ villageName: e.target.value })}
+              aria-label="마을 이름"
+            />
+            <button className="btn btn-wood btn-round" onClick={pickSuggestion} aria-label="다른 이름 추천" title="다른 이름 추천">
+              <Icon name="dice" size={19} />
+            </button>
+          </div>
+          <div className="chip-row" role="group" aria-label="마을 이름 추천">
+            {VILLAGE_NAME_SUGGESTIONS.map((n) => (
+              <button
+                key={n}
+                className={`chip ${draft.villageName === n ? 'on' : ''}`}
+                onClick={() => {
+                  sound.play('select');
+                  updateDraft({ villageName: n });
+                }}
+              >
+                {n}
+              </button>
+            ))}
+          </div>
+          <div className="name-preview">
+            <span className="name-preview-ico" aria-hidden="true">
+              <Icon name="home" size={18} />
+            </span>
+            <span>
+              마을 이름: <b>{draft.villageName.trim() || '초록빛 마을'}</b>
+            </span>
+          </div>
+        </section>
+
+        <section className="panel job-panel">
+          <h2 className="panel-title">
+            <Icon name="star" size={20} /> 첫 직업을 골라요
+          </h2>
+          <p className="panel-sub">지금은 제빵사로 시작해요! 다른 직업은 다음 단계에서 문을 열어요.</p>
+          <div className="job-grid" role="group" aria-label="첫 직업 4가지">
+            {FIRST_JOBS.map((job) => {
+              const on = draft.jobId === job.id;
+              const engine = ENGINE_INFO[job.engine];
+              const accent = jobAccent(job.id);
+              return (
+                <button
+                  key={job.id}
+                  className={`job-card ${on ? 'on' : ''} ${!job.playable ? 'locked' : ''} ${shakeJob === job.id ? 'shake' : ''}`}
+                  style={{ ['--job-color' as string]: accent, ['--job-soft' as string]: JOB_SOFT[job.id] ?? '#F3ECDD' }}
+                  data-testid={`job-card-${job.id}`}
+                  aria-pressed={on}
+                  onClick={() => {
+                    if (!job.playable) {
+                      sound.play('softError');
+                      setShakeJob(job.id);
+                      setTimeout(() => setShakeJob(null), 500);
+                      setToast(`${job.name}는 ${job.futureNote}! 지금은 제빵사로 먼저 시작해요.`, 'info', 'soft');
+                      return;
+                    }
+                    sound.play('select');
+                    updateDraft({ jobId: job.id });
+                  }}
+                >
+                  <span className="job-emoji">
+                    <Icon name={jobIcon(job.id)} size={34} strokeWidth={1.4} />
+                  </span>
+                  <span className="job-name">{job.name}</span>
+                  <span className="job-tag">{job.tagline}</span>
+                  <span className="job-engine">
+                    <Icon name={engineIcon(job.engine)} size={12} /> {engine.name}
+                  </span>
+                  {job.playable ? (
+                    on && (
+                      <span className="job-check">
+                        <Icon name="check" size={13} strokeWidth={2.2} />
+                      </span>
+                    )
+                  ) : (
+                    <span className="job-soon">곧 만나요</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      </main>
+
+      <footer className="create-foot">
+        <div className="chosen-job">
+          <span className="chosen-emoji">
+            <Icon name={jobIcon(selectedJob.id)} size={22} />
+          </span>
+          <span>
+            첫 직업: <b>{selectedJob.name}</b> — {selectedJob.tagline}
+          </span>
+        </div>
+        <button className="btn btn-primary btn-lg" data-testid="to-resident-btn" onClick={() => confirmVillage()}>
+          다음: 내 주민 만들기 <Icon name="arrowRight" size={17} />
+        </button>
+      </footer>
+    </div>
+  );
+}

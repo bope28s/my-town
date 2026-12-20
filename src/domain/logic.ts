@@ -1,0 +1,1200 @@
+import {
+  SCHEMA_VERSION,
+  CATALOG_VERSION,
+  START_COINS,
+  XP_THRESHOLDS,
+  MAX_WORKS_PER_VILLAGE,
+  MAX_PLACEMENTS_PER_BUILDING,
+  type BackupFile,
+  type BakerWorkPayload,
+  type Building,
+  type GameData,
+  type ItemDefinition,
+  type ItemUnlock,
+  type JobId,
+  type JobProgress,
+  type Mission,
+  type MissionCondition,
+  type Placement,
+  type Resident,
+  type ResidentAppearance,
+  type RewardResult,
+  type Rotation,
+  type SaveSlot,
+  type Settings,
+  type SlotId,
+  type SurfaceId,
+  type Village,
+  type Work,
+} from './types';
+import { ITEM_BY_ID, ITEM_CATALOG, DEFAULT_ITEM_IDS, DEFAULT_BAKERY_LAYOUT } from '../data/catalog';
+import { JOB_BY_ID, JOBS, VILLAGE_PLOT_IDS } from '../data/jobs';
+import { ROOM_COLS, ROOM_ROWS, validateMissionConditions, evaluateBakerOrder, allConditionsMet } from '../data/baker';
+import { makeGuideResidents } from '../data/npc';
+
+export const DEFAULT_TUTORIAL_STATE = ['welcome'];
+
+export function levelFromXp(xp: number): number {
+  let level = 1;
+  for (let i = 0; i < XP_THRESHOLDS.length; i++) {
+    if (xp >= XP_THRESHOLDS[i]) level = i + 1;
+  }
+  return Math.min(level, 5);
+}
+
+export function xpInfo(xp: number): { level: number; intoLevel: number; need: number; ratio: number; nextAt: number | null } {
+  const level = levelFromXp(xp);
+  const currentFloor = XP_THRESHOLDS[level - 1];
+  const nextAt = level < 5 ? XP_THRESHOLDS[level] : null;
+  if (nextAt === null) {
+    return { level, intoLevel: xp - currentFloor, need: 0, ratio: 1, nextAt: null };
+  }
+  const need = nextAt - currentFloor;
+  return { level, intoLevel: xp - currentFloor, need, ratio: Math.max(0, Math.min(1, (xp - currentFloor) / need)), nextAt };
+}
+
+export function cleanName(raw: string, fallback: string, max = 14): string {
+  const t = raw.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim();
+  if (!t) return fallback;
+  return t.slice(0, max);
+}
+
+export function createInitialGame(
+  slotId: SlotId,
+  villageNameRaw: string,
+  jobId: JobId,
+  residentNameRaw: string,
+  appearance: ResidentAppearance,
+  now = Date.now(),
+): GameData {
+  const villageId = `v-s${slotId}`;
+  const name = cleanName(villageNameRaw, '초록빛 마을', 16);
+  const unlockedJobs: JobId[] = [jobId];
+
+  const plotAssignments: Record<string, JobId | null> = {};
+  for (const pid of VILLAGE_PLOT_IDS) plotAssignments[pid] = null;
+  plotAssignments[JOB_BY_ID[jobId].plotId] = jobId;
+
+  const village: Village = {
+    id: villageId,
+    slotId,
+    name,
+    day: 1,
+    coins: START_COINS,
+    tier: 1,
+    chapter: 1,
+    unlockedJobs,
+    plotAssignments,
+    facilities: ['plaza', 'fountain'],
+    completedEvents: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const player: Resident = {
+    id: `r-s${slotId}-player`,
+    villageId,
+    name: cleanName(residentNameRaw, '하늘이', 10),
+    jobId,
+    appearance,
+    outfitRefs: [],
+    personality: '상상력이 풍부한 새내기',
+    preferences: { color: '분홍색', food: '딸기 쿠키', hobby: '만들기' },
+    fictionalBirthday: '봄 5일',
+    petRef: null,
+    isGuide: false,
+  };
+
+  const residents = [player, ...makeGuideResidents(villageId)];
+
+  const jobProgress: JobProgress[] = [
+    {
+      id: `jp-s${slotId}-${jobId}`,
+      villageId,
+      jobId,
+      level: 1,
+      xp: 0,
+      unlockedRecipes: ['cookie', 'star', 'heart', 'toast'],
+      unlockedTools: ['dough', 'oven', 'cream', 'topping'],
+      promotionStatus: 'idle',
+    },
+  ];
+
+  const itemUnlocks: ItemUnlock[] = DEFAULT_ITEM_IDS.map((itemId) => ({
+    id: `u-s${slotId}-${itemId}`,
+    villageId,
+    itemId,
+    unlockedAt: now,
+    source: 'default',
+  }));
+
+  const jobDef = JOB_BY_ID[jobId];
+  const building: Building = {
+    id: `b-s${slotId}-${jobId}`,
+    villageId,
+    jobId,
+    plotId: jobDef.plotId,
+    expansionTier: 1,
+    facade: { wallColor: '#fff1dd', roofColor: '#ff9a76', signText: jobDef.buildingName, awningColor: '#ffb4a2' },
+    interiorLayout: { wallpaper: 'wp_cream', floor: 'fl_wood', roomW: ROOM_COLS, roomH: ROOM_ROWS },
+    savedPresets: [],
+  };
+
+  const placements: Placement[] = DEFAULT_BAKERY_LAYOUT.map((p, i) => ({
+    placementId: `pl-s${slotId}-${i}`,
+    villageId,
+    buildingId: building.id,
+    itemId: p.itemId,
+    workId: null,
+    x: p.x,
+    y: p.y,
+    rotation: p.rotation,
+    variant: 'default',
+    surfaceId: p.surfaceId,
+  }));
+
+  const missions: Mission[] = [makeFirstBakerMission(villageId, slotId)];
+
+  const settings: Settings = {
+    id: `settings-s${slotId}`,
+    slotId,
+    musicVolume: 0.55,
+    sfxVolume: 0.8,
+    muted: false,
+    reducedMotion: false,
+    tutorialState: [...DEFAULT_TUTORIAL_STATE],
+  };
+
+  const slot: SaveSlot = {
+    slotId,
+    schemaVersion: SCHEMA_VERSION,
+    updatedAt: now,
+    villageId,
+    lastCheckpoint: { screen: 'village', savedAt: now },
+  };
+
+  return { slot, village, residents, jobProgress, itemUnlocks, buildings: [building], placements, works: [], missions, settings };
+}
+
+export function makeFirstBakerMission(villageId: string, slotId: SlotId): Mission {
+  return {
+    id: `m-s${slotId}-first`,
+    villageId,
+    type: 'normal',
+    jobId: 'baker',
+    templateId: 'baker-first',
+    concreteConditions: [
+      { key: 'cream', label: '분홍 크림', icon: '🌸', value: 'pink', hint: '꾸미기에서 분홍 크림을 골라요' },
+      { key: 'topping:strawberry', label: '딸기 토핑', icon: '🍓', value: true, hint: '딸기를 쿠키 위에 올려요' },
+    ],
+    progress: 0,
+    status: 'open',
+    reward: { coins: 35, xp: 20 },
+    day: 1,
+    orderTitle: '분홍 크림 딸기 쿠키',
+    orderIcon: '🍓',
+    fromName: '미나',
+  };
+}
+
+let missionCounter = 0;
+export function makeBakerMissionFromTemplate(
+  villageId: string,
+  slotId: SlotId,
+  template: {
+    templateId: string;
+    title: string;
+    icon: string;
+    fromName: string;
+    type: Mission['type'];
+    conditions: MissionCondition[];
+    reward: { coins: number; xp: number };
+  },
+  day: number,
+  now = Date.now(),
+): Mission {
+  missionCounter += 1;
+  return {
+    id: `m-s${slotId}-${now.toString(36)}-${missionCounter}`,
+    villageId,
+    type: template.type,
+    jobId: 'baker',
+    templateId: template.templateId,
+    concreteConditions: template.conditions.map((c) => ({ ...c })),
+    progress: 0,
+    status: 'open',
+    reward: { ...template.reward },
+    day,
+    orderTitle: template.title,
+    orderIcon: template.icon,
+    fromName: template.fromName,
+  };
+}
+
+function touch(data: GameData, now: number): GameData {
+  return {
+    ...data,
+    village: { ...data.village, updatedAt: now },
+    slot: { ...data.slot, updatedAt: now, lastCheckpoint: { screen: data.slot.lastCheckpoint.screen, savedAt: now } },
+  };
+}
+
+export function setCheckpoint(data: GameData, screen: string, now = Date.now()): GameData {
+  return {
+    ...data,
+    slot: { ...data.slot, updatedAt: now, lastCheckpoint: { screen, savedAt: now } },
+  };
+}
+
+// ── 보상 무결성 ─────────────────────────────────────────────
+
+export interface CompleteMissionOptions {
+  missionId: string;
+  work: {
+    title: string;
+    payload: BakerWorkPayload;
+    createdAt?: number;
+  };
+  now?: number;
+}
+
+export function applyMissionCompletion(
+  data: GameData,
+  opts: CompleteMissionOptions,
+): { data: GameData; result: RewardResult } {
+  const now = opts.now ?? Date.now();
+  const mission = data.missions.find((m) => m.id === opts.missionId);
+  if (!mission) {
+    return {
+      data,
+      result: { ok: false, reason: 'mission_not_found', checks: [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: levelFromXp(getJobXp(data, 'baker')), workId: undefined },
+    };
+  }
+  const jobId = mission.jobId;
+  const progress = data.jobProgress.find((p) => p.jobId === jobId);
+  const currentXp = progress?.xp ?? 0;
+  const currentLevel = levelFromXp(currentXp);
+
+  if (mission.status !== 'open') {
+    return {
+      data,
+      result: {
+        ok: false,
+        reason: mission.status === 'completed' ? 'already_completed' : 'not_open',
+        checks: evaluateBakerOrder(mission.concreteConditions, opts.work.payload),
+        coinsGained: 0,
+        xpGained: 0,
+        leveledUp: false,
+        newLevel: currentLevel,
+      },
+    };
+  }
+
+  if (!validateMissionConditions(mission.concreteConditions)) {
+    return {
+      data,
+      result: { ok: false, reason: 'conditions_not_met', checks: [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: currentLevel },
+    };
+  }
+
+  const checks = evaluateBakerOrder(mission.concreteConditions, opts.work.payload);
+  if (!allConditionsMet(checks)) {
+    return {
+      data,
+      result: { ok: false, reason: 'conditions_not_met', checks, coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: currentLevel },
+    };
+  }
+
+  if (data.works.length >= MAX_WORKS_PER_VILLAGE) {
+    return {
+      data,
+      result: { ok: false, reason: 'works_limit', checks, coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: currentLevel },
+    };
+  }
+
+  const workId = makeWorkId(data.village.slotId, now);
+  const title = cleanName(opts.work.title, '이름 없는 작품', 24);
+  const work: Work = {
+    id: workId,
+    villageId: data.village.id,
+    jobId,
+    type: 'baker',
+    title,
+    payload: sanitizeBakerPayload(opts.work.payload) as unknown as Record<string, unknown>,
+    createdAt: opts.work.createdAt ?? now,
+    updatedAt: now,
+    version: 1,
+  };
+
+  const newXp = Math.max(0, progress?.xp ?? 0) + mission.reward.xp;
+  const newLevel = levelFromXp(newXp);
+  const newCoins = Math.max(0, data.village.coins) + mission.reward.coins;
+
+  const next: GameData = {
+    ...data,
+    village: { ...data.village, coins: newCoins },
+    jobProgress: data.jobProgress.map((p) =>
+      p.jobId === jobId
+        ? {
+            ...p,
+            xp: newXp,
+            level: newLevel,
+            promotionStatus: newLevel > currentLevel ? 'available' : p.promotionStatus,
+          }
+        : p,
+    ),
+    missions: data.missions.map((m) =>
+      m.id === mission.id ? { ...m, status: 'completed', progress: 1, completedAt: now } : m,
+    ),
+    works: [...data.works, work],
+  };
+
+  return {
+    data: touch(next, now),
+    result: {
+      ok: true,
+      checks,
+      coinsGained: mission.reward.coins,
+      xpGained: mission.reward.xp,
+      leveledUp: newLevel > currentLevel,
+      newLevel,
+      workId,
+    },
+  };
+}
+
+/** 자유 창작 저장 — 처음 한 번만 소량 XP (반복 저장 악용 방지) */
+export function applyFreeWork(
+  data: GameData,
+  payload: BakerWorkPayload,
+  titleRaw: string,
+  now = Date.now(),
+): { data: GameData; result: RewardResult; workId?: string } {
+  const progress = data.jobProgress.find((p) => p.jobId === 'baker');
+  const currentXp = progress?.xp ?? 0;
+  const currentLevel = levelFromXp(currentXp);
+  if (data.works.length >= MAX_WORKS_PER_VILLAGE) {
+    return {
+      data,
+      result: { ok: false, reason: 'works_limit', checks: [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: currentLevel },
+    };
+  }
+  const firstFree = !data.settings.tutorialState.includes('free-created');
+  const xpGain = firstFree ? 5 : 0;
+  const newXp = currentXp + xpGain;
+  const newLevel = levelFromXp(newXp);
+  const workId = makeWorkId(data.village.slotId, now + 1);
+  const work: Work = {
+    id: workId,
+    villageId: data.village.id,
+    jobId: 'baker',
+    type: 'baker',
+    title: cleanName(titleRaw, '자유 작품', 24),
+    payload: sanitizeBakerPayload(payload) as unknown as Record<string, unknown>,
+    createdAt: now,
+    updatedAt: now,
+    version: 1,
+  };
+  const next: GameData = {
+    ...data,
+    jobProgress: data.jobProgress.map((p) =>
+      p.jobId === 'baker' ? { ...p, xp: newXp, level: newLevel } : p,
+    ),
+    works: [...data.works, work],
+    settings: firstFree ? { ...data.settings, tutorialState: [...data.settings.tutorialState, 'free-created'] } : data.settings,
+  };
+  return {
+    data: touch(next, now),
+    result: {
+      ok: true,
+      checks: [],
+      coinsGained: 0,
+      xpGained: xpGain,
+      leveledUp: newLevel > currentLevel,
+      newLevel,
+      workId,
+    },
+    workId,
+  };
+}
+
+function makeWorkId(slotId: SlotId, now: number): string {
+  const rnd = Math.floor(Math.random() * 0xfffff).toString(36);
+  return `w-s${slotId}-${now.toString(36)}-${rnd}`;
+}
+
+export function sanitizeBakerPayload(p: BakerWorkPayload): BakerWorkPayload {
+  return {
+    kind: 'baker',
+    shape: p.shape,
+    doughColor: p.doughColor,
+    bake: p.bake,
+    bakeMeter: Math.max(0, Math.min(1, Number(p.bakeMeter) || 0)),
+    cream: p.cream ?? null,
+    toppings: (p.toppings || []).slice(0, 16).map((t) => ({
+      id: String(t.id),
+      x: Math.max(-1, Math.min(1, Number(t.x) || 0)),
+      y: Math.max(-1, Math.min(1, Number(t.y) || 0)),
+      rot: Number(t.rot) || 0,
+    })),
+  };
+}
+
+export function getJobXp(data: GameData, jobId: JobId): number {
+  return data.jobProgress.find((p) => p.jobId === jobId)?.xp ?? 0;
+}
+
+// ── 상점 · 해금 ─────────────────────────────────────────────
+
+export type UnlockFail = 'item_not_found' | 'already_unlocked' | 'insufficient_coins' | 'not_for_sale';
+
+export function unlockItem(
+  data: GameData,
+  itemId: string,
+  now = Date.now(),
+): { data: GameData; ok: boolean; reason?: UnlockFail } {
+  const def = ITEM_BY_ID[itemId];
+  if (!def) return { data, ok: false, reason: 'item_not_found' };
+  if (def.unlockRule !== 'shop') return { data, ok: false, reason: 'not_for_sale' };
+  if (data.itemUnlocks.some((u) => u.itemId === itemId)) return { data, ok: false, reason: 'already_unlocked' };
+  const cost = Math.max(0, def.cost);
+  if (data.village.coins < cost) return { data, ok: false, reason: 'insufficient_coins' };
+  const nextCoins = data.village.coins - cost;
+  if (nextCoins < 0) return { data, ok: false, reason: 'insufficient_coins' };
+  const unlock: ItemUnlock = {
+    id: `u-s${data.village.slotId}-${itemId}`,
+    villageId: data.village.id,
+    itemId,
+    unlockedAt: now,
+    source: 'purchase',
+  };
+  const next: GameData = {
+    ...data,
+    village: { ...data.village, coins: nextCoins },
+    itemUnlocks: [...data.itemUnlocks, unlock],
+  };
+  return { data: touch(next, now), ok: true };
+}
+
+// ── 배치(꾸미기) ─────────────────────────────────────────────
+
+export interface Footprint {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export function footprintOf(item: ItemDefinition, x: number, y: number, rotation: Rotation): Footprint {
+  const swap = rotation === 90 || rotation === 270;
+  const w = swap ? item.size.h : item.size.w;
+  const h = swap ? item.size.w : item.size.h;
+  // 회전 시 기준 칸(x,y)을 왼쪽 위 모서리로 유지
+  return { x, y, w, h };
+}
+
+export function surfaceForItem(item: ItemDefinition, requested: SurfaceId): SurfaceId | null {
+  if (item.allowedSurfaces.includes(requested)) return requested;
+  return item.allowedSurfaces[0] ?? null;
+}
+
+export function isWithinRoom(item: ItemDefinition, x: number, y: number, rotation: Rotation, surface: SurfaceId): boolean {
+  if (!Number.isInteger(x) || !Number.isInteger(y)) return false;
+  const fp = footprintOf(item, x, y, rotation);
+  if (surface === 'wall') {
+    return x >= 0 && y === 0 && fp.x + fp.w <= ROOM_COLS;
+  }
+  return fp.x >= 0 && fp.y >= 0 && fp.x + fp.w <= ROOM_COLS && fp.y + fp.h <= ROOM_ROWS;
+}
+
+export function rectsOverlap(a: Footprint, b: Footprint): boolean {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+export function placementCollides(
+  placements: Placement[],
+  buildingId: string,
+  item: ItemDefinition,
+  x: number,
+  y: number,
+  rotation: Rotation,
+  surface: SurfaceId,
+  ignorePlacementId?: string,
+): boolean {
+  if (!item.blocks) return false;
+  const fp = footprintOf(item, x, y, rotation);
+  for (const pl of placements) {
+    if (pl.buildingId !== buildingId || pl.placementId === ignorePlacementId) continue;
+    if (!pl.itemId) continue;
+    const other = ITEM_BY_ID[pl.itemId];
+    if (!other || !other.blocks) continue;
+    if ((pl.surfaceId === 'wall') !== (surface === 'wall')) continue;
+    const ofp = footprintOf(other, pl.x, pl.y, pl.rotation);
+    if (rectsOverlap(fp, ofp)) return true;
+  }
+  return false;
+}
+
+export function canPlace(
+  data: GameData,
+  buildingId: string,
+  itemId: string,
+  x: number,
+  y: number,
+  rotation: Rotation,
+  requestedSurface: SurfaceId,
+  ignorePlacementId?: string,
+): { ok: boolean; surface: SurfaceId | null; reason?: 'no_item' | 'no_surface' | 'out_of_bounds' | 'occupied' | 'limit' | 'not_unlocked' | 'wrong_surface' } {
+  const item = ITEM_BY_ID[itemId];
+  if (!item) return { ok: false, surface: null, reason: 'no_item' };
+  if (!data.itemUnlocks.some((u) => u.itemId === itemId)) return { ok: false, surface: null, reason: 'not_unlocked' };
+  if (!item.allowedSurfaces.includes(requestedSurface)) return { ok: false, surface: null, reason: 'wrong_surface' };
+  const surface = requestedSurface;
+  if (!isWithinRoom(item, x, y, rotation, surface)) return { ok: false, surface, reason: 'out_of_bounds' };
+  const count = data.placements.filter((p) => p.buildingId === buildingId).length;
+  if (!ignorePlacementId && count >= MAX_PLACEMENTS_PER_BUILDING) return { ok: false, surface, reason: 'limit' };
+  if (placementCollides(data.placements, buildingId, item, x, y, rotation, surface, ignorePlacementId)) {
+    return { ok: false, surface, reason: 'occupied' };
+  }
+  return { ok: true, surface };
+}
+
+export function addPlacement(
+  data: GameData,
+  buildingId: string,
+  itemId: string,
+  x: number,
+  y: number,
+  rotation: Rotation,
+  requestedSurface: SurfaceId,
+  now = Date.now(),
+): { data: GameData; ok: boolean; placement?: Placement; reason?: string } {
+  const check = canPlace(data, buildingId, itemId, x, y, rotation, requestedSurface);
+  if (!check.ok || !check.surface) return { data, ok: false, reason: check.reason };
+  const placement: Placement = {
+    placementId: `pl-${data.village.slotId}-${now.toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`,
+    villageId: data.village.id,
+    buildingId,
+    itemId,
+    workId: null,
+    x,
+    y,
+    rotation,
+    variant: 'default',
+    surfaceId: check.surface,
+  };
+  return { data: touch({ ...data, placements: [...data.placements, placement] }, now), ok: true, placement };
+}
+
+export function movePlacement(
+  data: GameData,
+  placementId: string,
+  x: number,
+  y: number,
+  rotation: Rotation | undefined,
+  now = Date.now(),
+): { data: GameData; ok: boolean; reason?: string } {
+  const pl = data.placements.find((p) => p.placementId === placementId);
+  if (!pl || !pl.itemId) return { data, ok: false, reason: 'no_placement' };
+  const item = ITEM_BY_ID[pl.itemId];
+  if (!item) return { data, ok: false, reason: 'no_item' };
+  const rot = rotation ?? pl.rotation;
+  const check = canPlace(data, pl.buildingId, pl.itemId, x, y, rot, pl.surfaceId, placementId);
+  if (!check.ok) return { data, ok: false, reason: check.reason };
+  return {
+    data: touch(
+      {
+        ...data,
+        placements: data.placements.map((p) => (p.placementId === placementId ? { ...p, x, y, rotation: rot } : p)),
+      },
+      now,
+    ),
+    ok: true,
+  };
+}
+
+export function rotatePlacement(
+  data: GameData,
+  placementId: string,
+  now = Date.now(),
+): { data: GameData; ok: boolean; reason?: string } {
+  const pl = data.placements.find((p) => p.placementId === placementId);
+  if (!pl || !pl.itemId) return { data, ok: false, reason: 'no_placement' };
+  const item = ITEM_BY_ID[pl.itemId];
+  if (!item || !item.rotatable) return { data, ok: false, reason: 'not_rotatable' };
+  const nextRot = (((pl.rotation + 90) % 360) as Rotation);
+  const check = canPlace(data, pl.buildingId, pl.itemId, pl.x, pl.y, nextRot, pl.surfaceId, placementId);
+  if (!check.ok) return { data, ok: false, reason: check.reason };
+  return {
+    data: touch(
+      {
+        ...data,
+        placements: data.placements.map((p) => (p.placementId === placementId ? { ...p, rotation: nextRot } : p)),
+      },
+      now,
+    ),
+    ok: true,
+  };
+}
+
+export function removePlacement(data: GameData, placementId: string, now = Date.now()): GameData {
+  return touch({ ...data, placements: data.placements.filter((p) => p.placementId !== placementId) }, now);
+}
+
+export function applyTheme(
+  data: GameData,
+  buildingId: string,
+  itemId: string,
+  now = Date.now(),
+): { data: GameData; ok: boolean; reason?: string } {
+  const item = ITEM_BY_ID[itemId];
+  if (!item) return { data, ok: false, reason: 'no_item' };
+  if (!data.itemUnlocks.some((u) => u.itemId === itemId)) return { data, ok: false, reason: 'not_unlocked' };
+  if (item.category !== 'wallpaper' && item.category !== 'floor') return { data, ok: false, reason: 'not_theme' };
+  return {
+    data: touch(
+      {
+        ...data,
+        buildings: data.buildings.map((b) =>
+          b.id === buildingId
+            ? {
+                ...b,
+                interiorLayout: {
+                  ...b.interiorLayout,
+                  wallpaper: item.category === 'wallpaper' ? itemId : b.interiorLayout.wallpaper,
+                  floor: item.category === 'floor' ? itemId : b.interiorLayout.floor,
+                },
+              }
+            : b,
+        ),
+      },
+      now,
+    ),
+    ok: true,
+  };
+}
+
+export function resetLayout(data: GameData, buildingId: string, slotId: SlotId, now = Date.now()): GameData {
+  const others = data.placements.filter((p) => p.buildingId !== buildingId);
+  const reset: Placement[] = DEFAULT_BAKERY_LAYOUT.map((p, i) => ({
+    placementId: `pl-s${slotId}-r${now.toString(36)}-${i}`,
+    villageId: data.village.id,
+    buildingId,
+    itemId: p.itemId,
+    workId: null,
+    x: p.x,
+    y: p.y,
+    rotation: p.rotation,
+    variant: 'default',
+    surfaceId: p.surfaceId,
+  }));
+  return touch({ ...data, placements: [...others, ...reset] }, now);
+}
+
+// ── 작품 앨범 ───────────────────────────────────────────────
+
+export function renameWork(data: GameData, workId: string, titleRaw: string, now = Date.now()): GameData {
+  const title = cleanName(titleRaw, '이름 없는 작품', 24);
+  return touch(
+    {
+      ...data,
+      works: data.works.map((w) => (w.id === workId ? { ...w, title, updatedAt: now, version: w.version + 1 } : w)),
+    },
+    now,
+  );
+}
+
+export function deleteWork(data: GameData, workId: string, now = Date.now()): GameData {
+  const remainingWorks = data.works.filter((w) => w.id !== workId);
+  // 작품을 참조하던 배치는 안전하게 함께 정리 (유령 참조 방지)
+  const remainingPlacements = data.placements.filter((p) => p.workId !== workId);
+  return touch({ ...data, works: remainingWorks, placements: remainingPlacements }, now);
+}
+
+export function displayWorkPreviewTitle(work: Work): string {
+  return cleanName(work.title, '이름 없는 작품', 24);
+}
+
+// ── 백업 내보내기 / 가져오기 ────────────────────────────────
+
+export function buildBackup(data: GameData, now = Date.now()): BackupFile {
+  return {
+    format: 'my-town-backup',
+    schemaVersion: SCHEMA_VERSION,
+    catalogVersion: CATALOG_VERSION,
+    exportedAt: new Date(now).toISOString(),
+    slotId: data.slot.slotId,
+    slot: { ...data.slot, lastCheckpoint: { ...data.slot.lastCheckpoint } },
+    data: {
+      village: { ...data.village, plotAssignments: { ...data.village.plotAssignments } },
+      residents: data.residents.map((r) => ({ ...r, appearance: { ...r.appearance }, preferences: { ...r.preferences } })),
+      jobProgress: data.jobProgress.map((j) => ({ ...j })),
+      itemUnlocks: data.itemUnlocks.map((u) => ({ ...u })),
+      buildings: data.buildings.map((b) => ({ ...b, facade: { ...b.facade }, interiorLayout: { ...b.interiorLayout }, savedPresets: [] })),
+      placements: data.placements.map((p) => ({ ...p })),
+      works: data.works.map((w) => ({ ...w })),
+      missions: data.missions.map((m) => ({ ...m, concreteConditions: m.concreteConditions.map((c) => ({ ...c })), reward: { ...m.reward } })),
+    },
+    settings: { ...data.settings, tutorialState: [...data.settings.tutorialState] },
+  };
+}
+
+export const BACKUP_MAX_CHARS = 2_000_000;
+const VALID_JOB_IDS = new Set<string>(JOBS.map((j) => j.id));
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const VALID_STATUS = new Set(['open', 'completed', 'expired']);
+const VALID_MISSION_TYPES = new Set(['normal', 'special', 'request', 'promotion']);
+const VALID_CONDITION_KEYS = new Set([
+  'shape',
+  'dough',
+  'bake',
+  'cream',
+  'topping:strawberry',
+  'topping:blueberry',
+  'topping:candle',
+  'topping:chocochip',
+  'topping:star_candy',
+  'topping:heart_candy',
+]);
+
+export interface BackupValidationResult {
+  ok: boolean;
+  errors: string[];
+  backup?: BackupFile;
+}
+
+function isObj(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function checkDepthAndKeys(value: unknown, depth: number, errors: string[], path = 'root'): void {
+  if (depth > 9) {
+    errors.push(`${path}: 너무 깊은 구조`);
+    return;
+  }
+  if (Array.isArray(value)) {
+    if (value.length > 500) {
+      errors.push(`${path}: 목록이 너무 길어요`);
+      return;
+    }
+    value.forEach((v, i) => checkDepthAndKeys(v, depth + 1, errors, `${path}[${i}]`));
+    return;
+  }
+  if (isObj(value)) {
+    for (const k of Object.keys(value)) {
+      if (FORBIDDEN_KEYS.has(k)) {
+        errors.push(`${path}: 허용되지 않는 키`);
+        continue;
+      }
+      checkDepthAndKeys(value[k], depth + 1, errors, `${path}.${k}`);
+    }
+  }
+}
+
+export function validateBackupObject(raw: unknown, opts?: { targetSlotId?: SlotId }): BackupValidationResult {
+  const errors: string[] = [];
+  if (!isObj(raw)) return { ok: false, errors: ['백업 파일 형식이 아니에요.'] };
+  checkDepthAndKeys(raw, 0, errors);
+  if (raw.format !== 'my-town-backup') errors.push('나만의 마을 백업 파일이 아니에요.');
+  const ver = raw.schemaVersion;
+  if (typeof ver !== 'number' || !Number.isInteger(ver) || ver < 1 || ver > SCHEMA_VERSION) {
+    errors.push('지원하지 않는 백업 버전이에요.');
+  }
+  if (typeof raw.exportedAt !== 'string') errors.push('만든 날짜가 없어요.');
+  if (typeof raw.catalogVersion !== 'string') errors.push('카탈로그 버전이 없어요.');
+
+  const slot = raw.slot;
+  const data = raw.data;
+  const settings = raw.settings;
+  if (!isObj(slot) || !isObj(data) || !isObj(settings)) {
+    errors.push('백업 내용이 비어 있어요.');
+    return { ok: false, errors: errors.slice(0, 12) };
+  }
+
+  // slot
+  const slotId = slot.slotId;
+  if (![1, 2, 3].includes(slotId as number)) errors.push('저장 슬롯 번호가 잘못됐어요.');
+  if (typeof slot.villageId !== 'string' || !slot.villageId) errors.push('마을 연결 정보가 없어요.');
+  if (typeof slot.updatedAt !== 'number') errors.push('저장 시각이 잘못됐어요.');
+  if (!isObj(slot.lastCheckpoint) || typeof slot.lastCheckpoint.screen !== 'string') errors.push('마지막 위치 정보가 잘못됐어요.');
+
+  // village
+  const village = data.village;
+  if (!isObj(village)) {
+    errors.push('마을 정보가 없어요.');
+  } else {
+    if (typeof village.id !== 'string' || !village.id) errors.push('마을 ID가 없어요.');
+    if (typeof village.name !== 'string' || village.name.length < 1 || village.name.length > 24) errors.push('마을 이름이 잘못됐어요.');
+    if (typeof village.coins !== 'number' || !Number.isFinite(village.coins) || village.coins < 0 || !Number.isInteger(village.coins)) errors.push('코인 값이 잘못됐어요.');
+    if (typeof village.day !== 'number' || !Number.isInteger(village.day) || village.day < 1 || village.day > 99999) errors.push('날짜 값이 잘못됐어요.');
+    if (typeof village.tier !== 'number' || village.tier < 1 || village.tier > 5) errors.push('마을 등급이 잘못됐어요.');
+    if (!Array.isArray(village.unlockedJobs) || village.unlockedJobs.some((j) => typeof j !== 'string' || !VALID_JOB_IDS.has(j))) errors.push('개방 직업 정보가 잘못됐어요.');
+    if (!isObj(village.plotAssignments)) errors.push('부지 배정 정보가 잘못됐어요.');
+    if (!Array.isArray(village.facilities) || !Array.isArray(village.completedEvents)) errors.push('시설 정보가 잘못됐어요.');
+  }
+
+  const villageId = isObj(village) ? village.id : null;
+
+  // residents
+  const residents = data.residents;
+  if (!Array.isArray(residents) || residents.length < 1 || residents.length > 20) {
+    errors.push('주민 정보가 잘못됐어요.');
+  } else {
+    for (const r of residents) {
+      if (!isObj(r) || typeof r.id !== 'string' || typeof r.name !== 'string' || r.name.length < 1 || r.name.length > 20) {
+        errors.push('주민 이름이 잘못됐어요.');
+        break;
+      }
+      if (r.villageId !== villageId) {
+        errors.push('주민이 다른 마을을 가리켜요.');
+        break;
+      }
+      if (!isObj(r.appearance)) {
+        errors.push('주민 외모 정보가 없어요.');
+        break;
+      }
+    }
+  }
+
+  // jobProgress
+  const jobProgress = data.jobProgress;
+  if (!Array.isArray(jobProgress) || jobProgress.length < 1 || jobProgress.length > 12) {
+    errors.push('직업 성장 정보가 잘못됐어요.');
+  } else {
+    for (const jp of jobProgress) {
+      if (!isObj(jp) || typeof jp.jobId !== 'string' || !VALID_JOB_IDS.has(jp.jobId) || typeof jp.xp !== 'number' || jp.xp < 0 || jp.xp > 100000 || typeof jp.level !== 'number' || jp.level < 1 || jp.level > 5) {
+        errors.push('직업 성장 값이 잘못됐어요.');
+        break;
+      }
+    }
+  }
+
+  // unlocks
+  const itemUnlocks = data.itemUnlocks;
+  if (!Array.isArray(itemUnlocks) || itemUnlocks.length > ITEM_CATALOG.length + 5) {
+    errors.push('해금 목록이 잘못됐어요.');
+  } else {
+    for (const u of itemUnlocks) {
+      if (!isObj(u) || typeof u.itemId !== 'string' || !ITEM_BY_ID[u.itemId]) {
+        errors.push('알 수 없는 아이템이 해금 목록에 있어요.');
+        break;
+      }
+      if (u.villageId !== villageId) {
+        errors.push('해금 정보가 다른 마을을 가리켜요.');
+        break;
+      }
+    }
+  }
+
+  // works (배치 검증보다 먼저)
+  const works = data.works;
+  const workIds = new Set<string>();
+  if (!Array.isArray(works) || works.length > MAX_WORKS_PER_VILLAGE) {
+    errors.push('작품 목록이 너무 많거나 잘못됐어요.');
+  } else {
+    for (const w of works) {
+      if (!isObj(w) || typeof w.id !== 'string' || !w.id || typeof w.title !== 'string' || w.title.length > 40 || typeof w.jobId !== 'string' || !VALID_JOB_IDS.has(w.jobId) || !isObj(w.payload)) {
+        errors.push('작품 정보가 잘못됐어요.');
+        break;
+      }
+      if (workIds.has(w.id)) {
+        errors.push('작품 ID가 겹쳐요.');
+        break;
+      }
+      workIds.add(w.id);
+      if (w.jobId === 'baker') {
+        const p = w.payload as Record<string, unknown>;
+        if (typeof p.shape !== 'string' || typeof p.doughColor !== 'string' || typeof p.bake !== 'string' || !Array.isArray(p.toppings)) {
+          errors.push('제빵 작품 내용이 잘못됐어요.');
+          break;
+        }
+      }
+    }
+  }
+
+  // buildings
+  const buildings = data.buildings;
+  const buildingIds = new Set<string>();
+  if (!Array.isArray(buildings) || buildings.length < 1 || buildings.length > 12) {
+    errors.push('건물 정보가 잘못됐어요.');
+  } else {
+    for (const b of buildings) {
+      if (!isObj(b) || typeof b.id !== 'string' || typeof b.jobId !== 'string' || !VALID_JOB_IDS.has(b.jobId) || typeof b.plotId !== 'string' || !VILLAGE_PLOT_IDS.includes(b.plotId as never)) {
+        errors.push('건물 정보가 잘못됐어요.');
+        break;
+      }
+      if (!isObj(b.interiorLayout) || typeof b.interiorLayout.wallpaper !== 'string' || typeof b.interiorLayout.floor !== 'string') {
+        errors.push('건물 내부 정보가 잘못됐어요.');
+        break;
+      }
+      if (!ITEM_BY_ID[b.interiorLayout.wallpaper] || !ITEM_BY_ID[b.interiorLayout.floor]) {
+        errors.push('건물 벽지·바닥이 알 수 없는 아이템이에요.');
+        break;
+      }
+      if (b.villageId !== villageId) {
+        errors.push('건물이 다른 마을을 가리켜요.');
+        break;
+      }
+      buildingIds.add(b.id);
+    }
+  }
+
+  // placements
+  const placements = data.placements;
+  if (!Array.isArray(placements) || placements.length > MAX_PLACEMENTS_PER_BUILDING * 2) {
+    errors.push('배치 목록이 너무 많거나 잘못됐어요.');
+  } else {
+    for (const p of placements) {
+      if (!isObj(p) || typeof p.placementId !== 'string' || typeof p.buildingId !== 'string' || !buildingIds.has(p.buildingId)) {
+        errors.push('배치가 알 수 없는 건물을 가리켜요.');
+        break;
+      }
+      if (p.itemId !== null && (typeof p.itemId !== 'string' || !ITEM_BY_ID[p.itemId])) {
+        errors.push('배치에 알 수 없는 아이템이 있어요.');
+        break;
+      }
+      if (p.workId !== null && (typeof p.workId !== 'string' || !workIds.has(p.workId))) {
+        errors.push('배치가 없는 작품을 가리켜요.');
+        break;
+      }
+      if (p.itemId === null && p.workId === null) {
+        errors.push('빈 배치가 있어요.');
+        break;
+      }
+      if (typeof p.x !== 'number' || typeof p.y !== 'number' || !Number.isInteger(p.x) || !Number.isInteger(p.y) || p.x < -1 || p.y < -1 || p.x > 20 || p.y > 20) {
+        errors.push('배치 위치가 잘못됐어요.');
+        break;
+      }
+      if (![0, 90, 180, 270].includes(p.rotation as number)) {
+        errors.push('배치 회전 값이 잘못됐어요.');
+        break;
+      }
+      if (p.surfaceId !== 'floor' && p.surfaceId !== 'wall' && p.surfaceId !== 'table') {
+        errors.push('배치 표면 값이 잘못됐어요.');
+        break;
+      }
+    }
+  }
+
+  // missions
+  const missions = data.missions;
+  if (!Array.isArray(missions) || missions.length > 400) {
+    errors.push('주문 목록이 잘못됐어요.');
+  } else {
+    const missionIds = new Set<string>();
+    for (const m of missions) {
+      if (
+        !isObj(m) ||
+        typeof m.id !== 'string' ||
+        !m.id ||
+        typeof m.jobId !== 'string' ||
+        !VALID_JOB_IDS.has(m.jobId) ||
+        typeof m.templateId !== 'string' ||
+        !VALID_MISSION_TYPES.has(String(m.type)) ||
+        !VALID_STATUS.has(String(m.status)) ||
+        !Array.isArray(m.concreteConditions) ||
+        !isObj(m.reward) ||
+        typeof m.reward.coins !== 'number' ||
+        m.reward.coins < 0 ||
+        m.reward.coins > 1000 ||
+        typeof m.reward.xp !== 'number' ||
+        m.reward.xp < 0 ||
+        m.reward.xp > 1000 ||
+        typeof m.day !== 'number'
+      ) {
+        errors.push('주문 정보가 잘못됐어요.');
+        break;
+      }
+      if (missionIds.has(m.id)) {
+        errors.push('주문 ID가 겹쳐요.');
+        break;
+      }
+      missionIds.add(m.id);
+      if (m.concreteConditions.length < 1 || m.concreteConditions.length > 2) {
+        errors.push('주문 조건 개수가 잘못됐어요.');
+        break;
+      }
+      for (const c of m.concreteConditions) {
+        if (!isObj(c) || typeof c.key !== 'string' || !VALID_CONDITION_KEYS.has(c.key) || typeof c.label !== 'string' || c.label.length > 40) {
+          errors.push('주문 조건이 잘못됐어요.');
+          break;
+        }
+      }
+      if (m.jobId === 'baker' && !validateMissionConditions(m.concreteConditions as MissionCondition[])) {
+        errors.push('주문 조건이 레시피와 맞지 않아요.');
+        break;
+      }
+      if (m.status === 'completed' && typeof m.completedAt !== 'number') {
+        errors.push('완료된 주문에 완료 시각이 없어요.');
+        break;
+      }
+      if (m.villageId !== villageId) {
+        errors.push('주문이 다른 마을을 가리켜요.');
+        break;
+      }
+    }
+  }
+
+  // settings
+  if (
+    !isObj(settings) ||
+    typeof settings.musicVolume !== 'number' ||
+    settings.musicVolume < 0 ||
+    settings.musicVolume > 1 ||
+    typeof settings.sfxVolume !== 'number' ||
+    settings.sfxVolume < 0 ||
+    settings.sfxVolume > 1 ||
+    (settings.muted !== undefined && typeof settings.muted !== 'boolean') ||
+    typeof settings.reducedMotion !== 'boolean' ||
+    !Array.isArray(settings.tutorialState)
+  ) {
+    errors.push('설정 값이 잘못됐어요.');
+  }
+
+  if (opts?.targetSlotId && ![1, 2, 3].includes(opts.targetSlotId)) {
+    errors.push('저장할 슬롯이 잘못됐어요.');
+  }
+
+  if (errors.length > 0) return { ok: false, errors: errors.slice(0, 12) };
+  return { ok: true, errors: [], backup: raw as unknown as BackupFile };
+}
+
+export function parseBackupText(text: string, opts?: { targetSlotId?: SlotId }): BackupValidationResult {
+  if (typeof text !== 'string') return { ok: false, errors: ['백업 내용이 비어 있어요.'] };
+  if (text.length === 0) return { ok: false, errors: ['백업 내용이 비어 있어요.'] };
+  if (text.length > BACKUP_MAX_CHARS) return { ok: false, errors: ['백업 파일이 너무 커요.'] };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { ok: false, errors: ['백업 파일을 읽을 수 없어요. (JSON 형식이 아니에요)'] };
+  }
+  return validateBackupObject(parsed, opts);
+}
+
+/** 가져온 백업의 모든 ID를 대상 슬롯 전용 ID로 다시 만들어 충돌을 막는다 */
+export function importBackupToData(backup: BackupFile, targetSlotId: SlotId, now = Date.now()): GameData {
+  const b = backup;
+  const newVillageId = `v-s${targetSlotId}`;
+  const prefix = `s${targetSlotId}-`;
+
+  const village: Village = {
+    ...b.data.village,
+    id: newVillageId,
+    slotId: targetSlotId,
+    plotAssignments: { ...b.data.village.plotAssignments },
+    unlockedJobs: [...b.data.village.unlockedJobs],
+    facilities: [...b.data.village.facilities],
+    completedEvents: [...b.data.village.completedEvents],
+    updatedAt: now,
+  };
+
+  const residents: Resident[] = b.data.residents.map((r) => ({
+    ...r,
+    id: `r-${prefix}${r.id}`,
+    villageId: newVillageId,
+    appearance: { ...r.appearance },
+    preferences: { ...r.preferences },
+    outfitRefs: [...r.outfitRefs],
+  }));
+
+  const buildingMap = new Map<string, string>();
+  const buildings: Building[] = b.data.buildings.map((bd, i) => {
+    const nid = `b-${prefix}${bd.jobId}-${i}`;
+    buildingMap.set(bd.id, nid);
+    return {
+      ...bd,
+      id: nid,
+      villageId: newVillageId,
+      facade: { ...bd.facade },
+      interiorLayout: { ...bd.interiorLayout },
+      savedPresets: [],
+    };
+  });
+
+  const workMap = new Map<string, string>();
+  const works: Work[] = b.data.works.map((w, i) => {
+    const nid = `w-${prefix}${i}-${w.id.replace(/[^a-zA-Z0-9]/g, '').slice(-10)}`;
+    workMap.set(w.id, nid);
+    return { ...w, id: nid, villageId: newVillageId, payload: JSON.parse(JSON.stringify(w.payload)) };
+  });
+
+  const placements: Placement[] = b.data.placements.map((p, i) => ({
+    ...p,
+    placementId: `pl-${prefix}${i}-${p.placementId.replace(/[^a-zA-Z0-9]/g, '').slice(-8)}`,
+    villageId: newVillageId,
+    buildingId: buildingMap.get(p.buildingId) ?? buildings[0].id,
+    workId: p.workId ? workMap.get(p.workId) ?? null : null,
+    itemId: p.itemId && ITEM_BY_ID[p.itemId] ? p.itemId : null,
+  }));
+
+  const jobProgress: JobProgress[] = b.data.jobProgress.map((jp) => ({
+    ...jp,
+    id: `jp-${prefix}${jp.jobId}`,
+    villageId: newVillageId,
+    unlockedRecipes: [...jp.unlockedRecipes],
+    unlockedTools: [...jp.unlockedTools],
+  }));
+
+  const itemUnlocks: ItemUnlock[] = b.data.itemUnlocks
+    .filter((u) => ITEM_BY_ID[u.itemId])
+    .map((u) => ({ ...u, id: `u-${prefix}${u.itemId}`, villageId: newVillageId }));
+
+  // 기본 해금은 항상 보장
+  for (const id of DEFAULT_ITEM_IDS) {
+    if (!itemUnlocks.some((u) => u.itemId === id)) {
+      itemUnlocks.push({ id: `u-${prefix}${id}`, villageId: newVillageId, itemId: id, unlockedAt: now, source: 'default' });
+    }
+  }
+
+  const missions: Mission[] = b.data.missions.map((m, i) => ({
+    ...m,
+    id: `m-${prefix}${i}-${m.id.replace(/[^a-zA-Z0-9]/g, '').slice(-8)}`,
+    villageId: newVillageId,
+    concreteConditions: m.concreteConditions.map((c) => ({ ...c })),
+    reward: { ...m.reward },
+  }));
+
+  const settings: Settings = {
+    ...b.settings,
+    id: `settings-s${targetSlotId}`,
+    slotId: targetSlotId,
+    tutorialState: [...b.settings.tutorialState],
+  };
+
+  const slot: SaveSlot = {
+    slotId: targetSlotId,
+    schemaVersion: SCHEMA_VERSION,
+    updatedAt: now,
+    villageId: newVillageId,
+    lastCheckpoint: { screen: b.slot.lastCheckpoint.screen || 'village', savedAt: now },
+  };
+
+  return { slot, village, residents, jobProgress, itemUnlocks, buildings, placements, works, missions, settings };
+}
+
+// ── 무결성 자가 점검 (테스트·디버그용) ─────────────────────
+
+export function checkInvariants(data: GameData): string[] {
+  const issues: string[] = [];
+  if (!Number.isInteger(data.village.coins) || data.village.coins < 0) issues.push('코인이 음수이거나 정수가 아니에요');
+  for (const jp of data.jobProgress) {
+    if (jp.xp < 0) issues.push('XP가 음수예요');
+    if (jp.level !== levelFromXp(jp.xp)) issues.push(`레벨과 XP가 맞지 않아요 (${jp.jobId})`);
+  }
+  const ids = new Set<string>();
+  for (const m of data.missions) {
+    if (ids.has('m:' + m.id)) issues.push('미션 ID 중복');
+    ids.add('m:' + m.id);
+    if (m.status === 'completed' && typeof m.completedAt !== 'number') issues.push('완료 미션 시각 누락');
+  }
+  const workIds = new Set(data.works.map((w) => w.id));
+  if (workIds.size !== data.works.length) issues.push('작품 ID 중복');
+  for (const p of data.placements) {
+    if (p.itemId && !data.itemUnlocks.some((u) => u.itemId === p.itemId)) issues.push('해금 안 된 아이템이 배치돼 있어요');
+    if (p.itemId && !ITEM_BY_ID[p.itemId]) issues.push('없는 아이템이 배치돼 있어요');
+    if (p.workId && !workIds.has(p.workId)) issues.push('없는 작품을 가리키는 배치가 있어요');
+  }
+  if (data.works.length > MAX_WORKS_PER_VILLAGE) issues.push('작품 한도 초과');
+  return issues;
+}

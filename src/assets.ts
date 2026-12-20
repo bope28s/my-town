@@ -1,0 +1,103 @@
+/**
+ * 소프트 3D 미니어처 에셋 로더
+ * - public/assets/ 아래에 생성·최적화된 이미지를 앱 시작 시 미리 불러온다.
+ * - 모든 화면·PixiJS 텍스처·Canvas 합성은 여기서 준비된 HTMLImageElement를 동기적으로 사용한다.
+ */
+
+export const CHAR_HAIRS = ['bob', 'short', 'ponytail', 'bun', 'cap'] as const;
+export const CHAR_OUTFITS = ['dress', 'overalls', 'tee', 'hoodie'] as const;
+
+export const FURNITURE_IDS = [
+  'oven', 'dough_table', 'display_case', 'mixer', 'counter', 'cake_stand',
+  'table_round', 'table_long', 'chair_pink', 'chair_mint', 'bench', 'shelf', 'bookcase', 'sofa', 'stool',
+  'rug_flower', 'rug_star', 'rug_rainbow',
+  'balloon', 'teddy', 'cake_model', 'lamp', 'star_lamp',
+  'frame_croissant', 'window_round', 'clock', 'bunting', 'wall_shelf',
+  'plant_monstera', 'plant_tulip', 'plant_cactus', 'plant_sunflower', 'flower_stand',
+] as const;
+
+export const BAKER_SHAPE_IDS = ['cookie', 'star', 'heart', 'toast'] as const;
+export const TOPPING_IDS = ['strawberry', 'blueberry', 'candle', 'chocochip', 'star_candy', 'heart_candy'] as const;
+
+export const ASSET_PATHS: string[] = [
+  'img/title-bg.jpg',
+  'img/village-bg.jpg',
+  'img/bakery.png',
+  'img/plot.png',
+  'room/room-shell.jpg',
+  'baker/bench-bg.jpg',
+  'baker/plate.png',
+  'baker/cream.png',
+  ...BAKER_SHAPE_IDS.map((s) => `baker/${s}.png`),
+  ...TOPPING_IDS.map((t) => `baker/topping-${t}.png`),
+  ...FURNITURE_IDS.map((f) => `furniture/${f}.png`),
+  ...CHAR_HAIRS.flatMap((h) => CHAR_OUTFITS.map((o) => `char/char-${h}-${o}.png`)),
+];
+
+const images = new Map<string, HTMLImageElement>();
+let preloadPromise: Promise<void> | null = null;
+
+export function assetUrl(path: string): string {
+  return `/assets/${path}`;
+}
+
+function loadOne(path: string): Promise<void> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      images.set(path, img);
+      resolve();
+    };
+    img.onerror = () => {
+      console.warn('[assets] failed to load', path);
+      resolve();
+    };
+    img.src = assetUrl(path);
+  });
+}
+
+/** 앱 시작 시 모든 에셋을 한 번에 6개씩 나눠 미리 불러온다 (브라우저 요청 한도 보호). */
+export function preloadAssets(): Promise<void> {
+  if (!preloadPromise) {
+    const queue = [...ASSET_PATHS];
+    const worker = async (): Promise<void> => {
+      while (queue.length > 0) {
+        const next = queue.shift();
+        if (next) await loadOne(next);
+      }
+    };
+    preloadPromise = Promise.all(Array.from({ length: 6 }, () => worker())).then(() => undefined);
+  }
+  return preloadPromise;
+}
+
+/** 미리 불러온 이미지 (없으면 빈 1x1 캔버스를 돌려줘 화면이 깨지지 않게 한다) */
+export function getImage(path: string): HTMLImageElement | HTMLCanvasElement {
+  const img = images.get(path);
+  if (img) return img;
+  const c = document.createElement('canvas');
+  c.width = 1;
+  c.height = 1;
+  return c;
+}
+
+export function hasImage(path: string): boolean {
+  return images.has(path);
+}
+
+/** 이미지를 캔버스로 복사 (색 바꾸기·합성용) */
+export function imageToCanvas(path: string): HTMLCanvasElement {
+  const img = getImage(path);
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, (img as HTMLImageElement).naturalWidth || img.width);
+  c.height = Math.max(1, (img as HTMLImageElement).naturalHeight || img.height);
+  const ctx = c.getContext('2d') as CanvasRenderingContext2D;
+  ctx.drawImage(img, 0, 0);
+  return c;
+}
+
+export function assetSize(path: string): { w: number; h: number } {
+  const img = getImage(path) as HTMLImageElement;
+  return { w: img.naturalWidth || img.width || 1, h: img.naturalHeight || img.height || 1 };
+}
