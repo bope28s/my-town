@@ -27,6 +27,7 @@
 | `npx vitest run` | **6 파일 · 67 테스트 전부 통과** (v0.3.3: 피부 2톤·구 저장값 폴백 테스트 추가) |
 | `npm run build` | 성공 (PWA precache 214개) |
 | Playwright 모바일 844×390 | **164/164 통과** · console error 0 · page error 0 |
+| 라이브 검증 (`live-v032-check.mjs`, https://my-town-roan.vercel.app) | **모바일 35/35 · 데스크톱 35/35 통과** · 콘솔·페이지·네트워크 오류 0 · 라이브 번들 `index-COdWSg6S.js` = 로컬 빌드 |
 | 30종 시트 눈 검수 | 카라멜(꿀빛) 기준 30종 × 기본 미소/눈웃음/활짝 웃음 + 크림 30종 × 3표정 — 이중 눈썹 0 · 피부 얼룩 0 · 안경 어긋남 0 |
 
 ---
