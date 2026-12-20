@@ -29,6 +29,11 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // vite-plugin-pwa 기본값(/^assets\//)은 public/assets/ 아래의 고정 URL 에셋(인형·마스크·
+        // 가구 PNG 등)까지 해시 없는 파일로 취급해 precache revision을 null로 둔다. 그러면 파일
+        // 내용이 바뀌어도 서비스워커가 새로 받지 않아 설치된 PWA에 옛 이미지가 남는다.
+        // 내용 해시(revision)를 생략할 대상은 Vite가 해시를 붙여 내보내는 assets 루트 파일만으로 좁힌다.
+        dontCacheBustURLsMatching: /^assets\/[^/]+-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/,
         globPatterns: ['**/*.{js,css,html,svg,png,jpg,jpeg,ico,woff2,ttf}'],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         navigateFallback: '/index.html',
