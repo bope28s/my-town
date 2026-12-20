@@ -298,6 +298,10 @@ def build_furniture():
         hw, hh = w // 2, h // 2
         quads = [(0, 0, hw, hh), (hw, 0, w, hh), (0, hh, hw, h), (hw, hh, w, h)]
         for item_id, box in zip(ids, quads):
+            # The checked-in v2 tabletop is restored art; the old sheet cutout
+            # can erase the pale top, so don't overwrite it during a batch run.
+            if item_id == "table_round":
+                continue
             cell = im.crop(box)
             is_rug = item_id.startswith("rug_")
             max_dim = 320 if is_rug else 300

@@ -1,5 +1,5 @@
 import type { ItemDefinition } from '../domain/types';
-import { assetSize, assetUrl, getImage, imageToCanvas } from '../assets';
+import { assetSize, assetUrl, furnitureAssetPath, getImage, imageToCanvas } from '../assets';
 
 /**
  * 가구·소품은 소프트 3D 미니어처 에셋(public/assets/furniture/*.png)을 그대로 쓴다.
@@ -24,7 +24,7 @@ export function itemArtPath(itemId: string, rotation: number = 0): string {
   if (itemHasBackArt(itemId) && (rotation === 180 || rotation === 270)) {
     return `furniture/${itemId}_back.png`;
   }
-  return `furniture/${itemId}.png`;
+  return furnitureAssetPath(itemId);
 }
 
 export function itemSpriteSize(def: ItemDefinition): { w: number; h: number } {

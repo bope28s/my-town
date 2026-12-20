@@ -495,6 +495,39 @@ async function runFlow(browser, cfg) {
   await tap(page, '[data-testid=dock-tab-furniture]');
   await sleep(200);
   const card = page.locator('[data-testid=dock-item-table_round]');
+  const tableArt = card.locator('img');
+  await tableArt.evaluate((img) => img.decode());
+  ok('동그란 테이블 카드가 복구된 이미지 URL 사용', (await tableArt.getAttribute('src')) === '/assets/furniture/table_round-v2.png');
+  if (cfg.hasTouch) {
+    const list = page.locator('.dock-cards');
+    const cdp = await ctx.newCDPSession(page);
+    const before = await page.evaluate(() => window.__MT_INTERIOR__.getSnapshot().placements.length);
+    for (const id of ['table_round', 'table_long']) {
+      await list.evaluate((el) => { el.scrollTop = 0; });
+      const tile = page.getByTestId(`dock-item-${id}`);
+      const bounds = await tile.boundingBox();
+      const x = Math.round(bounds.x + bounds.width / 2);
+      const y = Math.round(bounds.y + bounds.height * 0.8);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      for (let i = 1; i <= 8; i++) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - i * 11 }] });
+        await sleep(18);
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(300);
+      const offset = await list.evaluate((el) => el.scrollTop);
+      ok(`가구 카드 위 스와이프 스크롤 (${id})`, offset > 30, `scrollTop=${offset}`);
+    }
+    await cdp.detach();
+    ok('모바일 스와이프로 가구 선택 또는 구매 창 열리지 않음',
+      !(await page.getByTestId('pending-banner').isVisible()) &&
+      !(await page.getByTestId('unlock-confirm').isVisible()) &&
+      (await page.evaluate(() => window.__MT_INTERIOR__.getSnapshot().placements.length)) === before);
+    await list.evaluate((el) => { el.scrollTop = 0; });
+    await card.tap();
+    ok('가구 카드를 터치하면 배치 모드로 전환', (await page.getByTestId('interior-screen').getAttribute('data-pending')) === 'table_round');
+    await page.locator('[data-testid=pending-banner] button').tap();
+  }
   await card.scrollIntoViewIfNeeded();
   const cb = await card.boundingBox();
   const target1 = await page.evaluate(() => window.__MT_INTERIOR__.cellToClient(3, 1, 1, 1, 'floor'));

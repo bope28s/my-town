@@ -30,6 +30,11 @@ export const CHAR_ACC_IDS = ['baker_hat', 'beret', 'hairpin', 'glasses', 'bag'] 
 /** 표정 오버레이 스프라이트 */
 export const CHAR_EXPR_IDS = ['expr-eyes-happy', 'expr-mouth-open', 'expr-mouth-cat'] as const;
 
+// Use a fresh URL for the restored tabletop, even on devices with old assets cached.
+export function furnitureAssetPath(itemId: string): string {
+  return `furniture/${itemId === 'table_round' ? 'table_round-v2' : itemId}.png`;
+}
+
 export const ASSET_PATHS: string[] = [
   'img/title-bg.jpg',
   'img/village-bg.jpg',
@@ -42,7 +47,7 @@ export const ASSET_PATHS: string[] = [
   ...DISH_SHAPE_IDS.map((d) => `baker/dish-${d}.png`),
   ...BAKER_SHAPE_IDS.map((s) => `baker/${s}.png`),
   ...TOPPING_IDS.map((t) => `baker/topping-${t}.png`),
-  ...FURNITURE_IDS.map((f) => `furniture/${f}.png`),
+  ...FURNITURE_IDS.map(furnitureAssetPath),
   ...FURNITURE_BACK_IDS.map((f) => `furniture/${f}_back.png`),
   ...CHAR_BASE_IDS.flatMap((b) => [`char-v032/${b}.png`, `char-v032/${b}.mask.png`, `char-v032/${b}.pe.png`, `char-v032/${b}.pm.png`]),
   ...CHAR_ACC_IDS.map((a) => `char-v032/acc-${a}.png`),

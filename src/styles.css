@@ -2066,7 +2066,7 @@ button {
   cursor: grab;
   color: var(--ink);
   min-width: 0;
-  touch-action: none;
+  touch-action: pan-y pinch-zoom;
   transition: border-color 0.12s, background 0.12s;
 }
 .dock-card:hover {

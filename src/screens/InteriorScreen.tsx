@@ -141,7 +141,7 @@ export default function InteriorScreen() {
     window.removeEventListener('pointerup', onWindowUp);
     window.removeEventListener('pointercancel', onWindowUp);
     setDragGhost(null);
-    if (!d.moved) return;
+    if (!d.moved || e.type === 'pointercancel') return;
     suppressClickRef.current = true;
     setTimeout(() => {
       suppressClickRef.current = false;
@@ -163,7 +163,8 @@ export default function InteriorScreen() {
   }
 
   const onCardPointerDown = (e: React.PointerEvent, item: ItemDefinition) => {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    // Touch swipes scroll the list; a tap enters placement mode instead.
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
     if (!unlockedIds.has(item.id) || isTheme(item)) return;
     dragRef.current = { itemId: item.id, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, moved: false };
     window.addEventListener('pointermove', onWindowMove);
