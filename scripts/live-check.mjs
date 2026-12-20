@@ -14,7 +14,7 @@ import { chromium } from 'playwright-core';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
-const URL = process.argv[2] ?? process.env.LIVE_URL ?? 'https://my-town-bope28s-projects.vercel.app/';
+const URL = process.argv[2] ?? process.env.LIVE_URL ?? 'https://my-town-roan.vercel.app/';
 const OUT = path.join(ROOT, 'screenshots', 'live');
 const CHROME = process.env.CHROME_PATH ?? '/workspace/tmp-browser/chromium';
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;

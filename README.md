@@ -78,7 +78,7 @@ npm run assets:gen   # (선택) `images` 명령으로 소프트 3D 원본 에셋
 ### 유지한 것
 - `src/domain/`, `src/db/`, `src/store/`(토스트 문구 제외), `src/audio/`의 검증된 게임 로직과 단위 테스트 40/40
 - 모든 `data-testid`, PixiJS 검증 API(`__MT_VILLAGE__`, `__MT_INTERIOR__`, `__MT_BAKER__`, `__MT_BAKER_STAGE__`, `__MY_TOWN__`, `__MY_TOWN_AUDIO__`)
-- 2026-12-20 **테스트 배포 완료** — GitHub [`bope28s/my-town`](https://github.com/bope28s/my-town) · Vercel 라이브 <https://my-town-bope28s-projects.vercel.app> (`jake82.com` 메인 목록 페이지에는 아직 연결하지 않음)
+- 2026-12-20 **테스트 배포 완료** — GitHub [`bope28s/my-town`](https://github.com/bope28s/my-town) · Vercel 라이브 <https://my-town-roan.vercel.app> (`jake82.com` 메인 목록 페이지에는 아직 연결하지 않음)
 
 ---
 
@@ -180,7 +180,7 @@ work/my-town/
 ## 🚀 테스트 배포 (2026-12-20)
 - **GitHub**: <https://github.com/bope28s/my-town> (public, `main` 브랜치, 최초 커밋 `b6ac470`). 소스·`public/`·`scripts/`·`tests/`·설정만 커밋하며 `node_modules/`·`dist/`·`asset-src/`·`screenshots/`·`tmp-*`는 `.gitignore`로 제외.
 - **Vercel**: 프로젝트 `my-town` (팀 `bope28s-projects` · Hobby · Vite 프리셋 자동 감지 · `main` 푸시 시 자동 배포).
-  - 라이브 URL: **<https://my-town-bope28s-projects.vercel.app>** (`my-town.vercel.app`는 타 계정이 사용 중이라 팀 도메인 사용)
+  - 라이브 URL: **<https://my-town-roan.vercel.app>** (Vercel 프로젝트 `my-town`의 Production 도메인. 프로젝트 별칭 `my-town-bope28s-projects.vercel.app`도 동일하게 동작. `my-town.vercel.app`은 타 계정이 사용 중이다)
   - Deployment Protection(Vercel Authentication) 해제 — 공개 접근 가능. `vercel.json`으로 `index.html`·`sw.js`·`workbox-*.js`·`manifest.webmanifest`는 `no-cache`.
   - `jake82.com` 메인 목록(`domain_main`)에는 아직 연결하지 않음(테스트 배포).
 - **라이브 검증**: `node scripts/live-check.mjs` (모바일 844×390·데스크톱 1280×800) — 타이틀 → 슬롯 모달 → 마을 만들기 → 주민 만들기 → 마을 → 빵집 내부 → 제빵(오븐 단계까지) **17/17 통과 × 2기기**, 콘솔 에러 0 · 페이지 에러 0 · 네트워크 실패 0. 라이브 번들 `assets/index-Ba2NegRR.js` · `assets/index-DKigGMWV.css`가 로컬 빌드와 SHA-256 일치. 스크린샷은 `screenshots/live/{mobile,desktop}/`(01-title.png · 01b-slots.png · 04-village.png · 05-interior.png · 08-baker-dough.png · 09-baker-oven.png, gitignored).
