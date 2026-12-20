@@ -257,7 +257,9 @@ describe('v0.3 제빵 그릇 다양화', () => {
 
 describe('v0.3.2 통짜 v2 인형 선택지 & 성장 목표', () => {
   it('피부·머리색·헤어·의상·표정·소품 선택지가 기준 개수다', () => {
-    expect(SKIN_OPTIONS).toHaveLength(4);
+    // 피부색은 밝은 2톤(크림·꿀빛) — 입체감·볼터치가 자연스럽게 살아나는 톤만 남겼다
+    expect(SKIN_OPTIONS).toHaveLength(2);
+    expect(SKIN_OPTIONS.map((o) => o.id)).toEqual(['#FBE3CE', '#F1CCA9']);
     expect(HAIR_COLOR_OPTIONS).toHaveLength(6);
     expect(HAIR_STYLE_OPTIONS.map((o) => o.id)).toEqual(['bob', 'short', 'ponytail', 'bun', 'long']);
     expect(OUTFIT_STYLE_OPTIONS).toHaveLength(6);

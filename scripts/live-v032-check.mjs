@@ -116,7 +116,7 @@ async function runFlow(browser, cfg) {
     return im ? { w: im.naturalWidth, h: im.naturalHeight, src: im.src.slice(0, 30) } : null;
   });
   ok('무대의 통짜 3D 인형 표시', !!avatar0 && avatar0.w >= 200 && avatar0.h >= 200, JSON.stringify(avatar0));
-  await page.locator('.swatch[aria-label="피부색 살구"]').click();
+  await page.locator('.swatch[aria-label="피부색 꿀빛"]').click();
   await tap('[data-testid=expr-eyeSmile]');
   await sleep(250);
   ok('눈웃음 표정 선택', (await page.locator('[data-testid=expr-eyeSmile]').getAttribute('aria-pressed')) === 'true');

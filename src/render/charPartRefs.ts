@@ -2,14 +2,14 @@
 export type HslRef = [number, number, number];
 export const CHAR_PART_REFS: Record<'skin' | 'hair' | 'fabric', HslRef> = {
   'skin': [
-    23.925,
-    0.552,
-    0.707
+    23.992,
+    0.562,
+    0.713
   ],
   'hair': [
-    21.351,
-    0.401,
-    0.341
+    21.131,
+    0.406,
+    0.345
   ],
   'fabric': [
     75.274,

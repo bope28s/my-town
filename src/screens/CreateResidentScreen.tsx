@@ -200,10 +200,10 @@ export default function CreateResidentScreen() {
                     {SKIN_OPTIONS.map((o) => (
                       <button
                         key={o.id}
-                        className={`swatch ${app.skin === o.id ? 'on' : ''}`}
+                        className={`swatch ${norm.skin === o.id ? 'on' : ''}`}
                         style={{ background: o.id }}
                         aria-label={`피부색 ${o.name}`}
-                        aria-pressed={app.skin === o.id}
+                        aria-pressed={norm.skin === o.id}
                         title={o.name}
                         onClick={() => { sound.play('select'); setApp({ skin: o.id }); }}
                       />

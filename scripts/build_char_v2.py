@@ -280,6 +280,63 @@ def segment(im, outfit_kind=None):
     return wh, ws, wo, {"hair": hair, "skin": skin, "outfit": outfit}
 
 
+# ── 마스크 보정: 피부 구멍(하이라이트·그림자) 메우기 & 눈동자 분리 ──────
+# 기본 segment() 의 피부 마스크는 밝고 따뜻한 핵심 픽셀만 잡아서
+#   · 볼·코·이마의 밝은 하이라이트와 옅은 그림자 (sv/rg 문턱 밖)
+#   · 눈꺼풀 테두리 (eye_zone 제거)
+# 가 구멍으로 남는다. 피부색을 크림이 아닌 색으로 재칠하면 그 구멍만 원래 크림색으로 남아
+# 얼룩덜룩해지고, 눈동자(짙은 갈색)는 머리카락으로 분류돼 머리색으로 재칠돼 버린다.
+# → 얼굴 내부 구멍을 피부로 메우고, 눈(홍채·흰자·속눈썹)만 피부/머리에서 따로 떼어낸다.
+def refine_masks(im, seg, face):
+    arr = np.asarray(im).astype(np.float32)
+    rgb = arr[..., :3]
+    al = arr[..., 3] / 255.0
+    fg = al > 0.35
+    H, W = fg.shape
+    h, sv, v = hsv_arrays(rgb)
+    hair = seg["hair"].copy()
+    skin = seg["skin"].copy()
+    outfit = seg["outfit"].copy()
+    yy, xx = np.mgrid[0:H, 0:W]
+
+    # 1) 눈(홍채 + 흰자 + 속눈썹): 검출된 눈 bbox 바로 주변(±2px)에서만 찾는다
+    #    (주변 머리카락을 눈으로 잘못 삼키지 않도록)
+    eye_ball = np.zeros((H, W), dtype=bool)
+    for e in face.get("eyes", []):
+        cx, cy, x0, x1, y0, y1 = e[:6]
+        ex0 = max(0, int(x0 - 2))
+        ex1 = min(W - 1, int(x1 + 2))
+        ey0 = max(0, int(y0 - 2))
+        ey1 = min(H - 1, int(y1 + 2))
+        box = (xx >= ex0) & (xx <= ex1) & (yy >= ey0) & (yy <= ey1)
+        dark = v <= 0.72                     # 홍채·속눈썹·그림자 경계
+        sclera = (sv <= 0.20) & (v >= 0.68)  # 흰자(피부 하이라이트보다 채도가 낮다)
+        skinlike = (sv >= 0.215) & (v >= 0.80) & (rgb[..., 0] > rgb[..., 1])
+        eye_ball |= box & fg & (dark | sclera) & ~skinlike
+    eye_ball = ndimage.binary_opening(eye_ball, structure=np.ones((2, 2)))
+    eye_ball = ndimage.binary_closing(eye_ball, structure=disk(1)) & fg
+    eye_ball = ndimage.binary_dilation(eye_ball, structure=disk(1)) & fg
+    hair &= ~eye_ball  # 눈동자는 머리색 재칠 대상에서 뺀다 (원래 짙은 갈색 유지)
+
+    # 2) 피부: 얼굴 안쪽의 구멍(하이라이트·그림자·눈가 피부)을 메운다
+    closed = ndimage.binary_closing(skin, structure=disk(2))
+    filled = ndimage.binary_fill_holes(closed)
+    skin2 = (filled | skin) & fg & ~hair & ~outfit & ~eye_ball
+    shoe_line = int(0.855 * H)
+    skin2[shoe_line:, :] = False
+    return hair, skin2, outfit, eye_ball
+
+
+def soft_masks(hair, skin, outfit):
+    def soft(m, sigma=0.9):
+        return np.clip(soft_blur(m.astype(np.float32), sigma), 0, 1)
+
+    wh = soft(hair)
+    wo = soft(outfit) * (1 - wh)
+    ws = soft(skin) * (1 - wh) * (1 - wo)
+    return wh, ws, wo
+
+
 # ── 표정 패치용: 눈 / 입 검출 ────────────────────────────────────────
 def detect_face(im, seg):
     arr = np.asarray(im).astype(np.float32)
@@ -367,14 +424,15 @@ def detect_face(im, seg):
 
 
 def inpaint_region(rgb, region, source_mask, iters=140):
-    """region 안을 source_mask(주변 피부 등) 색으로 부드럽게 채운다."""
+    """region 안을 source_mask(주변 피부 등) 색으로 부드럽게 채운다.
+    region 밖의 원본 픽셀(눈썹·속눈썹·머리카락 같은 어두운 색)이 블러를 타고 안으로 새지 않도록
+    기준 픽셀 밖은 먼저 가장 가까운 기준 픽셀 색으로 연장해 두고 번지게 한다."""
     known = source_mask & ~region
     if not known.any():
         return rgb
-    out = rgb.copy()
-    # 초기값: 가장 가까운 known 픽셀
     ind = ndimage.distance_transform_edt(~known, return_distances=False, return_indices=True)
-    out[region] = rgb[ind[0][region], ind[1][region]]
+    out = rgb[ind[0], ind[1]].copy()
+    out[known] = rgb[known]
     for _ in range(iters):
         for c in range(3):
             ch = ndimage.gaussian_filter(out[..., c], sigma=2.2)
@@ -415,8 +473,11 @@ def build_base(debug=False):
             name = f"char-{hair}-{outfit}"
             im = load_base(name)
             W, H = im.size
-            wh, ws, wo, seg = segment(im, outfit)
+            wh0, ws0, wo0, seg = segment(im, outfit)
             face = detect_face(im, seg)
+            # 얼굴 좌표(meta)는 원래 검출 결과 그대로 두고, 재칠 마스크만 보정한다
+            hair_r, skin_r, outfit_r, _eye_ball = refine_masks(im, seg, face)
+            wh, ws, wo = soft_masks(hair_r, skin_r, outfit_r)
             arr = np.asarray(im).astype(np.float32)
             rgb = arr[..., :3]
             al = arr[..., 3].astype(np.float32) / 255.0
@@ -456,8 +517,19 @@ def build_base(debug=False):
                 geo["mouth"] = [round(fx, 1), round(fy, 1), round((x1 - x0 + 1) * SCALE, 1), round((y1 - y0 + 1) * SCALE, 1)]
             meta[f"{hair}|{outfit}"] = geo
 
-            # 인페인팅 (피부 픽셀만 소스로)
-            src_mask = (ws > 0.5) & ~patch_e & ~patch_m
+            # 인페인팅 (깨끗한 피부 픽셀만 소스로 — 눈썹·속눈썹 가장자리 색이 섞여 들어가지 않게)
+            near_edge = (
+                ndimage.binary_dilation(hair_r, structure=disk(2))
+                | ndimage.binary_dilation(_eye_ball, structure=disk(2))
+                | ndimage.binary_dilation(outfit_r, structure=disk(1))
+            )
+            lum_im = rgb @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
+            sk_core = (ws > 0.85) & ~near_edge & ~patch_e & ~patch_m
+            valid_lum = lum_im[sk_core]
+            # 눈썹·속눈썹처럼 아주 어두운 색만 빼고 주변 피부의 명암·블러시를 그대로 이어받게 한다
+            # (패치가 주변보다 밝거나 어둡게 떠 보이지 않도록)
+            thr = float(np.percentile(valid_lum, 3)) if valid_lum.size else 0.0
+            src_mask = sk_core & (lum_im > thr)
             inp_e = rgb.copy()
             if patch_e.any():
                 inp_e = inpaint_region(rgb, patch_e, src_mask)
@@ -519,27 +591,166 @@ def build_base(debug=False):
 
 
 # ── 소품 5종 스프라이트 (크롭된 RGBA — 프레임 배치는 런타임이 얼굴 좌표에 맞춰 계산) ──
+def _acc_bg(arr):
+    ring = np.concatenate([
+        arr[:8, :, :].reshape(-1, 3), arr[-8:, :, :].reshape(-1, 3),
+        arr[:, :8, :].reshape(-1, 3), arr[:, -8:, :].reshape(-1, 3),
+    ])
+    bg = np.median(ring, axis=0)
+    return bg, bg / max(1e-6, float(np.linalg.norm(bg)))
+
+
+def _acc_resid(arr):
+    """배경색 축(밝기 방향)에서 벗어난 정도. 스튜디오 그림자(같은 색의 어두운 그늘)는 작게 나온다."""
+    bg, bgn = _acc_bg(arr)
+    lum = arr @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
+    bg_lum = float(bg @ np.array([0.299, 0.587, 0.114], dtype=np.float32))
+    resid = np.sqrt(((arr - ((arr @ bgn)[..., None] * bgn)) ** 2).sum(axis=2))
+    return resid, lum, bg_lum
+
+
+def _defringe_ex(im, skip=None):
+    """가장자리 반투명 픽셀 RGB를 가장 가까운 불투명 색으로 바꿔 배경 헤일로 제거 (skip 마스크는 제외)."""
+    arr = np.asarray(im.convert("RGBA")).astype(np.uint8).copy()
+    a = arr[..., 3]
+    solid = a > 232
+    if solid.all() or not solid.any():
+        return im
+    ind = ndimage.distance_transform_edt(~solid, return_distances=False, return_indices=True)
+    nearest = arr[ind[0], ind[1]]
+    soft = (a <= 232) & (a > 0)
+    if skip is not None:
+        soft &= ~skip
+    arr[soft, :3] = nearest[soft, :3]
+    return Image.fromarray(arr, "RGBA")
+
+
+def _crop_alpha_box(im, pad=2, thr=16):
+    a = np.asarray(im.getchannel("A"))
+    ys, xs = np.where(a > thr)
+    x0, y0 = max(0, int(xs.min()) - pad), max(0, int(ys.min()) - pad)
+    x1, y1 = min(im.width, int(xs.max()) + 1 + pad), min(im.height, int(ys.max()) + 1 + pad)
+    return im.crop((x0, y0, x1, y1))
+
+
+def cutout_ramp(im, t0, t1, fill_holes_max=1200):
+    """깨끗한 단색 스튜디오 배경(초록·크림)용: resid 소프트 램프."""
+    rgb = im.convert("RGB")
+    arr = np.asarray(rgb).astype(np.float32)
+    resid, lum, bg_lum = _acc_resid(arr)
+    alpha = np.clip((resid - t0) / max(1e-3, t1 - t0), 0, 1)
+    hard = alpha > 0.3
+    lab, n = ndimage.label(hard)
+    if n > 1:
+        sizes = ndimage.sum(hard, lab, range(1, n + 1))
+        keep = np.isin(lab, [i + 1 for i, s in enumerate(sizes) if s >= max(60, sizes.max() * 0.02)])
+        alpha = alpha * ndimage.binary_dilation(keep, structure=disk(1))
+    inv = alpha < 0.3
+    lab2, n2 = ndimage.label(inv)
+    if n2 > 1:
+        sizes = ndimage.sum(inv, lab2, range(1, n2 + 1))
+        border = set(np.unique(lab2[0])) | set(np.unique(lab2[-1])) | set(np.unique(lab2[:, 0])) | set(np.unique(lab2[:, -1]))
+        for i, s in enumerate(sizes):
+            if (i + 1) not in border and s <= fill_holes_max:
+                alpha = np.where(lab2 == i + 1, 1.0, alpha)
+    out = rgb.convert("RGBA")
+    out.putalpha(Image.fromarray((np.clip(alpha, 0, 1) * 255).astype(np.uint8), "L"))
+    return out, None
+
+
+def cutout_core(im, t_core=26, dark_frac=0.55, keep_frac=0.05, t_edge0=10, t_edge1=26, lens_alpha=None):
+    """그림자 여파가 큰 배경용: 확실한 물체(고 resid)만 코어로 잡고 테두리만 소프트하게.
+    안경은 렌즈 안쪽(낮은 resid의 유리)을 코어 구멍으로 채워 lens_alpha 반투명 유리를 만든다."""
+    rgb = im.convert("RGB")
+    arr = np.asarray(rgb).astype(np.float32)
+    resid, lum, bg_lum = _acc_resid(arr)
+    core = (resid > t_core) | (lum < bg_lum * dark_frac)
+    core = ndimage.binary_opening(core, structure=np.ones((3, 3)))
+    lab, n = ndimage.label(core)
+    if n > 1:
+        sizes = ndimage.sum(core, lab, range(1, n + 1))
+        core = np.isin(lab, [i + 1 for i, s in enumerate(sizes) if s >= sizes.max() * keep_frac])
+    filled = ndimage.binary_fill_holes(core)
+    holes = filled & ~core
+    lens = holes if lens_alpha is not None else np.zeros_like(core)
+    solid = core if lens_alpha is not None else filled
+    alpha = solid.astype(np.float32)
+    band = solid & ~ndimage.binary_erosion(solid, iterations=2)
+    alpha[band] = np.clip((resid[band] - t_edge0) / max(1e-3, t_edge1 - t_edge0), 0.15, 1)
+    grow = ndimage.binary_dilation(solid, structure=disk(1)) & ~solid
+    alpha[grow] = np.clip((resid[grow] - t_edge0) / max(1e-3, t_edge1 - t_edge0), 0, 0.5)
+    if lens_alpha is not None:
+        alpha[lens] = lens_alpha
+    out = rgb.convert("RGBA")
+    out.putalpha(Image.fromarray((np.clip(alpha, 0, 1) * 255).astype(np.uint8), "L"))
+    return out, lens
+
+
+def cutout_gradient(im, T=22.0, sigma=1.2, colored_t=26, erase=0, fill_holes_max=1200):
+    """바닥에 닿은 부드러운 그림자가 물체와 붙어 있는 사진용 (머리핀).
+    그림자·배경은 경계 기울기가 약해 테두리에서 멈추는 경사 기반 플러드로 배경을 뺀 뒤,
+    색이 있는 물체 픽셀(resid/잎/어두운 금속)만 남긴다."""
+    rgb = im.convert("RGB")
+    arr = np.asarray(rgb).astype(np.float32)
+    H, W = arr.shape[:2]
+    resid, lum, bg_lum = _acc_resid(arr)
+    r, g, b = arr[..., 0], arr[..., 1], arr[..., 2]
+    leaf = (g > r + 1) & (g > b + 8)
+    blur = np.stack([ndimage.gaussian_filter(arr[..., c], sigma) for c in range(3)], -1)
+    gx = np.zeros((H, W), np.float32)
+    gy = np.zeros((H, W), np.float32)
+    for c in range(3):
+        gx += ndimage.sobel(blur[..., c], axis=1) ** 2
+        gy += ndimage.sobel(blur[..., c], axis=0) ** 2
+    gmag = np.sqrt(gx + gy)
+    lab, _n = ndimage.label(gmag < T)
+    border = set(np.unique(lab[0])) | set(np.unique(lab[-1])) | set(np.unique(lab[:, 0])) | set(np.unique(lab[:, -1]))
+    border.discard(0)
+    obj = ~np.isin(lab, list(border))
+    obj = ndimage.binary_opening(obj, structure=np.ones((3, 3)))
+    lab2, n2 = ndimage.label(obj)
+    if n2 > 1:
+        sizes = ndimage.sum(obj, lab2, range(1, n2 + 1))
+        obj = np.isin(lab2, [i + 1 for i, s in enumerate(sizes) if s >= sizes.max() * 0.01])
+    colored = (resid > colored_t) | leaf | (lum < bg_lum * 0.45)
+    core = obj & colored
+    core = ndimage.binary_closing(core, structure=np.ones((3, 3)))
+    inv = ~core
+    lab3, n3 = ndimage.label(inv)
+    if n3 > 1:
+        sizes = ndimage.sum(inv, lab3, range(1, n3 + 1))
+        border3 = set(np.unique(lab3[0])) | set(np.unique(lab3[-1])) | set(np.unique(lab3[:, 0])) | set(np.unique(lab3[:, -1]))
+        for i, s in enumerate(sizes):
+            if (i + 1) not in border3 and s <= fill_holes_max:
+                core = np.where(lab3 == i + 1, True, core)
+    if erase > 0:
+        core = ndimage.binary_erosion(core, iterations=erase)
+    soft = ndimage.gaussian_filter(core.astype(np.float32), 1.0)
+    alpha = np.clip((soft - 0.18) / 0.64, 0, 1)
+    out = rgb.convert("RGBA")
+    out.putalpha(Image.fromarray((np.clip(alpha, 0, 1) * 255).astype(np.uint8), "L"))
+    return out, None
+
+
 def build_acc():
+    # (추출 방식, 인자) — 배경색과 그림자 여파에 맞춰 자산별로 고른다
+    RECIPES = {
+        "baker_hat": (cutout_ramp, dict(t0=6, t1=16)),      # 초록 배경 · 깨끗한 흰 모자
+        "beret": (cutout_ramp, dict(t0=5, t1=14)),          # 크림 배경 · 분홍 베레모
+        "bag": (cutout_ramp, dict(t0=8, t1=18)),            # 초록 배경 · 갈색 가방
+        "hairpin": (cutout_gradient, dict(T=22.0, colored_t=26, fill_holes_max=1200)),  # 크림 배경 + 붙은 그림자
+        "glasses": (cutout_core, dict(t_core=26, keep_frac=0.05, lens_alpha=0.24)),     # 갈색 테 + 반투명 유리 렌즈
+    }
     for aid in ["baker_hat", "beret", "hairpin", "glasses", "bag"]:
         raw_name = f"cp-acc-{aid}"
         p = os.path.join(RAW, raw_name + ".png")
         src = Image.open(p).convert("RGBA")
-        if aid in ("baker_hat", "glasses", "bag"):
-            im = bp.remove_bg_global(src, t0=12, t1=30)
-        else:
-            im = pa.remove_bg(src)
-        im = bp.crop_alpha(im, pad=2)
-        if aid == "glasses":
-            # 렌즈(연한 파란 유리)를 반투명하게 — 뒤의 눈이 자연스럽게 보이도록
-            arr_g = np.asarray(im).astype(np.float32).copy()
-            rg_ = arr_g[..., 0]
-            gg_ = arr_g[..., 1]
-            bg_ = arr_g[..., 2]
-            lens_f = np.clip(((bg_ - rg_) - 2.0) / 8.0, 0.0, 1.0) * np.clip((gg_ - rg_ - 1.0) / 6.0, 0.0, 1.0)
-            arr_g[..., 3] = arr_g[..., 3] * (1.0 - lens_f * 0.66)
-            im = Image.fromarray(np.clip(arr_g, 0, 255).astype(np.uint8), "RGBA")
-        im.save(os.path.join(OUT, f"acc-{aid}.png"), "PNG", optimize=True)
-        print("acc", aid, im.size)
+        fn, kw = RECIPES[aid]
+        out, lens = fn(src, **kw)
+        out = _defringe_ex(out, skip=lens if lens is not None else None)
+        out = _crop_alpha_box(out, pad=2)
+        out.save(os.path.join(OUT, f"acc-{aid}.png"), "PNG", optimize=True)
+        print("acc", aid, out.size)
     # 가방 주머니 중심의 스프라이트 내 상대 위치 (런타임 배치용)
     bag = Image.open(os.path.join(OUT, "acc-bag.png")).convert("RGBA")
     arr = np.asarray(bag.getchannel("A")) > 40
@@ -555,21 +766,37 @@ def build_expr():
     # cp-eyes 2×2: TL round, TR happy(웃는 호), BL sparkle, BR sleepy
     sheet = pa.remove_bg(Image.open(os.path.join(RAW, "cp-eyes.png")).convert("RGBA"))
     cells = bp.split_cells_raw(sheet, 2, 2)
-    happy = bp.crop_alpha(pa.remove_bg(cells[1]), pad=2)
+    happy = cells[1]
+    # TR 칸에는 웃는 호(⌒ ⌒) 위에 별도의 갈색 눈썹 2개가 함께 들어 있다.
+    # 모든 통짜 인형에 이미 자기 눈썹이 있으므로, 아래쪽의 짙은 호 2개만 골라 남긴다.
     harr = np.asarray(happy).astype(np.float32)
-    hh, sv, v = hsv_arrays(harr[..., :3])
     al = harr[..., 3] / 255.0
-    dark = (al > 0.4) & (v <= 0.55)  # 눈썹(테라코타, 밝음) 제외한 짙은 호 눈
-    ys, xs = np.where(dark)
-    box = (max(0, xs.min() - 2), max(0, ys.min() - 2), min(happy.width, xs.max() + 3), min(happy.height, ys.max() + 3))
-    happy2 = happy.crop(box)
-    # 짙은 호만 남기기 (혹시 섞인 밝은 부분 alpha 제거)
-    a2 = np.asarray(happy2).astype(np.float32)
-    h2, sv2, v2 = hsv_arrays(a2[..., :3])
-    keep = np.where(v2 <= 0.58, 255.0, 0.0)
-    keep = ndimage.gaussian_filter(keep, 0.8)
-    a2[..., 3] = np.minimum(a2[..., 3], keep)
-    Image.fromarray(a2.astype(np.uint8), "RGBA").save(os.path.join(OUT, "expr-eyes-happy.png"), "PNG", optimize=True)
+    hh, sv, v = hsv_arrays(harr[..., :3])
+    fg = al > 0.25
+    lab, n = ndimage.label(fg, structure=np.ones((3, 3)))
+    keep = np.zeros_like(fg)
+    for i in range(1, n + 1):
+        ys, xs = np.where(lab == i)
+        if len(xs) < 1200:
+            continue
+        cy = float(ys.mean())
+        w_ = int(xs.max() - xs.min() + 1)
+        h_ = int(ys.max() - ys.min() + 1)
+        # 눈썹은 위쪽(y≈204~246, 밝은 테라코타), 호 눈은 아래쪽(y≥286, 짙은 갈색)
+        if cy >= 260 and w_ >= 1.3 * h_ and float(v[ys, xs].mean()) <= 0.62:
+            keep |= lab == i
+    if not keep.any():
+        raise RuntimeError("happy eye arcs not found in cp-eyes TR cell")
+    win = ndimage.binary_dilation(keep, structure=disk(1))
+    a2 = harr.copy()
+    a2[..., 3] = np.where(win, harr[..., 3], 0.0)
+    # 가장자리 반투명 노이즈 정리: 호 주변만 남기고 얇은 번짐 제거
+    a2[..., 3] = np.clip(a2[..., 3] * 1.05, 0, 255)
+    ys, xs = np.where(a2[..., 3] > 24)
+    pad = 2
+    box = (max(0, xs.min() - pad), max(0, ys.min() - pad), min(happy.width, xs.max() + 1 + pad), min(happy.height, ys.max() + 1 + pad))
+    happy2 = Image.fromarray(a2.clip(0, 255).astype(np.uint8), "RGBA").crop(box)
+    happy2.save(os.path.join(OUT, "expr-eyes-happy.png"), "PNG", optimize=True)
     print("expr eyes happy", happy2.size)
 
     # cp-mouths 2×2: TL smile, TR open(활짝), BL cat, BR grin

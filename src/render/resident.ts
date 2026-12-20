@@ -37,8 +37,6 @@ const BASE_OUTFIT = '#A8BCA1';
 export const SKIN_OPTIONS = [
   { id: '#FBE3CE', name: '크림' },
   { id: '#F1CCA9', name: '꿀빛' },
-  { id: '#E2B48C', name: '살구' },
-  { id: '#C3946E', name: '카라멜' },
 ];
 
 export const HAIR_COLOR_OPTIONS = [
@@ -106,11 +104,35 @@ const EXPR_IDS: ExpressionId[] = ['smile', 'eyeSmile', 'bigSmile'];
 const pickIn = <T extends string>(value: unknown, list: T[], fallback: T): T =>
   typeof value === 'string' && (list as string[]).includes(value) ? (value as T) : fallback;
 
-/** 예전 저장(cap 머리 · 모듈형 얼굴 파츠 · 표정 없음)도 통짜 인형 체계로 안전하게 보정 */
+/** 피부색은 밝은 2톤(크림·꿀빛) — 예전 4톤 저장값(살구·카라멜 등)은 가장 가까운 톤으로 안전하게 보정한다 */
+export function normalizeSkin(hex: unknown): string {
+  const raw = typeof hex === 'string' ? hex.trim() : '';
+  const up = raw.toUpperCase();
+  if (SKIN_OPTIONS.some((o) => o.id.toUpperCase() === up)) {
+    return SKIN_OPTIONS.find((o) => o.id.toUpperCase() === up)!.id;
+  }
+  if (!/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.test(raw)) return SKIN_OPTIONS[0].id;
+  const c = hexToHsl(raw, SKIN_OPTIONS[0].id);
+  let best = SKIN_OPTIONS[0].id;
+  let bd = Infinity;
+  for (const o of SKIN_OPTIONS) {
+    const t = hexToHsl(o.id);
+    const dh = Math.min(Math.abs(c.h - t.h), 360 - Math.abs(c.h - t.h)) / 180;
+    const d = dh * 0.5 + Math.abs(c.s - t.s) * 0.8 + Math.abs(c.l - t.l) * 1.4;
+    if (d < bd) {
+      bd = d;
+      best = o.id;
+    }
+  }
+  return best;
+}
+
+/** 예전 저장(cap 머리 · 모듈형 얼굴 파츠 · 표정 없음 · 4톤 피부)도 통짜 인형 체계로 안전하게 보정 */
 export function normalizeAppearance(app: ResidentAppearance): NormalizedAppearance {
   const legacyCap = (app.hairStyle as string) === 'cap';
   return {
     ...app,
+    skin: normalizeSkin(app.skin),
     hairStyle: legacyCap ? 'short' : pickIn(app.hairStyle, HAIR_IDS, 'bob'),
     outfitStyle: pickIn(app.outfitStyle, OUTFIT_IDS, 'dress'),
     expression: pickIn(app.expression, EXPR_IDS, 'smile'),
@@ -222,8 +244,10 @@ const CH_KEYS: Array<{ ch: 0 | 1 | 2; key: 'hair' | 'skin' | 'fabric' }> = [
   { ch: 2, key: 'fabric' },
 ];
 
-/** 캔버스 픽셀을 분리 마스크 가중치로만 재칠한다 (마스크 밖 픽셀은 손대지 않음) */
-function recolorWithMask(src: HTMLCanvasElement, mask: HTMLCanvasElement, targets: Targets): HTMLCanvasElement {
+/** 캔버스 픽셀을 분리 마스크 가중치로만 재칠한다 (마스크 밖 픽셀은 손대지 않음)
+ *  alphaMask=true면 마스크 파일 대신 src의 알파를 피부 가중치(R 채널)로 쓴다.
+ *  → `.pe`/`.pm` 표정 패치처럼 크림 피부색으로 구워진 레이어도 같은 피부색으로 매끄럽게 재칠된다. */
+function recolorWithMask(src: HTMLCanvasElement, mask: HTMLCanvasElement | null, targets: Targets, alphaMask = false): HTMLCanvasElement {
   // 원본 크기와 무관하게 항상 정규 프레임(FW×FH = 480×680) 기준으로 재칠한다
   const out = document.createElement('canvas');
   out.width = FW;
@@ -234,12 +258,25 @@ function recolorWithMask(src: HTMLCanvasElement, mask: HTMLCanvasElement, target
   let maskData: Uint8ClampedArray;
   try {
     img = ctx.getImageData(0, 0, FW, FH);
-    const mc = document.createElement('canvas');
-    mc.width = FW;
-    mc.height = FH;
-    const m2 = mc.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
-    m2.drawImage(mask, 0, 0, FW, FH);
-    maskData = m2.getImageData(0, 0, FW, FH).data;
+    if (alphaMask) {
+      // 패치 자체의 알파(가장자리 페더 포함)를 피부 마스크 가중치로 사용
+      maskData = new Uint8ClampedArray(FW * FH * 4);
+      for (let i = 0; i < img.data.length; i += 4) {
+        maskData[i] = 0;
+        maskData[i + 1] = img.data[i + 3];
+        maskData[i + 2] = 0;
+        maskData[i + 3] = 255;
+      }
+    } else if (mask) {
+      const mc = document.createElement('canvas');
+      mc.width = FW;
+      mc.height = FH;
+      const m2 = mc.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+      m2.drawImage(mask, 0, 0, FW, FH);
+      maskData = m2.getImageData(0, 0, FW, FH).data;
+    } else {
+      return out;
+    }
   } catch {
     return out;
   }
@@ -339,9 +376,9 @@ function recolorKey(app: NormalizedAppearance): string {
   return `${app.skin}|${app.hairColor}|${app.outfitColor}`;
 }
 
-function getRecoloredLayer(path: string, baseName: string, app: NormalizedAppearance): HTMLCanvasElement | null {
+function getRecoloredLayer(path: string, baseName: string, app: NormalizedAppearance, alphaMask = false): HTMLCanvasElement | null {
   const targets = targetsFor(app);
-  const key = `${path}|${recolorKey(app)}`;
+  const key = `${path}|${recolorKey(app)}|${alphaMask ? 'a' : 'm'}`;
   const hit = layerCache.get(key);
   if (hit) return hit;
   const src = loadAssetCanvas(path);
@@ -349,6 +386,8 @@ function getRecoloredLayer(path: string, baseName: string, app: NormalizedAppear
   let res: HTMLCanvasElement;
   if (!targets) {
     res = src;
+  } else if (alphaMask) {
+    res = recolorWithMask(src, null, targets, true);
   } else {
     const mask = loadAssetCanvas(`char-v032/${baseName}.mask.png`);
     res = mask ? recolorWithMask(src, mask, targets) : src;
@@ -359,19 +398,23 @@ function getRecoloredLayer(path: string, baseName: string, app: NormalizedAppear
 
 /** 소품 5종 배치 규칙 (얼굴 좌표 meta 기준 — 통짜 인형마다 얼굴 크기·위치가 달라도 자연스럽게 얹힌다) */
 interface AccCfg {
-  anchor: 'eyes' | 'top' | 'eyes_pouch';
-  w: number; // 두 눈 바깥끝 폭(span) 대비 스프라이트 폭
+  anchor: 'eyes' | 'eyes_pouch' | 'top' | 'eye_pair';
+  w: number; // anchor='eyes': 두 눈 바깥끝 폭(span) 대비 스프라이트 폭 / anchor='eye_pair': 눈 사이 거리 대비 배율
   dx?: number;
   dy?: number;
   bottom?: number; // anchor='top': 머리 꼭대기(headTop)에서 아래로 내려온 bottom 높이 (span 배수)
   pouch?: [number, number]; // 가방 주머니 중심의 스프라이트 내 상대 위치
+  /** anchor='eye_pair': 스프라이트 안에서 두 렌즈 중심의 상대 좌표 (sepFrac=렌즈 간격/스프라이트 폭, midX=중심 x, yFrac=렌즈 중심 y) */
+  lens?: { sepFrac: number; midX: number; yFrac: number };
 }
 const ACC_DRAW: Record<string, AccCfg> = {
-  glasses: { anchor: 'eyes', w: 1.14, dx: 0.02, dy: 0.03 },
+  // 안경: 렌즈 두 개의 중심이 정확히 두 눈 중심 위에 오도록 렌즈 간격 기준으로 크기·위치를 잡는다
+  // (acc-glasses.png 781×331 실측: 렌즈 중심 x 191.5/587.7, y 164.7)
+  glasses: { anchor: 'eye_pair', w: 1.0, dx: 0, dy: 0, lens: { sepFrac: 396.3 / 781, midX: 389.6 / 781, yFrac: 164.7 / 331 } },
   hairpin: { anchor: 'eyes', w: 0.42, dx: 0.59, dy: -0.417 },
   baker_hat: { anchor: 'top', w: 1.12, dx: 0.0, bottom: 0.447 },
   beret: { anchor: 'top', w: 1.45, dx: 0.03, bottom: 0.517 },
-  bag: { anchor: 'eyes_pouch', w: 0.86, dx: 0.55, dy: 1.625, pouch: [0.6598, 0.7412] },
+  bag: { anchor: 'eyes_pouch', w: 0.86, dx: 0.55, dy: 1.625, pouch: [0.6608, 0.7417] },
 };
 
 function getAccessorySprite(acc: AccessoryId, outfitColor: string): HTMLCanvasElement | null {
@@ -398,21 +441,35 @@ function drawAccessory(ctx: CanvasRenderingContext2D, acc: AccessoryId, outfitCo
   const span = meta.span;
   const mx = meta.eyeMid[0];
   const my = meta.eyeMid[1];
-  const dw = span * cfg.w * DPR;
-  const dh = (spr.height / spr.width) * dw;
+  let dw: number;
+  let dh: number;
   let x: number;
   let y: number;
-  if (cfg.anchor === 'eyes') {
-    x = (mx + (cfg.dx ?? 0) * span) * DPR - dw / 2;
-    y = (my + (cfg.dy ?? 0) * span) * DPR - dh / 2;
-  } else if (cfg.anchor === 'eyes_pouch') {
-    const [px, py] = cfg.pouch ?? [0.5, 0.5];
-    x = (mx + (cfg.dx ?? 0) * span) * DPR - px * dw;
-    y = (my + (cfg.dy ?? 0) * span) * DPR - py * dh;
+  if (cfg.anchor === 'eye_pair' && cfg.lens && meta.eyes.length === 2) {
+    const [e0, e1] = meta.eyes;
+    const eyeSep = Math.hypot(e1[0] - e0[0], e1[1] - e0[1]);
+    const eyeMidX = (e0[0] + e1[0]) / 2;
+    const eyeMidY = (e0[1] + e1[1]) / 2;
+    const L = cfg.lens;
+    dw = ((eyeSep * cfg.w) / L.sepFrac) * DPR;
+    dh = (spr.height / spr.width) * dw;
+    x = (eyeMidX + (cfg.dx ?? 0) * eyeSep) * DPR - L.midX * dw;
+    y = (eyeMidY + (cfg.dy ?? 0) * eyeSep) * DPR - L.yFrac * dh;
   } else {
-    const bottomY = (meta.headTop + (cfg.bottom ?? 0) * span) * DPR;
-    x = (mx + (cfg.dx ?? 0) * span) * DPR - dw / 2;
-    y = bottomY - dh;
+    dw = span * cfg.w * DPR;
+    dh = (spr.height / spr.width) * dw;
+    if (cfg.anchor === 'eyes') {
+      x = (mx + (cfg.dx ?? 0) * span) * DPR - dw / 2;
+      y = (my + (cfg.dy ?? 0) * span) * DPR - dh / 2;
+    } else if (cfg.anchor === 'eyes_pouch') {
+      const [px, py] = cfg.pouch ?? [0.5, 0.5];
+      x = (mx + (cfg.dx ?? 0) * span) * DPR - px * dw;
+      y = (my + (cfg.dy ?? 0) * span) * DPR - py * dh;
+    } else {
+      const bottomY = (meta.headTop + (cfg.bottom ?? 0) * span) * DPR;
+      x = (mx + (cfg.dx ?? 0) * span) * DPR - dw / 2;
+      y = bottomY - dh;
+    }
   }
   ctx.drawImage(spr, x, y, dw, dh);
 }
@@ -432,21 +489,25 @@ function composeResident(app: NormalizedAppearance): HTMLCanvasElement {
   // 2) 표정 (기본 미소는 원본 그대로)
   const meta = CHAR_FACE_META[`${app.hairStyle}|${app.outfitStyle}`];
   if (app.expression === 'eyeSmile' && meta && meta.eyes.length === 2) {
-    const patch = getRecoloredLayer(`char-v032/${baseName}.pe.png`, baseName, app);
+    const patch = getRecoloredLayer(`char-v032/${baseName}.pe.png`, baseName, app, true);
     if (patch) ctx.drawImage(patch, 0, 0, FW, FH);
     const spr = loadAssetCanvas('char-v032/expr-eyes-happy.png');
     if (spr) {
-      const x0 = meta.eyes[0][0] - meta.eyes[0][2] / 2;
-      const x1 = meta.eyes[1][0] + meta.eyes[1][2] / 2;
-      const span = x1 - x0;
-      const cx = ((meta.eyes[0][0] + meta.eyes[1][0]) / 2) * DPR;
-      const cy = ((meta.eyes[0][1] + meta.eyes[1][1]) / 2) * DPR;
-      const sw = span * 1.02 * DPR;
+      // 웃는 호 2개(눈썹 제외) 스프라이트 — 실측: 왼호 중심 (57.3, 31.9), 오른호 중심 (256.2, 32.0) / 320×69
+      // 두 호의 중심 간격을 두 눈(meta.eyes) 중심 간격에 맞춰 각 호가 눈동자 바로 위에 오게 한다
+      const [e0, e1] = meta.eyes;
+      const eyeSep = Math.hypot(e1[0] - e0[0], e1[1] - e0[1]);
+      const eyeMidX = (e0[0] + e1[0]) / 2;
+      const eyeMidY = (e0[1] + e1[1]) / 2;
+      const HAPPY = { sepFrac: 198.9 / 320, midX: 156.75 / 320, cyFrac: 32.0 / 69 };
+      const sw = (eyeSep / HAPPY.sepFrac) * DPR;
       const sh = (spr.height / spr.width) * sw;
-      ctx.drawImage(spr, cx - sw / 2, cy - sh / 2, sw, sh);
+      const x = eyeMidX * DPR - HAPPY.midX * sw;
+      const y = eyeMidY * DPR - HAPPY.cyFrac * sh;
+      ctx.drawImage(spr, x, y, sw, sh);
     }
   } else if (app.expression === 'bigSmile' && meta && meta.mouth) {
-    const patch = getRecoloredLayer(`char-v032/${baseName}.pm.png`, baseName, app);
+    const patch = getRecoloredLayer(`char-v032/${baseName}.pm.png`, baseName, app, true);
     if (patch) ctx.drawImage(patch, 0, 0, FW, FH);
     const spr = loadAssetCanvas('char-v032/expr-mouth-open.png');
     if (spr) {

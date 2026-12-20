@@ -178,16 +178,16 @@ async function runFlow(browser, cfg) {
   ok('드레싱 룸 탭 4개', (await page.locator('.dress-tabs .dress-tab').count()) === 4);
   ok('드레싱 룸 기본 탭은 얼굴', (await page.locator('[data-testid=dress-tab-face]').getAttribute('aria-selected')) === 'true');
   ok('얼굴 탭: 표정 3종 그림 썸네일', (await page.locator('[data-testid=dress-body-face] .expression-grid .thumb-card').count()) === 3 && (await page.locator('[data-testid^=expr-]').count()) === 3);
-  ok('얼굴 탭: 피부색 4종 · 머리색 6종 스와치', (await page.locator('[data-testid=dress-body-face] .swatch[aria-label^="피부색 "]').count()) === 4 && (await page.locator('[data-testid=dress-body-face] .swatch[aria-label^="머리색 "]').count()) === 6);
+  ok('얼굴 탭: 피부색 2톤(크림·꿀빛) · 머리색 6종 스와치', (await page.locator('[data-testid=dress-body-face] .swatch[aria-label^="피부색 "]').count()) === 2 && (await page.locator('[data-testid=dress-body-face] .swatch[aria-label^="머리색 "]').count()) === 6);
   ok('모듈형 얼굴 파츠(얼굴형·눈·코·입·귀) 선택 UI 는 제거됨', (await page.locator('[data-testid^=eye-], [data-testid^=nose-], [data-testid^=mouth-], [data-testid^=ear-]').count()) === 0);
   const faceThumbs = await page.evaluate(() =>
     Array.from(document.querySelectorAll('[data-testid=dress-body-face] .thumb-img img')).map((im) => ({ w: im.naturalWidth, src: im.src.slice(0, 22) })),
   );
   ok('표정 썸네일 모두 실제 그림으로 렌더', faceThumbs.length === 3 && faceThumbs.every((t) => t.w > 50 && t.src.startsWith('data:image/png')), `${faceThumbs.length}개`);
-  await page.locator('.swatch[aria-label="피부색 살구"]').click();
+  await page.locator('.swatch[aria-label="피부색 꿀빛"]').click();
   await tap(page, '[data-testid=expr-eyeSmile]');
   await sleep(250);
-  ok('얼굴 탭에서 피부색·표정 선택', (await page.locator('.swatch[aria-label="피부색 살구"]').getAttribute('aria-pressed')) === 'true' && (await page.locator('[data-testid=expr-eyeSmile]').getAttribute('aria-pressed')) === 'true');
+  ok('얼굴 탭에서 피부색·표정 선택', (await page.locator('.swatch[aria-label="피부색 꿀빛"]').getAttribute('aria-pressed')) === 'true' && (await page.locator('[data-testid=expr-eyeSmile]').getAttribute('aria-pressed')) === 'true');
   await tap(page, '[data-testid=expr-smile]');
   await sleep(200);
   ok('얼굴 탭 화면 안에 스크롤로 맞음', (await inViewport(page, '[data-testid=dress-tab-face]')).ok);

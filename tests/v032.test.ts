@@ -6,7 +6,9 @@ import {
   OUTFIT_STYLE_OPTIONS,
   EXPRESSION_OPTIONS,
   ACCESSORY_OPTIONS,
+  SKIN_OPTIONS,
   normalizeAppearance,
+  normalizeSkin,
 } from '../src/render/resident';
 import { ASSET_PATHS } from '../src/assets';
 import { residentImagePath } from '../src/render/resident';
@@ -93,5 +95,22 @@ describe('v0.3.2 통짜 v2 인형 메타 & 의자 4방향', () => {
     expect(b.outfitStyle).toBe('baker_apron');
     expect(b.expression).toBe('eyeSmile');
     expect(b.accessory).toBe('glasses');
+  });
+
+  it('피부색은 밝은 2톤(크림·꿀빛)이고 예전 4톤 저장값은 가까운 톤으로 안전하게 보정된다', () => {
+    expect(SKIN_OPTIONS.map((o) => o.id)).toEqual(['#FBE3CE', '#F1CCA9']);
+    expect(normalizeSkin('#FBE3CE')).toBe('#FBE3CE');
+    expect(normalizeSkin('#f1cca9')).toBe('#F1CCA9');
+    // 예전 살구·카라멜 등 진한 톤 저장값 → 밝은 톤으로 폴백
+    expect(normalizeSkin('#E2B48C')).toBe('#F1CCA9');
+    expect(normalizeSkin('#C3946E')).toBe('#F1CCA9');
+    expect(normalizeSkin('#ffe1c4')).toBe('#FBE3CE');
+    expect(normalizeSkin('unknown')).toBe('#FBE3CE');
+    const legacy = normalizeAppearance({ ...APP, skin: '#C3946E' });
+    expect(SKIN_OPTIONS.map((o) => o.id)).toContain(legacy.skin);
+    // 저장 원본은 건드리지 않는다
+    const src = { ...APP, skin: '#C3946E' };
+    normalizeAppearance(src);
+    expect(src.skin).toBe('#C3946E');
   });
 });
