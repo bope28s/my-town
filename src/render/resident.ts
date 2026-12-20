@@ -247,7 +247,13 @@ const CH_KEYS: Array<{ ch: 0 | 1 | 2; key: 'hair' | 'skin' | 'fabric' }> = [
 /** 캔버스 픽셀을 분리 마스크 가중치로만 재칠한다 (마스크 밖 픽셀은 손대지 않음)
  *  alphaMask=true면 마스크 파일 대신 src의 알파를 피부 가중치(R 채널)로 쓴다.
  *  → `.pe`/`.pm` 표정 패치처럼 크림 피부색으로 구워진 레이어도 같은 피부색으로 매끄럽게 재칠된다. */
-function recolorWithMask(src: HTMLCanvasElement, mask: HTMLCanvasElement | null, targets: Targets, alphaMask = false): HTMLCanvasElement {
+function recolorWithMask(
+  src: HTMLCanvasElement,
+  mask: HTMLCanvasElement | null,
+  targets: Targets,
+  alphaMask = false,
+  eyes: FaceAnchor[] = [],
+): HTMLCanvasElement {
   // 원본 크기와 무관하게 항상 정규 프레임(FW×FH = 480×680) 기준으로 재칠한다
   const out = document.createElement('canvas');
   out.width = FW;
@@ -291,12 +297,15 @@ function recolorWithMask(src: HTMLCanvasElement, mask: HTMLCanvasElement | null,
   }).filter((v): v is { ch: 0 | 1 | 2; tgt: HSL; refH: number; refS: number; refL: number } => !!v);
   if (!prepared.length) return out;
 
+  // Treat the eye apertures independently of the generated hair mask. This
+  // also protects the full iris when a browser still has an old mask cached.
+  const eyeKeepout = targets.hair && eyes.length ? hairDyeKeepout(eyes) : null;
   for (let i = 0; i < d.length; i += 4) {
     if (d[i + 3] < 6) continue;
     const mr = maskData[i] / 255;
     const mg = maskData[i + 1] / 255;
     const mb = maskData[i + 2] / 255;
-    const wHair = mr;
+    const wHair = eyeKeepout?.[i >> 2] ? 0 : mr;
     const wSkin = mg * (1 - mr);
     const wFab = mb * (1 - mr) * (1 - mg);
     if (wHair < 0.004 && wSkin < 0.004 && wFab < 0.004) continue;
@@ -392,13 +401,40 @@ function getRecoloredLayer(path: string, baseName: string, app: NormalizedAppear
     res = recolorWithMask(src, null, targets, true);
   } else {
     const mask = loadAssetCanvas(`char-v032/${baseName}.mask.png`);
-    res = mask ? recolorWithMask(src, mask, targets) : src;
+    const meta = CHAR_FACE_META[`${app.hairStyle}|${app.outfitStyle}`];
+    res = mask ? recolorWithMask(src, mask, targets, false, meta?.eyes) : src;
   }
   layerCache.set(key, res);
   return res;
 }
 
 type FaceAnchor = [number, number, number, number];
+
+const hairKeepoutCache = new WeakMap<FaceAnchor[], Uint8Array>();
+
+function hairDyeKeepout(eyes: FaceAnchor[]): Uint8Array {
+  const cached = hairKeepoutCache.get(eyes);
+  if (cached) return cached;
+  const protectedPixels = new Uint8Array(FW * FH);
+  for (const [cx, cy, w, h] of eyes) {
+    if (w <= 0 || h <= 0) continue;
+    const rx = w * DPR * 0.72;
+    const ry = h * DPR * 0.69;
+    const x0 = Math.max(0, Math.floor(cx * DPR - rx));
+    const x1 = Math.min(FW, Math.ceil(cx * DPR + rx));
+    const y0 = Math.max(0, Math.floor(cy * DPR - ry));
+    const y1 = Math.min(FH, Math.ceil(cy * DPR + ry));
+    for (let y = y0; y < y1; y++) {
+      const dy = (y + .5 - cy * DPR) / ry;
+      for (let x = x0; x < x1; x++) {
+        const dx = (x + .5 - cx * DPR) / rx;
+        if (dx * dx + dy * dy <= 1) protectedPixels[y * FW + x] = 1;
+      }
+    }
+  }
+  hairKeepoutCache.set(eyes, protectedPixels);
+  return protectedPixels;
+}
 
 /** Match the patch to skin sampled at its existing feather, without repainting the texture. */
 function getBlendedSkinPatch(
@@ -516,8 +552,42 @@ const ACC_DRAW: Record<string, AccCfg> = {
   bag: { anchor: 'eyes_pouch', w: 0.86, dx: 0.55, dy: 1.625, pouch: [0.6608, 0.7417] },
 };
 
+function getLenslessFrame(): HTMLCanvasElement | null {
+  const key = 'glasses-frame-only';
+  const cached = layerCache.get(key);
+  if (cached) return cached;
+  const src = loadAssetCanvas('char-v032/acc-glasses.png');
+  if (!src) return null;
+  const frame = document.createElement('canvas');
+  frame.width = src.width;
+  frame.height = src.height;
+  const ctx = frame.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(src, 0, 0);
+  const pixels = ctx.getImageData(0, 0, frame.width, frame.height);
+  // In this sprite the lens and its reflections have baked alpha 61.
+  // Strip that layer only inside the two openings, preserving the curved
+  // inner wall and textured frame rather than painting a new solid ring.
+  const sy = frame.height / 331;
+  const sx = frame.width / 781;
+  for (const cx of [191.5, 587.7]) {
+    for (let y = Math.floor(36 * sy); y < Math.ceil(294 * sy); y++) {
+      const dy = (y / sy - 164.7) / 128;
+      for (let x = Math.floor((cx - 128) * sx); x < Math.ceil((cx + 128) * sx); x++) {
+        const dx = (x / sx - cx) / 127;
+        const a = (y * frame.width + x) * 4 + 3;
+        if (dx * dx + dy * dy <= 1 && pixels.data[a] <= 75) pixels.data[a] = 0;
+      }
+    }
+  }
+  ctx.putImageData(pixels, 0, 0);
+  layerCache.set(key, frame);
+  return frame;
+}
+
 function getAccessorySprite(acc: AccessoryId, outfitColor: string): HTMLCanvasElement | null {
   if (acc === 'none') return null;
+  if (acc === 'glasses') return getLenslessFrame();
   if (acc === 'beret') {
     const key = `acc-beret|${outfitColor}`;
     const hit = layerCache.get(key);
@@ -618,20 +688,20 @@ export function getResidentGroundShadow(): HTMLCanvasElement {
 function drawSmileEyes(
   ctx: CanvasRenderingContext2D,
   eyes: (typeof CHAR_FACE_META)[string]['eyes'],
-  glasses: boolean,
+  framed: boolean,
 ): void {
   // Render exactly one arc per eye. Don't composite the source sprite's
   // extra bright rim or interior shadow under the doll's existing brows.
   ctx.save();
-  ctx.strokeStyle = glasses ? 'rgba(67,43,36,0.82)' : '#654331';
+  ctx.strokeStyle = '#654331';
   ctx.lineCap = 'round';
-  const lensY = (eyes[0][1] + eyes[1][1]) / 2;
+  const frameY = (eyes[0][1] + eyes[1][1]) / 2;
   for (const [cx, cy, eyeW] of eyes) {
     const x = cx * DPR;
-    // drawAccessory() centers both lenses on this same shared vertical axis.
-    const y = (glasses ? lensY - 0.65 : cy) * DPR;
-    const rx = eyeW * DPR * (glasses ? 0.40 : 0.50);
-    ctx.lineWidth = Math.max(1.4, eyeW * (glasses ? 0.072 : 0.122)) * DPR;
+    // drawAccessory() centers both frame openings on this same shared vertical axis.
+    const y = (framed ? frameY - 0.65 : cy) * DPR;
+    const rx = eyeW * DPR * (framed ? 0.40 : 0.50);
+    ctx.lineWidth = Math.max(1.4, eyeW * (framed ? 0.090 : 0.122)) * DPR;
     ctx.beginPath();
     ctx.moveTo(x - rx, y + rx * 0.17);
     ctx.quadraticCurveTo(x, y - rx * 0.88, x + rx, y + rx * 0.17);

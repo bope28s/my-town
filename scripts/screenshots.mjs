@@ -208,7 +208,36 @@ async function runFlow(browser, cfg) {
   await tap(page, '[data-testid=hair-ponytail]');
   await tap(page, '[data-testid=dress-tab-face]');
   await sleep(150);
-  await page.locator('.swatch[aria-label="머리색 고동색"]').click();
+  const avatarRegions = () => page.locator('.dress-avatar img').evaluate(async (img) => {
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    return {
+      eyes: [...ctx.getImageData(174, 216, 28, 18).data, ...ctx.getImageData(258, 216, 28, 18).data],
+      hair: [...ctx.getImageData(220, 142, 45, 30).data],
+      frameArea: [...ctx.getImageData(143, 197, 176, 65).data],
+    };
+  });
+  const equalPixels = (a, b) => a.every((v, i) => v === b[i]);
+  await tap(page, '[data-testid=expr-bigSmile]');
+  await tap(page, '.swatch[aria-label="머리색 고동색"]');
+  const brown = await avatarRegions();
+  await tap(page, '.swatch[aria-label="머리색 파랑"]');
+  const blue = await avatarRegions();
+  ok('양갈래·활짝 웃음: 파란색으로 염색해도 두 눈 색 유지',
+    equalPixels(brown.eyes, blue.eyes) && !equalPixels(brown.hair, blue.hair));
+  await tap(page, '[data-testid=dress-tab-accessory]');
+  await tap(page, '[data-testid=accessory-glasses]');
+  const framed = await avatarRegions();
+  ok('안경은 눈에 렌즈 색을 얹지 않고 테만 표시',
+    equalPixels(blue.eyes, framed.eyes) && !equalPixels(blue.frameArea, framed.frameArea));
+  await tap(page, '[data-testid=accessory-none]');
+  await tap(page, '[data-testid=dress-tab-face]');
+  await tap(page, '[data-testid=expr-smile]');
+  await tap(page, '.swatch[aria-label="머리색 고동색"]');
   await tap(page, '[data-testid=dress-tab-hair]');
   await sleep(250);
   ok('헤어 썸네일로 양갈래 선택', (await page.locator('[data-testid=hair-ponytail]').getAttribute('aria-pressed')) === 'true');
