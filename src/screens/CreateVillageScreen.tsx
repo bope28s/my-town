@@ -115,6 +115,23 @@ export default function CreateVillageScreen() {
               마을 이름: <b>{draft.villageName.trim() || '초록빛 마을'}</b>
             </span>
           </div>
+          <div className="shop-name-create">
+            <label className="opt-label" htmlFor="shop-name-create-input">
+              <Icon name="bread" size={15} /> 빵집 이름 <small>(나중에 빵집 안에서 바꿀 수 있어요)</small>
+            </label>
+            <div className="name-field">
+              <input
+                id="shop-name-create-input"
+                className="text-input"
+                data-testid="shop-name-create-input"
+                value={draft.shopName ?? ''}
+                maxLength={16}
+                placeholder="달콤 베이커리"
+                aria-label="빵집 이름"
+                onChange={(e) => updateDraft({ shopName: e.target.value })}
+              />
+            </div>
+          </div>
         </section>
 
         <section className="panel job-panel">

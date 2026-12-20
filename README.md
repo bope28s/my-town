@@ -6,6 +6,97 @@
 
 ---
 
+## 🆕 v0.3.2 (2026-12-20) — v2 통짜 3D 인형 복원 · 표정 3종 · 소품 · 턱선 번짐 해결 · 의자 4방향 각도 · 간판 입체 워프
+
+v0.3.1의 모듈형 파츠 대신 **v2 수준의 3등신 소프트 3D 통짜 인형**으로 되돌리고, 그 위에 소품·표정을 얹는 체계로 정리한 패치입니다.
+
+| 영역 | 구현 내용 |
+| --- | --- |
+| **1. 통짜 v2 인형 30종** | `public/assets/char/char-{hair}-{outfit}.png` (480×680 정규 프레임) — 헤어 5종(**단발 · 짧은 머리 · 양갈래 · 동그리 · 긴 웨이브(long)**) × 의상 6종(원피스·멜빵·티셔츠·후드 + **제빵사 앞치마·조리복**). 기존 v2 인형 20종(기준)은 git의 v2 에셋을 그대로 되살리고, 긴 웨이브 4종·제빵사 복장 10종은 v2와 같은 소프트 3D 피규어 톤으로 새로 생성했다. 예전 `cap`(베레모) 헤어는 소품 베레모로 옮기고 저장 호환(`normalizeAppearance`: cap → short + beret)만 유지 |
+| **2. 턱선·볼 번짐 원천 해결** | 에셋 빌드 시 인형마다 **분리 마스크**(`char-*.mask.png`: R=머리, G=피부, B=의상)를 만들어 두고, 피부 4색·머리색 6색·옷 색 6색 재칠은 **마스크 가중치로만** 적용한다. 턱·목 그늘은 안쪽에서 피부로, 실루엣의 머리 하이라이트는 바깥쪽에서 머리로 흡수하는 애매 픽셀 규칙을 적용해 어두운 머리 + 밝은 피부 조합에서도 턱선·볼에 얼룩이 없다. 기본값(크림·고동색·민트)은 원본 픽셀을 그대로 쓴다 |
+| **3. 표정 3종** | 기본 미소(원본 그대로) · **눈웃음**(눈 영역만 주변 피부로 인페인팅한 `char-*.pe.png` 위에 3D 호 눈) · **활짝 웃음**(입 영역 인페인팅 `char-*.pm.png` + 열린 입). 얼굴 좌표는 빌드 시 검출해 `src/render/charMeta.ts`(눈 2·입·눈 중간점·span·headTop)로 자동 생성 |
+| **4. 소품 5종 레이어** | 제빵사 모자 · 베레모(옷 색 따라감) · 머리핀 · **깨끗한 정면 둥근 안경**(접힌 다리 제거 + 반투명 렌즈로 눈이 보임) · 작은 가방. 얼굴 좌표 기준으로 통짜 인형마다 위치·크기를 맞춰 얹는다 |
+| **5. 드레싱 룸** | 탭을 **얼굴(피부색·머리색·표정 3종) / 헤어 / 의상 / 소품** 4탭으로 정리(모듈형 얼굴형·눈·코·입·귀 선택 UI 제거, 예전 저장 값은 무시하고 안전 호환). 헤어·의상·표정·소품 썸네일은 모두 새 통짜 인형에서 잘라낸 실제 그림 |
+| **6. 의자 4방향 뒷모습 재정렬** | `chair_pink`·`chair_mint`·`stool`·`sofa`·`bench` 뒷모습(`*_back.png`)을 실제 2:1 아이소메트릭 회전(뒤에서 본 각도, 뒤·상판이 대각선을 따라감)으로 다시 생성했다. 민트 의자 앞모습이 반대 대각선(↙)을 보고 있던 것을 바로잡고(좌우 반전), 스툴은 회전 대칭이라 앞모습과 동일한 2:1 뷰를 뒷모습으로 쓴다. `06c-interior-4way-chairs`에서 원형 테이블 양옆 의자가 정면으로 마주 보게 앉는다 |
+| **7. 가게 간판 입체 워프** | 처마에 매달린 실제 나무 명판의 네 모서리(`BAKERY_SIGN_QUAD`, 원근 사다리꼴)에 맞춰 명판을 **호모그래피 워프**로 얹는다. 두꺼운 3D 나무 프레임 베벨·모서리 황동 못·오목한 크림 목재 판·새겨진 듯한 입체 글씨·처마 아래 그림자를 그려 건물에 달린 간판처럼 보인다 |
+
+### v0.3.2 검증 결과 (2026-12-20)
+
+| 항목 | 결과 |
+| --- | --- |
+| `npx tsc --noEmit` | **0 오류** |
+| `npx vitest run` | **6 파일 · 65 테스트 전부 통과** (v0.3.2 신규: 선택지 체계·30종 얼굴 좌표·재칠 기준·표정 보정) |
+| `npm run build` | 성공 (PWA precache 214개 · 약 17.2MB) |
+| Playwright 모바일 844×390 | **164/164 통과** · console error 0 · page error 0 |
+| Playwright 태블릿 1024×768 | **163/163 통과** · console error 0 · page error 0 |
+| Playwright 데스크톱 1280×800 | **164/164 통과** · console error 0 · page error 0 |
+
+- 에셋 파이프라인: `scripts/gen_char_v2.py`(`images` CLI로 긴 웨이브·제빵사 복장·깨끗한 안경 원본 생성) → `scripts/build_char_v2.py`(투명 프레임·분리 마스크·표정 인페인팅 패치·소품 스프라이트·`charMeta.ts`·`charPartRefs.ts` 생성). `npm run assets:genchars` / `npm run assets:char`. 좌석 뒷모습은 `scripts/build_parts.py seats`(`npm run assets:parts`)가 만든다
+- 모듈형 `public/assets/char-parts/`·`scripts/gen_char_parts.py`·`preview_char.py`는 v0.3.1 흔적으로 번들에서 제외했다
+- 새 스크린샷: `02b-create-resident-face` · `02c-create-resident-face-bottom`(모바일은 스크롤 후 표정 줄) · `03/03b/03c-create-resident-*` · `06c-interior-4way-chairs` · `04-village-lively`·`16-village-after-order`(간판)
+
+---
+
+## 🆕 v0.3.1 (2026-12-20) — 3D 비주얼 복원·4방향 가구·UI 겹침 정리 패치
+
+v0.3에서 Canvas 2D 도형으로 대체됐던 캐릭터·그릇·러그를 **소프트 3D 미니어처 PNG 에셋**으로 되살리고, 간판·4방향 회전·UI 겹침을 다듬은 패치입니다.
+
+| 영역 | 구현 내용 |
+| --- | --- |
+| **1. 캐릭터 소프트 3D PNG 파츠** | `public/assets/char-parts/*.png` (480×680 정규 프레임 투명 PNG 40장) — 얼굴형 3 · 눈 4 · 코 3 · 입 4 · 귀 3 · 헤어 앞/뒤 5 · 몸 · 신발 · 의상 6(일반 4+제빵사 앞치마·조리복) · 소품 5. `src/render/resident.ts`가 `뒤머리 → 몸 → 의상 → 신발 → 귀 → 얼굴 → 눈/코/입 → 앞머리 → 소품` 순서로 합성하며, 피부 4색·머리 6색·옷 6색·베레모는 파츠 픽셀을 HSL로 부드럽게 재칠(`CHAR_PART_REFS` 기준값 자동 생성). 드레싱 룸 썸네일·마을·빵집·제빵·앨범 모두 동일 파츠 사용 |
+| **2. 제빵 그릇 4종 3D 에셋** | `public/assets/baker/dish-{round,lace,wood,tray}.png` (512×512 투명 PNG, 매트 도자기·꽃잎 접시·원목 도마·모서리 트레이). `getDishCanvas()`가 파스텔 5색으로 픽셀 틴트(도자기는 음영 대비를 부드럽게 유지, 나무 도마는 나뭇결 명암을 살린 파스텔 워시) + 부드러운 접지 그림자 → 무대·결과·앨범·진열장·썸네일 공통 |
+| **3. 러그 3종 3D 직물** | `furniture/rug_{flower,star,rainbow}.png` (512×256, 정확한 2:1 마름모) — 탑뷰 니트/펠트 원본을 2:1 마름모로 원근 변환 + 가장자리 패브릭 입체 음영·직조 결. 바닥 2×2 칸에 뜨지 않고 정확히 밀착 |
+| **4. 가게 간판** | 처마 위 나무 간판 실측 영역(`BAKERY_SIGN`, 554×560 좌표계)에 **밝은 크림색 목재 명판 + 굵고 진한 갈색 글씨**(Jua, 보드에 맞춰 자동 크기·줄바꿈)로 재작성 → `달콤 베이커리`·`별빛 빵집` 등이 또렷하게 읽힘. 주민 이름표와 겹치던 건물 아래 둥근 배지는 제거 |
+| **5. 앉는 가구 4방향 회전** | `chair_pink` · `chair_mint` · `stool` · `sofa` · `bench`에 뒷모습 PNG(`*_back.png`) 추가, `rotatable: true` 확장(원형 `table_round`는 그대로). `rotation 0/90/180/270` → 앞(↘)·앞반전(↙)·뒤(↖)·뒤반전(↗) 매핑(`itemArtPath(itemId, rotation)`), 기존 저장 0·90 호환. 고스트 미리보기·드래그·배치바 방향 칩(`↘` 등)·도크 카드 회전 방향 배지까지 회전 방향을 직관적으로 표시 → 테이블을 사이에 두고 의자끼리 **마주 보게** 배치 가능 |
+| **6. UI 겹침 정리** | ① 빵집 내부 성장 목표 카드: 툴바 아래 **작은 접힘 배지**로 시작(방을 가리지 않음), 누르면 보상 미리보기 펼침, 접기 버튼. 아이템 이름 줄임표 제거(말줄임 없이 줄바꿈) ② 마을 줌 버튼(`+`/`-`/`전체 보기`)을 **아래쪽 가로 한 줄**로 배치해 `4챕터` 등 빈 부지 배지와 겹치지 않음 ③ 제빵 그릇 바를 **한 줄 슬림 바**(아이콘 24px, 높이 38px)로 정돈해 작업대 반죽을 가리지 않음 |
+| **함께 고친 것** | v2 iso 시트 가장자리가 잘려 있던 `chair_mint`·`stool` 앞모습을 새 소프트 3D 원본으로 교체, 미사용 `public/assets/char/` 통짜 인형 20장 번들 제외 |
+
+### v0.3.1 검증 결과 (2026-12-20)
+
+| 항목 | 결과 |
+| --- | --- |
+| `npx tsc --noEmit` | **0 오류** |
+| `npx vitest run` | **5 파일 · 61 테스트 전부 통과** (기존 55 + v0.3.1 신규 6: 앉는 가구 5종 회전·뒷모습 경로 매핑·0→90→180→270 순환·테이블 사이 마주 보기 배치·저장 호환/이동·그릇 선택지 유지) |
+| `npm run build` | 성공 (PWA precache 126개 · 에셋 약 10.9MB) |
+| Playwright 모바일 844×390 | **162/162 통과** · console error 0 · page error 0 |
+| Playwright 태블릿 1024×768 | **161/161 통과** · console error 0 · page error 0 |
+| Playwright 데스크톱 1280×800 | **162/162 통과** · console error 0 · page error 0 |
+
+- v0.3.1 신규 검증: 빈 부지 배지가 줌 버튼과 겹치지 않음(`badgePoints` 스냅샷) · 지도 줌 버튼 가로 한 줄 · 빵집 내부 목표 배지 접힘/펼침·이름 미절단(`scrollWidth` 검사) · 의자 선택 방향 칩(↘/↖/↗) · 의자 0→90→180→270 회전과 되돌리기 · 도크 회전 방향 배지 · 그릇 바 높이≤46·반죽 원 미가림
+- 신규 스크린샷: `03-create-resident`(3D 인형) · `04-village-lively`(3D 인형·처마 간판·부지 배지/줌 버튼) · `05-interior`(접힘 목표 배지·니트 러그) · `05c-growth-expanded`(펼친 보상 카드) · `06c-interior-4way-chairs`(뒷모습 의자 마주 보기·방향 칩) · `08a-baker-dish-selected`(슬림 그릇 바·3D 그릇) · `11-baker-decorated` · `15c-interior-display-case`
+- 에셋 파이프라인: `scripts/gen_char_parts.py`(`images` CLI로 `asset-src/raw/cp-*`·`dish-sheet`·`rug-*-top`·`*-back` 생성) → `scripts/build_parts.py`(투명 PNG 가공·정규 프레임 배치·2:1 마름모 워프·`src/render/charPartRefs.ts` 생성). `npm run assets:genparts` / `npm run assets:parts`
+
+---
+
+## 🆕 v0.3 (2026-12-20) — 뼈대·드레싱룸·생동감 완성 패치
+
+| 영역 | 구현 내용 |
+| --- | --- |
+| **A. 가구 오류 수정** | 동그란 테이블을 상판이 온전히 보이는 2:1 아이소메트릭 에셋으로 교체(`public/assets/furniture/table_round.png`) · 러그 3종을 바닥 2×2 마름모에 정확히 밀착하는 평평한 캔버스 아트로 재제작(두께·뜸 제거) · 배치 모드에 들어가면 기본 안내 배너를 숨기고 배치 가이드 1개만 표시 |
+| **A. 마을 생동감** | 주민 발밑 부드러운 접지 그림자 + 걷기 통통 튀는 발걸음(기우뚱·스쿼시) · 건물·부지·주민을 한 깊이 레이어(Y-sort)로 정렬해 건물 뒤로 자연스럽게 가림 · 한 번에 말풍선 1개 + 이름표 겹침 자동 보정 · 빈 부지 9곳에 작은 직업 상징 아이콘 + 해금 조건 배지(`Lv.2`~`Lv.5`, `2~4챕터`) 상시 표시, 누르면 상세 안내 |
+| **B. 완성 작품 활용** | 제빵 완성 후 `진열장에 전시하기`(빵집 진열장에 최대 6개, 진열장 가구 위에 실제 쿠키 표시) · `주민에게 선물하기`(미나·토토·내 주민 선택 → 하트·반응 말풍선, 호감도 +1·보너스 XP +3, 작품당 1회) · `앨범에 보관하기` |
+| **B. 성장 목표 예고** | 마을·빵집 HUD 목표 카드에 `제빵사 Lv.2 도전 (20/60 XP)` 진행 막대와 Lv 달성 보상 미리보기(새 레시피·특별 가구·특별 소품)를 그림 썸네일로 표시 |
+| **B. 제빵 미니게임 · 그릇** | 밀대를 좌우로 문질러 반죽 펴기(드래그) · 짤주머니 크림 짜기 흔들림 강화 · 토핑 크기(×0.7~1.6)·각도(45°씩) 조절 · 단계별 원터치 `빠른 완성` · 그릇 모양 4종(둥근 접시·꽃잎 접시·나무 도마·모서리 트레이) × 파스텔 색 5종 선택 → `Work.payload.dish`로 저장해 앨범·진열장에도 함께 표시 |
+| **C. 모듈형 캐릭터** | 통짜 PNG 픽셀 재칠을 버리고 Canvas 2D **레이어 파츠 렌더러**로 전환(머리카락 번짐 근본 해결) — 얼굴형 3 · 피부색 4 · 눈 4 · 코 3 · 입 4 · 귀 3 · 헤어 5(머리색 6) · 의상 6(일반 4 + 제빵사 앞치마·조리복) · 소품 5(제빵사 모자·베레모·머리핀·안경·작은 가방). 드레싱 룸 `얼굴·표정 / 헤어 / 의상 / 소품` 4탭, 모든 파츠 그림 썸네일 |
+| **가게 이름** | `Building.customName`(기본 `달콤 베이커리`) — 마을 만들기 화면에서 지정하거나 빵집 상단 바 연필 아이콘으로 언제든 변경 → 빵집 처마 간판·발밑 이름표·마을 지도 건물 간판·상단 바에 즉시 반영 |
+| **글씨 크기** | 전 화면 폰트 최소 14px 이상, 제목 18~24px로 확대(모바일 가로 844×390 포함 레이아웃 검증) |
+| **함께 고친 버그** | 살짝 구운(toasty) 반죽의 색상환 보간이 분홍·연두 반죽을 파랑·보라로 넘기던 기존 버그 수정 · 화면 전환 때 WebGL 컨텍스트가 정리되며 실패하는 기기 대비 Pixi 초기화 재시도 및 해상도 상한(1.5) 조정 |
+
+### v0.3 검증 결과 (2026-12-20)
+
+| 항목 | 결과 |
+| --- | --- |
+| `npx tsc --noEmit` | **0 오류** |
+| `npx vitest run` | **4 파일 · 55 테스트 전부 통과** (기존 40 + v0.3 신규 15: 가게이름·전시·선물·그릇·파츠·성장목표) |
+| `npm run build` | 성공 (PWA precache 97개) |
+| Playwright 모바일 844×390 | **149/149 통과** · console error 0 · page error 0 |
+| Playwright 태블릿 1024×768 | **148/148 통과** · console error 0 · page error 0 |
+| Playwright 데스크톱 1280×800 | **149/149 통과** · console error 0 · page error 0 |
+
+- 신규 검증 스크린샷: `02b-create-resident-face` · `03-create-resident` · `03b-create-resident-outfit` · `03c-create-resident-accessory` · `04-village-lively`(그림자·걷기·부지 배지·성장 목표) · `05-interior`(동그란 테이블 상판·평평한 러그) · `05a-rename-shop` · `05b0-interior-placing-guide-single` · `08a-baker-dish-selected` · `11-baker-decorated`(토핑 크기·각도) · `13-baker-saved`(완성 후 선택지) · `13a-gift-picker` · `13b-gift-reaction` · `15c-interior-display-case` · `16-village-after-order`(바꾼 가게 이름 간판)
+
+---
+
 ## 🆕 리디자인 v2 (2026-12-20) — 사용자 확정 5가지 개편
 
 | # | 개편 | 핵심 내용 |
@@ -124,17 +215,19 @@ work/my-town/
 │  ├─ assets/                     # 최적화된 게임 에셋
 │  │   ├─ img/ village-bg.jpg(2400×1600) · title-bg.jpg · bakery.png · plot.png
 │  │   ├─ room/room-shell.jpg (1005×655 · 2:1 바닥 보정)
-│  │   ├─ furniture/ *.png (33종 · 통일된 2:1 아이소메트릭)
-│  │   ├─ char/char-{머리5}-{옷4}.png (20종)
-│  │   └─ baker/ bench-bg.jpg · plate.png · cookie/star/heart/toast.png · cream.png · topping-*.png (매트 클레이)
+│  │   ├─ furniture/ *.png (33종 · 통일된 2:1 아이소메트릭 + 앉는 가구 5종 *_back.png 뒷모습)
+│  │   ├─ char-parts/*.png (v0.3.1 · 소프트 3D 모듈형 파츠 40장 · 480×680 정규 프레임)
+│  │   └─ baker/ bench-bg.jpg · plate.png · dish-{round,lace,wood,tray}.png(v0.3.1) · cookie/star/heart/toast.png · cream.png · topping-*.png (매트 클레이)
 │  └─ fonts/ Jua(363KB) · GowunDodum(391KB) + OFL 라이선스
 ├─ scripts/
 │  ├─ gen_assets_v2.py            # v2 원본 생성 (scenery / furniture(iso-sheet) / baker(baker2))
+│  ├─ gen_char_parts.py           # v0.3.1 파츠·그릇·러그·뒷모습 원본 생성(`images` CLI → asset-src/raw)
+│  ├─ build_parts.py              # v0.3.1 투명 PNG 가공·정규 프레임 배치·2:1 마름모 워프·charPartRefs.ts 생성
 │  ├─ gen_assets.py               # (v1) 원본 생성 스크립트
 │  ├─ process_assets.py           # 배경 제거·방 원근 보정·시트 분할·크롭·리사이즈 → public/assets
 │  ├─ screenshots.mjs             # 실제 플레이 루프 Playwright 검증 + 스크린샷(로컬)
 │  └─ live-check.mjs              # 라이브 Vercel URL 검증(타이틀→슬롯→마을→빵집→제빵 · 오류 0)
-├─ tests/ domain.test.ts(26) · db.test.ts(7) · baker.test.ts(7)
+├─ tests/ domain.test.ts(26) · db.test.ts(7) · baker.test.ts(7) · v03.test.ts(15) · v031.test.ts(6)
 └─ src/
    ├─ assets.ts                   # 에셋 사전 로더(6개씩 분할 로딩)
    ├─ domain/types.ts · logic.ts

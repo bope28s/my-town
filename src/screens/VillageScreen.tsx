@@ -2,8 +2,10 @@ import { useMemo, useRef } from 'react';
 import { useGame } from '../store/gameStore';
 import VillageScene, { type VillageApi } from '../pixi/VillageScene';
 import { CoinPill, XpPill, TopBar } from '../components/common';
+import GrowthGoal from '../components/GrowthGoal';
 import { Icon, type IconName } from '../components/Icon';
 import type { JobDefinition } from '../data/jobs';
+import { getShopName } from '../domain/logic';
 import { sound } from '../audio/sound';
 
 export default function VillageScreen() {
@@ -26,9 +28,11 @@ export default function VillageScreen() {
   if (!data) return null;
   const player = data.residents.find((r) => !r.isGuide);
   const reduced = data.settings.reducedMotion;
+  const bakeryBuilding = data.buildings.find((b) => b.jobId === 'baker') ?? data.buildings[0];
+  const shopName = getShopName(bakeryBuilding);
 
   const hint: { text: string; icon: IconName; action: 'baker' | 'shop' | 'none' } = !firstDone
-    ? { text: '달콤 베이커리를 눌러 빵집에 들어가 봐!', icon: 'bread', action: 'baker' }
+    ? { text: `${shopName}를 눌러 빵집에 들어가 봐!`, icon: 'bread', action: 'baker' }
     : !bought
       ? { text: '상점에서 새 가구를 열어 방을 꾸며 봐!', icon: 'shop', action: 'shop' }
       : workCount < 2
@@ -37,7 +41,7 @@ export default function VillageScreen() {
 
   const onPlotTap = (job: JobDefinition) => {
     sound.play('tap');
-    setToast(`${job.name} 자리예요. ${job.futureNote}!`, 'info', 'info');
+    setToast(`${job.name} 자리예요. ${job.unlockDetail}`, 'info', 'info');
   };
 
   return (
@@ -108,6 +112,8 @@ export default function VillageScreen() {
             <Icon name="user" size={14} /> {player.name} · {data.village.unlockedJobs.length > 0 ? '제빵사' : '주민'}
           </div>
         )}
+
+        <GrowthGoal xp={baker?.xp ?? 0} compact className="village-growth" testId="growth-goal" />
 
         <div className="map-controls" role="group" aria-label="지도 보기 조절">
           <button

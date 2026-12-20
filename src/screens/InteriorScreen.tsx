@@ -2,9 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useGame } from '../store/gameStore';
 import InteriorScene, { type InteriorApi, type PreviewState } from '../pixi/InteriorScene';
 import { CoinPill, XpPill, TopBar, Modal } from '../components/common';
+import GrowthGoal from '../components/GrowthGoal';
 import { Icon, tabIcon } from '../components/Icon';
 import { DOCK_TABS, ITEM_BY_ID, itemsForTab, type DockTab } from '../data/catalog';
 import type { ItemDefinition } from '../domain/types';
+import { getShopName, displayedWorkIdsOf } from '../domain/logic';
 import { itemThumbUrl, themeSwatchUrl } from '../render/items';
 import { sound } from '../audio/sound';
 
@@ -17,6 +19,9 @@ function thumbFor(item: ItemDefinition): string {
   }
   return url;
 }
+
+/** 4방향 회전(0/90/180/270도)이 가리키는 대각선 방향 화살표 — 0=↘, 90=↙, 180=↖, 270=↗ */
+export const ROT_ARROWS: Record<number, string> = { 0: '↘', 90: '↙', 180: '↖', 270: '↗' };
 
 const REASON_TEXT: Record<string, string> = {
   occupied: '여기는 다른 가구가 있어요! 다른 칸을 눌러 봐요.',
@@ -46,9 +51,12 @@ export default function InteriorScreen() {
   const openModal = useGame((s) => s.openModal);
   const setToast = useGame((s) => s.setToast);
   const markTutorial = useGame((s) => s.markTutorial);
+  const renameShop = useGame((s) => s.renameShop);
   const history = useGame((s) => s.history);
 
   const [tab, setTab] = useState<DockTab>('equipment');
+  const [shopNameOpen, setShopNameOpen] = useState(false);
+  const [shopNameDraft, setShopNameDraft] = useState('');
   const [pendingItemId, setPendingItemId] = useState<string | null>(null);
   const [dragGhost, setDragGhost] = useState<{ itemId: string; clientX: number; clientY: number } | null>(null);
   const [unlockPromptId, setUnlockPromptId] = useState<string | null>(null);
@@ -78,6 +86,8 @@ export default function InteriorScreen() {
 
   if (!data || !building) return null;
   const baker = data.jobProgress.find((p) => p.jobId === 'baker');
+  const shopName = getShopName(building);
+  const displayedIds = displayedWorkIdsOf(building);
   const unlockedIds = new Set(data.itemUnlocks.map((u) => u.itemId));
   const selected = placements.find((p) => p.placementId === selectedPlacementId) ?? null;
   const selectedItem = selected?.itemId ? ITEM_BY_ID[selected.itemId] : null;
@@ -224,8 +234,22 @@ export default function InteriorScreen() {
             >
               <Icon name="arrowLeft" size={15} /> <span>마을로</span>
             </button>
-            <span className="hud-village">
-              <Icon name="bread" size={16} /> {building.facade.signText}
+            <span className="hud-village shop-name-hud">
+              <Icon name="bread" size={16} />
+              <span data-testid="shop-name-label">{shopName}</span>
+              <button
+                className="shop-rename-btn"
+                data-testid="rename-shop-btn"
+                aria-label="가게 이름 바꾸기"
+                title="가게 이름 바꾸기"
+                onClick={() => {
+                  sound.play('tap');
+                  setShopNameDraft(shopName);
+                  setShopNameOpen(true);
+                }}
+              >
+                <Icon name="pencil" size={13} />
+              </button>
             </span>
           </>
         }
@@ -305,15 +329,37 @@ export default function InteriorScreen() {
             <button className="tool-btn" data-testid="reset-layout-btn" onClick={() => void doReset()}>
               <Icon name="refresh" size={15} /> 기본 배치
             </button>
+            {displayedIds.length > 0 && (
+              <span className="display-chip" data-testid="displayed-count-chip">
+                <Icon name="shop" size={14} /> 진열 {displayedIds.length}/6
+              </span>
+            )}
           </div>
 
+          <GrowthGoal xp={baker?.xp ?? 0} compact collapsible defaultOpen={false} className="interior-growth" testId="growth-goal" />
+
           {selected && selectedItem && (
-            <div className="placement-bar" data-testid="placement-bar">
+            <div className="placement-bar" data-testid="placement-bar" data-rot={selected.rotation}>
               <span className="placement-name">{selectedItem.name}</span>
+              {selectedItem.rotatable && (
+                <span
+                  className="placement-dir"
+                  data-testid="placement-dir"
+                  data-rot={selected.rotation}
+                  title="바라보는 방향"
+                  aria-label={`바라보는 방향 ${ROT_ARROWS[selected.rotation] ?? '↘'}`}
+                >
+                  <span className="placement-dir-arrow" aria-hidden="true">
+                    {ROT_ARROWS[selected.rotation] ?? '↘'}
+                  </span>
+                  방향
+                </span>
+              )}
               {selectedItem.rotatable && (
                 <button
                   className="btn btn-info btn-sm"
                   data-testid="rotate-placement-btn"
+                  aria-label="돌리기 (돌릴 때마다 방향이 90도씩 바뀌어요)"
                   onClick={async () => {
                     const ok = await rotatePlacement(selected.placementId);
                     if (ok) sound.play('snap');
@@ -347,7 +393,7 @@ export default function InteriorScreen() {
             </div>
           )}
 
-          {showTutorial && (
+          {showTutorial && !pendingItemId && !dragGhost && (
             <div className="interior-hint" data-testid="interior-hint">
               <Icon name="tap" size={16} />
               <span>
@@ -413,6 +459,19 @@ export default function InteriorScreen() {
                     </span>
                   )}
                   {pendingItemId === item.id && <span className="dock-pending-tag">놓는 중</span>}
+                  {item.rotatable && (() => {
+                    const selRot = selected && selected.itemId === item.id ? selected.rotation : null;
+                    return (
+                      <span
+                        className={`dock-rot ${selRot !== null ? 'on' : ''}`}
+                        data-testid={`dock-rot-${item.id}`}
+                        title={selRot !== null ? `지금 방향 ${ROT_ARROWS[selRot]}` : '돌려서 놓을 수 있어요'}
+                        aria-hidden="true"
+                      >
+                        {selRot !== null ? <b>{ROT_ARROWS[selRot]}</b> : <Icon name="rotate" size={11} />}
+                      </span>
+                    );
+                  })()}
                   <span className="dock-name">{item.name}</span>
                 </button>
               );
@@ -425,6 +484,74 @@ export default function InteriorScreen() {
         <div className="drag-ghost" style={{ left: dragGhost.clientX, top: dragGhost.clientY }} aria-hidden="true">
           <img src={thumbFor(ITEM_BY_ID[dragGhost.itemId])} alt="" />
         </div>
+      )}
+
+      {shopNameOpen && (
+        <Modal
+          title="가게 이름 바꾸기"
+          icon="pencil"
+          onClose={() => setShopNameOpen(false)}
+          className="confirm-card shop-name-modal"
+          testId="shop-name-modal"
+        >
+          <p className="modal-text">
+            빵집 간판과 마을 건물 이름표에 <b>바로</b> 나타나요. 우리 가게를 멋지게 지어 볼까요?
+          </p>
+          <div className="name-field">
+            <input
+              className="text-input"
+              data-testid="shop-name-input"
+              value={shopNameDraft}
+              maxLength={16}
+              placeholder="달콤 베이커리"
+              aria-label="가게 이름"
+              onChange={(e) => setShopNameDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  void (async () => {
+                    const saved = await renameShop(shopNameDraft);
+                    setShopNameOpen(false);
+                    setToast(`가게 이름을 「${saved}」(으)로 바꿨어요!`, 'check', 'good');
+                  })();
+                }
+              }}
+            />
+            <button className="btn btn-wood btn-round" title="기본 이름 넣기" aria-label="기본 이름 넣기" onClick={() => setShopNameDraft('달콤 베이커리')}>
+              <Icon name="refresh" size={16} />
+            </button>
+          </div>
+          <div className="chip-row">
+            {['달콤 베이커리', '별빛 베이커리', '몽글 쿠키집', '반짝 빵집'].map((n) => (
+              <button
+                key={n}
+                className={`chip sm ${shopNameDraft === n ? 'on' : ''}`}
+                onClick={() => {
+                  sound.play('select');
+                  setShopNameDraft(n);
+                }}
+              >
+                {n}
+              </button>
+            ))}
+          </div>
+          <div className="modal-actions">
+            <button className="btn btn-ghost" onClick={() => setShopNameOpen(false)}>
+              그만두기
+            </button>
+            <button
+              className="btn btn-primary"
+              data-testid="shop-name-save"
+              onClick={async () => {
+                const saved = await renameShop(shopNameDraft);
+                sound.play('place');
+                setShopNameOpen(false);
+                setToast(`가게 이름을 「${saved}」(으)로 바꿨어요!`, 'check', 'good');
+              }}
+            >
+              <Icon name="check" size={15} /> 이 이름으로 저장
+            </button>
+          </div>
+        </Modal>
       )}
 
       {promptItem && (

@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import { CHAR_FACE_META } from '../src/render/charMeta';
+import { CHAR_PART_REFS } from '../src/render/charPartRefs';
+import {
+  HAIR_STYLE_OPTIONS,
+  OUTFIT_STYLE_OPTIONS,
+  EXPRESSION_OPTIONS,
+  ACCESSORY_OPTIONS,
+  normalizeAppearance,
+} from '../src/render/resident';
+import type { ResidentAppearance } from '../src/domain/types';
+
+const HAIRS = ['bob', 'short', 'ponytail', 'bun', 'long'];
+const OUTFITS = ['dress', 'overalls', 'tee', 'hoodie', 'baker_apron', 'baker_chef'];
+
+const APP: ResidentAppearance = {
+  skin: '#FBE3CE',
+  hairStyle: 'bob',
+  hairColor: '#8A5E45',
+  outfitStyle: 'dress',
+  outfitColor: '#E8B6B5',
+};
+
+describe('v0.3.2 통짜 v2 인형 메타 & 의자 4방향', () => {
+  it('선택지가 5헤어(긴 웨이브 포함) · 6의상(제빵사 2종 포함) · 표정 3종 · 소품 5종+없음 체계다', () => {
+    expect(HAIR_STYLE_OPTIONS.map((o) => o.id)).toEqual(HAIRS);
+    expect(OUTFIT_STYLE_OPTIONS.map((o) => o.id)).toEqual(OUTFITS);
+    expect(EXPRESSION_OPTIONS.map((o) => o.id)).toEqual(['smile', 'eyeSmile', 'bigSmile']);
+    expect(ACCESSORY_OPTIONS.map((o) => o.id)).toEqual(['none', 'baker_hat', 'beret', 'hairpin', 'glasses', 'bag']);
+    // 옛 cap(베레모) 헤어는 헤어 목록에서 빠지고 소품 베레모로 옮겨졌다
+    expect((HAIR_STYLE_OPTIONS as Array<{ id: string }>).some((o) => o.id === 'cap')).toBe(false);
+  });
+
+  it('모든 통짜 인형(5헤어 × 6의상 = 30)에 얼굴 좌표(눈 2 · 입 1)가 있다', () => {
+    expect(Object.keys(CHAR_FACE_META)).toHaveLength(30);
+    for (const h of HAIRS) {
+      for (const o of OUTFITS) {
+        const m = CHAR_FACE_META[`${h}|${o}`];
+        expect(m, `${h}|${o}`).toBeTruthy();
+        expect(m.eyes, `${h}|${o} eyes`).toHaveLength(2);
+        expect(m.eyes[0][0], `${h}|${o} left/right eye order`).toBeLessThan(m.eyes[1][0]);
+        expect(m.mouth, `${h}|${o} mouth`).toBeTruthy();
+        // 입은 두 눈 사이 중앙 아래에 있다
+        expect(m.mouth![1]).toBeGreaterThan(m.eyes[0][1]);
+        expect(m.mouth![0]).toBeGreaterThan(m.eyes[0][0]);
+        expect(m.mouth![0]).toBeLessThan(m.eyes[1][0]);
+        // 두 눈은 같은 높이에 있고 얼굴 폭 안에 들어온다
+        expect(Math.abs(m.eyes[0][1] - m.eyes[1][1])).toBeLessThan(12);
+        expect(m.eyes[1][0] - m.eyes[0][0]).toBeGreaterThan(28);
+        expect(m.eyes[1][0] - m.eyes[0][0]).toBeLessThan(90);
+        // 눈·입 크기는 프레임(240×340) 안의 합리적인 범위
+        for (const e of m.eyes) {
+          expect(e[2]).toBeGreaterThan(10);
+          expect(e[2]).toBeLessThan(40);
+          expect(e[3]).toBeGreaterThan(10);
+          expect(e[3]).toBeLessThan(40);
+        }
+        expect(m.mouth![2]).toBeGreaterThan(10);
+        expect(m.mouth![2]).toBeLessThan(50);
+      }
+    }
+  });
+
+  it('색 재칠 기준 HSL(피부·머리·의상)이 자동 생성돼 있다', () => {
+    for (const k of ['skin', 'hair', 'fabric'] as const) {
+      const [h, s, l] = CHAR_PART_REFS[k];
+      expect(h).toBeGreaterThanOrEqual(0);
+      expect(h).toBeLessThan(360);
+      expect(s).toBeGreaterThan(0.05);
+      expect(s).toBeLessThan(0.8);
+      expect(l).toBeGreaterThan(0.2);
+      expect(l).toBeLessThan(0.85);
+    }
+  });
+
+  it('표정 기본값은 smile 이고 알 수 없는 값은 안전하게 보정된다', () => {
+    const a = normalizeAppearance(APP);
+    expect(a.expression).toBe('smile');
+    expect(a.accessory).toBe('none');
+    const b = normalizeAppearance({ ...APP, hairStyle: 'long', outfitStyle: 'baker_apron', expression: 'eyeSmile', accessory: 'glasses' });
+    expect(b.hairStyle).toBe('long');
+    expect(b.outfitStyle).toBe('baker_apron');
+    expect(b.expression).toBe('eyeSmile');
+    expect(b.accessory).toBe('glasses');
+  });
+});

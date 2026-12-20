@@ -1,15 +1,38 @@
-import type { ResidentAppearance } from '../domain/types';
-import { getImage, imageToCanvas, assetSize } from '../assets';
+import type {
+  AccessoryId,
+  ExpressionId,
+  HairStyleId,
+  OutfitStyleId,
+  ResidentAppearance,
+} from '../domain/types';
+import { assetSize, getImage, imageToCanvas } from '../assets';
+import { CHAR_PART_REFS, type HslRef } from './charPartRefs';
+import { CHAR_FACE_META } from './charMeta';
 
 /**
- * 주민 캐릭터 — 소프트 3D 미니어처 인형 에셋(20종: 머리 5 × 옷 4)을 바탕으로
- * 피부색·머리색·옷 색을 픽셀 단위로 부드럽게 다시 칠해 조합한다.
+ * 주민 캐릭터 — v0.3.2 통짜 v2 인형 렌더러
+ *  - `public/assets/char/char-{hair}-{outfit}.png` (480×680 정규 프레임 투명 PNG):
+ *    v2 소프트 3D 통짜 인형(3등신 피규어 톤) 5헤어 × 6의상 = 30종.
+ *  - 피부색(4) · 머리색(6) · 옷 색(6) 재칠은 에셋 빌드 시 만든
+ *    **분리 마스크**(`char-*.mask.png`: R=머리, G=피부, B=의상)**의 가중치로만** 적용해
+ *    턱선·볼 경계가 머리카락으로 오인되는 번짐을 원천 차단한다.
+ *  - 표정 3종: 기본 미소(원본 그대로) / 눈웃음(눈 영역만 주변 피부로 인페인팅 후 호 눈) /
+ *    활짝 웃음(입 영역 인페인팅 후 열린 입).
+ *  - 소품 5종은 통짜 인형 위에 얹는 별도 3D 레이어(acc-*.png). 베레모는 옷 색을 따른다.
  */
 
-export const RESIDENT_W = 220;
-export const RESIDENT_H = 320;
+export const RESIDENT_W = 240;
+export const RESIDENT_H = 340;
+const DPR = 2;
+const FW = RESIDENT_W * DPR; // 480
+const FH = RESIDENT_H * DPR; // 680
 
-/** 피부색 4종 (차분한 크림·우드 계열) */
+/** 기본값일 때는 원본 픽셀을 그대로 쓴다 (v2 퀄리티 100%) */
+const BASE_SKIN = '#FBE3CE';
+const BASE_HAIR = '#8A5E45';
+const BASE_OUTFIT = '#A8BCA1';
+
+// ── 선택지 ──────────────────────────────────────────────────
 export const SKIN_OPTIONS = [
   { id: '#FBE3CE', name: '크림' },
   { id: '#F1CCA9', name: '꿀빛' },
@@ -17,7 +40,6 @@ export const SKIN_OPTIONS = [
   { id: '#C3946E', name: '카라멜' },
 ];
 
-/** 머리색 6종 */
 export const HAIR_COLOR_OPTIONS = [
   { id: '#5A463C', name: '밤색' },
   { id: '#8A5E45', name: '고동색' },
@@ -27,7 +49,6 @@ export const HAIR_COLOR_OPTIONS = [
   { id: '#93AFC8', name: '파랑' },
 ];
 
-/** 옷 색 6종 (세이지·로즈·우드 팔레트) */
 export const OUTFIT_COLOR_OPTIONS = [
   { id: '#E8B6B5', name: '분홍' },
   { id: '#A8BCA1', name: '민트' },
@@ -37,37 +58,84 @@ export const OUTFIT_COLOR_OPTIONS = [
   { id: '#E0B394', name: '살구' },
 ];
 
-export const HAIR_STYLE_OPTIONS: Array<{ id: ResidentAppearance['hairStyle']; name: string }> = [
+export const HAIR_STYLE_OPTIONS: Array<{ id: HairStyleId; name: string }> = [
   { id: 'bob', name: '단발' },
   { id: 'short', name: '짧은 머리' },
   { id: 'ponytail', name: '양갈래' },
   { id: 'bun', name: '동그리' },
-  { id: 'cap', name: '베레모' },
+  { id: 'long', name: '긴 웨이브' },
 ];
 
-export const OUTFIT_STYLE_OPTIONS: Array<{ id: ResidentAppearance['outfitStyle']; name: string }> = [
+export const OUTFIT_STYLE_OPTIONS: Array<{ id: OutfitStyleId; name: string; job?: boolean }> = [
   { id: 'dress', name: '원피스' },
   { id: 'overalls', name: '멜빵' },
   { id: 'tee', name: '티셔츠' },
   { id: 'hoodie', name: '후드' },
+  { id: 'baker_apron', name: '제빵사 앞치마', job: true },
+  { id: 'baker_chef', name: '제빵사 조리복', job: true },
 ];
 
-// ── 색 변환 도우미 ─────────────────────────────────────────────
+export const EXPRESSION_OPTIONS: Array<{ id: ExpressionId; name: string }> = [
+  { id: 'smile', name: '기본 미소' },
+  { id: 'eyeSmile', name: '눈웃음' },
+  { id: 'bigSmile', name: '활짝 웃음' },
+];
+
+export const ACCESSORY_OPTIONS: Array<{ id: AccessoryId; name: string }> = [
+  { id: 'none', name: '없음' },
+  { id: 'baker_hat', name: '제빵사 모자' },
+  { id: 'beret', name: '베레모' },
+  { id: 'hairpin', name: '머리핀' },
+  { id: 'glasses', name: '안경' },
+  { id: 'bag', name: '작은 가방' },
+];
+
+export type NormalizedAppearance = ResidentAppearance & {
+  hairStyle: HairStyleId;
+  outfitStyle: OutfitStyleId;
+  expression: ExpressionId;
+  accessory: AccessoryId;
+};
+
+const HAIR_IDS: HairStyleId[] = ['bob', 'short', 'ponytail', 'bun', 'long'];
+const OUTFIT_IDS: OutfitStyleId[] = ['dress', 'overalls', 'tee', 'hoodie', 'baker_apron', 'baker_chef'];
+const ACC_IDS: AccessoryId[] = ['none', 'baker_hat', 'beret', 'hairpin', 'glasses', 'bag'];
+const EXPR_IDS: ExpressionId[] = ['smile', 'eyeSmile', 'bigSmile'];
+
+const pickIn = <T extends string>(value: unknown, list: T[], fallback: T): T =>
+  typeof value === 'string' && (list as string[]).includes(value) ? (value as T) : fallback;
+
+/** 예전 저장(cap 머리 · 모듈형 얼굴 파츠 · 표정 없음)도 통짜 인형 체계로 안전하게 보정 */
+export function normalizeAppearance(app: ResidentAppearance): NormalizedAppearance {
+  const legacyCap = (app.hairStyle as string) === 'cap';
+  return {
+    ...app,
+    hairStyle: legacyCap ? 'short' : pickIn(app.hairStyle, HAIR_IDS, 'bob'),
+    outfitStyle: pickIn(app.outfitStyle, OUTFIT_IDS, 'dress'),
+    expression: pickIn(app.expression, EXPR_IDS, 'smile'),
+    accessory: pickIn(app.accessory, ACC_IDS, legacyCap ? 'beret' : 'none'),
+  };
+}
+
+// ── 색 도우미 (HSL) ──────────────────────────────────────────
 interface HSL {
-  h: number; // 0..360
-  s: number; // 0..1
-  l: number; // 0..1
+  h: number;
+  s: number;
+  l: number;
 }
 
-function hexToRgb(hex: string): [number, number, number] | null {
-  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
-  if (!m) return null;
-  let n = m[1];
-  if (n.length === 3) n = n.split('').map((c) => c + c).join('');
-  return [parseInt(n.slice(0, 2), 16) / 255, parseInt(n.slice(2, 4), 16) / 255, parseInt(n.slice(4, 6), 16) / 255];
-}
-
-function rgbToHsl(r: number, g: number, b: number): HSL {
+function hexToHsl(hex: string, fallback = BASE_OUTFIT): HSL {
+  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec((hex || '').trim());
+  let hx = fallback;
+  if (m) {
+    let n = m[1];
+    if (n.length === 3) n = n.split('').map((c) => c + c).join('');
+    hx = '#' + n;
+  }
+  const n = parseInt(hx.slice(1), 16);
+  const r = ((n >> 16) & 255) / 255;
+  const g = ((n >> 8) & 255) / 255;
+  const b = (n & 255) / 255;
   const max = Math.max(r, g, b);
   const min = Math.min(r, g, b);
   const l = (max + min) / 2;
@@ -99,99 +167,300 @@ function hslToRgb(h: number, s: number, l: number): [number, number, number] {
   return [hue2rgb(p, q, hk + 1 / 3), hue2rgb(p, q, hk), hue2rgb(p, q, hk - 1 / 3)];
 }
 
-function hexToHsl(hex: string, fallback: string): HSL {
-  const rgb = hexToRgb(hex) ?? hexToRgb(fallback)!;
-  return rgbToHsl(rgb[0], rgb[1], rgb[2]);
-}
-
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 
-// 생성된 기본 캐릭터의 기준 색 (짙은 밤색 머리 · 크림 피부 · 세이지 옷)
-const BASE = {
-  hair: { l: 0.42, s: 0.35 },
-  skin: { l: 0.72, s: 0.55 },
-  outfit: { l: 0.60, s: 0.13 },
-};
-
-function isBase(charPath: string, appearance: ResidentAppearance): boolean {
-  // 기본 에셋 그대로일 때는 픽셀 변환을 건너뛴다
-  const hair= appearance.hairColor.toUpperCase() === '#8A5E45';
-  const skin = appearance.skin.toUpperCase() === '#FBE3CE' || appearance.skin.toUpperCase() === '#FFE1C4';
-  const outfit = appearance.outfitColor.toUpperCase() === '#A8BCA1';
-  void charPath;
-  return hair && skin && outfit;
+function rgbToHslParts(r: number, g: number, b: number): HSL {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) return { h: 0, s: 0, l };
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h: number;
+  if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
+  else if (max === g) h = ((b - r) / d + 2) * 60;
+  else h = ((r - g) / d + 4) * 60;
+  return { h, s, l };
 }
 
-/** 기본 캐릭터 캔버스에 피부·머리·옷 색을 입힌다 */
-function paintResident(baseCanvas: HTMLCanvasElement, appearance: ResidentAppearance): HTMLCanvasElement {
+// ── 에셋 캔버스 로딩 ─────────────────────────────────────────
+const rawCanvasCache = new Map<string, HTMLCanvasElement | null>();
+
+function loadAssetCanvas(path: string): HTMLCanvasElement | null {
+  const hit = rawCanvasCache.get(path);
+  if (hit !== undefined) return hit;
+  if (assetSize(path).w <= 1) {
+    rawCanvasCache.set(path, null);
+    return null;
+  }
+  const c = imageToCanvas(path);
+  rawCanvasCache.set(path, c);
+  return c;
+}
+
+// ── 마스크 기반 재칠 ─────────────────────────────────────────
+interface Targets {
+  hair?: HSL;
+  skin?: HSL;
+  fabric?: HSL;
+}
+
+function targetsFor(app: NormalizedAppearance): Targets | null {
+  const t: Targets = {};
+  if (app.hairColor.toUpperCase() !== BASE_HAIR) t.hair = hexToHsl(app.hairColor, BASE_HAIR);
+  if (app.skin.toUpperCase() !== BASE_SKIN) t.skin = hexToHsl(app.skin, BASE_SKIN);
+  if (app.outfitColor.toUpperCase() !== BASE_OUTFIT) t.fabric = hexToHsl(app.outfitColor, BASE_OUTFIT);
+  return Object.keys(t).length ? t : null;
+}
+
+const CH_KEYS: Array<{ ch: 0 | 1 | 2; key: 'hair' | 'skin' | 'fabric' }> = [
+  { ch: 0, key: 'hair' },
+  { ch: 1, key: 'skin' },
+  { ch: 2, key: 'fabric' },
+];
+
+/** 캔버스 픽셀을 분리 마스크 가중치로만 재칠한다 (마스크 밖 픽셀은 손대지 않음) */
+function recolorWithMask(src: HTMLCanvasElement, mask: HTMLCanvasElement, targets: Targets): HTMLCanvasElement {
   const out = document.createElement('canvas');
-  out.width = baseCanvas.width;
-  out.height = baseCanvas.height;
-  const ctx = out.getContext('2d') as CanvasRenderingContext2D;
-  ctx.drawImage(baseCanvas, 0, 0);
-  if (isBase('', appearance)) return out;
-
-  const skinT = hexToHsl(appearance.skin, '#FBE3CE');
-  const hairT = hexToHsl(appearance.hairColor, '#8A5E45');
-  const outfitT = hexToHsl(appearance.outfitColor, '#A8BCA1');
-
-  const img = ctx.getImageData(0, 0, out.width, out.height);
+  out.width = src.width;
+  out.height = src.height;
+  const ctx = out.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+  ctx.drawImage(src, 0, 0);
+  let img: ImageData;
+  let maskData: Uint8ClampedArray;
+  try {
+    img = ctx.getImageData(0, 0, out.width, out.height);
+    const mc = document.createElement('canvas');
+    mc.width = out.width;
+    mc.height = out.height;
+    const m2 = mc.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+    m2.drawImage(mask, 0, 0, out.width, out.height);
+    maskData = m2.getImageData(0, 0, out.width, out.height).data;
+  } catch {
+    return out;
+  }
   const d = img.data;
-  const H = out.height;
-  for (let y = 0; y < H; y++) {
-    const yn = y / H;
-    for (let x = 0; x < out.width; x++) {
-      const i = (y * out.width + x) * 4;
-      const a = d[i + 3];
-      if (a < 24) continue;
-      const r = d[i] / 255;
-      const g = d[i + 1] / 255;
-      const b = d[i + 2] / 255;
-      const c = rgbToHsl(r, g, b);
-      const h = c.h;
-      const l = c.l;
-      const s = c.s;
+  const prepared = CH_KEYS.map(({ ch, key }) => {
+    const tgt = targets[key];
+    if (!tgt) return null;
+    const ref: HslRef = CHAR_PART_REFS[key];
+    return { ch, tgt, refH: ref[0], refS: ref[1], refL: ref[2] };
+  }).filter((v): v is { ch: 0 | 1 | 2; tgt: HSL; refH: number; refS: number; refL: number } => !!v);
+  if (!prepared.length) return out;
 
-      let target: HSL['h'] | null = null;
-      let mode: 'hair' | 'skin' | 'outfit' | null = null;
-
-      // 1) 옷 (세이지 그린 계열, 초록빛 hue)
-      if (yn > 0.26 && h >= 46 && h <= 150 && s > 0.045 && l > 0.16) {
-        mode = 'outfit';
-        target = outfitT.h;
-      } else if (yn < 0.52 && h >= 4 && h <= 50 && l < 0.62 && s > 0.14 && s < 0.5) {
-        // 2) 머리·베레모 (위쪽 절반, 짙은 밤색)
-        mode = 'hair';
-        target = hairT.h;
-      } else if (yn > 0.14 && yn < 0.9 && h >= 8 && h <= 48 && l > 0.52 && s > 0.28) {
-        // 3) 피부 (얼굴·손·다리)
-        mode = 'skin';
-        target = skinT.h;
-      }
-      if (!mode || target === null) continue;
-
-      let newL: number;
-      let newS: number;
-      if (mode === 'hair') {
-        newL = clamp01(hairT.l * (l / BASE.hair.l));
-        newS = clamp01(hairT.s * Math.pow(Math.max(0.01, s / BASE.hair.s), 0.8));
-      } else if (mode === 'skin') {
-        newL = clamp01(skinT.l * (l / BASE.skin.l));
-        newS = clamp01(skinT.s * Math.pow(Math.max(0.01, s / BASE.skin.s), 0.85));
-      } else {
-        newL = clamp01(outfitT.l * (l / BASE.outfit.l));
-        newS = clamp01(outfitT.s * Math.pow(Math.max(0.01, s / BASE.outfit.s), 0.8));
-      }
-      const [nr, ng, nb] = hslToRgb(target, newS, newL);
-      d[i] = Math.round(nr * 255);
-      d[i + 1] = Math.round(ng * 255);
-      d[i + 2] = Math.round(nb * 255);
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 6) continue;
+    const mr = maskData[i] / 255;
+    const mg = maskData[i + 1] / 255;
+    const mb = maskData[i + 2] / 255;
+    const wHair = mr;
+    const wSkin = mg * (1 - mr);
+    const wFab = mb * (1 - mr) * (1 - mg);
+    if (wHair < 0.004 && wSkin < 0.004 && wFab < 0.004) continue;
+    const c = rgbToHslParts(d[i] / 255, d[i + 1] / 255, d[i + 2] / 255);
+    let r = d[i] / 255;
+    let g = d[i + 1] / 255;
+    let b = d[i + 2] / 255;
+    for (const p of prepared) {
+      const w = p.ch === 0 ? wHair : p.ch === 1 ? wSkin : wFab;
+      if (w < 0.004) continue;
+      const h2 = p.tgt.h + (c.h - p.refH) * 0.35;
+      const s2 = clamp01(p.tgt.s * (0.7 + 0.3 * (c.s / Math.max(1e-3, p.refS))));
+      const k = Math.max(0.35, Math.min(1, p.tgt.l / Math.max(1e-3, p.refL)));
+      let l2 = clamp01(p.tgt.l + (c.l - p.refL) * k);
+      if (l2 > 0.86) l2 = 0.86 + (l2 - 0.86) * 0.45;
+      const [nr, ng, nb] = hslToRgb(h2, s2, l2);
+      r = r * (1 - w) + nr * w;
+      g = g * (1 - w) + ng * w;
+      b = b * (1 - w) + nb * w;
     }
+    d[i] = Math.round(clamp01(r) * 255);
+    d[i + 1] = Math.round(clamp01(g) * 255);
+    d[i + 2] = Math.round(clamp01(b) * 255);
   }
   ctx.putImageData(img, 0, 0);
   return out;
+}
+
+/** 단색 계열 레이어(베레모)를 옷 색 계열로 재칠 */
+function recolorSolid(src: HTMLCanvasElement, targetHex: string): HTMLCanvasElement {
+  const out = document.createElement('canvas');
+  out.width = src.width;
+  out.height = src.height;
+  const ctx = out.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+  ctx.drawImage(src, 0, 0);
+  let img: ImageData;
+  try {
+    img = ctx.getImageData(0, 0, out.width, out.height);
+  } catch {
+    return out;
+  }
+  const d = img.data;
+  let n = 0;
+  let mh = 0;
+  let ms = 0;
+  let ml = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 8) continue;
+    const c = rgbToHslParts(d[i] / 255, d[i + 1] / 255, d[i + 2] / 255);
+    mh += c.h;
+    ms += c.s;
+    ml += c.l;
+    n += 1;
+  }
+  if (!n) return out;
+  const refS = ms / n;
+  const refL = ml / n;
+  const tgt = hexToHsl(targetHex, BASE_OUTFIT);
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 8) continue;
+    const c = rgbToHslParts(d[i] / 255, d[i + 1] / 255, d[i + 2] / 255);
+    const s2 = clamp01(tgt.s * (0.72 + 0.28 * (c.s / Math.max(1e-3, refS))));
+    const k = Math.max(0.5, Math.min(1, tgt.l / Math.max(1e-3, refL)));
+    let l2 = clamp01(tgt.l + (c.l - refL) * k);
+    if (l2 > 0.86) l2 = 0.86 + (l2 - 0.86) * 0.45;
+    const [nr, ng, nb] = hslToRgb(tgt.h, s2, l2);
+    d[i] = Math.round(nr * 255);
+    d[i + 1] = Math.round(ng * 255);
+    d[i + 2] = Math.round(nb * 255);
+  }
+  ctx.putImageData(img, 0, 0);
+  return out;
+}
+
+// ── 레이어 캐시 ──────────────────────────────────────────────
+const layerCache = new Map<string, HTMLCanvasElement>();
+
+function recolorKey(app: NormalizedAppearance): string {
+  return `${app.skin}|${app.hairColor}|${app.outfitColor}`;
+}
+
+function getRecoloredLayer(path: string, baseName: string, app: NormalizedAppearance): HTMLCanvasElement | null {
+  const targets = targetsFor(app);
+  const key = `${path}|${recolorKey(app)}`;
+  const hit = layerCache.get(key);
+  if (hit) return hit;
+  const src = loadAssetCanvas(path);
+  if (!src) return null;
+  let res: HTMLCanvasElement;
+  if (!targets) {
+    res = src;
+  } else {
+    const mask = loadAssetCanvas(`char/${baseName}.mask.png`);
+    res = mask ? recolorWithMask(src, mask, targets) : src;
+  }
+  layerCache.set(key, res);
+  return res;
+}
+
+/** 소품 5종 배치 규칙 (얼굴 좌표 meta 기준 — 통짜 인형마다 얼굴 크기·위치가 달라도 자연스럽게 얹힌다) */
+interface AccCfg {
+  anchor: 'eyes' | 'top' | 'eyes_pouch';
+  w: number; // 두 눈 바깥끝 폭(span) 대비 스프라이트 폭
+  dx?: number;
+  dy?: number;
+  bottom?: number; // anchor='top': 머리 꼭대기(headTop)에서 아래로 내려온 bottom 높이 (span 배수)
+  pouch?: [number, number]; // 가방 주머니 중심의 스프라이트 내 상대 위치
+}
+const ACC_DRAW: Record<string, AccCfg> = {
+  glasses: { anchor: 'eyes', w: 1.14, dx: 0.02, dy: 0.03 },
+  hairpin: { anchor: 'eyes', w: 0.42, dx: 0.59, dy: -0.417 },
+  baker_hat: { anchor: 'top', w: 1.12, dx: 0.0, bottom: 0.447 },
+  beret: { anchor: 'top', w: 1.45, dx: 0.03, bottom: 0.517 },
+  bag: { anchor: 'eyes_pouch', w: 0.86, dx: 0.55, dy: 1.625, pouch: [0.6598, 0.7412] },
+};
+
+function getAccessorySprite(acc: AccessoryId, outfitColor: string): HTMLCanvasElement | null {
+  if (acc === 'none') return null;
+  if (acc === 'beret') {
+    const key = `acc-beret|${outfitColor}`;
+    const hit = layerCache.get(key);
+    if (hit) return hit;
+    const src = loadAssetCanvas('char/acc-beret.png');
+    if (!src) return null;
+    const res = recolorSolid(src, outfitColor);
+    layerCache.set(key, res);
+    return res;
+  }
+  return loadAssetCanvas(`char/acc-${acc}.png`);
+}
+
+function drawAccessory(ctx: CanvasRenderingContext2D, acc: AccessoryId, outfitColor: string, meta: (typeof CHAR_FACE_META)[string] | undefined): void {
+  if (acc === 'none' || !meta) return;
+  const cfg = ACC_DRAW[acc];
+  if (!cfg) return;
+  const spr = getAccessorySprite(acc, outfitColor);
+  if (!spr) return;
+  const span = meta.span;
+  const mx = meta.eyeMid[0];
+  const my = meta.eyeMid[1];
+  const dw = span * cfg.w * DPR;
+  const dh = (spr.height / spr.width) * dw;
+  let x: number;
+  let y: number;
+  if (cfg.anchor === 'eyes') {
+    x = (mx + (cfg.dx ?? 0) * span) * DPR - dw / 2;
+    y = (my + (cfg.dy ?? 0) * span) * DPR - dh / 2;
+  } else if (cfg.anchor === 'eyes_pouch') {
+    const [px, py] = cfg.pouch ?? [0.5, 0.5];
+    x = (mx + (cfg.dx ?? 0) * span) * DPR - px * dw;
+    y = (my + (cfg.dy ?? 0) * span) * DPR - py * dh;
+  } else {
+    const bottomY = (meta.headTop + (cfg.bottom ?? 0) * span) * DPR;
+    x = (mx + (cfg.dx ?? 0) * span) * DPR - dw / 2;
+    y = bottomY - dh;
+  }
+  ctx.drawImage(spr, x, y, dw, dh);
+}
+
+// ── 합성 ─────────────────────────────────────────────────────
+function composeResident(app: NormalizedAppearance): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = FW;
+  canvas.height = FH;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+  const baseName = `char-${app.hairStyle}-${app.outfitStyle}`;
+
+  // 1) 통짜 인형 베이스 (마스크 재칠 포함)
+  const base = getRecoloredLayer(`char/${baseName}.png`, baseName, app);
+  if (base) ctx.drawImage(base, 0, 0);
+
+  // 2) 표정 (기본 미소는 원본 그대로)
+  const meta = CHAR_FACE_META[`${app.hairStyle}|${app.outfitStyle}`];
+  if (app.expression === 'eyeSmile' && meta && meta.eyes.length === 2) {
+    const patch = getRecoloredLayer(`char/${baseName}.pe.png`, baseName, app);
+    if (patch) ctx.drawImage(patch, 0, 0);
+    const spr = loadAssetCanvas('char/expr-eyes-happy.png');
+    if (spr) {
+      const x0 = meta.eyes[0][0] - meta.eyes[0][2] / 2;
+      const x1 = meta.eyes[1][0] + meta.eyes[1][2] / 2;
+      const span = x1 - x0;
+      const cx = ((meta.eyes[0][0] + meta.eyes[1][0]) / 2) * DPR;
+      const cy = ((meta.eyes[0][1] + meta.eyes[1][1]) / 2) * DPR;
+      const sw = span * 1.02 * DPR;
+      const sh = (spr.height / spr.width) * sw;
+      ctx.drawImage(spr, cx - sw / 2, cy - sh / 2, sw, sh);
+    }
+  } else if (app.expression === 'bigSmile' && meta && meta.mouth) {
+    const patch = getRecoloredLayer(`char/${baseName}.pm.png`, baseName, app);
+    if (patch) ctx.drawImage(patch, 0, 0);
+    const spr = loadAssetCanvas('char/expr-mouth-open.png');
+    if (spr) {
+      const mc = meta.mouth;
+      const sw = mc[2] * 1.18 * DPR;
+      const sh = (spr.height / spr.width) * sw;
+      const cx = mc[0] * DPR;
+      const cy = mc[1] * DPR + 1 * DPR;
+      ctx.drawImage(spr, cx - sw / 2, cy - sh / 2, sw, sh);
+    }
+  }
+
+  // 3) 소품 레이어 — 얼굴 좌표에 맞춰 배치
+  drawAccessory(ctx, app.accessory, app.outfitColor, meta);
+
+  return canvas;
 }
 
 export interface ResidentSprite {
@@ -201,40 +470,39 @@ export interface ResidentSprite {
 }
 
 const residentCache = new Map<string, ResidentSprite>();
-const baseCanvasCache = new Map<string, HTMLCanvasElement>();
 
-function baseCharCanvas(app: ResidentAppearance): HTMLCanvasElement {
-  const path = `char/char-${app.hairStyle}-${app.outfitStyle}.png`;
-  let c = baseCanvasCache.get(path);
-  if (!c) {
-    if (assetSize(path).w > 1) c = imageToCanvas(path);
-    else {
-      // 에셋 로드 전(테스트 환경 등)에는 빈 캔버스
-      c = document.createElement('canvas');
-      c.width = 200;
-      c.height = 320;
-    }
-    baseCanvasCache.set(path, c);
-  }
-  return c;
+function appearanceKey(app: ResidentAppearance): string {
+  const a = normalizeAppearance(app);
+  return [
+    a.skin,
+    a.hairStyle,
+    a.hairColor,
+    a.outfitStyle,
+    a.outfitColor,
+    a.expression,
+    a.accessory,
+  ].join('|');
 }
 
 export function getResidentSprite(app: ResidentAppearance, happy = false): ResidentSprite {
-  const key = `${app.skin}|${app.hairStyle}|${app.hairColor}|${app.outfitStyle}|${app.outfitColor}`;
+  const key = appearanceKey(app) + (happy ? '|happy' : '');
   const hit = residentCache.get(key);
   if (hit) return hit;
-  const base = baseCharCanvas(app);
-  const canvas = paintResident(base, app);
+  const composed = composeResident(normalizeAppearance(app));
+  const canvas = document.createElement('canvas');
+  canvas.width = FW;
+  canvas.height = FH;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+  ctx.drawImage(composed, 0, 0);
   if (happy) {
-    // 웃는 표정: 같은 스프라이트에 따뜻한 빛을 살짝 더한다
-    const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
     ctx.save();
     ctx.globalCompositeOperation = 'source-atop';
     ctx.fillStyle = 'rgba(255, 240, 214, 0.10)';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.restore();
   }
-  const sprite: ResidentSprite = { canvas, w: canvas.width, h: canvas.height };
+  // PixiJS canvasSprite(canvas, 4.8)가 논리 크기 240×340으로 그려지도록 DPR 2 캔버스
+  const sprite: ResidentSprite = { canvas, w: RESIDENT_W, h: RESIDENT_H };
   residentCache.set(key, sprite);
   return sprite;
 }
@@ -243,29 +511,42 @@ export function residentSpriteUrl(app: ResidentAppearance, happy = false): strin
   return getResidentSprite(app, happy).canvas.toDataURL('image/png');
 }
 
-// ── 드레싱 룸용 썸네일 (실제 헤어·의상 미리보기 이미지) ──────
+// ── 드레싱 룸용 그림 썸네일 ──────────────────────────────────
 const thumbCache = new Map<string, string>();
+const THUMB_DPR = 2;
 
-export type ResidentThumbPart = 'hair' | 'outfit';
+export type ResidentThumbPart = 'hair' | 'outfit' | 'accessory' | 'expression';
+
+/** logical 크롭 영역(240×340 프레임 기준) */
+const THUMB_CROP: Record<ResidentThumbPart, { sx: number; sy: number; sw: number; sh: number }> = {
+  hair: { sx: 16, sy: 12, sw: 208, sh: 208 },
+  outfit: { sx: 26, sy: 150, sw: 188, sh: 188 },
+  accessory: { sx: 14, sy: 6, sw: 212, sh: 262 },
+  expression: { sx: 46, sy: 54, sw: 148, sh: 148 },
+};
 
 /**
- * 현재 색 조합을 유지한 채 헤어(머리 부분 크롭) · 의상(몸통 부분 크롭) 썸네일을 만든다.
- *  - 원형 크림 배경 위에 실제 인형 스프라이트에서 잘라 넣는다.
+ * 파츠 하나를 바꿔 본 모습을 동그란 크림 배경 위에 잘라 넣은 그림 썸네일.
+ *  - hair / expression: 머리(얼굴) 부분 확대
+ *  - outfit: 몸통~신발 부분 확대
+ *  - accessory: 머리~허리(모자·안경·가방까지) 확대
  */
-export function residentThumbUrl(app: ResidentAppearance, part: ResidentThumbPart, size = 120): string {
-  const key = `${part}|${app.skin}|${app.hairStyle}|${app.hairColor}|${app.outfitStyle}|${app.outfitColor}|${size}`;
+export function residentThumbUrl(
+  app: ResidentAppearance,
+  part: ResidentThumbPart,
+  size = 120,
+  patch?: Partial<ResidentAppearance>,
+): string {
+  const merged = { ...normalizeAppearance(app), ...patch } as ResidentAppearance;
+  const key = `${part}|${appearanceKey(merged)}|${size}`;
   const hit = thumbCache.get(key);
   if (hit) return hit;
-  const sprite = getResidentSprite(app, false);
-  const src = sprite.canvas;
-  const dpr = 2;
   const c = document.createElement('canvas');
-  c.width = size * dpr;
-  c.height = size * dpr;
-  const ctx = c.getContext('2d') as CanvasRenderingContext2D;
-  ctx.scale(dpr, dpr);
+  c.width = size * THUMB_DPR;
+  c.height = size * THUMB_DPR;
+  const ctx = c.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+  ctx.scale(THUMB_DPR, THUMB_DPR);
 
-  // 크림 원형 배경
   const bg = ctx.createRadialGradient(size * 0.5, size * 0.4, size * 0.05, size * 0.5, size * 0.5, size * 0.55);
   bg.addColorStop(0, '#FFFDF8');
   bg.addColorStop(1, '#E9EFE3');
@@ -274,30 +555,18 @@ export function residentThumbUrl(app: ResidentAppearance, part: ResidentThumbPar
   ctx.fillStyle = bg;
   ctx.fill();
 
-  // 클리핑해서 넘치는 부분을 정리
   ctx.save();
   ctx.beginPath();
   ctx.arc(size / 2, size / 2, size * 0.45, 0, Math.PI * 2);
   ctx.clip();
 
-  let sx: number, sy: number, sw: number, sh: number;
-  if (part === 'hair') {
-    sw = src.width * 0.94;
-    sh = src.height * 0.5;
-    sx = (src.width - sw) / 2;
-    sy = 0;
-  } else {
-    sw = src.width * 0.94;
-    sh = src.height * 0.62;
-    sx = (src.width - sw) / 2;
-    sy = src.height * 0.38;
-  }
-  const fit = Math.min((size * 0.94) / sw, (size * 0.94) / sh);
-  const dw = sw * fit;
-  const dh = sh * fit;
-  const dx = (size - dw) / 2;
-  const dy = part === 'hair' ? size * 0.06 : size * 0.02;
-  ctx.drawImage(src, sx, sy, sw, sh, dx, dy, dw, dh);
+  const crop = THUMB_CROP[part] ?? THUMB_CROP.hair;
+  const fit = (size * 0.94) / Math.max(crop.sw, crop.sh);
+  ctx.translate((size - crop.sw * fit) / 2, (size - crop.sh * fit) / 2);
+  ctx.scale(fit, fit);
+  ctx.translate(-crop.sx, -crop.sy);
+  const composed = getResidentSprite(merged, false).canvas;
+  ctx.drawImage(composed, 0, 0, RESIDENT_W, RESIDENT_H);
   ctx.restore();
 
   const url = c.toDataURL('image/png');
@@ -305,9 +574,10 @@ export function residentThumbUrl(app: ResidentAppearance, part: ResidentThumbPar
   return url;
 }
 
-/** 캐릭터 미리보기 캔버스 (이미지 로딩 여부와 무관하게 동작) */
+/** @deprecated v0.3.2 통짜 인형 체계 — 호환용으로만 남김 */
 export function residentImagePath(app: ResidentAppearance): string {
-  return `char/char-${app.hairStyle}-${app.outfitStyle}.png`;
+  const a = normalizeAppearance(app);
+  return `char/char-${a.hairStyle}-${a.outfitStyle}.png`;
 }
 
 export { getImage };

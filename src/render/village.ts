@@ -27,6 +27,318 @@ export function jobAccent(jobId: string): string {
 const bakeryCache = new Map<string, HTMLCanvasElement>();
 export const BAKERY_SPRITE = { W: 554, H: 620, GROUND_Y: 520 };
 
+/** 간판 글씨를 보드 폭에 맞게 1~2줄로 나눈다 (띄어쓰기 우선, 한 단어가 길면 글자 수로 고르게 분할) */
+function layoutSignLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines = 2): string[] {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  const fits = (s: string) => ctx.measureText(s).width <= maxWidth;
+  if (fits(clean)) return [clean];
+  const words = clean.split(' ');
+  if (maxLines >= 2 && words.length > 1) {
+    // 단어 경계에서 두 줄로 나누는 모든 경우 중 가장 균형 잡힌 분할
+    let best: string[] | null = null;
+    let bestScore = Infinity;
+    for (let i = 1; i < words.length; i++) {
+      const a = words.slice(0, i).join(' ');
+      const b = words.slice(i).join(' ');
+      const wa = ctx.measureText(a).width;
+      const wb = ctx.measureText(b).width;
+      if (wa <= maxWidth && wb <= maxWidth) {
+        const score = Math.abs(wa - wb);
+        if (score < bestScore) {
+          bestScore = score;
+          best = [a, b];
+        }
+      }
+    }
+    if (best) return best;
+  }
+  // 글자 단위로 고르게 나눈다
+  const chars = [...clean.replace(/ /g, '')];
+  const per = Math.ceil(chars.length / maxLines);
+  const out: string[] = [];
+  for (let i = 0; i < maxLines; i++) out.push(chars.slice(i * per, (i + 1) * per).join(''));
+  return out.filter(Boolean);
+}
+
+/**
+ * 처마에 매달린 나무 간판(명판)의 네 모서리 — bakery.png 554×560 좌표계 실측.
+ *  TL → TR → BR → BL: 오른쪽이 살짝 높고 짧아지는 원근 사다리꼴(2:1 아이소메트릭 지붕 기울기와 평행).
+ */
+export const BAKERY_SIGN_QUAD: Array<[number, number]> = [
+  [101.0, 200.2],
+  [158.4, 188.6],
+  [157.9, 225.4],
+  [101.0, 240.2],
+];
+export const BAKERY_SIGN = { cx: 129.6, cy: 213.6, w: 57.4, h: 39.2 };
+
+/** 4점 대응(p[0..3] → q[0..3]) 호모그래피 3×3(마지막 1)의 앞 8개 계수 */
+function homography(p: Array<[number, number]>, q: Array<[number, number]>): number[] {
+  const A: number[][] = [];
+  const B: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    const [x, y] = p[i];
+    const [u, v] = q[i];
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]);
+    B.push(u);
+    A.push([0, 0, 0, x, y, 1, -v * x, -v * y]);
+    B.push(v);
+  }
+  // 가우스 소거
+  const n = 8;
+  for (let c = 0; c < n; c++) {
+    let piv = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
+    [A[c], A[piv]] = [A[piv], A[c]];
+    [B[c], B[piv]] = [B[piv], B[c]];
+    const d = A[c][c] || 1e-9;
+    for (let j = c; j < n; j++) A[c][j] /= d;
+    B[c] /= d;
+    for (let r = 0; r < n; r++) {
+      if (r === c) continue;
+      const f = A[r][c];
+      if (!f) continue;
+      for (let j = c; j < n; j++) A[r][j] -= f * A[c][j];
+      B[r] -= f * B[c];
+    }
+  }
+  return B;
+}
+
+/** src 를 사각형 quad 로 원근(호모그래피) 워프해 그린다 */
+function drawQuadWarp(
+  ctx: CanvasRenderingContext2D,
+  src: HTMLCanvasElement,
+  quad: Array<[number, number]>,
+  scale = 2,
+): void {
+  const xs = quad.map((q) => q[0]);
+  const ys = quad.map((q) => q[1]);
+  const minX = Math.floor(Math.min(...xs)) - 1;
+  const maxX = Math.ceil(Math.max(...xs)) + 1;
+  const minY = Math.floor(Math.min(...ys)) - 1;
+  const maxY = Math.ceil(Math.max(...ys)) + 1;
+  const W = Math.max(1, Math.round((maxX - minX) * scale));
+  const H = Math.max(1, Math.round((maxY - minY) * scale));
+  const sc = src.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+  const sd = sc.getImageData(0, 0, src.width, src.height).data;
+  const SW = src.width;
+  const SH = src.height;
+  const cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = H;
+  const c2 = cv.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+  const out = c2.createImageData(W, H);
+  const od = out.data;
+  const M = homography(quad, [
+    [0, 0],
+    [SW - 1, 0],
+    [SW - 1, SH - 1],
+    [0, SH - 1],
+  ]);
+  for (let py = 0; py < H; py++) {
+    for (let px = 0; px < W; px++) {
+      const X = minX + (px + 0.5) / scale;
+      const Y = minY + (py + 0.5) / scale;
+      const den = M[6] * X + M[7] * Y + 1;
+      const u = (M[0] * X + M[1] * Y + M[2]) / den;
+      const v = (M[3] * X + M[4] * Y + M[5]) / den;
+      if (u < -0.5 || u > SW - 0.5 || v < -0.5 || v > SH - 0.5) continue;
+      const uc = Math.max(0, Math.min(SW - 1.001, u));
+      const vc = Math.max(0, Math.min(SH - 1.001, v));
+      const x0 = Math.floor(uc);
+      const y0 = Math.floor(vc);
+      const fx = uc - x0;
+      const fy = vc - y0;
+      const i00 = (y0 * SW + x0) * 4;
+      const i10 = i00 + 4;
+      const i01 = i00 + SW * 4;
+      const i11 = i01 + 4;
+      const o = (py * W + px) * 4;
+      for (let k = 0; k < 4; k++) {
+        const a = sd[i00 + k] * (1 - fx) + sd[i10 + k] * fx;
+        const b = sd[i01 + k] * (1 - fx) + sd[i11 + k] * fx;
+        od[o + k] = Math.round(a * (1 - fy) + b * fy);
+      }
+    }
+  }
+  c2.putImageData(out, 0, 0);
+  ctx.drawImage(cv, minX, minY, maxX - minX, maxY - minY);
+}
+
+const signBoardCache = new Map<string, HTMLCanvasElement>();
+
+/** 밝은 크림 목재 명판 + 3D 나무 프레임 + 입체 글씨 (원본 간판면용 소스 캔버스) */
+function makeSignBoard(text: string): HTMLCanvasElement {
+  const hit = signBoardCache.get(text);
+  if (hit) return hit;
+  const SW = 384;
+  const SH = 254;
+  const s = makeSurface(SW, SH, 2);
+  const c = s.ctx;
+  const clean = (text || '').replace(/\s+/g, ' ').trim() || '달콤 베이커리';
+
+  // 1) 나무 프레임(바깥 테두리) — 두꺼운 목재 베벨
+  const frame = 24;
+  rrPath(c, 2, 2, SW - 4, SH - 4, 30);
+  c.fillStyle = linGrad(c, 0, 0, SW, SH, [
+    [0, '#D8A56C'],
+    [0.35, '#C08A55'],
+    [0.75, '#9C6A3E'],
+    [1, '#7C4F2B'],
+  ]);
+  c.fill();
+
+  // 프레임 상단 하이라이트(빛 받는 윗면) / 하단 그늘
+  c.save();
+  rrPath(c, 2, 2, SW - 4, SH - 4, 30);
+  c.clip();
+  c.strokeStyle = 'rgba(255, 228, 184, 0.85)';
+  c.lineWidth = 5;
+  rrPath(c, 5, 5, SW - 10, SH - 10, 28);
+  c.stroke();
+  c.strokeStyle = 'rgba(70, 40, 18, 0.55)';
+  c.lineWidth = 6;
+  rrPath(c, 2, 2, SW - 4, SH - 4, 30);
+  c.stroke();
+  // 나무결
+  c.strokeStyle = 'rgba(110, 66, 30, 0.22)';
+  c.lineWidth = 1.6;
+  for (let i = 0; i < 5; i++) {
+    const gy = 10 + i * 52;
+    c.beginPath();
+    c.moveTo(0, gy);
+    c.bezierCurveTo(SW * 0.3, gy - 4, SW * 0.7, gy + 4, SW, gy);
+    c.stroke();
+  }
+  c.restore();
+
+  // 2) 안쪽 크림 명판 (오목하게 들어간 판)
+  const ix = frame;
+  const iy = frame;
+  const iw = SW - frame * 2;
+  const ih = SH - frame * 2;
+  c.save();
+  rrPath(c, ix, iy, iw, ih, 16);
+  c.clip();
+  // 판 위쪽 안쪽 그림자 (프레임이 드리우는 그늘)
+  c.fillStyle = linGrad(c, 0, iy, 0, iy + ih, [
+    [0, '#D9B075'],
+    [0.06, '#F3DDAF'],
+    [0.16, '#FFF5DE'],
+    [0.5, '#FCEFCB'],
+    [0.86, '#F1D9A8'],
+    [1, '#DDBE88'],
+  ]);
+  c.fillRect(ix, iy, iw, ih);
+  // 따뜻한 목재 가로 결
+  c.strokeStyle = 'rgba(178, 130, 74, 0.22)';
+  c.lineWidth = 1.5;
+  for (let i = 0; i < 6; i++) {
+    const gy = iy + 16 + i * (ih / 6);
+    c.beginPath();
+    c.moveTo(ix + 6, gy);
+    c.bezierCurveTo(ix + iw * 0.3, gy - 3, ix + iw * 0.7, gy + 3, ix + iw - 6, gy);
+    c.stroke();
+  }
+  // 은은한 모서리 비네트
+  const vg = c.createRadialGradient(SW / 2, SH / 2, ih * 0.3, SW / 2, SH / 2, SW * 0.62);
+  vg.addColorStop(0, 'rgba(120, 80, 40, 0)');
+  vg.addColorStop(1, 'rgba(120, 80, 40, 0.16)');
+  c.fillStyle = vg;
+  c.fillRect(ix, iy, iw, ih);
+  c.restore();
+  // 안쪽 베벨 선
+  rrPath(c, ix, iy, iw, ih, 16);
+  c.strokeStyle = 'rgba(110, 66, 30, 0.65)';
+  c.lineWidth = 2.4;
+  c.stroke();
+  rrPath(c, ix + 3, iy + 3, iw - 6, ih - 6, 13);
+  c.strokeStyle = 'rgba(255, 236, 200, 0.55)';
+  c.lineWidth = 1.6;
+  c.stroke();
+
+  // 모서리 장식 못 4개 (황동)
+  for (const [nx, ny] of [
+    [frame * 0.55, frame * 0.55],
+    [SW - frame * 0.55, frame * 0.55],
+    [frame * 0.55, SH - frame * 0.55],
+    [SW - frame * 0.55, SH - frame * 0.55],
+  ] as Array<[number, number]>) {
+    c.beginPath();
+    c.arc(nx, ny, 5.2, 0, Math.PI * 2);
+    c.fillStyle = '#E7C27E';
+    c.fill();
+    c.strokeStyle = 'rgba(90, 55, 24, 0.7)';
+    c.lineWidth = 1.6;
+    c.stroke();
+    c.beginPath();
+    c.arc(nx - 1.3, ny - 1.3, 1.7, 0, Math.PI * 2);
+    c.fillStyle = 'rgba(255, 245, 214, 0.9)';
+    c.fill();
+  }
+
+  // 3) 굵고 진한 갈색 가게 이름 — 판 안에 꽉 차게 자동 크기, 살짝 도톰한 음각+하이라이트
+  const innerW = iw - 36;
+  const innerH = ih - 30;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  let lines: string[] = [clean];
+  let fontSize = 78;
+  for (; fontSize >= 30; fontSize -= 2) {
+    c.font = `${fontSize}px ${UI_FONT}`;
+    lines = layoutSignLines(c, clean, innerW, 2);
+    const widest = Math.max(...lines.map((l) => c.measureText(l).width), 0);
+    if (lines.length <= 2 && widest <= innerW && lines.length * fontSize * 1.04 <= innerH) break;
+  }
+  const lineH = fontSize * 1.04;
+  const startY = SH / 2 - 2 - ((lines.length - 1) * lineH) / 2;
+  lines.forEach((line, i) => {
+    const y = startY + i * lineH;
+    // 아래쪽 밝은 하이라이트(새겨진 듯한 입체감)
+    c.fillStyle = 'rgba(255, 244, 220, 0.85)';
+    c.fillText(line, SW / 2, y + 3.2);
+    // 본 글씨
+    c.fillStyle = '#3D2412';
+    c.fillText(line, SW / 2, y);
+  });
+  signBoardCache.set(text, s.canvas);
+  return s.canvas;
+}
+
+function drawShopSign(ctx: CanvasRenderingContext2D, text: string): void {
+  const quad = BAKERY_SIGN_QUAD;
+  // 1) 처마·벽에 드리우는 부드러운 그림자
+  ctx.save();
+  ctx.shadowColor = 'rgba(52, 32, 16, 0.45)';
+  ctx.shadowBlur = 7;
+  ctx.shadowOffsetX = 1.5;
+  ctx.shadowOffsetY = 3.5;
+  ctx.beginPath();
+  ctx.moveTo(quad[0][0], quad[0][1]);
+  for (let i = 1; i < 4; i++) ctx.lineTo(quad[i][0], quad[i][1]);
+  ctx.closePath();
+  ctx.fillStyle = '#5A3A1E';
+  ctx.fill();
+  ctx.restore();
+
+  // 2) 원근 사다리꼴에 맞춰 명판을 입체 워프해 얹는다
+  const board = makeSignBoard((text || '').replace(/\s+/g, ' ').trim() || '달콤 베이커리');
+  // 미리 출력 해상도에 가깝게 다운샘플(고품질 필터)한 뒤 워프 — 점 샘플링 에일리어싱 방지
+  const qw = Math.max(...quad.map((q) => q[0])) - Math.min(...quad.map((q) => q[0]));
+  const preW = Math.round(qw * 4.2);
+  const preH = Math.max(1, Math.round(preW * (board.height / board.width)));
+  const pre = document.createElement('canvas');
+  pre.width = preW;
+  pre.height = preH;
+  const pctx = pre.getContext('2d') as CanvasRenderingContext2D;
+  pctx.imageSmoothingEnabled = true;
+  pctx.imageSmoothingQuality = 'high';
+  pctx.drawImage(board, 0, 0, preW, preH);
+  drawQuadWarp(ctx, pre, quad, 4);
+}
+
 export function getBakerySprite(facade: { roofColor: string; signText: string; awningColor: string }): HTMLCanvasElement {
   const key = facade.signText;
   const hit = bakeryCache.get(key);
@@ -35,27 +347,9 @@ export function getBakerySprite(facade: { roofColor: string; signText: string; a
   const img = getImage('img/bakery.png');
   if (assetSize('img/bakery.png').w > 1) ctx.drawImage(img, 0, 0, 554, 560);
 
-  // 발밑 이름판 (부지 크기에 맞춘 표준화 비율에서도 읽기 좋게 큼직하게)
-  const font = `26px ${UI_FONT}`;
-  ctx.font = font;
-  const tw = ctx.measureText(facade.signText).width;
-  const pw = Math.max(150, tw + 48);
-  const ph = 42;
-  const px = (BAKERY_SPRITE.W - pw) / 2;
-  const py = 570;
-  withShadow(ctx, 10, 3, 'rgba(85,75,69,0.18)', () => {
-    rrPath(ctx, px, py, pw, ph, ph / 2);
-    ctx.fillStyle = 'rgba(250, 245, 234, 0.97)';
-    ctx.fill();
-  });
-  rrPath(ctx, px, py, pw, ph, ph / 2);
-  ctx.strokeStyle = '#D9A07F';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  ctx.fillStyle = '#554B45';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(facade.signText, BAKERY_SPRITE.W / 2, py + ph / 2 + 1);
+  // 처마 위 나무 간판 영역에 밝은 크림 명판 + 진한 갈색 가게 이름을 직접 그린다 (v0.3.1)
+  //  - 발밑 둥근 배지는 주민 이름표(토토·하늘이)와 겹쳐 제거하고, 위 간판만으로 이름을 또렷하게 보여 준다
+  drawShopSign(ctx, facade.signText);
 
   bakeryCache.set(key, canvas);
   return canvas;
@@ -81,6 +375,77 @@ export function getPlotSprite(_job?: JobDefinition): HTMLCanvasElement {
 
 const plotLabelCache = new Map<string, HTMLCanvasElement>();
 export const PLOT_LABEL = { W: 176, H: 40 };
+
+// ── 빈 부지 작은 직업 상징 + 해금 조건 배지 (v0.3, 항상 표시) ──
+const JOB_GLYPH: Record<string, string> = {
+  florist:
+    'M12 10a2.2 2.2 0 1 0 0.01 0z M12 4.2c1.7 0 2.8 1.4 2.4 3 1.5-.8 3.2.2 3.4 1.9.2 1.6-1.1 2.8-2.6 2.8 1.3.9 1.5 2.7.4 3.8-1.1 1.1-2.8.7-3.6 1.5-.8-.8-2.5-.4-3.6-1.5-1.1-1.1-.9-2.9.4-3.8-1.5 0-2.8-1.2-2.6-2.8.2-1.7 1.9-2.7 3.4-1.9-.4-1.6.7-3 2.4-3z M12 16.5V20.5',
+  vet: 'M7 10a2 2 0 1 0 0.01 0z M12 7.5a2 2 0 1 0 0.01 0z M17 10a2 2 0 1 0 0.01 0z M7.5 15.5c0-2 2-3.5 4.5-3.5s4.5 1.5 4.5 3.5c0 1.8-1.6 3-3.5 3-.6 0-.9.3-1 .8-.1-.5-.4-.8-1-.8-1.9 0-3.5-1.2-3.5-3z',
+  fashion: 'M12 5.5a1.8 1.8 0 1 1 1.8 1.8L12 9 M12 9l-7.5 6.5h15z',
+  farmer: 'M12 20v-8 M12 12C12 8 9 6 5 6c0 4 3 6 7 6z M12 13c0-3 2.5-4.8 6-4.8 0 3.2-2.5 4.8-6 4.8z',
+  artist:
+    'M12 4a8 8 0 1 0 0 16c1.4 0 2-.9 2-1.9 0-1.5-1.2-1.8-1.2-2.8 0-.8.7-1.3 1.6-1.3H16a4.5 4.5 0 0 0 4-4.5C20 6.5 16.4 4 12 4z M8.5 10h.2 M11.5 7.5h.2 M15.5 8.5h.2',
+  composer: 'M9 17.5V6.5l9-2v11 M7 17.5a2 2 0 1 0 0.01 0z M16 15.5a2 2 0 1 0 0.01 0z',
+  firefighter:
+    'M12 20c3.3 0 5.5-2.2 5.5-5.2 0-2.6-1.8-4-2.6-6.1-.4 1.2-1 2-2 2.6.2-2.4-.8-5.3-2.6-7.1-.4 3-2 4.4-3.1 6.3-.8 1.4-1.2 2.6-1.2 4.3C6.5 17.8 8.7 20 12 20z',
+  teacher: 'M5 5.5c2.4-.8 4.7-.7 7 .6 2.3-1.3 4.6-1.4 7-.6v13c-2.4-.8-4.7-.7-7 .6-2.3-1.3-4.6-1.4-7-.6z M12 6.1v13',
+  hotelier: 'M4.5 19.5V6l7-2v15.5 M11.5 10H18c1 0 1.5.6 1.5 1.5v8 M7 8h1.5 M7 11.5h1.5 M7 15h1.5 M14.5 13.5h3',
+};
+
+const plotBadgeCache = new Map<string, HTMLCanvasElement>();
+export const PLOT_BADGE = { W: 190, H: 46 };
+
+/** 빈 부지 9곳에 늘 보이는 작은 직업 상징 아이콘 + 해금 조건 배지 */
+export function getPlotBadgeSprite(job: JobDefinition): HTMLCanvasElement {
+  const hit = plotBadgeCache.get(job.id);
+  if (hit) return hit;
+  const { canvas, ctx } = makeSurface(PLOT_BADGE.W, PLOT_BADGE.H, 2);
+  const accent = jobAccent(job.id);
+  ctx.font = `18px ${UI_FONT}`;
+  const label = job.unlockLabel || job.futureNote || '곧';
+  const tw = ctx.measureText(label).width;
+  const pw = Math.min(PLOT_BADGE.W - 4, 44 + tw + 22);
+  const ph = 34;
+  const px = (PLOT_BADGE.W - pw) / 2;
+  const py = 5;
+  withShadow(ctx, 6, 2.5, 'rgba(85,75,69,0.22)', () => {
+    rrPath(ctx, px, py, pw, ph, ph / 2);
+    ctx.fillStyle = 'rgba(255, 253, 248, 0.97)';
+    ctx.fill();
+  });
+  rrPath(ctx, px, py, pw, ph, ph / 2);
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+  // 직업 상징 아이콘 (원형 배지 안에)
+  const ix = px + 20;
+  const iy = py + ph / 2;
+  ctx.beginPath();
+  ctx.arc(ix, iy, 12, 0, Math.PI * 2);
+  ctx.fillStyle = accent;
+  ctx.globalAlpha = 0.22;
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  const glyph = JOB_GLYPH[job.id];
+  if (glyph) {
+    ctx.save();
+    ctx.translate(ix - 8.4, iy - 8.4);
+    ctx.scale(0.7, 0.7);
+    const path = new Path2D(glyph);
+    ctx.strokeStyle = '#554B45';
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.stroke(path);
+    ctx.restore();
+  }
+  ctx.fillStyle = '#554B45';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, px + 37, py + ph / 2 + 1);
+  plotBadgeCache.set(job.id, canvas);
+  return canvas;
+}
 
 /** 선택했을 때만 보여 주는 부지 직업 이름표 (160 논리 px 안팎으로 크게 읽히도록) */
 export function getPlotLabelSprite(job: JobDefinition): HTMLCanvasElement {
@@ -194,3 +559,27 @@ export function getBubbleSprite(text: string, accent = '#A8BCA1'): BubbleSprite 
 }
 
 export { linGrad, rrPath, withShadow };
+
+// ── 주민 발밑 부드러운 접지 그림자 (v0.3) ────────────────
+let blobShadowCanvas: HTMLCanvasElement | null = null;
+export function getBlobShadowCanvas(): HTMLCanvasElement {
+  if (blobShadowCanvas) return blobShadowCanvas;
+  const c = document.createElement('canvas');
+  c.width = 192;
+  c.height = 96;
+  const ctx = c.getContext('2d') as CanvasRenderingContext2D;
+  ctx.save();
+  ctx.translate(96, 48);
+  ctx.scale(1, 0.5);
+  const g = ctx.createRadialGradient(0, 0, 4, 0, 0, 92);
+  g.addColorStop(0, 'rgba(70, 56, 45, 0.5)');
+  g.addColorStop(0.55, 'rgba(70, 56, 45, 0.26)');
+  g.addColorStop(1, 'rgba(70, 56, 45, 0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(0, 0, 92, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  blobShadowCanvas = c;
+  return c;
+}

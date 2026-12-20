@@ -14,6 +14,9 @@ export interface JobDefinition {
   playable: boolean;
   plotId: string;
   futureNote?: string;
+  /** 빈 부지에 늘 보이는 작은 해금 조건 (v0.3) */
+  unlockLabel: string;
+  unlockDetail: string;
 }
 
 export const ENGINE_INFO: Record<EngineId, { name: string; how: string; emoji: string }> = {
@@ -36,6 +39,8 @@ export const JOBS: JobDefinition[] = [
     firstJob: true,
     playable: true,
     plotId: 'p1',
+    unlockLabel: '영업 중',
+    unlockDetail: '지금 바로 운영해요!',
   },
   {
     id: 'florist',
@@ -50,6 +55,8 @@ export const JOBS: JobDefinition[] = [
     playable: false,
     plotId: 'p2',
     futureNote: '다음 단계에서 열려요',
+    unlockLabel: 'Lv.2',
+    unlockDetail: '제빵사 Lv.2를 달성하면 열려요 · 다음 업데이트',
   },
   {
     id: 'vet',
@@ -64,6 +71,8 @@ export const JOBS: JobDefinition[] = [
     playable: false,
     plotId: 'p3',
     futureNote: '다음 단계에서 열려요',
+    unlockLabel: 'Lv.3',
+    unlockDetail: '제빵사 Lv.3을 달성하면 열려요 · 다음 업데이트',
   },
   {
     id: 'fashion',
@@ -78,6 +87,8 @@ export const JOBS: JobDefinition[] = [
     playable: false,
     plotId: 'p4',
     futureNote: '다음 단계에서 열려요',
+    unlockLabel: 'Lv.4',
+    unlockDetail: '제빵사 Lv.4를 달성하면 열려요 · 다음 업데이트',
   },
   {
     id: 'farmer',
@@ -92,6 +103,8 @@ export const JOBS: JobDefinition[] = [
     playable: false,
     plotId: 'p5',
     futureNote: '2챕터에서 열려요',
+    unlockLabel: 'Lv.5',
+    unlockDetail: '제빵사 Lv.5를 달성하면 열려요 · 다음 업데이트',
   },
   {
     id: 'artist',
@@ -106,6 +119,8 @@ export const JOBS: JobDefinition[] = [
     playable: false,
     plotId: 'p6',
     futureNote: '2챕터에서 열려요',
+    unlockLabel: '2챕터',
+    unlockDetail: '2챕터가 열리면 만나요 · 다음 업데이트',
   },
   {
     id: 'composer',
@@ -120,6 +135,8 @@ export const JOBS: JobDefinition[] = [
     playable: false,
     plotId: 'p7',
     futureNote: '3챕터에서 열려요',
+    unlockLabel: '3챕터',
+    unlockDetail: '3챕터가 열리면 만나요 · 다음 업데이트',
   },
   {
     id: 'firefighter',
@@ -134,6 +151,8 @@ export const JOBS: JobDefinition[] = [
     playable: false,
     plotId: 'p8',
     futureNote: '3챕터에서 열려요',
+    unlockLabel: '3챕터',
+    unlockDetail: '3챕터가 열리면 만나요 · 다음 업데이트',
   },
   {
     id: 'teacher',
@@ -148,6 +167,8 @@ export const JOBS: JobDefinition[] = [
     playable: false,
     plotId: 'p9',
     futureNote: '3챕터에서 열려요',
+    unlockLabel: '3챕터',
+    unlockDetail: '3챕터가 열리면 만나요 · 다음 업데이트',
   },
   {
     id: 'hotelier',
@@ -162,6 +183,8 @@ export const JOBS: JobDefinition[] = [
     playable: false,
     plotId: 'p10',
     futureNote: '4챕터에서 열려요',
+    unlockLabel: '4챕터',
+    unlockDetail: '4챕터가 열리면 만나요 · 다음 업데이트',
   },
 ];
 

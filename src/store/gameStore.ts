@@ -26,8 +26,13 @@ import {
   resetLayout as domResetLayout,
   rotatePlacement as domRotatePlacement,
   unlockItem as domUnlockItem,
+  renameShop as domRenameShop,
+  displayWorkInCase as domDisplayWork,
+  removeDisplayedWork as domRemoveDisplayedWork,
+  giftWorkToResident as domGiftWork,
   setCheckpoint,
   checkInvariants,
+  type GiftResult,
 } from '../domain/logic';
 import {
   deleteSlot as repoDeleteSlot,
@@ -57,6 +62,8 @@ export interface CreationDraft {
   jobId: JobId;
   residentName: string;
   appearance: ResidentAppearance;
+  /** 빵집(가게) 이름 — 비우면 기본값 '달콤 베이커리' */
+  shopName?: string;
 }
 
 export interface BakerSession {
@@ -124,6 +131,10 @@ export interface GameStore {
 
   renameWork: (workId: string, title: string) => Promise<void>;
   deleteWork: (workId: string) => Promise<void>;
+  renameShop: (name: string) => Promise<string>;
+  displayWork: (workId: string) => Promise<{ ok: boolean; reason?: string; count: number }>;
+  removeDisplayedWork: (workId: string) => Promise<void>;
+  giftWork: (workId: string, residentId: string) => Promise<GiftResult>;
 
   updateSettings: (partial: Partial<GameData['settings']>) => Promise<void>;
 
@@ -138,6 +149,12 @@ const DEFAULT_APPEARANCE: ResidentAppearance = {
   hairColor: '#8A5E45',
   outfitStyle: 'dress',
   outfitColor: '#E8B6B5',
+  faceShape: 'round',
+  eyeStyle: 'round',
+  noseStyle: 'dot',
+  mouthStyle: 'smile',
+  earStyle: 'round',
+  accessory: 'none',
 };
 
 const MUSIC_FOR: Record<Screen, MusicTheme> = {
@@ -249,6 +266,7 @@ export const useGame = create<GameStore>()((set, get) => {
           jobId: 'baker',
           residentName: '',
           appearance: { ...DEFAULT_APPEARANCE },
+          shopName: '',
         },
       });
     },
@@ -279,7 +297,7 @@ export const useGame = create<GameStore>()((set, get) => {
       if (!d) return false;
       set({ busy: true });
       try {
-        const data = createInitialGame(d.slotId, d.villageName, d.jobId, d.residentName, d.appearance);
+        const data = createInitialGame(d.slotId, d.villageName, d.jobId, d.residentName, d.appearance, Date.now(), d.shopName);
         const issues = checkInvariants(data);
         if (issues.length > 0) {
           set({ dbError: issues.join(', ') });
@@ -683,6 +701,50 @@ export const useGame = create<GameStore>()((set, get) => {
       const next = domDeleteWork(cur, workId);
       set({ data: next });
       queuePersist(next);
+    },
+
+    async renameShop(name) {
+      const cur = get().data;
+      const buildingId = cur?.buildings[0]?.id;
+      if (!cur || !buildingId) return '';
+      const { data: next, name: saved } = domRenameShop(cur, buildingId, name);
+      set({ data: next });
+      queuePersist(next);
+      return saved;
+    },
+
+    async displayWork(workId) {
+      const cur = get().data;
+      const buildingId = cur?.buildings.find((b) => b.jobId === 'baker')?.id ?? cur?.buildings[0]?.id;
+      if (!cur || !buildingId) return { ok: false, reason: 'no_building', count: 0 };
+      const res = domDisplayWork(cur, buildingId, workId);
+      if (res.ok) {
+        set({ data: res.data });
+        queuePersist(res.data);
+      }
+      return { ok: res.ok, reason: res.reason, count: res.count };
+    },
+
+    async removeDisplayedWork(workId) {
+      const cur = get().data;
+      const buildingId = cur?.buildings.find((b) => b.jobId === 'baker')?.id ?? cur?.buildings[0]?.id;
+      if (!cur || !buildingId) return;
+      const res = domRemoveDisplayedWork(cur, buildingId, workId);
+      if (res.ok) {
+        set({ data: res.data });
+        queuePersist(res.data);
+      }
+    },
+
+    async giftWork(workId, residentId) {
+      const cur = get().data;
+      if (!cur) return { ok: false, reason: 'no_work', xpGained: 0, affinity: 0, residentName: '', line: '' };
+      const { data: next, result } = domGiftWork(cur, workId, residentId);
+      if (result.ok) {
+        set({ data: next });
+        queuePersist(next);
+      }
+      return result;
     },
 
     async updateSettings(partial) {

@@ -53,12 +53,32 @@ export interface Village {
   updatedAt: number;
 }
 
+export type FaceShapeId = 'round' | 'oval' | 'soft';
+export type EyeStyleId = 'round' | 'happy' | 'sparkle' | 'sleepy';
+export type NoseStyleId = 'dot' | 'button' | 'tiny';
+export type MouthStyleId = 'smile' | 'open' | 'cat' | 'grin';
+export type EarStyleId = 'round' | 'small' | 'pointed';
+export type AccessoryId = 'none' | 'baker_hat' | 'beret' | 'hairpin' | 'glasses' | 'bag';
+export type ExpressionId = 'smile' | 'eyeSmile' | 'bigSmile';
+export type HairStyleId = 'bob' | 'short' | 'ponytail' | 'bun' | 'long';
+export type OutfitStyleId = 'dress' | 'overalls' | 'tee' | 'hoodie' | 'baker_apron' | 'baker_chef';
+
 export interface ResidentAppearance {
   skin: string;
-  hairStyle: 'bob' | 'short' | 'ponytail' | 'bun' | 'cap';
+  /** 'cap'은 예전 저장 호환용(짧은머리 + 베레모로 그려진다) */
+  hairStyle: HairStyleId | 'cap';
   hairColor: string;
-  outfitStyle: 'dress' | 'overalls' | 'tee' | 'hoodie';
+  outfitStyle: OutfitStyleId;
   outfitColor: string;
+  /** v0.3 모듈형 레이어 파츠 (v0.3.2 통짜 인형에서도 예전 저장 호환용으로 남겨 둔다) */
+  faceShape?: FaceShapeId;
+  eyeStyle?: EyeStyleId;
+  noseStyle?: NoseStyleId;
+  mouthStyle?: MouthStyleId;
+  earStyle?: EarStyleId;
+  accessory?: AccessoryId;
+  /** v0.3.2 표정 3종 (없으면 기본 미소) */
+  expression?: ExpressionId;
 }
 
 export interface Resident {
@@ -74,6 +94,8 @@ export interface Resident {
   petRef: string | null;
   isGuide: boolean;
   guideColor?: string;
+  /** 선물 호감도 (v0.3) */
+  affinity?: number;
 }
 
 export interface JobProgress {
@@ -121,6 +143,10 @@ export interface Building {
   plotId: string;
   expansionTier: number;
   facade: { wallColor: string; roofColor: string; signText: string; awningColor: string };
+  /** 사용자가 지은 가게 이름 (v0.3, 기본값 '달콤 베이커리') */
+  customName?: string;
+  /** 진열장에 전시 중인 작품 ID 목록 (v0.3, 최대 6개) */
+  displayedWorkIds?: string[];
   interiorLayout: { wallpaper: string; floor: string; roomW: number; roomH: number };
   savedPresets: Array<{ name: string; placements: Placement[] }>;
 }
@@ -143,6 +169,15 @@ export interface BakerToppingPlacement {
   x: number; // -1..1 (작품 중심 기준 정규화 좌표)
   y: number;
   rot: number;
+  /** 토핑 크기 배율 (0.6~1.6, 없으면 1) */
+  scale?: number;
+}
+
+export type DishShapeId = 'round' | 'lace' | 'wood' | 'tray';
+
+export interface BakerDish {
+  shape: DishShapeId;
+  color: string;
 }
 
 export interface BakerWorkPayload {
@@ -153,6 +188,8 @@ export interface BakerWorkPayload {
   bakeMeter: number;
   cream: string | null;
   toppings: BakerToppingPlacement[];
+  /** 작품을 담은 그릇 (v0.3, 없으면 둥근 접시 · 크림색) */
+  dish?: BakerDish;
 }
 
 export type BakerShapeId = 'cookie' | 'star' | 'heart' | 'toast';
@@ -168,6 +205,8 @@ export interface Work {
   createdAt: number;
   updatedAt: number;
   version: number;
+  /** 선물한 주민 ID (v0.3, 한 작품에 한 번) */
+  giftedTo?: string | null;
 }
 
 export type MissionType = 'normal' | 'special' | 'request' | 'promotion';

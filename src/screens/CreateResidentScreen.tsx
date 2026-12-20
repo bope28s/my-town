@@ -6,7 +6,10 @@ import {
   OUTFIT_COLOR_OPTIONS,
   HAIR_STYLE_OPTIONS,
   OUTFIT_STYLE_OPTIONS,
+  EXPRESSION_OPTIONS,
+  ACCESSORY_OPTIONS,
   residentThumbUrl,
+  normalizeAppearance,
 } from '../render/resident';
 import { RESIDENT_NAME_SUGGESTIONS, JOB_BY_ID } from '../data/jobs';
 import { AvatarImg } from '../components/common';
@@ -15,12 +18,13 @@ import { StepDots } from './CreateVillageScreen';
 import type { ResidentAppearance } from '../domain/types';
 import { sound } from '../audio/sound';
 
-type DressTab = 'face' | 'hair' | 'outfit';
+type DressTab = 'face' | 'hair' | 'outfit' | 'accessory';
 
 const DRESS_TABS: Array<{ id: DressTab; label: string; icon: IconName; hint: string }> = [
-  { id: 'face', label: '얼굴', icon: 'user', hint: '피부색 · 머리색' },
-  { id: 'hair', label: '헤어', icon: 'stars', hint: '머리 모양 5종' },
-  { id: 'outfit', label: '의상', icon: 'hanger', hint: '옷 4종 · 옷 색' },
+  { id: 'face', label: '얼굴', icon: 'user', hint: '피부·머리색·표정' },
+  { id: 'hair', label: '헤어', icon: 'stars', hint: '5종' },
+  { id: 'outfit', label: '의상', icon: 'hanger', hint: '6종 · 색 6종' },
+  { id: 'accessory', label: '소품', icon: 'gift', hint: '모자·안경·가방' },
 ];
 
 export default function CreateResidentScreen() {
@@ -40,6 +44,7 @@ export default function CreateResidentScreen() {
 
   if (!draft) return null;
   const app = draft.appearance;
+  const norm = normalizeAppearance(app);
   const job = JOB_BY_ID[draft.jobId];
   const name = draft.residentName.trim() || '하늘이';
 
@@ -55,6 +60,8 @@ export default function CreateResidentScreen() {
       hairColor: pick(HAIR_COLOR_OPTIONS).id,
       outfitStyle: pick(OUTFIT_STYLE_OPTIONS).id,
       outfitColor: pick(OUTFIT_COLOR_OPTIONS).id,
+      expression: pick(EXPRESSION_OPTIONS).id,
+      accessory: pick(ACCESSORY_OPTIONS).id,
     });
     updateDraft({ residentName: pick(RESIDENT_NAME_SUGGESTIONS) });
     sound.play('pop');
@@ -68,6 +75,9 @@ export default function CreateResidentScreen() {
     const ok = await createGame();
     if (!ok) setToast('마을을 만들지 못했어요. 다시 한 번 눌러 주세요.', 'info', 'soft');
   };
+
+  const thumb = (part: 'hair' | 'outfit' | 'accessory' | 'expression', patch: Partial<ResidentAppearance>) =>
+    residentThumbUrl(app, part, 112, patch);
 
   return (
     <div className="screen create-screen create-resident" data-testid="create-resident-screen">
@@ -104,7 +114,6 @@ export default function CreateResidentScreen() {
             <div className="dress-avatar">
               <AvatarImg appearance={app} size={236} happy={happy} />
             </div>
-            {/* 구석의 작은 아이콘 버튼으로 옮긴 '랜덤으로 정하기' */}
             <button
               className="dress-random"
               onClick={randomize}
@@ -123,7 +132,7 @@ export default function CreateResidentScreen() {
           </div>
         </section>
 
-        {/* 오른쪽: 탭 + 그림 썸네일 드레싱 룸 */}
+        {/* 오른쪽: 4탭 + 그림 썸네일 드레싱 룸 */}
         <section className="dress-panel">
           <div className="dress-namebar">
             <label className="opt-label" htmlFor="resident-name-input">
@@ -156,7 +165,7 @@ export default function CreateResidentScreen() {
             </div>
           </div>
 
-          <div className="dress-tabs" role="tablist" aria-label="꾸미기 종류">
+          <div className="dress-tabs four" role="tablist" aria-label="꾸미기 종류">
             {DRESS_TABS.map((t) => (
               <button
                 key={t.id}
@@ -182,7 +191,7 @@ export default function CreateResidentScreen() {
 
           <div className="dress-tab-body" data-testid={`dress-body-${tab}`}>
             {tab === 'face' && (
-              <div className="dress-face-grid">
+              <div className="dress-face-sections">
                 <div className="opt-block">
                   <span className="opt-label">
                     <Icon name="drop" size={15} /> 피부색
@@ -219,32 +228,61 @@ export default function CreateResidentScreen() {
                     ))}
                   </div>
                 </div>
+                <div className="opt-block">
+                  <span className="opt-label">
+                    <Icon name="heart" size={15} /> 표정
+                  </span>
+                  <div className="thumb-grid mini-grid expression-grid" role="group" aria-label="표정 고르기">
+                    {EXPRESSION_OPTIONS.map((o) => (
+                      <button
+                        key={o.id}
+                        className={`thumb-card small ${norm.expression === o.id ? 'on' : ''}`}
+                        data-testid={`expr-${o.id}`}
+                        aria-pressed={norm.expression === o.id}
+                        aria-label={`표정 ${o.name}`}
+                        onClick={() => { sound.play('select'); setApp({ expression: o.id }); }}
+                      >
+                        <span className="thumb-img">
+                          <img src={thumb('expression', { expression: o.id })} alt="" draggable={false} />
+                        </span>
+                        <span className="thumb-label">{o.name}</span>
+                        {norm.expression === o.id && (
+                          <span className="thumb-check" aria-hidden="true">
+                            <Icon name="check" size={12} strokeWidth={2.4} />
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
 
             {tab === 'hair' && (
-              <div className="thumb-grid hair-grid" role="group" aria-label="헤어 고르기">
-                {HAIR_STYLE_OPTIONS.map((o) => (
-                  <button
-                    key={o.id}
-                    className={`thumb-card ${app.hairStyle === o.id ? 'on' : ''}`}
-                    data-testid={`hair-${o.id}`}
-                    aria-pressed={app.hairStyle === o.id}
-                    aria-label={`헤어 ${o.name}`}
-                    onClick={() => { sound.play('select'); setApp({ hairStyle: o.id }); }}
-                  >
-                    <span className="thumb-img">
-                      <img src={residentThumbUrl({ ...app, hairStyle: o.id }, 'hair', 120)} alt="" draggable={false} />
-                    </span>
-                    <span className="thumb-label">{o.name}</span>
-                    {app.hairStyle === o.id && (
-                      <span className="thumb-check" aria-hidden="true">
-                        <Icon name="check" size={12} strokeWidth={2.4} />
+              <>
+                <div className="thumb-grid hair-grid" role="group" aria-label="헤어 고르기">
+                  {HAIR_STYLE_OPTIONS.map((o) => (
+                    <button
+                      key={o.id}
+                      className={`thumb-card ${norm.hairStyle === o.id ? 'on' : ''}`}
+                      data-testid={`hair-${o.id}`}
+                      aria-pressed={norm.hairStyle === o.id}
+                      aria-label={`헤어 ${o.name}`}
+                      onClick={() => { sound.play('select'); setApp({ hairStyle: o.id }); }}
+                    >
+                      <span className="thumb-img">
+                        <img src={thumb('hair', { hairStyle: o.id })} alt="" draggable={false} />
                       </span>
-                    )}
-                  </button>
-                ))}
-              </div>
+                      <span className="thumb-label">{o.name}</span>
+                      {norm.hairStyle === o.id && (
+                        <span className="thumb-check" aria-hidden="true">
+                          <Icon name="check" size={12} strokeWidth={2.4} />
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </>
             )}
 
             {tab === 'outfit' && (
@@ -253,17 +291,18 @@ export default function CreateResidentScreen() {
                   {OUTFIT_STYLE_OPTIONS.map((o) => (
                     <button
                       key={o.id}
-                      className={`thumb-card ${app.outfitStyle === o.id ? 'on' : ''}`}
+                      className={`thumb-card ${o.job ? 'job-outfit' : ''} ${norm.outfitStyle === o.id ? 'on' : ''}`}
                       data-testid={`outfit-${o.id}`}
-                      aria-pressed={app.outfitStyle === o.id}
+                      aria-pressed={norm.outfitStyle === o.id}
                       aria-label={`의상 ${o.name}`}
                       onClick={() => { sound.play('select'); setApp({ outfitStyle: o.id }); }}
                     >
                       <span className="thumb-img">
-                        <img src={residentThumbUrl({ ...app, outfitStyle: o.id }, 'outfit', 120)} alt="" draggable={false} />
+                        <img src={thumb('outfit', { outfitStyle: o.id })} alt="" draggable={false} />
                       </span>
                       <span className="thumb-label">{o.name}</span>
-                      {app.outfitStyle === o.id && (
+                      {o.job && <span className="thumb-job-tag">제빵사</span>}
+                      {norm.outfitStyle === o.id && (
                         <span className="thumb-check" aria-hidden="true">
                           <Icon name="check" size={12} strokeWidth={2.4} />
                         </span>
@@ -290,6 +329,31 @@ export default function CreateResidentScreen() {
                   </div>
                 </div>
               </>
+            )}
+
+            {tab === 'accessory' && (
+              <div className="thumb-grid accessory-grid" role="group" aria-label="소품 고르기">
+                {ACCESSORY_OPTIONS.map((o) => (
+                  <button
+                    key={o.id}
+                    className={`thumb-card ${norm.accessory === o.id ? 'on' : ''}`}
+                    data-testid={`accessory-${o.id}`}
+                    aria-pressed={norm.accessory === o.id}
+                    aria-label={`소품 ${o.name}`}
+                    onClick={() => { sound.play('select'); setApp({ accessory: o.id }); }}
+                  >
+                    <span className="thumb-img">
+                      <img src={thumb('accessory', { accessory: o.id })} alt="" draggable={false} />
+                    </span>
+                    <span className="thumb-label">{o.name}</span>
+                    {norm.accessory === o.id && (
+                      <span className="thumb-check" aria-hidden="true">
+                        <Icon name="check" size={12} strokeWidth={2.4} />
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
             )}
           </div>
         </section>

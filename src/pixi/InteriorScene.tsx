@@ -6,6 +6,8 @@ import { ITEM_BY_ID } from '../data/catalog';
 import { ROOM_COLS, ROOM_ROWS } from '../data/baker';
 import { canPlace, footprintOf } from '../domain/logic';
 import { getItemArtCanvas, wallpaperColors, floorColors } from '../render/items';
+import { renderPastryTransparentCanvas } from '../render/pastry';
+import type { BakerWorkPayload, Work } from '../domain/types';
 import { getImage, assetSize } from '../assets';
 import { sound } from '../audio/sound';
 
@@ -371,9 +373,15 @@ export default function InteriorScene({
   bindApiRef.current = bindApi;
 
   const key = placements.map((p) => `${p.placementId}:${p.itemId}:${p.x},${p.y},${p.rotation},${p.surfaceId}`).join('|');
+  const displayKey = (building.displayedWorkIds ?? [])
+    .map((id) => {
+      const w = data.works.find((x) => x.id === id);
+      return `${id}:${w ? (w.payload as unknown as BakerWorkPayload).shape + ':' + (w.updatedAt ?? 0) : 'missing'}`;
+    })
+    .join('|');
   useEffect(() => {
     rerenderRef.current?.();
-  }, [key, selectedPlacementId, building.interiorLayout.wallpaper, building.interiorLayout.floor, pendingItemId]);
+  }, [key, displayKey, selectedPlacementId, building.interiorLayout.wallpaper, building.interiorLayout.floor, pendingItemId]);
   useEffect(() => {
     guideSyncRef.current?.();
   }, [pendingItemId]);
@@ -585,11 +593,24 @@ export default function InteriorScene({
       const selectedId = latest.current.selectedPlacementId;
       const draggingId = dragState?.placementId ?? null;
 
+      // 진열장에 올릴 작품 목록 (건물마다 최대 6개, 진열장 가구마다 3개씩 나눠 올린다)
+      const bld = latest.current.building;
+      const dispWorks: Work[] = (bld.displayedWorkIds ?? [])
+        .map((id) => latest.current.data.works.find((w) => w.id === id))
+        .filter((w): w is Work => !!w && w.jobId === 'baker');
+      const casePlacements = list
+        .filter((p) => p.itemId === 'display_case')
+        .sort((a, b) => a.y - b.y || a.x - b.x);
+      const worksForCase = new Map<string, Work[]>();
+      casePlacements.forEach((cp, ci) => {
+        worksForCase.set(cp.placementId, dispWorks.slice(ci * 3, ci * 3 + 3));
+      });
+
       const built: Array<{ cont: Container; z: number; px: number }> = [];
       for (const p of list) {
         if (!p.itemId) continue;
         const item = ITEM_BY_ID[p.itemId];
-        const canvas = getItemArtCanvas(p.itemId);
+        const canvas = getItemArtCanvas(p.itemId, p.rotation);
         if (!item || !canvas) continue;
         const isSelected = p.placementId === selectedId;
         const cont = makeLayer('pl-' + p.placementId);
@@ -617,19 +638,19 @@ export default function InteriorScene({
         }
 
         if (item.layer === 'ground') {
-          // 러그: 2:1 마름모 바닥에 납작하게
+          // 러그: 2:1 마름모 바닥에 정확히 밀착 (두께·뜸 없음)
           if (isSelected) {
             const fp = footprintOf(item, p.x, p.y, p.rotation);
             const glow = new Graphics();
-            tracePolyGfx(glow, cellPoly(p.x, p.y, fp.w, fp.h), 0x7e9578, 0.24);
+            tracePolyGfx(glow, cellPoly(p.x, p.y, fp.w, fp.h), 0x7e9578, 0.2);
             glow.stroke({ width: 3, color: 0x7e9578 });
             cont.addChild(glow);
           }
           const sp = new Sprite(texFromCanvas(canvas));
           sp.anchor.set(0.5, 0.5);
-          sp.width = m.w;
-          sp.height = m.h;
-          sp.position.set(m.cx, m.rr.cy + 2);
+          sp.width = m.rr.w;
+          sp.height = m.rr.h;
+          sp.position.set(m.rr.cx, m.rr.cy);
           cont.addChild(sp);
           if (draggingId === p.placementId) cont.alpha = 0.25;
           built.push({ cont, z: -500 + m.rr.cy, px: p.x });
@@ -661,6 +682,29 @@ export default function InteriorScene({
         // 돌리기(90/270도) → 좌우 반전으로 반대쪽 대각선에 맞물린다
         if (p.rotation === 90 || p.rotation === 270) sp.scale.x = -sp.scale.x;
         cont.addChild(sp);
+
+        // 진열장 가구 위에 내가 만든 쿠키를 실제로 올려 보여 준다
+        if (p.itemId === 'display_case') {
+          const works = worksForCase.get(p.placementId) ?? [];
+          const slots: Array<{ dx: number; dy: number; sc: number }> = [
+            { dx: -0.25, dy: 0.52, sc: 0.27 },
+            { dx: 0.02, dy: 0.5, sc: 0.29 },
+            { dx: 0.27, dy: 0.54, sc: 0.26 },
+          ];
+          works.forEach((w, wi) => {
+            const payload = w.payload as unknown as BakerWorkPayload;
+            if (!payload || payload.kind !== 'baker') return;
+            const wc = renderPastryTransparentCanvas(payload, 96);
+            const wsp = new Sprite(texFromCanvas(wc));
+            wsp.anchor.set(0.5, 0.5);
+            const sz = m.w * slots[wi].sc;
+            wsp.width = sz;
+            wsp.height = sz;
+            wsp.position.set(m.cx + m.w * slots[wi].dx, m.bottom - m.h * slots[wi].dy - (isSelected ? 3 : 0));
+            cont.addChild(wsp);
+          });
+        }
+
         if (draggingId === p.placementId) cont.alpha = 0.25;
         built.push({ cont, z: m.rr.bottom, px: p.x });
       }
@@ -697,7 +741,7 @@ export default function InteriorScene({
         return;
       }
       const item = ITEM_BY_ID[preview.itemId];
-      const canvas = preview.itemId ? getItemArtCanvas(preview.itemId) : null;
+      const canvas = preview.itemId ? getItemArtCanvas(preview.itemId, preview.rotation) : null;
       if (!item || !canvas) {
         ghostContainer.visible = false;
         return;
@@ -815,7 +859,7 @@ export default function InteriorScene({
       for (const { p } of withZ) {
         const item = ITEM_BY_ID[p.itemId!];
         if (p.surfaceId === 'wall') continue;
-        const canvas = getItemArtCanvas(p.itemId!);
+        const canvas = getItemArtCanvas(p.itemId!, p.rotation);
         if (!canvas) continue;
         const m = itemMetrics(p, item, canvas);
         if (item.layer === 'ground') {

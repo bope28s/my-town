@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useGame } from '../store/gameStore';
 import BakerStage, { type BakerApi } from '../pixi/BakerStage';
-import { CoinPill, XpPill, Modal, TopBar, WorkImg } from '../components/common';
+import { AvatarImg, CoinPill, XpPill, Modal, TopBar, WorkImg } from '../components/common';
 import { Icon, bakeLevelIcon, conditionIcon, shapeIcon } from '../components/Icon';
-import type { BakerShapeId, BakerToppingPlacement, BakerWorkPayload, BakeLevel, OrderCheck, RewardResult } from '../domain/types';
+import type { BakerShapeId, BakerToppingPlacement, BakerWorkPayload, BakeLevel, DishShapeId, OrderCheck, RewardResult, Resident } from '../domain/types';
 import {
   BAKER_SHAPES,
   BAKE_LEVELS,
   CREAMS,
   CREAM_BY_ID,
+  DISH_COLORS,
+  DISH_SHAPES,
   DOUGH_COLORS,
   OVEN_SWEEP_PERIOD,
   TOPPINGS,
@@ -20,8 +22,20 @@ import {
   sanitizePayloadToppings,
   suggestWorkTitle,
 } from '../data/baker';
+import { getDishCanvas } from '../render/pastry';
 import { assetUrl } from '../assets';
 import { sound } from '../audio/sound';
+
+const dishThumbCache = new Map<string, string>();
+function dishThumb(shape: DishShapeId, color: string): string {
+  const key = `${shape}|${color}`;
+  let url = dishThumbCache.get(key);
+  if (!url) {
+    url = getDishCanvas(shape, color, 128).toDataURL('image/png');
+    dishThumbCache.set(key, url);
+  }
+  return url;
+}
 
 type Step = 'dough' | 'bake' | 'decorate';
 
@@ -47,6 +61,8 @@ export default function BakerScreen() {
   const openModal = useGame((s) => s.openModal);
   const setToast = useGame((s) => s.setToast);
   const markTutorial = useGame((s) => s.markTutorial);
+  const displayWork = useGame((s) => s.displayWork);
+  const giftWork = useGame((s) => s.giftWork);
 
   const seedWork = useMemo(() => {
     if (baker?.mode === 'free' && baker.seedWorkId && data) {
@@ -64,6 +80,15 @@ export default function BakerScreen() {
   const [bakeMeter, setBakeMeter] = useState(seedWork?.bakeMeter ?? 0.5);
   const [cream, setCream] = useState<string | null>(seedWork?.cream ?? null);
   const [toppings, setToppings] = useState<BakerToppingPlacement[]>(seedWork?.toppings ? sanitizePayloadToppings(seedWork.toppings) : []);
+  const [dishShape, setDishShape] = useState<DishShapeId>(seedWork?.dish?.shape ?? 'round');
+  const [dishColor, setDishColor] = useState(seedWork?.dish?.color ?? 'cream');
+  const [rollProgress, setRollProgress] = useState(seedWork ? 1 : 0);
+  const [topScale, setTopScale] = useState(1);
+  const [topRot, setTopRot] = useState(0);
+  const [giftPickerOpen, setGiftPickerOpen] = useState(false);
+  const [giftMsg, setGiftMsg] = useState<{ name: string; line: string } | null>(null);
+  const [displayedNow, setDisplayedNow] = useState(false);
+  const [displayCount, setDisplayCount] = useState(0);
   const [tapTopping, setTapTopping] = useState<string | null>(null);
   const [dragTopping, setDragTopping] = useState<{ id: string; clientX: number; clientY: number } | null>(null);
   const [bakeLocked, setBakeLocked] = useState(!!seedWork);
@@ -120,11 +145,13 @@ export default function BakerScreen() {
 
   const conditions = !isFree && mission ? mission.concreteConditions : [];
   const condDefByKey = new Map(conditions.map((c) => [c.key, c]));
-  const payload: BakerWorkPayload = { kind: 'baker', shape, doughColor, bake, bakeMeter, cream, toppings };
+  const payload: BakerWorkPayload = { kind: 'baker', shape, doughColor, bake, bakeMeter, cream, toppings, dish: { shape: dishShape, color: dishColor } };
   const checks = conditions.length > 0 ? evaluateBakerOrder(conditions, payload) : [];
   const suggested = suggestWorkTitle(payload);
   const firstFree = !data.settings.tutorialState.includes('free-created');
   const freeXp = firstFree ? 5 : 0;
+  const savedWorkId = reward?.workId ?? null;
+  const giftResidents: Resident[] = [...data.residents.filter((r) => r.isGuide), ...data.residents.filter((r) => !r.isGuide)];
 
   // ── 오븐 타이머 ──
   const cancelOven = () => {
@@ -187,7 +214,10 @@ export default function BakerScreen() {
       setToast('토핑이 가득 찼어요! 쿠키 위 토핑을 눌러 하나 빼 볼까요?', 'info', 'soft');
       return;
     }
-    setToppings((prev) => [...prev, { id, x: clampNorm(nx), y: clampNorm(ny), rot: (Math.random() - 0.5) * 0.4 }]);
+    setToppings((prev) => [
+      ...prev,
+      { id, x: clampNorm(nx), y: clampNorm(ny), rot: (topRot * Math.PI) / 180 + (Math.random() - 0.5) * 0.12, scale: topScale },
+    ]);
     sound.play('pop');
   };
   const removeTopping = (index: number) => {
@@ -277,6 +307,65 @@ export default function BakerScreen() {
     }
   };
 
+  // ── 빠른 완성 / 건너뛰기 (반복 플레이용 원터치) ──
+  const quickComplete = () => {
+    if (step === 'dough') {
+      // 반죽 펴기와 오븐 타이밍을 건너뛰고 바로 꾸미기로
+      cancelOven();
+      setRollProgress(1);
+      setBake('perfect');
+      setBakeMeter(0.5);
+      meterRef.current = 0.5;
+      setBakeLocked(true);
+      setOvenRunning(false);
+      sound.play('page');
+      setStep('decorate');
+    } else if (step === 'bake') {
+      cancelOven();
+      meterRef.current = 0.5;
+      setBake('perfect');
+      setBakeMeter(0.5);
+      setOvenMeter(0.5);
+      setBakeLocked(true);
+      setOvenRunning(false);
+      sound.play('ovenDone');
+    } else {
+      onComplete();
+    }
+  };
+
+  // ── 완성 후: 진열장에 전시 / 주민에게 선물 ──
+  const doDisplay = async () => {
+    if (!savedWorkId) return;
+    const res = await displayWork(savedWorkId);
+    if (res.ok) {
+      sound.play('place');
+      setDisplayedNow(true);
+      setDisplayCount(res.count);
+      setToast(`빵집 진열장에 전시했어요! (${res.count}/6)`, 'check', 'good');
+    } else if (res.reason === 'already_displayed') {
+      setDisplayedNow(true);
+      setDisplayCount(res.count);
+      setToast('이미 진열장에 전시된 작품이에요!', 'info', 'info');
+    } else if (res.reason === 'full') {
+      sound.play('softError');
+      setToast('진열장이 가득 찼어요! 앨범에서 다른 작품을 내려 주세요.', 'info', 'soft');
+    }
+  };
+
+  const doGift = async (resident: Resident) => {
+    if (!savedWorkId) return;
+    const res = await giftWork(savedWorkId, resident.id);
+    if (res.ok) {
+      setGiftPickerOpen(false);
+      setGiftMsg({ name: res.residentName, line: res.line });
+      sound.play('fanfare');
+      setToast(`${res.residentName}가 기뻐해요! 호감도 +1 · 보너스 XP +${res.xpGained}`, 'heart', 'good');
+    } else if (res.reason === 'already_gifted') {
+      setToast('이미 선물한 작품이에요! 다른 작품으로 선물해 봐요.', 'info', 'info');
+    }
+  };
+
   const resetForNew = () => {
     cancelOven();
     setShape('cookie');
@@ -285,6 +374,15 @@ export default function BakerScreen() {
     setBakeMeter(0.5);
     setCream(null);
     setToppings([]);
+    setDishShape('round');
+    setDishColor('cream');
+    setRollProgress(0);
+    setTopScale(1);
+    setTopRot(0);
+    setGiftPickerOpen(false);
+    setGiftMsg(null);
+    setDisplayedNow(false);
+    setDisplayCount(0);
     setTapTopping(null);
     setBakeLocked(false);
     setStep('dough');
@@ -430,6 +528,14 @@ export default function BakerScreen() {
             celebrate={celebrate}
             reducedMotion={data.settings.reducedMotion}
             tapToppingId={tapTopping}
+            rollProgress={rollProgress}
+            onRoll={(d) => {
+              setRollProgress((cur) => {
+                const next = Math.max(0, Math.min(1, cur + d));
+                if (cur < 1 && next >= 1) sound.play('pop');
+                return next;
+              });
+            }}
             onRemoveTopping={removeTopping}
             onPlaceTopping={(nx, ny) => {
               if (tapTopping) addTopping(tapTopping, nx, ny);
@@ -440,6 +546,52 @@ export default function BakerScreen() {
           />
 
           {/* 단계별 도구 */}
+          {step === 'dough' && (
+            <div className="dish-bar" data-testid="dish-bar" role="group" aria-label="그릇 고르기">
+              <span className="dish-bar-label">그릇</span>
+              {DISH_SHAPES.map((d) => (
+                <button
+                  key={d.id}
+                  className={`dish-mini ${dishShape === d.id ? 'on' : ''}`}
+                  data-testid={`dish-shape-${d.id}`}
+                  aria-pressed={dishShape === d.id}
+                  aria-label={`그릇 모양 ${d.name}`}
+                  title={d.hint}
+                  onClick={() => {
+                    setDishShape(d.id);
+                    sound.play('snap');
+                  }}
+                >
+                  <img src={dishThumb(d.id, dishColor)} alt="" draggable={false} />
+                  <span>{d.name}</span>
+                </button>
+              ))}
+              <span className="dish-bar-sep" aria-hidden="true" />
+              {DISH_COLORS.map((c) => (
+                <button
+                  key={c.id}
+                  className={`dish-color ${dishColor === c.id ? 'on' : ''}`}
+                  data-testid={`dish-color-${c.id}`}
+                  style={{ background: `radial-gradient(circle at 35% 30%, ${c.light}, ${c.base} 60%, ${c.dark})` }}
+                  aria-label={`그릇 색 ${c.name}`}
+                  aria-pressed={dishColor === c.id}
+                  title={c.name}
+                  onClick={() => {
+                    setDishColor(c.id);
+                    sound.play('snap');
+                  }}
+                >
+                  {dishColor === c.id ? <Icon name="check" size={11} strokeWidth={2.4} /> : null}
+                </button>
+              ))}
+            </div>
+          )}
+          {step === 'dough' && (
+            <div className={`roll-hint ${rollProgress >= 1 ? 'done' : ''}`} data-testid="roll-meter">
+              <Icon name={rollProgress >= 1 ? 'check' : 'rotate'} size={14} />
+              {rollProgress >= 1 ? '반죽이 쫙 폈어요!' : `밀대를 문질러 펴요 (${Math.round(rollProgress * 100)}%)`}
+            </div>
+          )}
           {step === 'dough' && (
             <div className="baker-tools dough-tools" data-testid="dough-tools">
               <div className="tool-group scroll-x">
@@ -459,7 +611,7 @@ export default function BakerScreen() {
                       <span className="shape-emoji">
                         <Icon name={shapeIcon(s.id)} size={22} />
                       </span>
-                      <span className="shape-name">{s.name}</span>
+                      <span className="shape-name">{s.short}</span>
                     </button>
                   ))}
                 </div>
@@ -486,9 +638,14 @@ export default function BakerScreen() {
                   ))}
                 </div>
               </div>
-              <button className="btn btn-primary btn-lg tool-next" data-testid="baker-next-btn" onClick={goBake}>
-                오븐에 굽기 <Icon name="arrowRight" size={16} />
-              </button>
+              <div className="tool-actions">
+                <button className="btn btn-ghost" data-testid="baker-quick-btn" onClick={quickComplete}>
+                  <Icon name="sparkle" size={15} /> 빠른 완성
+                </button>
+                <button className="btn btn-primary btn-lg tool-next" data-testid="baker-next-btn" onClick={goBake}>
+                  오븐에 굽기 <Icon name="arrowRight" size={16} />
+                </button>
+              </div>
             </div>
           )}
 
@@ -512,6 +669,9 @@ export default function BakerScreen() {
                   </div>
                   <button className="btn btn-rose btn-lg tool-next oven-stop-btn" data-testid="oven-stop-btn" onClick={stopOven}>
                     지금! 멈추기
+                  </button>
+                  <button className="btn btn-ghost btn-sm" data-testid="baker-quick-btn" onClick={quickComplete}>
+                    <Icon name="sparkle" size={14} /> 빠른 완성 (노릇노릇)
                   </button>
                 </>
               ) : (
@@ -567,7 +727,7 @@ export default function BakerScreen() {
               </div>
               <div className="tool-group topping-group">
                 <span className="tool-label">
-                  토핑 <small>누르거나 끌어서 올려요</small>
+                  토핑 <small>누르거나 끌어서 올려요 · 크기·각도도 내 마음대로</small>
                 </span>
                 <div className="topping-row scroll-x">
                   {TOPPINGS.map((t) => (
@@ -584,16 +744,43 @@ export default function BakerScreen() {
                       }}
                     >
                       <span className="topping-emoji" aria-hidden="true">
-                        <img src={assetUrl(`baker/topping-${t.id}.png`)} alt="" draggable={false} />
+                        <img
+                          src={assetUrl(`baker/topping-${t.id}.png`)}
+                          alt=""
+                          draggable={false}
+                          style={{ transform: `rotate(${topRot}deg) scale(${topScale})` }}
+                        />
                       </span>
                       <span className="topping-name">{t.name}</span>
                     </button>
                   ))}
                 </div>
+                <div className="topping-tune" role="group" aria-label="토핑 크기와 각도">
+                  <span className="tune-label">내 토핑</span>
+                  <button className="tune-btn" data-testid="top-size-down" aria-label="토핑 작게" onClick={() => { setTopScale((v) => Math.max(0.7, Math.round((v - 0.15) * 100) / 100)); sound.play('tap'); }}>
+                    <Icon name="minus" size={13} /> 작게
+                  </button>
+                  <span className="tune-val" data-testid="top-size-val">×{topScale.toFixed(2)}</span>
+                  <button className="tune-btn" data-testid="top-size-up" aria-label="토핑 크게" onClick={() => { setTopScale((v) => Math.min(1.6, Math.round((v + 0.15) * 100) / 100)); sound.play('tap'); }}>
+                    <Icon name="plus" size={13} /> 크게
+                  </button>
+                  <button className="tune-btn" data-testid="top-rot-left" aria-label="토핑 왼쪽으로 돌리기" onClick={() => { setTopRot((v) => v - 45); sound.play('tap'); }}>
+                    <Icon name="rotate" size={13} /> 왼쪽
+                  </button>
+                  <span className="tune-val" data-testid="top-rot-val">{topRot}°</span>
+                  <button className="tune-btn" data-testid="top-rot-right" aria-label="토핑 오른쪽으로 돌리기" onClick={() => { setTopRot((v) => v + 45); sound.play('tap'); }}>
+                    <Icon name="rotate" size={13} /> 오른쪽
+                  </button>
+                </div>
               </div>
-              <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="baker-complete-btn" onClick={onComplete}>
-                {isFree ? '작품 완성!' : '쿠키 완성!'} <Icon name="sparkle" size={16} />
-              </button>
+              <div className="tool-actions">
+                <button className="btn btn-ghost" data-testid="baker-quick-btn" onClick={quickComplete}>
+                  <Icon name="sparkle" size={15} /> 빠른 완성
+                </button>
+                <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="baker-complete-btn" onClick={onComplete}>
+                  {isFree ? '작품 완성!' : '쿠키 완성!'} <Icon name="sparkle" size={16} />
+                </button>
+              </div>
             </div>
           )}
 
@@ -741,9 +928,41 @@ export default function BakerScreen() {
                     </span>
                   </div>
                   <div className="saved-name">「{workName.trim() || suggested}」</div>
-                  <div className="modal-actions three">
+                  <div className="after-title">
+                    <Icon name="heart" size={15} /> 이 작품을 어떻게 할까요?
+                  </div>
+                  <div className="after-choices">
                     <button
-                      className="btn btn-sage btn-sm"
+                      className={`after-choice display ${displayedNow ? 'done' : ''}`}
+                      data-testid="result-display-btn"
+                      onClick={() => void doDisplay()}
+                    >
+                      <span className="after-ico">
+                        <Icon name={displayedNow ? 'check' : 'shop'} size={18} />
+                      </span>
+                      <span className="after-text">
+                        <b>{displayedNow ? `진열장에 전시됨! (${displayCount}/6)` : '진열장에 전시하기'}</b>
+                        <small>빵집 진열장에 내 쿠키가 올라가요</small>
+                      </span>
+                    </button>
+                    <button
+                      className="after-choice gift"
+                      data-testid="result-gift-btn"
+                      onClick={() => {
+                        sound.play('tap');
+                        setGiftPickerOpen((v) => !v);
+                      }}
+                    >
+                      <span className="after-ico">
+                        <Icon name="gift" size={18} />
+                      </span>
+                      <span className="after-text">
+                        <b>주민에게 선물하기</b>
+                        <small>좋아하는 마음을 받아요 · 호감도 +1</small>
+                      </span>
+                    </button>
+                    <button
+                      className="after-choice album"
                       data-testid="result-album-btn"
                       onClick={() => {
                         setCheckOpen(false);
@@ -751,8 +970,51 @@ export default function BakerScreen() {
                         openAlbum();
                       }}
                     >
-                      <Icon name="book" size={14} /> 앨범에서 보기
+                      <span className="after-ico">
+                        <Icon name="book" size={18} />
+                      </span>
+                      <span className="after-text">
+                        <b>앨범에 보관하기</b>
+                        <small>앨범에서 언제든 다시 보고 꾸며요</small>
+                      </span>
                     </button>
+                  </div>
+                  {giftPickerOpen && (
+                    <div className="gift-picker" data-testid="gift-picker">
+                      <div className="gift-picker-title">누구에게 선물할까요?</div>
+                      <div className="gift-row">
+                        {giftResidents.map((r) => {
+                          const key = r.isGuide ? (r.name === '미나' ? 'mina' : 'toto') : 'player';
+                          return (
+                            <button
+                              key={r.id}
+                              className="gift-resident"
+                              data-testid={`gift-to-${key}`}
+                              onClick={() => void doGift(r)}
+                            >
+                              <AvatarImg appearance={r.appearance} size={50} />
+                              <span className="gift-resident-name">{r.name}</span>
+                              <span className="gift-affinity">호감도 {r.affinity ?? 0}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                  {giftMsg && (
+                    <div className="gift-reaction" data-testid="gift-reaction">
+                      <span className="gift-hearts" aria-hidden="true">
+                        <Icon name="heart" size={16} />
+                        <Icon name="heart" size={20} />
+                        <Icon name="heart" size={14} />
+                      </span>
+                      <span className="gift-say">
+                        <b>{giftMsg.name}</b> 「{giftMsg.line}」
+                        <small>호감도 +1 · 보너스 XP +3</small>
+                      </span>
+                    </div>
+                  )}
+                  <div className="modal-actions secondary">
                     <button
                       className="btn btn-ghost btn-sm"
                       data-testid="result-interior-btn"

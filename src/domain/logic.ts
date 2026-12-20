@@ -29,7 +29,7 @@ import {
 } from './types';
 import { ITEM_BY_ID, ITEM_CATALOG, DEFAULT_ITEM_IDS, DEFAULT_BAKERY_LAYOUT } from '../data/catalog';
 import { JOB_BY_ID, JOBS, VILLAGE_PLOT_IDS } from '../data/jobs';
-import { ROOM_COLS, ROOM_ROWS, validateMissionConditions, evaluateBakerOrder, allConditionsMet } from '../data/baker';
+import { ROOM_COLS, ROOM_ROWS, validateMissionConditions, evaluateBakerOrder, allConditionsMet, normalizeDish } from '../data/baker';
 import { makeGuideResidents } from '../data/npc';
 
 export const DEFAULT_TUTORIAL_STATE = ['welcome'];
@@ -66,6 +66,7 @@ export function createInitialGame(
   residentNameRaw: string,
   appearance: ResidentAppearance,
   now = Date.now(),
+  shopNameRaw?: string,
 ): GameData {
   const villageId = `v-s${slotId}`;
   const name = cleanName(villageNameRaw, '초록빛 마을', 16);
@@ -129,13 +130,16 @@ export function createInitialGame(
   }));
 
   const jobDef = JOB_BY_ID[jobId];
+  const shopName = cleanName(shopNameRaw ?? '', jobDef.buildingName, 16);
   const building: Building = {
     id: `b-s${slotId}-${jobId}`,
     villageId,
     jobId,
     plotId: jobDef.plotId,
     expansionTier: 1,
-    facade: { wallColor: '#fff1dd', roofColor: '#ff9a76', signText: jobDef.buildingName, awningColor: '#ffb4a2' },
+    facade: { wallColor: '#fff1dd', roofColor: '#ff9a76', signText: shopName, awningColor: '#ffb4a2' },
+    customName: shopName,
+    displayedWorkIds: [],
     interiorLayout: { wallpaper: 'wp_cream', floor: 'fl_wood', roomW: ROOM_COLS, roomH: ROOM_ROWS },
     savedPresets: [],
   };
@@ -424,24 +428,154 @@ function makeWorkId(slotId: SlotId, now: number): string {
 }
 
 export function sanitizeBakerPayload(p: BakerWorkPayload): BakerWorkPayload {
-  return {
+  const out: BakerWorkPayload = {
     kind: 'baker',
     shape: p.shape,
     doughColor: p.doughColor,
     bake: p.bake,
     bakeMeter: Math.max(0, Math.min(1, Number(p.bakeMeter) || 0)),
     cream: p.cream ?? null,
-    toppings: (p.toppings || []).slice(0, 16).map((t) => ({
-      id: String(t.id),
-      x: Math.max(-1, Math.min(1, Number(t.x) || 0)),
-      y: Math.max(-1, Math.min(1, Number(t.y) || 0)),
-      rot: Number(t.rot) || 0,
-    })),
+    toppings: (p.toppings || []).slice(0, 16).map((t) => {
+      const item: { id: string; x: number; y: number; rot: number; scale?: number } = {
+        id: String(t.id),
+        x: Math.max(-1, Math.min(1, Number(t.x) || 0)),
+        y: Math.max(-1, Math.min(1, Number(t.y) || 0)),
+        rot: Number(t.rot) || 0,
+      };
+      if (t.scale !== undefined && Number.isFinite(Number(t.scale))) {
+        item.scale = Math.max(0.6, Math.min(1.6, Number(t.scale)));
+      }
+      return item;
+    }),
   };
+  if (p.dish) out.dish = normalizeDish(p.dish);
+  return out;
 }
 
 export function getJobXp(data: GameData, jobId: JobId): number {
   return data.jobProgress.find((p) => p.jobId === jobId)?.xp ?? 0;
+}
+
+// ── 가게 이름 · 진열장 · 선물 (v0.3) ─────────────────────────
+
+export const DEFAULT_SHOP_NAME = '달콤 베이커리';
+export const MAX_DISPLAYED_WORKS = 6;
+
+export function getShopName(building: Building | undefined | null): string {
+  if (!building) return DEFAULT_SHOP_NAME;
+  return cleanName(building.customName || building.facade.signText || '', DEFAULT_SHOP_NAME, 16);
+}
+
+export function renameShop(
+  data: GameData,
+  buildingId: string,
+  nameRaw: string,
+  now = Date.now(),
+): { data: GameData; ok: boolean; name: string } {
+  const building = data.buildings.find((b) => b.id === buildingId);
+  if (!building) return { data, ok: false, name: DEFAULT_SHOP_NAME };
+  const name = cleanName(nameRaw, getShopName(building), 16);
+  const next: GameData = {
+    ...data,
+    buildings: data.buildings.map((b) =>
+      b.id === buildingId ? { ...b, customName: name, facade: { ...b.facade, signText: name } } : b,
+    ),
+  };
+  return { data: touch(next, now), ok: true, name };
+}
+
+export function displayedWorkIdsOf(building: Building | undefined | null): string[] {
+  return (building?.displayedWorkIds ?? []).filter((id) => typeof id === 'string');
+}
+
+export function displayWorkInCase(
+  data: GameData,
+  buildingId: string,
+  workId: string,
+  now = Date.now(),
+): { data: GameData; ok: boolean; reason?: 'no_building' | 'no_work' | 'full' | 'already_displayed'; count: number } {
+  const building = data.buildings.find((b) => b.id === buildingId);
+  if (!building) return { data, ok: false, reason: 'no_building', count: 0 };
+  if (!data.works.some((w) => w.id === workId)) return { data, ok: false, reason: 'no_work', count: 0 };
+  const list = displayedWorkIdsOf(building);
+  if (list.includes(workId)) return { data, ok: false, reason: 'already_displayed', count: list.length };
+  if (list.length >= MAX_DISPLAYED_WORKS) return { data, ok: false, reason: 'full', count: list.length };
+  const nextList = [...list, workId];
+  const next: GameData = {
+    ...data,
+    buildings: data.buildings.map((b) => (b.id === buildingId ? { ...b, displayedWorkIds: nextList } : b)),
+  };
+  return { data: touch(next, now), ok: true, count: nextList.length };
+}
+
+export function removeDisplayedWork(
+  data: GameData,
+  buildingId: string,
+  workId: string,
+  now = Date.now(),
+): { data: GameData; ok: boolean; count: number } {
+  const building = data.buildings.find((b) => b.id === buildingId);
+  if (!building) return { data, ok: false, count: 0 };
+  const list = displayedWorkIdsOf(building);
+  if (!list.includes(workId)) return { data, ok: false, count: list.length };
+  const nextList = list.filter((id) => id !== workId);
+  const next: GameData = {
+    ...data,
+    buildings: data.buildings.map((b) => (b.id === buildingId ? { ...b, displayedWorkIds: nextList } : b)),
+  };
+  return { data: touch(next, now), ok: true, count: nextList.length };
+}
+
+export const GIFT_BONUS_XP = 3;
+
+export interface GiftResult {
+  ok: boolean;
+  reason?: 'no_work' | 'no_resident' | 'already_gifted';
+  xpGained: number;
+  affinity: number;
+  residentName: string;
+  line: string;
+}
+
+const GIFT_LINES: Record<string, string[]> = {
+  mina: ['우와, 정말 맛있겠다! 고마워 ♥', '냠냠! 마음까지 달콤해져~'],
+  toto: ['최고야! 이 쿠키 내가 다 먹을래!', '와아, 냄새부터 좋아! 고마워!'],
+  player: ['내가 만든 걸 선물이라니, 뿌듯해!', '스스로에게 주는 상! 맛있겠다!'],
+};
+
+export function giftWorkToResident(
+  data: GameData,
+  workId: string,
+  residentId: string,
+  now = Date.now(),
+): { data: GameData; result: GiftResult } {
+  const work = data.works.find((w) => w.id === workId);
+  if (!work) return { data, result: { ok: false, reason: 'no_work', xpGained: 0, affinity: 0, residentName: '', line: '' } };
+  const resident = data.residents.find((r) => r.id === residentId);
+  if (!resident) return { data, result: { ok: false, reason: 'no_resident', xpGained: 0, affinity: 0, residentName: '', line: '' } };
+  if (work.giftedTo) {
+    return { data, result: { ok: false, reason: 'already_gifted', xpGained: 0, affinity: resident.affinity ?? 0, residentName: resident.name, line: '' } };
+  }
+  const key = resident.isGuide ? (resident.name === '미나' ? 'mina' : 'toto') : 'player';
+  const pool = GIFT_LINES[key] ?? GIFT_LINES.player;
+  const line = pool[Math.floor(Math.random() * pool.length)];
+  const progress = data.jobProgress.find((p) => p.jobId === 'baker');
+  const currentXp = progress?.xp ?? 0;
+  const currentLevel = levelFromXp(currentXp);
+  const newXp = currentXp + GIFT_BONUS_XP;
+  const newLevel = levelFromXp(newXp);
+  const next: GameData = {
+    ...data,
+    jobProgress: data.jobProgress.map((p) =>
+      p.jobId === 'baker' ? { ...p, xp: newXp, level: newLevel, promotionStatus: newLevel > currentLevel ? 'available' : p.promotionStatus } : p,
+    ),
+    residents: data.residents.map((r) => (r.id === residentId ? { ...r, affinity: (r.affinity ?? 0) + 1 } : r)),
+    works: data.works.map((w) => (w.id === workId ? { ...w, giftedTo: residentId, updatedAt: now, version: w.version + 1 } : w)),
+  };
+  return {
+    data: touch(next, now),
+    result: { ok: true, xpGained: GIFT_BONUS_XP, affinity: (resident.affinity ?? 0) + 1, residentName: resident.name, line },
+  };
 }
 
 // ── 상점 · 해금 ─────────────────────────────────────────────
@@ -708,7 +842,12 @@ export function deleteWork(data: GameData, workId: string, now = Date.now()): Ga
   const remainingWorks = data.works.filter((w) => w.id !== workId);
   // 작품을 참조하던 배치는 안전하게 함께 정리 (유령 참조 방지)
   const remainingPlacements = data.placements.filter((p) => p.workId !== workId);
-  return touch({ ...data, works: remainingWorks, placements: remainingPlacements }, now);
+  const buildings = (data.buildings ?? []).map((b) =>
+    b.displayedWorkIds?.includes(workId)
+      ? { ...b, displayedWorkIds: b.displayedWorkIds.filter((id) => id !== workId) }
+      : b,
+  );
+  return touch({ ...data, works: remainingWorks, placements: remainingPlacements, buildings }, now);
 }
 
 export function displayWorkPreviewTitle(work: Work): string {
@@ -908,6 +1047,14 @@ export function validateBackupObject(raw: unknown, opts?: { targetSlotId?: SlotI
           errors.push('제빵 작품 내용이 잘못됐어요.');
           break;
         }
+        if (p.dish !== undefined && !isObj(p.dish)) {
+          errors.push('작품 그릇 정보가 잘못됐어요.');
+          break;
+        }
+      }
+      if (w.giftedTo !== undefined && w.giftedTo !== null && typeof w.giftedTo !== 'string') {
+        errors.push('작품 선물 정보가 잘못됐어요.');
+        break;
       }
     }
   }
@@ -934,6 +1081,20 @@ export function validateBackupObject(raw: unknown, opts?: { targetSlotId?: SlotI
       if (b.villageId !== villageId) {
         errors.push('건물이 다른 마을을 가리켜요.');
         break;
+      }
+      if (b.customName !== undefined && (typeof b.customName !== 'string' || b.customName.length < 1 || b.customName.length > 24)) {
+        errors.push('가게 이름이 잘못됐어요.');
+        break;
+      }
+      if (b.displayedWorkIds !== undefined) {
+        if (!Array.isArray(b.displayedWorkIds) || b.displayedWorkIds.length > MAX_DISPLAYED_WORKS + 2 || b.displayedWorkIds.some((id) => typeof id !== 'string')) {
+          errors.push('진열장 정보가 잘못됐어요.');
+          break;
+        }
+        if (b.displayedWorkIds.some((id) => !workIds.has(id as string))) {
+          errors.push('진열장이 없는 작품을 가리켜요.');
+          break;
+        }
       }
       buildingIds.add(b.id);
     }
@@ -1089,14 +1250,19 @@ export function importBackupToData(backup: BackupFile, targetSlotId: SlotId, now
     updatedAt: now,
   };
 
-  const residents: Resident[] = b.data.residents.map((r) => ({
-    ...r,
-    id: `r-${prefix}${r.id}`,
-    villageId: newVillageId,
-    appearance: { ...r.appearance },
-    preferences: { ...r.preferences },
-    outfitRefs: [...r.outfitRefs],
-  }));
+  const residentMap = new Map<string, string>();
+  const residents: Resident[] = b.data.residents.map((r) => {
+    const nid = `r-${prefix}${r.id}`;
+    residentMap.set(r.id, nid);
+    return {
+      ...r,
+      id: nid,
+      villageId: newVillageId,
+      appearance: { ...r.appearance },
+      preferences: { ...r.preferences },
+      outfitRefs: [...r.outfitRefs],
+    };
+  });
 
   const buildingMap = new Map<string, string>();
   const buildings: Building[] = b.data.buildings.map((bd, i) => {
@@ -1116,8 +1282,21 @@ export function importBackupToData(backup: BackupFile, targetSlotId: SlotId, now
   const works: Work[] = b.data.works.map((w, i) => {
     const nid = `w-${prefix}${i}-${w.id.replace(/[^a-zA-Z0-9]/g, '').slice(-10)}`;
     workMap.set(w.id, nid);
-    return { ...w, id: nid, villageId: newVillageId, payload: JSON.parse(JSON.stringify(w.payload)) };
+    return {
+      ...w,
+      id: nid,
+      villageId: newVillageId,
+      payload: JSON.parse(JSON.stringify(w.payload)),
+      giftedTo: w.giftedTo ? residentMap.get(w.giftedTo) ?? null : null,
+    };
   });
+
+  // 진열장 목록의 작품 ID도 새 ID로 바꿔 준다
+  for (const bd of buildings) {
+    if (Array.isArray(bd.displayedWorkIds)) {
+      bd.displayedWorkIds = bd.displayedWorkIds.map((id) => workMap.get(id)).filter((id): id is string => !!id).slice(0, MAX_DISPLAYED_WORKS);
+    }
+  }
 
   const placements: Placement[] = b.data.placements.map((p, i) => ({
     ...p,
@@ -1196,5 +1375,17 @@ export function checkInvariants(data: GameData): string[] {
     if (p.workId && !workIds.has(p.workId)) issues.push('없는 작품을 가리키는 배치가 있어요');
   }
   if (data.works.length > MAX_WORKS_PER_VILLAGE) issues.push('작품 한도 초과');
+  for (const b of data.buildings) {
+    const disp = b.displayedWorkIds ?? [];
+    if (disp.length > MAX_DISPLAYED_WORKS) issues.push('진열장 작품 한도 초과');
+    if (new Set(disp).size !== disp.length) issues.push('진열장 작품 중복');
+    for (const wid of disp) {
+      if (!workIds.has(wid)) issues.push('진열장이 없는 작품을 가리켜요');
+    }
+    if (b.customName !== undefined && (typeof b.customName !== 'string' || b.customName.length < 1 || b.customName.length > 24)) issues.push('가게 이름이 잘못됐어요');
+  }
+  for (const w of data.works) {
+    if (w.giftedTo && !data.residents.some((r) => r.id === w.giftedTo)) issues.push('선물한 주민이 없어요');
+  }
   return issues;
 }

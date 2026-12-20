@@ -1,8 +1,10 @@
 import type {
+  BakerDish,
   BakerShapeId,
   BakerToppingPlacement,
   BakerWorkPayload,
   BakeLevel,
+  DishShapeId,
   MissionCondition,
   MissionType,
   OrderCheck,
@@ -14,15 +16,17 @@ export const ROOM_ROWS = 5;
 export interface BakerShapeDef {
   id: BakerShapeId;
   name: string;
+  /** 카드에 짧게 보여 주는 이름 (v0.3) */
+  short: string;
   emoji: string;
   hint: string;
 }
 
 export const BAKER_SHAPES: BakerShapeDef[] = [
-  { id: 'cookie', name: '동그란 쿠키', emoji: '🍪', hint: '동글동글 맛있는 쿠키' },
-  { id: 'star', name: '별 쿠키', emoji: '⭐', hint: '반짝반짝 별 모양' },
-  { id: 'heart', name: '하트 쿠키', emoji: '💗', hint: '사랑을 담은 하트' },
-  { id: 'toast', name: '식빵', emoji: '🍞', hint: '폭신폭신 식빵' },
+  { id: 'cookie', name: '동그란 쿠키', short: '동그란', emoji: '🍪', hint: '동글동글 맛있는 쿠키' },
+  { id: 'star', name: '별 쿠키', short: '별', emoji: '⭐', hint: '반짝반짝 별 모양' },
+  { id: 'heart', name: '하트 쿠키', short: '하트', emoji: '💗', hint: '사랑을 담은 하트' },
+  { id: 'toast', name: '식빵', short: '식빵', emoji: '🍞', hint: '폭신폭신 식빵' },
 ];
 
 export interface DoughColorDef {
@@ -85,6 +89,105 @@ export const BAKE_LEVELS: Record<BakeLevel, { name: string; emoji: string; messa
   perfect: { name: '노릇노릇 딱 좋음', emoji: '✨', message: '따뜻한 빵 냄새가 솔솔~' },
   toasty: { name: '바삭바삭 살짝 구움', emoji: '🍯', message: '바삭한 식감도 맛있어요' },
 };
+
+// ── 그릇 선택 (v0.3): 모양 4종 × 파스텔 색상 5종 ───────────────
+export interface DishShapeDef {
+  id: DishShapeId;
+  name: string;
+  hint: string;
+}
+
+export const DISH_SHAPES: DishShapeDef[] = [
+  { id: 'round', name: '둥근 접시', hint: '동글동글 도자기 접시' },
+  { id: 'lace', name: '꽃잎 접시', hint: '꽃잎처럼 물결치는 접시' },
+  { id: 'wood', name: '나무 도마', hint: '따뜻한 원목 도마' },
+  { id: 'tray', name: '모서리 트레이', hint: '네모난 파스텔 트레이' },
+];
+
+export interface DishColorDef {
+  id: string;
+  name: string;
+  light: string;
+  base: string;
+  dark: string;
+  rim: string;
+}
+
+export const DISH_COLORS: DishColorDef[] = [
+  { id: 'cream', name: '크림', light: '#FFFDF8', base: '#F4EBDD', dark: '#DFD0BB', rim: '#E8D8C0' },
+  { id: 'pink', name: '분홍', light: '#FFE9EC', base: '#F3C9D2', dark: '#DBA6B3', rim: '#E8B6C0' },
+  { id: 'mint', name: '민트', light: '#E8F5EE', base: '#C4E3D7', dark: '#A3CBBC', rim: '#B2D7C8' },
+  { id: 'sky', name: '하늘', light: '#E7F2FA', base: '#C0D9EC', dark: '#9EBFD9', rim: '#AECCE2' },
+  { id: 'butter', name: '버터', light: '#FFF6DC', base: '#F2DFA9', dark: '#DCC283', rim: '#E8D18F' },
+];
+
+export const DISH_SHAPE_BY_ID: Record<string, DishShapeDef> = Object.fromEntries(DISH_SHAPES.map((d) => [d.id, d]));
+export const DISH_COLOR_BY_ID: Record<string, DishColorDef> = Object.fromEntries(DISH_COLORS.map((d) => [d.id, d]));
+export const DEFAULT_DISH: BakerDish = { shape: 'round', color: 'cream' };
+
+export function normalizeDish(dish: unknown): BakerDish {
+  if (!dish || typeof dish !== 'object') return { ...DEFAULT_DISH };
+  const d = dish as Partial<BakerDish>;
+  return {
+    shape: d.shape && d.shape in DISH_SHAPE_BY_ID ? (d.shape as DishShapeId) : DEFAULT_DISH.shape,
+    color: d.color && d.color in DISH_COLOR_BY_ID ? String(d.color) : DEFAULT_DISH.color,
+  };
+}
+
+/** 레벨별 성장 목표 · 보상 미리보기 (v0.3) */
+export interface GrowthRewardPreview {
+  level: number;
+  xpNeeded: number;
+  recipe: { name: string; icon: BakerShapeId };
+  furniture: { name: string; itemId: string };
+  outfit: { name: string; accessory: string };
+}
+
+export const GROWTH_REWARDS: Record<number, GrowthRewardPreview> = {
+  2: {
+    level: 2,
+    xpNeeded: 60,
+    recipe: { name: '시나몬 롤 쿠키', icon: 'cookie' },
+    furniture: { name: '무지개 진열장', itemId: 'cake_stand' },
+    outfit: { name: '제빵사 모자', accessory: 'baker_hat' },
+  },
+  3: {
+    level: 3,
+    xpNeeded: 160,
+    recipe: { name: '별빛 마카롱', icon: 'star' },
+    furniture: { name: '꽃잎 진열대', itemId: 'flower_stand' },
+    outfit: { name: '머리핀', accessory: 'hairpin' },
+  },
+  4: {
+    level: 4,
+    xpNeeded: 300,
+    recipe: { name: '하트 타르트', icon: 'heart' },
+    furniture: { name: '몽글 소파', itemId: 'sofa' },
+    outfit: { name: '작은 가방', accessory: 'bag' },
+  },
+  5: {
+    level: 5,
+    xpNeeded: 480,
+    recipe: { name: '무지개 식빵', icon: 'toast' },
+    furniture: { name: '별 조명', itemId: 'star_lamp' },
+    outfit: { name: '제빵사 조리복', accessory: 'baker_hat' },
+  },
+};
+
+export function growthGoalFor(xp: number): { currentLevel: number; next: GrowthRewardPreview | null; xp: number; ratio: number; intoLevel: number; need: number } {
+  let level = 1;
+  const thresholds = [0, 60, 160, 300, 480];
+  for (let i = 0; i < thresholds.length; i++) if (xp >= thresholds[i]) level = i + 1;
+  level = Math.min(level, 5);
+  if (level >= 5) return { currentLevel: 5, next: null, xp, ratio: 1, intoLevel: getInto(xp, thresholds, 5), need: 1 };
+  const cur = thresholds[level - 1];
+  const nxt = thresholds[level];
+  return { currentLevel: level, next: GROWTH_REWARDS[level + 1] ?? null, xp, ratio: Math.max(0, Math.min(1, (xp - cur) / (nxt - cur))), intoLevel: xp - cur, need: nxt - cur };
+}
+
+function getInto(xp: number, thresholds: number[], level: number): number {
+  return xp - thresholds[level - 1];
+}
 
 /** 오븐 타이머: 0~1을 왕복하며, 0.28~0.72 구간이 '딱 좋음' */
 export const OVEN_SWEET_MIN = 0.28;
@@ -272,12 +375,18 @@ export function allConditionsMet(checks: OrderCheck[]): boolean {
 }
 
 /** 작품 이름 기본 추천 (아이는 마음대로 바꿀 수 있어요) */export function sanitizePayloadToppings(list: BakerToppingPlacement[]): BakerToppingPlacement[] {
-  return (list || []).slice(0, 16).map((t) => ({
-    id: String(t.id),
-    x: Math.max(-1, Math.min(1, Number(t.x) || 0)),
-    y: Math.max(-1, Math.min(1, Number(t.y) || 0)),
-    rot: Number(t.rot) || 0,
-  }));
+  return (list || []).slice(0, 16).map((t) => {
+    const out: BakerToppingPlacement = {
+      id: String(t.id),
+      x: Math.max(-1, Math.min(1, Number(t.x) || 0)),
+      y: Math.max(-1, Math.min(1, Number(t.y) || 0)),
+      rot: Number(t.rot) || 0,
+    };
+    if (t.scale !== undefined && Number.isFinite(Number(t.scale))) {
+      out.scale = Math.max(0.6, Math.min(1.6, Number(t.scale)));
+    }
+    return out;
+  });
 }
 
 export function suggestWorkTitle(payload: BakerWorkPayload): string {

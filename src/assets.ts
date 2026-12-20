@@ -4,8 +4,8 @@
  * - 모든 화면·PixiJS 텍스처·Canvas 합성은 여기서 준비된 HTMLImageElement를 동기적으로 사용한다.
  */
 
-export const CHAR_HAIRS = ['bob', 'short', 'ponytail', 'bun', 'cap'] as const;
-export const CHAR_OUTFITS = ['dress', 'overalls', 'tee', 'hoodie'] as const;
+export const CHAR_HAIRS = ['bob', 'short', 'ponytail', 'bun', 'long'] as const;
+export const CHAR_OUTFITS = ['dress', 'overalls', 'tee', 'hoodie', 'baker_apron', 'baker_chef'] as const;
 
 export const FURNITURE_IDS = [
   'oven', 'dough_table', 'display_case', 'mixer', 'counter', 'cake_stand',
@@ -16,8 +16,19 @@ export const FURNITURE_IDS = [
   'plant_monstera', 'plant_tulip', 'plant_cactus', 'plant_sunflower', 'flower_stand',
 ] as const;
 
+/** 앉는 가구의 반대 방향(뒷모습) 에셋 — 4방향 회전(180/270도)에 쓴다 */
+export const FURNITURE_BACK_IDS = ['chair_pink', 'chair_mint', 'stool', 'sofa', 'bench'] as const;
+
 export const BAKER_SHAPE_IDS = ['cookie', 'star', 'heart', 'toast'] as const;
+export const DISH_SHAPE_IDS = ['round', 'lace', 'wood', 'tray'] as const;
 export const TOPPING_IDS = ['strawberry', 'blueberry', 'candle', 'chocochip', 'star_candy', 'heart_candy'] as const;
+
+/** 통짜 v2 인형 베이스 30종 (char/char-{hair}-{outfit}.png) + 마스크·표정 패치 */
+export const CHAR_BASE_IDS: string[] = CHAR_HAIRS.flatMap((h) => CHAR_OUTFITS.map((o) => `char-${h}-${o}`));
+/** 소품 5종 레이어 */
+export const CHAR_ACC_IDS = ['baker_hat', 'beret', 'hairpin', 'glasses', 'bag'] as const;
+/** 표정 오버레이 스프라이트 */
+export const CHAR_EXPR_IDS = ['expr-eyes-happy', 'expr-mouth-open', 'expr-mouth-cat'] as const;
 
 export const ASSET_PATHS: string[] = [
   'img/title-bg.jpg',
@@ -28,10 +39,14 @@ export const ASSET_PATHS: string[] = [
   'baker/bench-bg.jpg',
   'baker/plate.png',
   'baker/cream.png',
+  ...DISH_SHAPE_IDS.map((d) => `baker/dish-${d}.png`),
   ...BAKER_SHAPE_IDS.map((s) => `baker/${s}.png`),
   ...TOPPING_IDS.map((t) => `baker/topping-${t}.png`),
   ...FURNITURE_IDS.map((f) => `furniture/${f}.png`),
-  ...CHAR_HAIRS.flatMap((h) => CHAR_OUTFITS.map((o) => `char/char-${h}-${o}.png`)),
+  ...FURNITURE_BACK_IDS.map((f) => `furniture/${f}_back.png`),
+  ...CHAR_BASE_IDS.flatMap((b) => [`char/${b}.png`, `char/${b}.mask.png`, `char/${b}.pe.png`, `char/${b}.pm.png`]),
+  ...CHAR_ACC_IDS.map((a) => `char/acc-${a}.png`),
+  ...CHAR_EXPR_IDS.map((e) => `char/${e}.png`),
 ];
 
 const images = new Map<string, HTMLImageElement>();

@@ -13,7 +13,11 @@
     "shots": "node scripts/screenshots.mjs",
     "verify": "node scripts/screenshots.mjs",
     "assets": "python3 scripts/process_assets.py",
-    "assets:gen": "python3 scripts/gen_assets.py"
+    "assets:gen": "python3 scripts/gen_assets.py",
+    "assets:genparts": "python3 scripts/gen_char_parts.py",
+    "assets:parts": "python3 scripts/build_parts.py dish rugs seats",
+    "assets:char": "python3 scripts/build_char_v2.py",
+    "assets:genchars": "python3 scripts/gen_char_v2.py"
   },
   "dependencies": {
     "dexie": "^4.0.10",

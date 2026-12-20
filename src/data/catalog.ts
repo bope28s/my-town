@@ -28,13 +28,13 @@ const SEEDS: ItemSeed[] = [
   // ── 가구 ────────────────────────────────────────────────────
   { id: 'table_round', name: '동그란 테이블', category: 'furniture', description: '우유빛 동그란 탁자', w: 1, h: 1, layer: 'object', surfaces: ['floor'], blocks: true },
   { id: 'table_long', name: '긴 나무 테이블', category: 'furniture', description: '친구들이 함께 앉아요', w: 2, h: 1, layer: 'object', surfaces: ['floor'], cost: 40, shop: true, blocks: true, rotatable: true },
-  { id: 'chair_pink', name: '분홍 의자', category: 'furniture', description: '말랑말랑 분홍 의자', w: 1, h: 1, layer: 'object', surfaces: ['floor'], blocks: true },
-  { id: 'chair_mint', name: '민트 의자', category: 'furniture', description: '산뜻한 민트 의자', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 20, shop: true, blocks: true },
+  { id: 'chair_pink', name: '분홍 의자', category: 'furniture', description: '말랑말랑 분홍 의자', w: 1, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
+  { id: 'chair_mint', name: '민트 의자', category: 'furniture', description: '산뜻한 민트 의자', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 20, shop: true, blocks: true, rotatable: true },
   { id: 'bench', name: '포근 벤치', category: 'furniture', description: '나무 벤치에 잠깐 앉아요', w: 2, h: 1, layer: 'object', surfaces: ['floor'], cost: 30, shop: true, blocks: true, rotatable: true },
   { id: 'shelf', name: '나무 선반', category: 'furniture', description: '잼과 컵을 차곡차곡', w: 1, h: 1, layer: 'object', surfaces: ['floor'], blocks: true },
   { id: 'bookcase', name: '책장', category: 'furniture', description: '재미있는 책이 가득', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 55, shop: true, blocks: true },
   { id: 'sofa', name: '몽글 소파', category: 'furniture', description: '폭신폭신 소파', w: 2, h: 1, layer: 'object', surfaces: ['floor'], cost: 70, shop: true, blocks: true, rotatable: true },
-  { id: 'stool', name: '몽글 스툴', category: 'furniture', description: '동글동글 의자', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 15, shop: true, blocks: true },
+  { id: 'stool', name: '몽글 스툴', category: 'furniture', description: '동글동글 의자', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 15, shop: true, blocks: true, rotatable: true },
   // ── 러그 ────────────────────────────────────────────────────
   { id: 'rug_flower', name: '꽃무늬 러그', category: 'rug', description: '바닥을 폭신하게', w: 2, h: 2, layer: 'ground', surfaces: ['floor'], blocks: false },
   { id: 'rug_star', name: '별무늬 러그', category: 'rug', description: '반짝반짝 별 러그', w: 2, h: 2, layer: 'ground', surfaces: ['floor'], cost: 35, shop: true, blocks: false },

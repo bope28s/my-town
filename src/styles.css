@@ -59,7 +59,7 @@ body {
   -webkit-user-select: none;
   touch-action: manipulation;
   overscroll-behavior: none;
-  font-size: 14px;
+  font-size: 16px;
   line-height: 1.4;
 }
 img {
@@ -119,7 +119,7 @@ button {
 .btn {
   font-family: var(--font-body);
   font-weight: 700;
-  font-size: 14px;
+  font-size: 16px;
   line-height: 1.1;
   color: var(--ink);
   border: 1px solid transparent;
@@ -143,20 +143,20 @@ button {
   cursor: default;
 }
 .btn-sm {
-  font-size: clamp(12px, 1.8vh, 13.5px);
+  font-size: clamp(14px, 1.8vh, 16px);
   padding: 6px 11px;
   min-height: 34px;
   border-radius: 11px;
   gap: 5px;
 }
 .btn-xs {
-  font-size: 11px;
+  font-size: 14px;
   padding: 4px 9px;
   min-height: 26px;
   border-radius: 9px;
 }
 .btn-lg {
-  font-size: clamp(14px, 2.2vh, 16px);
+  font-size: clamp(15.5px, 2.2vh, 18.5px);
   padding: 11px 20px;
   min-height: 46px;
   border-radius: 15px;
@@ -224,13 +224,13 @@ button {
 .btn-hud {
   flex-direction: column;
   gap: 2px;
-  font-size: 12px;
+  font-size: 14px;
   padding: 5px 10px;
   min-height: 40px;
   border-radius: 12px;
 }
 .btn-hud .hud-btn-label {
-  font-size: clamp(9.5px, 1.35vh, 10.5px);
+  font-size: clamp(14px, 1.35vh, 16px);
   font-family: var(--font-body);
   font-weight: 700;
   line-height: 1;
@@ -283,7 +283,7 @@ button {
 }
 .hud-village {
   font-family: var(--font-title);
-  font-size: clamp(13px, 2vh, 17px);
+  font-size: clamp(14px, 2vh, 19.5px);
   color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
@@ -298,7 +298,7 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: clamp(10.5px, 1.5vh, 12px);
+  font-size: clamp(14px, 1.5vh, 16px);
   font-weight: 700;
   background: var(--wood-soft);
   border: 1px solid var(--line);
@@ -319,7 +319,7 @@ button {
   border-radius: 999px;
   padding: 4px 10px;
   font-family: var(--font-title);
-  font-size: clamp(12px, 1.8vh, 15px);
+  font-size: clamp(14px, 1.8vh, 16px);
   white-space: nowrap;
   border: 1px solid var(--line);
 }
@@ -368,7 +368,7 @@ button {
   padding: 8px 16px 8px 12px;
   box-shadow: 0 10px 26px rgba(85, 75, 69, 0.16);
   font-weight: 700;
-  font-size: clamp(12px, 1.85vh, 14.5px);
+  font-size: clamp(14px, 1.85vh, 16px);
   color: var(--ink);
   max-width: min(88vw, 560px);
   animation: toast-in 0.24s ease;
@@ -445,7 +445,7 @@ button {
   margin: 0;
   font-family: var(--font-title);
   font-weight: 400;
-  font-size: clamp(16px, 2.5vh, 21px);
+  font-size: clamp(17px, 2.5vh, 23.5px);
   color: var(--ink);
   line-height: 1.2;
 }
@@ -463,12 +463,12 @@ button {
 }
 .modal-text {
   margin: 0 0 8px;
-  font-size: clamp(12.5px, 1.85vh, 14.5px);
+  font-size: clamp(14px, 1.85vh, 16px);
   line-height: 1.5;
 }
 .modal-text.soft {
   color: var(--ink-soft);
-  font-size: clamp(11.5px, 1.65vh, 13px);
+  font-size: clamp(14px, 1.65vh, 16px);
 }
 .modal-actions {
   display: flex;
@@ -524,7 +524,7 @@ button {
 }
 .splash-logo {
   font-family: var(--font-title);
-  font-size: clamp(28px, 6.5vh, 48px);
+  font-size: clamp(29px, 6.5vh, 50px);
   color: var(--ink);
 }
 .splash-text {
@@ -598,7 +598,7 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: clamp(11px, 1.7vh, 14px);
+  font-size: clamp(14px, 1.7vh, 16px);
   font-weight: 700;
   color: var(--sage-deep);
 }
@@ -606,7 +606,7 @@ button {
   margin: 0;
   font-family: var(--font-title);
   font-weight: 400;
-  font-size: clamp(16px, 2.9vh, 26px);
+  font-size: clamp(17px, 2.9vh, 28px);
   line-height: 1.3;
   color: var(--ink);
   word-break: keep-all;
@@ -620,7 +620,7 @@ button {
 .btn-xl {
   padding: 12px 30px;
   min-height: clamp(42px, 7.4vh, 54px);
-  font-size: clamp(15px, 2.25vh, 20px);
+  font-size: clamp(16.5px, 2.25vh, 22.5px);
   border-radius: 999px;
 }
 .title-main-btn {
@@ -636,7 +636,7 @@ button {
 }
 .title-saved-hint {
   margin: 0;
-  font-size: clamp(10.5px, 1.5vh, 13px);
+  font-size: clamp(14px, 1.5vh, 16px);
   color: var(--ink-soft);
   font-weight: 700;
 }
@@ -660,7 +660,7 @@ button {
 .slot-modal-note {
   margin: 2px 0 0;
   text-align: center;
-  font-size: clamp(10.5px, 1.5vh, 12.5px);
+  font-size: clamp(14px, 1.5vh, 16px);
   color: var(--ink-soft);
   font-weight: 700;
   display: flex;
@@ -703,14 +703,14 @@ button {
   margin: 0;
   font-family: var(--font-title);
   font-weight: 400;
-  font-size: clamp(30px, 7vh, 58px);
+  font-size: clamp(31px, 7vh, 60px);
   line-height: 1.05;
   letter-spacing: 1.5px;
   color: var(--ink);
 }
 .game-tagline {
   margin: clamp(4px, 1vh, 8px) 0 0;
-  font-size: clamp(11px, 1.8vh, 15px);
+  font-size: clamp(14px, 1.8vh, 16px);
   font-weight: 700;
   color: var(--ink-soft);
   display: inline-flex;
@@ -764,7 +764,7 @@ button {
   border-color: var(--sage-deep);
 }
 .slot-num {
-  font-size: clamp(10px, 1.45vh, 11.5px);
+  font-size: clamp(14px, 1.45vh, 16px);
   font-weight: 700;
   color: var(--ink-soft);
   background: var(--wood-soft);
@@ -790,11 +790,11 @@ button {
 }
 .slot-empty-title {
   font-family: var(--font-title);
-  font-size: clamp(15px, 2.3vh, 19px);
+  font-size: clamp(16.5px, 2.3vh, 21.5px);
   color: var(--ink);
 }
 .slot-empty-sub {
-  font-size: clamp(11.5px, 1.75vh, 13.5px);
+  font-size: clamp(14px, 1.75vh, 16px);
   font-weight: 700;
   color: var(--sage-deep);
   display: inline-flex;
@@ -851,7 +851,7 @@ button {
 }
 .slot-name {
   font-family: var(--font-title);
-  font-size: clamp(17px, 2.8vh, 23px);
+  font-size: clamp(18px, 2.8vh, 25.5px);
   color: var(--ink);
   line-height: 1.15;
   max-width: 100%;
@@ -861,13 +861,13 @@ button {
   margin-top: 4px;
 }
 .slot-sub {
-  font-size: clamp(11px, 1.6vh, 13px);
+  font-size: clamp(14px, 1.6vh, 16px);
   color: var(--ink-soft);
 }
 .slot-stats {
   display: flex;
   gap: 9px;
-  font-size: clamp(10.5px, 1.5vh, 12.5px);
+  font-size: clamp(14px, 1.5vh, 16px);
   color: var(--ink);
   background: var(--cream);
   border: 1px solid var(--line);
@@ -890,7 +890,7 @@ button {
   align-items: center;
   gap: 10px;
   padding: 2px clamp(14px, 3vw, 32px) clamp(6px, 1.4vh, 12px);
-  font-size: clamp(10px, 1.5vh, 12.5px);
+  font-size: clamp(14px, 1.5vh, 16px);
   color: var(--ink-soft);
   z-index: 2;
   flex: none;
@@ -942,7 +942,7 @@ button {
   background: rgba(255, 253, 248, 0.6);
   color: var(--ink-soft);
   font-weight: 700;
-  font-size: clamp(10px, 1.5vh, 12px);
+  font-size: clamp(14px, 1.5vh, 16px);
   white-space: nowrap;
 }
 .step-num {
@@ -953,7 +953,7 @@ button {
   border: 1px solid var(--line);
   display: grid;
   place-items: center;
-  font-size: 10.5px;
+  font-size: 14px;
   color: var(--ink-soft);
   font-family: var(--font-title);
 }
@@ -1004,7 +1004,7 @@ button {
   margin: 0;
   font-family: var(--font-title);
   font-weight: 400;
-  font-size: clamp(15px, 2.4vh, 22px);
+  font-size: clamp(16.5px, 2.4vh, 24.5px);
   color: var(--ink);
   line-height: 1.2;
   display: inline-flex;
@@ -1016,7 +1016,7 @@ button {
 }
 .panel-sub {
   margin: 0;
-  font-size: clamp(10.5px, 1.55vh, 13px);
+  font-size: clamp(14px, 1.55vh, 16px);
   color: var(--ink-soft);
   line-height: 1.4;
 }
@@ -1028,7 +1028,7 @@ button {
 .text-input {
   font-family: var(--font-body);
   font-weight: 700;
-  font-size: clamp(13px, 1.95vh, 16px);
+  font-size: clamp(14px, 1.95vh, 18.5px);
   color: var(--ink);
   background: var(--card);
   border: 1px solid var(--wood);
@@ -1046,7 +1046,7 @@ button {
 }
 .big-input {
   font-family: var(--font-title);
-  font-size: clamp(15px, 2.4vh, 20px);
+  font-size: clamp(16.5px, 2.4vh, 22.5px);
 }
 .chip-row {
   display: flex;
@@ -1063,7 +1063,7 @@ button {
 .chip {
   font-family: var(--font-body);
   font-weight: 700;
-  font-size: clamp(10.5px, 1.6vh, 13px);
+  font-size: clamp(14px, 1.6vh, 16px);
   padding: 5px 11px;
   border-radius: 999px;
   border: 1px solid var(--line);
@@ -1080,7 +1080,7 @@ button {
   color: var(--ink);
 }
 .chip.sm {
-  font-size: clamp(10px, 1.45vh, 12px);
+  font-size: clamp(14px, 1.45vh, 16px);
   padding: 4px 9px;
 }
 .chip.on {
@@ -1096,7 +1096,7 @@ button {
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 7px 11px;
-  font-size: clamp(11.5px, 1.7vh, 14px);
+  font-size: clamp(14px, 1.7vh, 16px);
   color: var(--ink);
   margin-top: auto;
 }
@@ -1145,18 +1145,18 @@ button {
 }
 .job-name {
   font-family: var(--font-title);
-  font-size: clamp(12.5px, 1.95vh, 18px);
+  font-size: clamp(14px, 1.95vh, 20.5px);
   line-height: 1.1;
 }
 .job-tag {
-  font-size: clamp(9px, 1.3vh, 11.5px);
+  font-size: clamp(14px, 1.3vh, 16px);
   color: var(--ink-soft);
   text-align: center;
   line-height: 1.25;
   word-break: keep-all;
 }
 .job-engine {
-  font-size: clamp(8.5px, 1.2vh, 10.5px);
+  font-size: clamp(14px, 1.2vh, 16px);
   background: var(--job-soft, var(--cream));
   color: var(--ink-soft);
   border-radius: 999px;
@@ -1186,7 +1186,7 @@ button {
   position: absolute;
   top: 7px;
   right: 7px;
-  font-size: 9px;
+  font-size: 14px;
   background: var(--cream-2);
   color: var(--ink-soft);
   border-radius: 999px;
@@ -1220,7 +1220,7 @@ button {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: clamp(11px, 1.7vh, 14px);
+  font-size: clamp(14px, 1.7vh, 16px);
   color: var(--ink);
   background: rgba(255, 253, 248, 0.86);
   border: 1px solid var(--line);
@@ -1241,7 +1241,7 @@ button {
   background: var(--rose-soft);
 }
 .foot-note {
-  font-size: clamp(11px, 1.6vh, 13.5px);
+  font-size: clamp(14px, 1.6vh, 16px);
   color: var(--ink-soft);
   font-weight: 700;
   display: inline-flex;
@@ -1308,16 +1308,16 @@ button {
   line-height: 1.2;
 }
 .resident-hello {
-  font-size: clamp(9.5px, 1.4vh, 11.5px);
+  font-size: clamp(14px, 1.4vh, 16px);
   color: var(--ink-soft);
 }
 .resident-name {
   font-family: var(--font-title);
-  font-size: clamp(15px, 2.4vh, 22px);
+  font-size: clamp(16.5px, 2.4vh, 24.5px);
   color: var(--rose-deep);
 }
 .resident-job {
-  font-size: clamp(10px, 1.4vh, 12.5px);
+  font-size: clamp(14px, 1.4vh, 16px);
   color: var(--ink-soft);
   display: inline-flex;
   align-items: center;
@@ -1346,7 +1346,7 @@ button {
 .opt-label {
   font-family: var(--font-title);
   word-break: keep-all;
-  font-size: clamp(12px, 1.8vh, 15px);
+  font-size: clamp(14px, 1.8vh, 16px);
   color: var(--ink);
   display: flex;
   align-items: center;
@@ -1358,7 +1358,7 @@ button {
 }
 .opt-hint {
   font-family: var(--font-body);
-  font-size: clamp(9.5px, 1.35vh, 11.5px);
+  font-size: clamp(14px, 1.35vh, 16px);
   color: var(--ink-soft);
   font-weight: 400;
 }
@@ -1403,7 +1403,7 @@ button {
   padding: 4px 10px;
   font-family: var(--font-body);
   font-weight: 700;
-  font-size: clamp(10px, 1.45vh, 12.5px);
+  font-size: clamp(14px, 1.45vh, 16px);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -1572,11 +1572,11 @@ button {
 .dress-tab-text b {
   font-family: var(--font-title);
   font-weight: 400;
-  font-size: clamp(13px, 1.9vh, 16px);
+  font-size: clamp(14px, 1.9vh, 18.5px);
   color: var(--ink);
 }
 .dress-tab-text small {
-  font-size: clamp(9.5px, 1.3vh, 11px);
+  font-size: clamp(14px, 1.3vh, 16px);
   color: var(--ink-soft);
   white-space: nowrap;
 }
@@ -1656,7 +1656,7 @@ button {
 }
 .thumb-label {
   font-family: var(--font-title);
-  font-size: clamp(10.5px, 1.5vh, 13px);
+  font-size: clamp(14px, 1.5vh, 16px);
   color: var(--ink);
   pointer-events: none;
   white-space: nowrap;
@@ -1695,7 +1695,7 @@ button {
   gap: 6px;
   font-family: var(--font-body);
   font-weight: 700;
-  font-size: clamp(11px, 1.5vh, 12.5px);
+  font-size: clamp(14px, 1.5vh, 16px);
   color: var(--ink);
   border-radius: 13px;
   white-space: nowrap;
@@ -1731,7 +1731,7 @@ button {
   border-radius: 999px;
   padding: 5px 12px;
   font-weight: 700;
-  font-size: clamp(11px, 1.65vh, 13px);
+  font-size: clamp(14px, 1.65vh, 16px);
   color: var(--ink);
   box-shadow: var(--shadow-sm);
   z-index: 4;
@@ -1745,7 +1745,8 @@ button {
   right: 10px;
   bottom: 12px;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: center;
   gap: 6px;
   z-index: 5;
 }
@@ -1784,7 +1785,7 @@ button {
   padding: 8px 18px 8px 12px;
   font-family: var(--font-body);
   font-weight: 700;
-  font-size: clamp(12px, 1.8vh, 14.5px);
+  font-size: clamp(14px, 1.8vh, 16px);
   color: var(--ink);
   box-shadow: var(--shadow-md);
   cursor: pointer;
@@ -1826,7 +1827,7 @@ button {
   border: 1px solid var(--line);
   border-radius: 999px;
   padding: 4px 11px;
-  font-size: 10.5px;
+  font-size: 14px;
   color: var(--ink-soft);
   pointer-events: none;
   z-index: 3;
@@ -1869,7 +1870,7 @@ button {
 .tool-btn {
   font-family: var(--font-body);
   font-weight: 700;
-  font-size: clamp(10.5px, 1.5vh, 12.5px);
+  font-size: clamp(14px, 1.5vh, 16px);
   padding: 6px 11px;
   min-height: 32px;
   border-radius: 999px;
@@ -1911,7 +1912,7 @@ button {
 }
 .placement-name {
   font-family: var(--font-title);
-  font-size: clamp(12px, 1.8vh, 14.5px);
+  font-size: clamp(14px, 1.8vh, 16px);
   color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
@@ -1936,7 +1937,7 @@ button {
   border-radius: 999px;
   padding: 6px 14px;
   font-weight: 700;
-  font-size: clamp(11px, 1.65vh, 13px);
+  font-size: clamp(14px, 1.65vh, 16px);
   color: #3f5f79;
   box-shadow: var(--shadow-sm);
   z-index: 6;
@@ -1959,7 +1960,7 @@ button {
   border-radius: 16px;
   padding: 7px 10px 7px 13px;
   font-weight: 700;
-  font-size: clamp(11px, 1.65vh, 13px);
+  font-size: clamp(14px, 1.65vh, 16px);
   color: var(--ink);
   box-shadow: var(--shadow-sm);
   z-index: 5;
@@ -2027,7 +2028,7 @@ button {
   align-items: center;
   padding: 4px 11px 5px;
   font-family: var(--font-title);
-  font-size: clamp(11.5px, 1.7vh, 14px);
+  font-size: clamp(14px, 1.7vh, 16px);
   color: var(--ink);
 }
 .dock-title > span:first-child {
@@ -2037,7 +2038,7 @@ button {
 }
 .dock-count {
   font-family: var(--font-body);
-  font-size: 10.5px;
+  font-size: 14px;
   color: var(--ink-soft);
   font-weight: 700;
 }
@@ -2102,7 +2103,7 @@ button {
   padding: 2px;
 }
 .dock-name {
-  font-size: clamp(10px, 1.45vh, 12.5px);
+  font-size: clamp(14px, 1.45vh, 16px);
   font-weight: 700;
   line-height: 1.15;
   text-align: center;
@@ -2119,7 +2120,7 @@ button {
   position: absolute;
   top: 3px;
   right: 3px;
-  font-size: 9px;
+  font-size: 14px;
   font-weight: 700;
   background: var(--wood-soft);
   border: 1px solid #e6d3bb;
@@ -2147,7 +2148,7 @@ button {
   position: absolute;
   top: 3px;
   left: 3px;
-  font-size: 8.5px;
+  font-size: 14px;
   background: var(--info);
   color: #fff;
   border-radius: 999px;
@@ -2206,7 +2207,7 @@ button {
   margin-top: 6px;
 }
 .unlock-after {
-  font-size: clamp(11px, 1.6vh, 13px);
+  font-size: clamp(14px, 1.6vh, 16px);
   color: var(--ink-soft);
   font-weight: 700;
 }
@@ -2228,11 +2229,11 @@ button {
   align-items: center;
   gap: 6px;
   font-weight: 700;
-  font-size: clamp(12px, 1.75vh, 13.5px);
+  font-size: clamp(14px, 1.75vh, 16px);
   color: var(--ink);
 }
 .shop-progress {
-  font-size: clamp(11px, 1.55vh, 12.5px);
+  font-size: clamp(14px, 1.55vh, 16px);
   font-weight: 700;
   color: var(--ink-soft);
   display: inline-flex;
@@ -2241,7 +2242,7 @@ button {
 }
 .shop-note {
   margin: 2px 0 8px;
-  font-size: clamp(11px, 1.6vh, 13px);
+  font-size: clamp(14px, 1.6vh, 16px);
   color: var(--ink-soft);
 }
 .shop-filters {
@@ -2283,12 +2284,12 @@ button {
 }
 .shop-name {
   font-family: var(--font-title);
-  font-size: clamp(11.5px, 1.7vh, 13.5px);
+  font-size: clamp(14px, 1.7vh, 16px);
   color: var(--ink);
   line-height: 1.15;
 }
 .shop-desc {
-  font-size: clamp(9.5px, 1.35vh, 11px);
+  font-size: clamp(14px, 1.35vh, 16px);
   color: var(--ink-soft);
   line-height: 1.25;
   min-height: 1.25em;
@@ -2298,11 +2299,11 @@ button {
   width: 100%;
   min-height: 30px;
   padding: 4px 6px;
-  font-size: clamp(11px, 1.55vh, 12.5px);
+  font-size: clamp(14px, 1.55vh, 16px);
 }
 .shop-owned {
   margin-top: 5px;
-  font-size: clamp(11px, 1.55vh, 12.5px);
+  font-size: clamp(14px, 1.55vh, 16px);
   font-weight: 700;
   color: var(--sage-deep);
   min-height: 30px;
@@ -2331,7 +2332,7 @@ button {
   margin: 0 0 6px;
   font-family: var(--font-title);
   font-weight: 400;
-  font-size: clamp(13.5px, 1.95vh, 16px);
+  font-size: clamp(14px, 1.95vh, 18.5px);
   color: var(--ink);
   display: flex;
   align-items: center;
@@ -2345,7 +2346,7 @@ button {
   align-items: center;
   gap: 9px;
   margin: 5px 0;
-  font-size: clamp(12px, 1.7vh, 13.5px);
+  font-size: clamp(14px, 1.7vh, 16px);
   font-weight: 700;
   color: var(--ink);
 }
@@ -2391,7 +2392,7 @@ button {
   width: 32px;
   text-align: right;
   font-family: var(--font-title);
-  font-size: 13px;
+  font-size: 14px;
   color: var(--sage-deep);
 }
 .toggle-row {
@@ -2402,7 +2403,7 @@ button {
 }
 .settings-help {
   margin: 5px 0 0;
-  font-size: clamp(10.5px, 1.45vh, 12px);
+  font-size: clamp(14px, 1.45vh, 16px);
   color: var(--ink-soft);
   line-height: 1.45;
 }
@@ -2418,7 +2419,7 @@ button {
   border: 1px solid var(--rose);
   border-radius: 14px;
   padding: 8px 11px;
-  font-size: clamp(11px, 1.55vh, 12.5px);
+  font-size: clamp(14px, 1.55vh, 16px);
   color: #8a4d4a;
 }
 .import-errors b {
@@ -2437,7 +2438,7 @@ button {
   border: 1px dashed var(--wood-deep);
   border-radius: 14px;
   padding: 9px 11px;
-  font-size: clamp(11.5px, 1.65vh, 13px);
+  font-size: clamp(14px, 1.65vh, 16px);
   color: var(--ink);
 }
 .import-summary b {
@@ -2485,17 +2486,17 @@ button {
   color: var(--ink);
 }
 .today-order-label {
-  font-size: 10.5px;
+  font-size: 14px;
   color: var(--ink-soft);
   font-weight: 700;
 }
 .today-order-title {
   font-family: var(--font-title);
-  font-size: clamp(14px, 2.1vh, 18px);
+  font-size: clamp(15.5px, 2.1vh, 20.5px);
   color: var(--ink);
 }
 .today-order-conds {
-  font-size: clamp(10.5px, 1.5vh, 12.5px);
+  font-size: clamp(14px, 1.5vh, 16px);
   color: var(--ink-soft);
 }
 .cond-inline {
@@ -2523,11 +2524,11 @@ button {
 }
 .today-stat b {
   font-family: var(--font-title);
-  font-size: clamp(14px, 2vh, 17px);
+  font-size: clamp(15.5px, 2vh, 19.5px);
   color: var(--ink);
 }
 .today-stat small {
-  font-size: 9.5px;
+  font-size: 14px;
   color: var(--ink-soft);
 }
 .today-tips {
@@ -2537,7 +2538,7 @@ button {
   margin-bottom: 9px;
 }
 .today-tip {
-  font-size: clamp(11px, 1.6vh, 13px);
+  font-size: clamp(14px, 1.6vh, 16px);
   color: var(--ink);
   background: var(--card);
   border: 1px solid var(--line);
@@ -2562,7 +2563,7 @@ button {
 }
 .today-who {
   font-weight: 700;
-  font-size: clamp(11px, 1.55vh, 13px);
+  font-size: clamp(14px, 1.55vh, 16px);
   color: var(--ink-soft);
   display: inline-flex;
   align-items: center;
@@ -2570,7 +2571,7 @@ button {
 }
 .today-note {
   margin: 7px 0 0;
-  font-size: 10.5px;
+  font-size: 14px;
   color: var(--ink-soft);
 }
 
@@ -2595,7 +2596,7 @@ button {
   margin: 0 0 5px;
   font-family: var(--font-title);
   font-weight: 400;
-  font-size: clamp(12.5px, 1.85vh, 15px);
+  font-size: clamp(14px, 1.85vh, 16px);
   color: var(--ink);
   display: flex;
   align-items: center;
@@ -2607,7 +2608,7 @@ button {
 .help-sec ul {
   margin: 0;
   padding-left: 16px;
-  font-size: clamp(10.5px, 1.5vh, 12.5px);
+  font-size: clamp(14px, 1.5vh, 16px);
   line-height: 1.5;
   color: var(--ink);
 }
@@ -2654,19 +2655,19 @@ button {
   color: var(--ink);
 }
 .order-from {
-  font-size: clamp(10px, 1.4vh, 11.5px);
+  font-size: clamp(14px, 1.4vh, 16px);
   color: var(--ink-soft);
   font-weight: 700;
 }
 .order-title {
   font-family: var(--font-title);
-  font-size: clamp(14px, 2.1vh, 19px);
+  font-size: clamp(15.5px, 2.1vh, 21.5px);
   color: var(--ink);
   line-height: 1.15;
 }
 .order-label {
   font-family: var(--font-title);
-  font-size: clamp(11px, 1.55vh, 13px);
+  font-size: clamp(14px, 1.55vh, 16px);
   color: var(--ink-soft);
   margin-top: 1px;
 }
@@ -2710,11 +2711,11 @@ button {
   flex-direction: column;
 }
 .cond-text b {
-  font-size: clamp(11.5px, 1.65vh, 13.5px);
+  font-size: clamp(14px, 1.65vh, 16px);
   color: var(--ink);
 }
 .cond-text small {
-  font-size: clamp(9px, 1.25vh, 11px);
+  font-size: clamp(14px, 1.25vh, 16px);
   color: var(--ink-soft);
   line-height: 1.2;
 }
@@ -2741,7 +2742,7 @@ button {
   border: 1px dashed var(--wood-deep);
   border-radius: 14px;
   padding: 6px 9px;
-  font-size: clamp(10.5px, 1.5vh, 12.5px);
+  font-size: clamp(14px, 1.5vh, 16px);
   color: var(--ink);
   line-height: 1.25;
 }
@@ -2750,18 +2751,18 @@ button {
 }
 .free-ribbon small {
   display: block;
-  font-size: clamp(9px, 1.2vh, 10.5px);
+  font-size: clamp(14px, 1.2vh, 16px);
   color: var(--ink-soft);
   word-break: keep-all;
   line-height: 1.35;
 }
 .free-ribbon.big {
   padding: 14px 12px;
-  font-size: clamp(12px, 1.8vh, 15px);
+  font-size: clamp(14px, 1.8vh, 16px);
   gap: 9px;
 }
 .free-ribbon.big small {
-  font-size: clamp(10.5px, 1.5vh, 12.5px);
+  font-size: clamp(14px, 1.5vh, 16px);
   margin-top: 3px;
 }
 .baker-steps {
@@ -2781,7 +2782,7 @@ button {
   border-radius: 999px;
   background: var(--cream-2);
   color: var(--ink-soft);
-  font-size: clamp(9.5px, 1.3vh, 11.5px);
+  font-size: clamp(14px, 1.3vh, 16px);
   font-weight: 700;
   white-space: nowrap;
 }
@@ -2792,7 +2793,7 @@ button {
   background: var(--card);
   display: grid;
   place-items: center;
-  font-size: 9.5px;
+  font-size: 14px;
   font-family: var(--font-title);
 }
 .bstep.now {
@@ -2846,7 +2847,7 @@ button {
 }
 .tool-label {
   font-family: var(--font-title);
-  font-size: clamp(9.5px, 1.3vh, 11.5px);
+  font-size: clamp(14px, 1.3vh, 16px);
   color: var(--ink-soft);
   white-space: nowrap;
   line-height: 1;
@@ -2858,7 +2859,7 @@ button {
   font-family: var(--font-body);
   font-weight: 400;
   color: var(--ink-soft);
-  font-size: 9px;
+  font-size: 14px;
 }
 .scroll-x {
   overflow-x: auto;
@@ -2894,7 +2895,7 @@ button {
   line-height: 1;
 }
 .shape-name {
-  font-size: clamp(8.5px, 1.1vh, 10px);
+  font-size: clamp(14px, 1.1vh, 16px);
   font-weight: 700;
   color: var(--ink-soft);
   line-height: 1.05;
@@ -2942,7 +2943,7 @@ button {
   border: 1px solid var(--line);
   background: var(--card);
   color: var(--ink-soft);
-  font-size: clamp(9px, 1.25vh, 11px);
+  font-size: clamp(14px, 1.25vh, 16px);
   font-weight: 700;
   cursor: pointer;
   flex: none;
@@ -2961,7 +2962,7 @@ button {
   flex-direction: column;
   align-items: center;
   gap: 0;
-  width: clamp(40px, 8.2vh, 48px);
+  width: clamp(54px, 9vh, 62px);
   padding: 2px 1px 3px;
   border-radius: 11px;
   border: 1px solid var(--line);
@@ -2986,11 +2987,18 @@ button {
   object-fit: contain;
 }
 .topping-name {
-  font-size: clamp(8px, 1.05vh, 9.5px);
+  font-size: 14px;
   font-weight: 700;
   color: var(--ink-soft);
   line-height: 1.05;
   white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.topping-emoji {
+  width: 28px;
+  height: 28px;
 }
 .topping-btn.on {
   border-color: var(--info);
@@ -3002,7 +3010,7 @@ button {
   flex: none;
   min-height: 42px;
   padding: 8px 15px;
-  font-size: clamp(13px, 2vh, 16px);
+  font-size: clamp(14px, 2vh, 18.5px);
 }
 .bake-tools {
   align-items: center;
@@ -3017,7 +3025,7 @@ button {
 .oven-gauge-labels {
   display: flex;
   justify-content: space-between;
-  font-size: clamp(9px, 1.25vh, 11px);
+  font-size: clamp(14px, 1.25vh, 16px);
   color: var(--ink-soft);
   font-weight: 700;
   padding: 0 2px;
@@ -3077,13 +3085,13 @@ button {
   display: block;
   font-family: var(--font-title);
   font-weight: 400;
-  font-size: clamp(12.5px, 1.9vh, 15.5px);
+  font-size: clamp(14px, 1.9vh, 16px);
   color: var(--ink);
   line-height: 1.15;
 }
 .bake-result small {
   display: block;
-  font-size: clamp(9.5px, 1.35vh, 11.5px);
+  font-size: clamp(14px, 1.35vh, 16px);
   color: var(--ink-soft);
   white-space: nowrap;
   overflow: hidden;
@@ -3108,7 +3116,7 @@ button {
   border: 1px solid var(--line);
   border-radius: 999px;
   padding: 4px 13px;
-  font-size: clamp(10px, 1.4vh, 12px);
+  font-size: clamp(14px, 1.4vh, 16px);
   font-weight: 700;
   color: var(--ink-soft);
   z-index: 3;
@@ -3127,12 +3135,12 @@ button {
   padding: 10px 14px 11px;
   box-shadow: var(--shadow-md);
   z-index: 9;
-  font-size: clamp(11.5px, 1.65vh, 13px);
+  font-size: clamp(14px, 1.65vh, 16px);
   animation: pop-in 0.18s ease;
 }
 .missing-head {
   font-family: var(--font-title);
-  font-size: clamp(15px, 2.2vh, 18px);
+  font-size: clamp(16.5px, 2.2vh, 20.5px);
   color: var(--rose-deep);
   margin-bottom: 4px;
 }
@@ -3150,7 +3158,7 @@ button {
 .missing-note {
   color: var(--ink-soft);
   font-weight: 700;
-  font-size: clamp(10.5px, 1.45vh, 12px);
+  font-size: clamp(14px, 1.45vh, 16px);
 }
 .missing-card .modal-actions {
   margin-top: 7px;
@@ -3177,7 +3185,7 @@ button {
   height: clamp(110px, 25vh, 172px) !important;
 }
 .result-artist {
-  font-size: clamp(10px, 1.4vh, 12px);
+  font-size: clamp(14px, 1.4vh, 16px);
   font-weight: 700;
   color: var(--ink-soft);
   background: var(--cream);
@@ -3198,7 +3206,7 @@ button {
 }
 .result-order-line {
   font-family: var(--font-title);
-  font-size: clamp(12.5px, 1.9vh, 15.5px);
+  font-size: clamp(14px, 1.9vh, 16px);
   color: var(--ink);
   line-height: 1.2;
   display: inline-flex;
@@ -3221,7 +3229,7 @@ button {
   border: 1px solid var(--sage);
   border-radius: 999px;
   padding: 2px 10px 2px 7px;
-  font-size: clamp(11px, 1.6vh, 13px);
+  font-size: clamp(14px, 1.6vh, 16px);
   font-weight: 700;
   color: #3f5237;
 }
@@ -3232,7 +3240,7 @@ button {
 }
 .result-free-note {
   margin: 0;
-  font-size: clamp(11.5px, 1.65vh, 13px);
+  font-size: clamp(14px, 1.65vh, 16px);
   color: var(--ink);
   background: var(--wood-soft);
   border-radius: 12px;
@@ -3248,7 +3256,7 @@ button {
   align-items: center;
   gap: 4px;
   font-family: var(--font-title);
-  font-size: clamp(13px, 1.95vh, 15.5px);
+  font-size: clamp(14px, 1.95vh, 16px);
   border-radius: 999px;
   padding: 3px 12px;
   animation: reward-pop 0.4s ease;
@@ -3269,7 +3277,7 @@ button {
   to { transform: scale(1); opacity: 1; }
 }
 .suggest-line {
-  font-size: clamp(10px, 1.4vh, 11.5px);
+  font-size: clamp(14px, 1.4vh, 16px);
   color: var(--ink-soft);
 }
 .suggest-line b {
@@ -3281,7 +3289,7 @@ button {
 }
 .result-note {
   margin: 2px 0 0;
-  font-size: clamp(9.5px, 1.35vh, 11.5px);
+  font-size: clamp(14px, 1.35vh, 16px);
   color: var(--ink-soft);
   line-height: 1.4;
 }
@@ -3296,7 +3304,7 @@ button {
   border-radius: 14px;
   padding: 6px 11px;
   font-family: var(--font-title);
-  font-size: clamp(13px, 1.95vh, 16.5px);
+  font-size: clamp(14px, 1.95vh, 19px);
   color: #7c5654;
   text-align: center;
   display: flex;
@@ -3307,7 +3315,7 @@ button {
 }
 .saved-name {
   font-family: var(--font-title);
-  font-size: clamp(15px, 2.2vh, 18.5px);
+  font-size: clamp(16.5px, 2.2vh, 21px);
   color: var(--ink);
 }
 
@@ -3342,16 +3350,16 @@ button {
   margin: 0;
   font-family: var(--font-title);
   font-weight: 400;
-  font-size: clamp(18px, 2.9vh, 25px);
+  font-size: clamp(19px, 2.9vh, 27px);
   color: var(--ink);
 }
 .album-empty-sub {
   margin: 0 0 4px;
-  font-size: clamp(12px, 1.8vh, 14.5px);
+  font-size: clamp(14px, 1.8vh, 16px);
   color: var(--ink-soft);
 }
 .album-note {
-  font-size: clamp(11px, 1.6vh, 13px);
+  font-size: clamp(14px, 1.6vh, 16px);
   color: var(--ink);
   background: var(--card);
   border: 1px solid var(--line);
@@ -3403,7 +3411,7 @@ button {
 }
 .work-card-title {
   font-family: var(--font-title);
-  font-size: clamp(13px, 1.9vh, 15.5px);
+  font-size: clamp(14px, 1.9vh, 16px);
   color: var(--ink);
   line-height: 1.15;
   max-width: 100%;
@@ -3415,7 +3423,7 @@ button {
   display: flex;
   gap: 7px;
   align-items: center;
-  font-size: clamp(9.5px, 1.35vh, 11px);
+  font-size: clamp(14px, 1.35vh, 16px);
   color: var(--ink-soft);
   font-weight: 700;
 }
@@ -3425,7 +3433,7 @@ button {
   gap: 3px;
 }
 .work-card-open {
-  font-size: clamp(9px, 1.25vh, 10.5px);
+  font-size: clamp(14px, 1.25vh, 16px);
   color: var(--sage-deep);
   font-weight: 700;
   margin-top: 2px;
@@ -3435,7 +3443,7 @@ button {
 }
 .album-limit {
   text-align: center;
-  font-size: 10.5px;
+  font-size: 14px;
   color: var(--ink-soft);
   margin-top: 12px;
 }
@@ -3464,7 +3472,7 @@ button {
   gap: 6px;
 }
 .work-detail-meta {
-  font-size: clamp(10.5px, 1.45vh, 12px);
+  font-size: clamp(14px, 1.45vh, 16px);
   color: var(--ink-soft);
   font-weight: 700;
   display: inline-flex;
@@ -3483,7 +3491,7 @@ button {
   border: 1px solid var(--rose);
   border-radius: 14px;
   padding: 8px 11px;
-  font-size: clamp(11px, 1.55vh, 13px);
+  font-size: clamp(14px, 1.55vh, 16px);
   color: #8a4d4a;
 }
 .delete-confirm p {
@@ -3528,12 +3536,12 @@ button {
   margin: 6px 0 0;
   font-family: var(--font-title);
   font-weight: 400;
-  font-size: 23px;
+  font-size: 25px;
   color: var(--ink);
 }
 .rotate-card p {
   margin: 0;
-  font-size: 14px;
+  font-size: 16px;
   color: var(--ink-soft);
   font-weight: 700;
   line-height: 1.5;
@@ -3607,7 +3615,7 @@ button {
     height: 56px;
   }
   .title-hero-title {
-    font-size: 14px;
+    font-size: 16px;
     line-height: 1.25;
   }
   .title-hero-kicker {
@@ -3624,7 +3632,7 @@ button {
   .btn-xl {
     padding: 8px 22px;
     min-height: 40px;
-    font-size: 15px;
+    font-size: 17px;
   }
   .game-tagline {
     display: none;
@@ -3649,7 +3657,7 @@ button {
     height: 24px;
   }
   .dress-tab-text b {
-    font-size: 12px;
+    font-size: 14px;
   }
   .dress-tab-text small {
     display: none;
@@ -3659,16 +3667,16 @@ button {
     gap: 2px;
   }
   .dress-namebar .opt-label {
-    font-size: 11px;
+    font-size: 14px;
   }
   .dress-namebar .text-input {
     min-height: 32px;
-    font-size: 14px;
+    font-size: 16px;
     padding: 4px 10px;
   }
   .dress-namebar .chip.sm {
     padding: 2px 8px;
-    font-size: 10.5px;
+    font-size: 14px;
   }
   .dress-tab-body {
     padding: 5px 6px;
@@ -3681,7 +3689,7 @@ button {
     height: 46px;
   }
   .thumb-label {
-    font-size: 10px;
+    font-size: 14px;
   }
   .thumb-check {
     width: 15px;
@@ -3697,7 +3705,7 @@ button {
     padding: 2px 14px 3px;
   }
   .dress-nameplate .resident-name {
-    font-size: 14px;
+    font-size: 16px;
   }
   .dress-random {
     width: 34px;
@@ -3717,7 +3725,7 @@ button {
     padding: 3px 2px 4px;
   }
   .dock-name {
-    font-size: 9px;
+    font-size: 14px;
   }
   .dock-title {
     padding: 2px 8px 3px;
@@ -3747,4 +3755,874 @@ button {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* ══════════════════════════════════════════════════════════
+   v0.3 — 드레싱 룸 4탭 · 그릇 선택 · 완성 후 선택지 · 성장 목표 · 가게 이름
+   ══════════════════════════════════════════════════════════ */
+
+/* 가게 이름 (빵집 상단 바 + 연필 버튼) */
+.shop-name-hud {
+  gap: 6px;
+  max-width: 32vw;
+  overflow: visible;
+}
+.shop-name-hud > span:first-of-type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shop-rename-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  flex: none;
+  padding: 0;
+  box-shadow: var(--shadow-sm);
+}
+.shop-rename-btn:hover {
+  border-color: var(--wood);
+  background: #fff;
+}
+.shop-name-create {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.shop-name-create .opt-label small {
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+.shop-name-modal .chip-row {
+  margin: 8px 0 4px;
+}
+
+/* 드레싱 룸 4탭 */
+.dress-tabs.four {
+  gap: 5px;
+}
+.dress-tabs.four .dress-tab {
+  padding: 5px 6px;
+  gap: 6px;
+  min-height: clamp(42px, 6.6vh, 52px);
+}
+.dress-tabs.four .dress-tab-text b {
+  font-size: clamp(15px, 1.9vh, 18px);
+  white-space: nowrap;
+}
+.dress-tabs.four .dress-tab-text small {
+  font-size: clamp(14px, 1.35vh, 14.5px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.dress-tabs.four .dress-tab-text {
+  overflow: hidden;
+}
+.dress-face-sections {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(6px, 1vh, 10px);
+}
+.face-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.mini-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.accessory-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.outfit-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.thumb-card.small {
+  padding: 3px 2px 4px;
+  border-radius: 14px;
+}
+.thumb-card.small .thumb-img {
+  height: clamp(40px, 8.6vh, 64px);
+}
+.thumb-job-tag {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  background: var(--rose);
+  color: #fff;
+  font-family: var(--font-title);
+  font-size: 14px;
+  line-height: 1.25;
+  border-radius: 999px;
+  padding: 0 5px;
+  pointer-events: none;
+}
+.opt-block.face .opt-label,
+.dress-face-sections .opt-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* 성장 목표 & 보상 미리보기 카드 */
+.growth-goal {
+  background: rgba(255, 253, 248, 0.95);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 7px 10px 8px;
+  box-shadow: var(--shadow-sm);
+  z-index: 5;
+  width: 296px;
+  max-width: calc(100% - 120px);
+  backdrop-filter: blur(3px);
+}
+.village-growth {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+.interior-growth {
+  position: absolute;
+  left: 10px;
+  top: 54px;
+  bottom: auto;
+  width: 336px;
+  max-width: calc(100% - 24px);
+  z-index: 8;
+}
+/* 빵집 내부: 방을 가리지 않는 접는 배지 (누르면 펼침) */
+.interior-growth.growth-pill {
+  position: absolute;
+  left: 10px;
+  top: 54px;
+  bottom: auto;
+  width: auto !important;
+  max-width: calc(100% - 110px);
+  padding: 6px 12px 8px 11px;
+}
+.growth-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+  font-family: var(--font-body);
+  color: var(--ink);
+  text-align: left;
+  width: auto;
+  max-width: calc(100% - 24px);
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255, 253, 248, 0.95);
+  box-shadow: var(--shadow-sm);
+  padding: 6px 12px 8px 11px;
+  z-index: 5;
+}
+.growth-pill:hover {
+  border-color: var(--wood);
+  background: #ffffff;
+}
+.growth-pill-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.growth-pill .growth-title {
+  font-size: 15px;
+}
+.growth-pill-caret {
+  font-size: 12px;
+  line-height: 1;
+  color: var(--ink-soft);
+  margin-left: 1px;
+}
+.growth-pill-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: var(--sage-soft);
+}
+.growth-pill-bar .growth-fill {
+  display: block;
+  height: 100%;
+  transition: width 0.4s ease;
+}
+.growth-toggle {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--cream);
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+}
+.growth-toggle:hover {
+  border-color: var(--wood);
+  color: var(--ink);
+}
+.growth-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.growth-title {
+  font-family: var(--font-title);
+  font-size: 15px;
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.growth-title b {
+  font-weight: 400;
+  color: var(--sage-deep);
+}
+.growth-pct {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--sage-deep);
+  flex: none;
+}
+.growth-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--sage-soft);
+  overflow: hidden;
+  margin: 4px 0 5px;
+}
+.growth-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--sage), var(--rose));
+  transition: width 0.4s ease;
+}
+.growth-rewards-label {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+.growth-rewards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.growth-reward {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 2px;
+  background: var(--cream);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 4px 3px;
+  min-width: 0;
+}
+.growth-thumb {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid var(--line);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  flex: none;
+}
+.growth-thumb img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.growth-thumb.round {
+  border-radius: 50%;
+}
+.growth-rw-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.12;
+  min-width: 0;
+  width: 100%;
+}
+.growth-rw-text small {
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+.growth-rw-text b {
+  font-family: var(--font-title);
+  font-weight: 400;
+  font-size: 14px;
+  color: var(--ink);
+  line-height: 1.14;
+  word-break: keep-all;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+/* 빵집 진열 중 칩 */
+.display-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 6px 11px;
+  min-height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--rose-soft);
+  color: #8c5553;
+  white-space: nowrap;
+}
+
+/* 제빵 — 그릇 선택 바 · 밀대 안내 · 토핑 조절 */
+.dish-bar {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  background: rgba(255, 253, 248, 0.95);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 3px 7px 3px 8px;
+  box-shadow: var(--shadow-sm);
+  max-width: calc(100% - 200px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.dish-bar-label {
+  font-family: var(--font-title);
+  font-size: 15px;
+  color: var(--ink);
+  flex: none;
+  margin-right: 2px;
+}
+.dish-mini {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 3px;
+  border: 1.5px solid transparent;
+  background: var(--cream);
+  border-radius: 9px;
+  padding: 2px 6px 2px 3px;
+  cursor: pointer;
+  min-width: 0;
+  flex: none;
+  color: var(--ink);
+}
+.dish-mini img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+}
+.dish-mini span {
+  font-family: var(--font-title);
+  font-size: 14px;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.dish-mini.on {
+  border-color: var(--rose-deep);
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--rose);
+}
+.dish-bar-sep {
+  width: 1px;
+  height: 26px;
+  background: var(--line);
+  flex: none;
+  margin: 0 2px;
+}
+.dish-color-row {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.dish-color {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px var(--line);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  flex: none;
+  padding: 0;
+  color: var(--ink);
+}
+.dish-color.on {
+  box-shadow: 0 0 0 2px var(--sage-deep);
+}
+.roll-hint {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(255, 253, 248, 0.94);
+  border: 1px dashed var(--wood);
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  box-shadow: var(--shadow-sm);
+}
+.roll-hint.done {
+  border-style: solid;
+  border-color: var(--sage-deep);
+  color: var(--sage-deep);
+}
+.tool-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex: none;
+}
+.topping-tune {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tune-label {
+  font-family: var(--font-title);
+  font-size: 14px;
+  color: var(--ink-soft);
+  flex: none;
+}
+.tune-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  border-radius: 999px;
+  padding: 3px 7px;
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--ink);
+  cursor: pointer;
+  flex: none;
+  white-space: nowrap;
+}
+.tune-btn:hover {
+  border-color: var(--wood);
+  background: #fff;
+}
+.tune-val {
+  font-family: var(--font-title);
+  font-size: 14px;
+  color: var(--ink);
+  min-width: 34px;
+  text-align: center;
+  flex: none;
+}
+
+/* 완성 후 선택지 (진열장 전시 · 주민 선물 · 앨범 보관) */
+.after-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-title);
+  font-size: 16px;
+  color: var(--ink);
+  margin: 2px 0 2px;
+}
+.after-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.after-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  border: 1px solid var(--line);
+  background: var(--cream);
+  border-radius: 14px;
+  padding: 5px 9px;
+  cursor: pointer;
+  min-height: 44px;
+  transition: border-color 0.12s, transform 0.08s, background 0.12s;
+}
+.after-choice:hover {
+  border-color: var(--wood);
+  background: #fff;
+}
+.after-choice:active {
+  transform: translateY(1px);
+}
+.after-choice .after-ico {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: var(--rose-soft);
+  color: var(--ink);
+}
+.after-choice.gift .after-ico {
+  background: var(--sage-soft);
+}
+.after-choice.album .after-ico {
+  background: var(--info-soft);
+}
+.after-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.18;
+  min-width: 0;
+}
+.after-text b {
+  font-family: var(--font-title);
+  font-weight: 400;
+  font-size: 16px;
+  color: var(--ink);
+}
+.after-text small {
+  font-size: 14px;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.after-choice.done {
+  border-color: var(--sage-deep);
+  background: var(--sage-soft);
+}
+.gift-picker {
+  background: var(--cream);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 6px 8px;
+  margin-top: 5px;
+}
+.gift-picker-title {
+  font-family: var(--font-title);
+  font-size: 15px;
+  margin-bottom: 4px;
+}
+.gift-row {
+  display: flex;
+  gap: 6px;
+}
+.gift-resident {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  padding: 4px 2px;
+  cursor: pointer;
+}
+.gift-resident:hover {
+  border-color: var(--wood);
+  background: var(--cream);
+}
+.gift-resident img {
+  height: 42px !important;
+  width: auto !important;
+}
+.gift-resident-name {
+  font-family: var(--font-title);
+  font-size: 15px;
+  color: var(--ink);
+}
+.gift-affinity {
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+.gift-reaction {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  background: var(--rose-soft);
+  border: 1px solid var(--rose);
+  border-radius: 14px;
+  padding: 6px 10px;
+  margin-top: 5px;
+  animation: gift-pop 0.4s ease;
+}
+.gift-hearts {
+  display: inline-flex;
+  gap: 2px;
+  color: #d97a7a;
+  flex: none;
+  animation: heart-beat 1s ease-in-out infinite;
+}
+.gift-say {
+  font-size: 14px;
+  line-height: 1.25;
+  min-width: 0;
+}
+.gift-say small {
+  display: block;
+  color: var(--ink-soft);
+}
+.modal-actions.secondary {
+  margin-top: 4px;
+}
+@keyframes gift-pop {
+  0% {
+    transform: scale(0.92);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@keyframes heart-beat {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.16);
+  }
+}
+
+/* 좁은 화면(모바일 가로 844×390) 보정 */
+@media (max-height: 480px) {
+  .growth-goal {
+    padding: 5px 8px 6px;
+    width: 270px;
+    border-radius: 14px;
+  }
+  .village-growth {
+    top: 8px;
+    right: 8px;
+  }
+  .interior-growth {
+    left: 8px;
+    top: 48px;
+    bottom: auto;
+    width: 300px;
+    max-width: calc(100% - 16px);
+  }
+  .interior-growth.growth-pill {
+    left: 8px;
+    top: 48px;
+    bottom: auto;
+    max-width: calc(100% - 120px);
+    padding: 5px 10px 7px 9px;
+  }
+  .growth-title {
+    font-size: 14px;
+  }
+  .growth-rewards-label {
+    display: none;
+  }
+  .growth-thumb {
+    width: 26px;
+    height: 26px;
+  }
+  .growth-rw-text small {
+    display: none;
+  }
+  .growth-rw-text b {
+    font-size: 14px;
+  }
+  .growth-reward {
+    padding: 2px 2px 3px;
+  }
+  .dish-bar {
+    top: 6px;
+    left: 6px;
+    right: 6px;
+    max-width: none;
+    padding: 2px 6px;
+    justify-content: flex-start;
+  }
+  .dish-bar-label {
+    font-size: 14px;
+  }
+  .dish-mini img {
+    width: 21px;
+    height: 21px;
+  }
+  .dish-mini {
+    min-width: 0;
+    padding: 1px 5px 1px 2px;
+    gap: 2px;
+  }
+  .dish-mini span {
+    font-size: 14px;
+  }
+  .dish-color {
+    width: 21px;
+    height: 21px;
+  }
+  .roll-hint {
+    top: 46px;
+    right: 6px;
+    padding: 3px 8px;
+    font-size: 14px;
+    max-width: 230px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dress-tabs.four .dress-tab {
+    padding: 2px 5px;
+    gap: 4px;
+    min-height: 38px;
+  }
+  .dress-tabs.four .dress-tab-text b {
+    font-size: 14px;
+  }
+  .dress-tabs.four .dress-tab-text small {
+    display: block;
+    font-size: 14px;
+    line-height: 1.05;
+  }
+  .dress-tabs.four .dress-tab-ico {
+    width: 22px;
+    height: 22px;
+  }
+  .thumb-card.small .thumb-img {
+    height: 34px;
+  }
+  .after-choice {
+    min-height: 40px;
+    padding: 4px 8px;
+  }
+  .after-text small {
+    font-size: 14px;
+  }
+  .shop-name-hud {
+    max-width: 26vw;
+  }
+}
+
+/* 제목 글씨는 최소 18px 이상으로 (아이들 눈 보호) */
+.modal-title {
+  font-size: clamp(18px, 2.6vh, 24px);
+}
+.panel-title {
+  font-size: clamp(18px, 2.4vh, 24px);
+}
+.order-title {
+  font-size: clamp(18px, 2.1vh, 22px);
+}
+.after-title {
+  font-size: 18px;
+}
+
+.order-title,
+.modal-title,
+.panel-title,
+.after-title {
+  word-break: keep-all;
+}
+@media (max-height: 480px) {
+  .dish-bar {
+    left: 6px;
+    right: 6px;
+    max-width: none;
+    padding: 2px 6px;
+  }
+  .roll-hint {
+    top: 46px;
+    right: 6px;
+    max-width: 230px;
+  }
+}
+
+/* 4방향 회전 방향 표시 (v0.3.1) */
+.placement-dir {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--info-soft);
+  border: 1px solid var(--info);
+  color: #3f5f79;
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 1.1;
+  white-space: nowrap;
+  flex: none;
+}
+.placement-dir-arrow {
+  font-size: 16px;
+  line-height: 1;
+  font-weight: 700;
+}
+.dock-rot {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: rgba(255, 253, 248, 0.92);
+  border: 1px solid var(--line);
+  color: var(--ink-soft);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.dock-rot.on {
+  background: var(--info-soft);
+  border-color: var(--info);
+  color: #3f5f79;
+  font-size: 14px;
+  line-height: 1;
+}
+.dock-card {
+  position: relative;
+}
+
+.dock-card.pending .dock-rot {
+  display: none;
 }

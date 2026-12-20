@@ -18,7 +18,9 @@ import {
   getBakerySprite,
   getPlotSprite,
   getPlotLabelSprite,
+  getPlotBadgeSprite,
   getBubbleSprite,
+  getBlobShadowCanvas,
   jobAccent,
   BAKERY_SPRITE,
   PLOT_SPRITE,
@@ -31,8 +33,8 @@ import { getImage, assetSize } from '../assets';
 /** 부지/건물 표준 크기 — 달콤 베이커리(0.5)와 빈 부지(0.52)의 비율을 통일 */
 export const BAKERY_SCALE = 0.5;
 export const PLOT_SCALE = 0.52;
-/** 주민 키 — 베이커리 문 높이(≈115 논리 px)에 맞춘 비율 */
-export const RESIDENT_DPR = 3.1;
+/** 주민 키 — 480×680 캔버스(DPR 2, 240×340 논리)를 약 142 논리 px(사람 키 약 128)로 그린다 */
+export const RESIDENT_DPR = 4.8;
 
 export interface VillageApi {
   zoomBy(factor: number): void;
@@ -59,9 +61,17 @@ export interface VillageApi {
       cy: number;
       whole: boolean;
     };
-    guides: Record<'mina' | 'toto' | 'player', { x: number; y: number; bubble: string | null; tagFlip?: number }>;
+    guides: Record<'mina' | 'toto' | 'player', { x: number; y: number; bubble: string | null; tagFlip?: number; bob?: number }>;
     bakery: { x: number; y: number } | null;
-    plots: { selected: string | null; labelsVisible: string[]; count: number };
+    bakerySignText?: string;
+    depthOrder?: string[];
+    plots: {
+      selected: string | null;
+      labelsVisible: string[];
+      badgesVisible?: string[];
+      badgePoints?: Array<{ plotId: string; x: number; y: number }>;
+      count: number;
+    };
   };
 }
 
@@ -104,6 +114,13 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
   latest.current = { data, reducedMotion, onEnterBuilding, onPlotTap, onNpcTalk };
   const bindApiRef = useRef(bindApi);
   bindApiRef.current = bindApi;
+  const signSyncRef = useRef<(() => void) | null>(null);
+  const signKey = data.buildings.map((b) => `${b.id}:${b.customName ?? ''}:${b.facade.signText}`).join('|');
+
+  // 가게 이름이 바뀌면 마을 간판·이름표를 즉시 다시 그린다
+  useEffect(() => {
+    signSyncRef.current?.();
+  }, [signKey]);
 
   useEffect(() => {
     return () => bindApiRef.current?.(null);
@@ -126,15 +143,19 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
       groundLayer.addChild(bg);
     }
 
-    // ── 빈 부지 표지판 (직업 이름표는 기본 숨김 · 선택 시에만 표시) ──
-    const plotLayer = makeLayer('plots');
+    // ── 빈 부지 표지판 · 건물 · 주민을 한 깊이 레이어에 넣어 앞뒤(Y-sort)를 맞춘다 ──
+    const depthLayer = makeLayer('depth-sorted');
+    depthLayer.sortableChildren = true;
+    world.addChild(depthLayer);
     const plotLabelLayer = makeLayer('plot-labels');
-    world.addChild(plotLayer, plotLabelLayer);
+    const bubbleLayer = makeLayer('bubbles');
+    world.addChild(plotLabelLayer, bubbleLayer);
 
     interface PlotObj {
       job: JobDefinition;
       def: { x: number; y: number };
       sign: Sprite;
+      badge: Sprite;
       label: Sprite;
       ring: Graphics;
     }
@@ -153,7 +174,16 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
       sp.anchor.set(0.5, PLOT_SPRITE.GROUND_Y / PLOT_SPRITE.H);
       sp.scale.set(PLOT_SCALE);
       sp.position.set(def.x, def.y);
-      plotLayer.addChild(sp);
+      sp.zIndex = def.y;
+      sp.label = `plot-${job.plotId}`;
+      depthLayer.addChild(sp);
+
+      // 항상 보이는 작은 직업 상징 + 해금 조건 배지 (v0.3)
+      const badge = canvasSprite(getPlotBadgeSprite(job), 2);
+      badge.anchor.set(0.5, 0.5);
+      badge.scale.set(0.86);
+      badge.position.set(def.x, def.y - 108);
+      plotLabelLayer.addChild(badge);
 
       const label = canvasSprite(getPlotLabelSprite(job), 2);
       label.anchor.set(0.5, 0);
@@ -162,7 +192,7 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
       label.visible = false;
       plotLabelLayer.addChild(label);
 
-      plotObjs.push({ job, def, sign: sp, label, ring });
+      plotObjs.push({ job, def, sign: sp, badge, label, ring });
     }
     let selectedPlot: string | null = null;
     const syncPlotSelection = () => {
@@ -176,19 +206,29 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
     // ── 달콤 베이커리 건물 ──
     let pulseRing: Graphics | null = null;
     let bakeryPos: { x: number; y: number } | null = null;
-    const buildingLayer = makeLayer('buildings');
-    world.addChild(buildingLayer);
     const buildingSprites: Array<{ sprite: Sprite; baseY: number; phase: number }> = [];
+    let bakerySprite: Sprite | null = null;
+
+    const buildBakerySprite = (facade: { roofColor: string; signText: string; awningColor: string }) => {
+      const c = getBakerySprite(facade);
+      if (!bakerySprite) return canvasSprite(c, 2);
+      bakerySprite.texture = texFromCanvas(c);
+      bakerySprite.scale.set(BAKERY_SCALE);
+      return bakerySprite;
+    };
 
     for (const b of d0.buildings) {
       const def = PLOT_LAYOUT[b.plotId];
       if (!def) continue;
       if (b.jobId === 'baker') {
-        const sp = canvasSprite(getBakerySprite({ roofColor: b.facade.roofColor, signText: b.facade.signText, awningColor: b.facade.awningColor }), 2);
+        const sp = buildBakerySprite({ roofColor: b.facade.roofColor, signText: b.facade.signText, awningColor: b.facade.awningColor });
         sp.anchor.set(0.5, BAKERY_SPRITE.GROUND_Y / BAKERY_SPRITE.H);
         sp.scale.set(BAKERY_SCALE);
         sp.position.set(def.x, def.y);
-        buildingLayer.addChild(sp);
+        sp.zIndex = def.y;
+        sp.label = 'bakery';
+        depthLayer.addChild(sp);
+        bakerySprite = sp;
         buildingSprites.push({ sprite: sp, baseY: def.y, phase: 0.4 });
         bakeryPos = { x: def.x, y: def.y };
 
@@ -198,11 +238,16 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
       }
     }
 
-    // ── 주민(안내 NPC + 내 주민) ──
-    const residentLayer = makeLayer('residents');
-    const bubbleLayer = makeLayer('bubbles');
-    world.addChild(residentLayer, bubbleLayer);
+    // 가게 이름 변경을 실시간 반영 (간판 + 발밑 이름표)
+    const syncBakerySign = () => {
+      const d = latest.current.data;
+      const b = d.buildings.find((x) => x.jobId === 'baker');
+      if (!b || !bakerySprite) return;
+      buildBakerySprite({ roofColor: b.facade.roofColor, signText: b.facade.signText, awningColor: b.facade.awningColor });
+    };
+    signSyncRef.current = syncBakerySign;
 
+    // ── 주민(안내 NPC + 내 주민) ──
     interface Actor {
       key: 'mina' | 'toto' | 'player';
       name: string;
@@ -222,6 +267,9 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
       lines: string[];
       lineIdx: number;
       waveTimer: number;
+      shadow: Sprite;
+      tagOffset: number;
+      moving: boolean;
     }
 
     const guideResidents = makeGuideResidents(d0.village.id);
@@ -233,16 +281,22 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
       const body = makeLayer(`actor-body-${key}`);
       const norm = getResidentSprite(appearance, false);
       const happy = getResidentSprite(appearance, true);
-      const sprite = canvasSprite(norm.canvas, RESIDENT_DPR); // 400px 에셋 → 약 129 논리 px
+      const sprite = canvasSprite(norm.canvas, RESIDENT_DPR);
       sprite.anchor.set(0.5, 1);
       body.addChild(sprite);
-      container.addChild(body);
+      // 발밑 부드러운 접지 그림자
+      const shadow = new Sprite(texFromCanvas(getBlobShadowCanvas()));
+      shadow.anchor.set(0.5, 0.5);
+      shadow.position.set(0, 2);
+      shadow.scale.set(0.385, 0.3125);
+      shadow.alpha = 0.55;
+      container.addChild(shadow, body);
       // 이름표는 몸통과 분리해서 좌우 반전의 영향을 받지 않는다
       const tagSp = canvasSprite(makeNameTag(name, color), 2);
       tagSp.anchor.set(0.5, 0);
-      tagSp.position.set(0, 4);
+      tagSp.position.set(0, 2);
       container.addChild(tagSp);
-      residentLayer.addChild(container);
+      depthLayer.addChild(container);
       return {
         key,
         name,
@@ -262,6 +316,9 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
         lines: linesArr,
         lineIdx: 0,
         waveTimer: 0,
+        shadow,
+        tagOffset: 0,
+        moving: key !== 'player',
       };
     };
 
@@ -305,7 +362,8 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
       const bub = getBubbleSprite(text, accent);
       const sp = canvasSprite(bub.canvas, 2);
       sp.anchor.set(0.5, 1);
-      sp.position.set(a.x, a.y - 124 - a.bob);
+      sp.position.set(a.x, a.y - 146 - a.bob);
+      sp.zIndex = 100000;
       bubbleLayer.addChild(sp);
       activeBubble = { actor: a, sprite: sp, timer: dur, dur };
       a.bubble = text;
@@ -394,8 +452,8 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
       let best: Actor | null = null;
       let bestD = Infinity;
       for (const a of actors) {
-        if (Math.abs(lx - a.x) < 32 && ly > a.y - 122 && ly < a.y + 12) {
-          const d = Math.hypot(lx - a.x, ly - (a.y - 50));
+        if (Math.abs(lx - a.x) < 34 && ly > a.y - 140 && ly < a.y + 16) {
+          const d = Math.hypot(lx - a.x, ly - (a.y - 60));
           if (d < bestD) {
             bestD = d;
             best = a;
@@ -586,14 +644,21 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
             whole: view.whole,
           },
           guides: {
-            mina: { x: mina.x, y: mina.y, bubble: mina.bubble, tagFlip: mina.tag.scale.x },
-            toto: { x: toto.x, y: toto.y, bubble: toto.bubble, tagFlip: toto.tag.scale.x },
-            player: { x: player.x, y: player.y, bubble: player.bubble, tagFlip: player.tag.scale.x },
+            mina: { x: mina.x, y: mina.y, bubble: mina.bubble, tagFlip: mina.tag.scale.x, bob: mina.bob },
+            toto: { x: toto.x, y: toto.y, bubble: toto.bubble, tagFlip: toto.tag.scale.x, bob: toto.bob },
+            player: { x: player.x, y: player.y, bubble: player.bubble, tagFlip: player.tag.scale.x, bob: player.bob },
           },
           bakery: bakeryPos,
+          bakerySignText: latest.current.data.buildings.find((b) => b.jobId === 'baker')?.facade.signText ?? '',
+          depthOrder: depthLayer.children
+            .slice()
+            .sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0))
+            .map((c) => String(c.label ?? '')),
           plots: {
             selected: selectedPlot,
             labelsVisible: plotObjs.filter((p) => p.label.visible).map((p) => p.job.plotId),
+            badgesVisible: plotObjs.filter((p) => p.badge.visible).map((p) => p.job.plotId),
+            badgePoints: plotObjs.map((p) => ({ plotId: p.job.plotId, x: p.def.x, y: p.def.y - 108 })),
             count: plotObjs.length,
           },
         };
@@ -688,12 +753,48 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
       }
       player.phase += dt * 0.8;
 
+      // 이름표 겹침 방지: 위쪽 친구부터 자리를 잡고, 겹치면 아래 친구 이름표를 한 칸 내린다
+      const sortedByY = [...actors].sort((p, q) => p.y - q.y);
+      const placedTags: Array<{ x: number; y: number }> = [];
+      for (const a of sortedByY) {
+        a.tagOffset = 0;
+        let ty = a.y + 2;
+        for (const r of placedTags) {
+          if (Math.abs(a.x - r.x) < 82 && Math.abs(ty - r.y) < 30) ty = r.y + 31;
+        }
+        a.tagOffset = ty - (a.y + 2);
+        placedTags.push({ x: a.x, y: ty });
+      }
+
       for (const a of actors) {
-        const bob = calm ? 0 : Math.abs(Math.sin(a.phase * Math.PI * 2)) * (a.key === 'player' ? 1.0 : 2.0);
+        const cycle = Math.sin(a.phase * Math.PI * 2);
+        let bob = 0;
+        let squash = 1;
+        let tilt = 0;
+        if (!calm) {
+          if (a.moving) {
+            // 걷기: 통통 튀는 발걸음 + 몸이 좌우로 살짝 기우뚱
+            bob = Math.abs(cycle) * 7.5;
+            squash = 1 - Math.abs(cycle) * 0.05;
+            tilt = Math.sin(a.phase * Math.PI * 4) * 0.05 * a.facing;
+          } else {
+            // 서 있기: 잔잔한 숨쉬기
+            bob = (cycle * 0.5 + 0.5) * 1.2;
+            squash = 1 - (cycle * 0.5 + 0.5) * 0.012;
+          }
+        }
         a.bob = bob;
         a.container.position.set(a.x, a.y - bob);
+        a.container.zIndex = a.y;
         // 몸통(스프라이트)만 좌우 반전, 이름표·말풍선은 그대로
-        a.body.scale.set(a.facing, 1);
+        a.body.scale.set(a.facing, squash);
+        a.body.rotation = tilt;
+        // 그림자는 바닥에 붙어 있고, 몸이 뜨면 살짝 작아진다
+        const s = 1 - bob * 0.012;
+        a.shadow.scale.set(0.385 * s, 0.3125 * s);
+        a.shadow.position.set(0, 2 + bob);
+        a.shadow.alpha = 0.55 - bob * 0.02;
+        a.tag.position.set(0, 2 + a.tagOffset);
         a.tag.scale.set(1, 1);
       }
 
@@ -701,7 +802,7 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
       if (activeBubble) {
         const a = activeBubble.actor;
         activeBubble.timer -= dt;
-        activeBubble.sprite.position.set(a.x, a.y - 124 - a.bob);
+        activeBubble.sprite.position.set(a.x, a.y - 148 - a.bob);
         activeBubble.sprite.alpha = Math.min(1, activeBubble.timer * 3);
         if (activeBubble.timer <= 0) {
           const who = a;

@@ -3,8 +3,9 @@ import type { Application, Sprite as SpriteType } from 'pixi.js';
 import { usePixiApp, addTickerFn, Graphics, makeLayer, texFromCanvas, texFromImage, Sprite } from './kit';
 import type { BakerWorkPayload, BakerToppingPlacement } from '../domain/types';
 import { TOPPING_BY_ID } from '../data/baker';
-import { getCookieCanvas, getCreamCanvas, getToppingCanvas } from '../render/pastry';
+import { getCookieCanvas, getCreamCanvas, getToppingCanvas, getDishCanvas } from '../render/pastry';
 import { getImage } from '../assets';
+import { normalizeDish } from '../data/baker';
 
 /** 제빵 무대 — 16:9 (720×405) 논리 좌표계 */
 export const STAGE_W = 720;
@@ -29,9 +30,38 @@ interface Props {
   celebrate: boolean;
   reducedMotion: boolean;
   tapToppingId: string | null;
+  rollProgress?: number;
+  onRoll?: (delta: number) => void;
   onRemoveTopping: (index: number) => void;
   onPlaceTopping: (nx: number, ny: number) => void;
   bindApi?: (api: BakerApi | null) => void;
+}
+
+function getRollingPinCanvas(): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = 280;
+  c.height = 96;
+  const ctx = c.getContext('2d') as CanvasRenderingContext2D;
+  // 손잡이
+  ctx.fillStyle = '#C99A6A';
+  ctx.beginPath();
+  ctx.roundRect(6, 36, 48, 24, 12);
+  ctx.roundRect(226, 36, 48, 24, 12);
+  ctx.fill();
+  // 통 실린더
+  const g = ctx.createLinearGradient(0, 20, 0, 76);
+  g.addColorStop(0, '#F2D9B4');
+  g.addColorStop(0.45, '#E2BD8E');
+  g.addColorStop(1, '#C69B6C');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.roundRect(48, 18, 184, 60, 18);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.beginPath();
+  ctx.roundRect(64, 26, 152, 12, 6);
+  ctx.fill();
+  return c;
 }
 
 function easeOutBack(t: number): number {
@@ -65,13 +95,15 @@ export default function BakerStage({
   celebrate,
   reducedMotion,
   tapToppingId,
+  rollProgress = 0,
+  onRoll,
   onRemoveTopping,
   onPlaceTopping,
   bindApi,
 }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const latest = useRef({ step, payload, ovenRunning, ovenMeter, bakeLocked, celebrate, reducedMotion, tapToppingId, onRemoveTopping, onPlaceTopping });
-  latest.current = { step, payload, ovenRunning, ovenMeter, bakeLocked, celebrate, reducedMotion, tapToppingId, onRemoveTopping, onPlaceTopping };
+  const latest = useRef({ step, payload, ovenRunning, ovenMeter, bakeLocked, celebrate, reducedMotion, tapToppingId, rollProgress, onRoll, onRemoveTopping, onPlaceTopping });
+  latest.current = { step, payload, ovenRunning, ovenMeter, bakeLocked, celebrate, reducedMotion, tapToppingId, rollProgress, onRoll, onRemoveTopping, onPlaceTopping };
 
   const syncBaseRef = useRef<((force?: boolean) => void) | null>(null);
   const syncToppingsRef = useRef<(() => void) | null>(null);
@@ -79,11 +111,11 @@ export default function BakerStage({
   const bindApiRef = useRef(bindApi);
   bindApiRef.current = bindApi;
 
-  const baseKey = `${step}|${payload.shape}|${payload.doughColor}|${payload.bake}|${payload.cream ?? ''}`;
+  const baseKey = `${step}|${payload.shape}|${payload.doughColor}|${payload.bake}|${payload.cream ?? ''}|${payload.dish?.shape ?? 'round'}|${payload.dish?.color ?? 'cream'}`;
   useEffect(() => {
     syncBaseRef.current?.();
   }, [baseKey]);
-  const toppingsKey = payload.toppings.map((t) => `${t.id}:${t.x.toFixed(2)},${t.y.toFixed(2)}`).join('|');
+  const toppingsKey = payload.toppings.map((t) => `${t.id}:${t.x.toFixed(2)},${t.y.toFixed(2)},${(t.rot || 0).toFixed(2)},${(t.scale ?? 1).toFixed(2)}`).join('|');
   useEffect(() => {
     syncToppingsRef.current?.();
   }, [toppingsKey, step]);
@@ -112,14 +144,35 @@ export default function BakerStage({
     glow.alpha = 0;
     root.addChild(glow);
 
-    // 세라믹 접시
-    const plate = new Sprite(texFromImage(getImage('baker/plate.png') as HTMLImageElement));
+    // 선택한 그릇 (v0.3: 모양 4종 × 파스텔 색상 5종)
+    const plate = new Sprite(texFromCanvas(getDishCanvas('round', 'cream')));
     const plateW = PASTRY_R * 3.55;
     plate.anchor.set(0.5, 0.5);
     plate.width = plateW;
     plate.height = plateW;
-    plate.position.set(PASTRY_CX, PASTRY_CY + 34);
+    plate.position.set(PASTRY_CX, PASTRY_CY + 44);
     root.addChild(plate);
+    let lastDishKey = '';
+    const syncDish = () => {
+      const dish = normalizeDish(latest.current.payload.dish);
+      const key = `${dish.shape}|${dish.color}`;
+      if (key === lastDishKey) return;
+      lastDishKey = key;
+      plate.texture = texFromCanvas(getDishCanvas(dish.shape, dish.color));
+      plate.scale.set(1);
+      plate.width = plateW;
+      plate.height = plateW;
+    };
+    syncDish();
+
+    // 밀대 (반죽 펴기 직접 조작)
+    const rollingPin = new Sprite(texFromCanvas(getRollingPinCanvas()));
+    rollingPin.anchor.set(0.5, 0.5);
+    rollingPin.width = 240;
+    rollingPin.height = 82;
+    rollingPin.position.set(PASTRY_CX, PASTRY_CY - 12);
+    rollingPin.visible = false;
+    root.addChild(rollingPin);
 
     // 작품 레이어
     const pastryLayer = makeLayer('pastry');
@@ -210,6 +263,7 @@ export default function BakerStage({
       cookieSprite.height = cw * (cookie.height / cookie.width);
       setCreamSize(creamAnimating ? 0.02 : 1);
       toppingsLayer.visible = latest.current.step === 'decorate';
+      syncDish();
     };
 
     const syncBase = (initial = false) => {
@@ -258,7 +312,7 @@ export default function BakerStage({
         const def = TOPPING_BY_ID[t.id];
         const sp = new Sprite(texFromCanvas(tc));
         sp.anchor.set(0.5, 0.56);
-        const size = base * (def?.size ?? 1);
+        const size = base * (def?.size ?? 1) * (t.scale ?? 1);
         const aspect = tc.width / Math.max(1, tc.height);
         sp.height = size;
         sp.width = size * aspect;
@@ -305,13 +359,55 @@ export default function BakerStage({
     };
     syncCelebrateRef.current = syncCelebrate;
 
-    // ── 포인터: 꾸미기 단계 토핑 빼기 / 올리기 ──
+    // ── 포인터: 반죽 단계 밀대질 / 꾸미기 단계 토핑 빼기·올리기 ──
     let tap: { x: number; y: number; id: number } | null = null;
+    let rollDrag: { id: number; lastX: number; active: boolean } | null = null;
     const onPointerDown = (e: PointerEvent) => {
       if (e.button !== undefined && e.button !== 0) return;
+      if (latest.current.step === 'dough') {
+        hostRect = host.getBoundingClientRect();
+        const { lx, ly } = logicalFromClient(e.clientX, e.clientY);
+        if (Math.abs(lx - PASTRY_CX) < 190 && Math.abs(ly - PASTRY_CY) < 150) {
+          rollDrag = { id: e.pointerId, lastX: lx, active: true };
+          rollingPin.visible = true;
+          rollingPin.position.set(Math.max(PASTRY_CX - 120, Math.min(PASTRY_CX + 120, lx)), ly - 10);
+          try {
+            host.setPointerCapture(e.pointerId);
+          } catch {
+            /* noop */
+          }
+          return;
+        }
+      }
       tap = { x: e.clientX, y: e.clientY, id: e.pointerId };
     };
+    const onPointerMove = (e: PointerEvent) => {
+      if (!rollDrag || rollDrag.id !== e.pointerId) return;
+      hostRect = host.getBoundingClientRect();
+      const { lx, ly } = logicalFromClient(e.clientX, e.clientY);
+      const dx = lx - rollDrag.lastX;
+      rollDrag.lastX = lx;
+      if (Math.abs(dx) > 0.5) {
+        rollingPin.position.set(Math.max(PASTRY_CX - 120, Math.min(PASTRY_CX + 120, lx)), Math.max(PASTRY_CY - 60, Math.min(PASTRY_CY + 50, ly - 10)));
+        rollingPin.rotation = Math.max(-0.18, Math.min(0.18, dx * 0.02));
+        latest.current.onRoll?.(dx * 0.0045);
+      }
+    };
+    const endRoll = (e: PointerEvent) => {
+      if (rollDrag && rollDrag.id === e.pointerId) {
+        rollDrag = null;
+        try {
+          host.releasePointerCapture(e.pointerId);
+        } catch {
+          /* noop */
+        }
+      }
+    };
     const onPointerUp = (e: PointerEvent) => {
+      if (rollDrag && rollDrag.id === e.pointerId) {
+        endRoll(e);
+        return;
+      }
       if (!tap || tap.id !== e.pointerId) return;
       const moved = Math.hypot(e.clientX - tap.x, e.clientY - tap.y);
       tap = null;
@@ -347,7 +443,9 @@ export default function BakerStage({
       }
     };
     host.addEventListener('pointerdown', onPointerDown);
+    host.addEventListener('pointermove', onPointerMove);
     host.addEventListener('pointerup', onPointerUp);
+    host.addEventListener('pointercancel', endRoll);
 
     // ── API ──
     const api: BakerApi = {
@@ -406,6 +504,25 @@ export default function BakerStage({
         }
       }
 
+      // 반죽 펴기: 밀대를 좌우로 문지르면 반죽이 점점 넓고 납작해진다
+      if (L.step === 'dough') {
+        const k = 1 + L.rollProgress * 0.1;
+        pastryLayer.scale.set(k, 1 + L.rollProgress * 0.04);
+        if (!rollDrag) {
+          rollingPin.visible = false;
+          rollingPin.rotation = 0;
+        }
+      } else {
+        pastryLayer.scale.set(1, 1);
+        rollingPin.visible = false;
+      }
+      // 크림 짜기: 짤주머니가 살짝 흔들리며 크림을 짜 올린다
+      if (creamAnimating) {
+        creamSprite.position.set(Math.sin(elapsed * 26) * 4, -12);
+      } else {
+        creamSprite.position.set(0, -12);
+      }
+
       // 오븐 빛
       if (L.step === 'bake') {
         const base = L.bakeLocked ? 0.16 : 0.06 + L.ovenMeter * 0.34;
@@ -455,7 +572,9 @@ export default function BakerStage({
       stopTick();
       window.removeEventListener('resize', onResize);
       host.removeEventListener('pointerdown', onPointerDown);
+      host.removeEventListener('pointermove', onPointerMove);
       host.removeEventListener('pointerup', onPointerUp);
+      host.removeEventListener('pointercancel', endRoll);
       bindApiRef.current?.(null);
       if ((window as unknown as { __MT_BAKER_STAGE__?: BakerApi }).__MT_BAKER_STAGE__ === api) {
         delete (window as unknown as { __MT_BAKER_STAGE__?: BakerApi }).__MT_BAKER_STAGE__;

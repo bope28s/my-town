@@ -50,22 +50,40 @@ export function usePixiApp(
     let onReadyRef = onReady;
 
     (async () => {
-      const a = new Application();
-      try {
-        await a.init({
-          backgroundAlpha: 0,
-          antialias: true,
-          resolution: Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2),
-          autoDensity: true,
-          width: Math.max(1, host.clientWidth),
-          height: Math.max(1, host.clientHeight),
-          preference: 'webgl',
-        });
-      } catch {
-        return;
+      let a: Application | null = null;
+      for (let attempt = 0; attempt < 4 && !destroyed; attempt++) {
+        const cand = new Application();
+        try {
+          await cand.init({
+            backgroundAlpha: 0,
+            antialias: true,
+            resolution: Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 1.5),
+            autoDensity: true,
+            width: Math.max(1, host.clientWidth),
+            height: Math.max(1, host.clientHeight),
+            preference: 'webgl',
+          });
+          a = cand;
+          break;
+        } catch {
+          // WebGL 컨텍스트가 잠시 정리 중일 수 있어 잠깐 기다렸다 다시 시도한다
+          try {
+            cand.destroy(true, { children: true });
+          } catch {
+            /* noop */
+          }
+          // 느린 기기·소프트웨어 렌더러에서는 이전 컨텍스트가 정리될 시간을 잠깐 준다
+          await new Promise((r) => setTimeout(r, 260 * (attempt + 1)));
+        }
       }
-      if (destroyed) {
-        a.destroy(true, { children: true });
+      if (destroyed || !a) {
+        if (a) {
+          try {
+            a.destroy(true, { children: true });
+          } catch {
+            /* noop */
+          }
+        }
         return;
       }
       app = a;

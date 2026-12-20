@@ -12,6 +12,12 @@ const MASCOT = {
   hairColor: '#8A5E45',
   outfitStyle: 'dress' as const,
   outfitColor: '#E8B6B5',
+  faceShape: 'soft' as const,
+  eyeStyle: 'happy' as const,
+  noseStyle: 'dot' as const,
+  mouthStyle: 'smile' as const,
+  earStyle: 'round' as const,
+  accessory: 'hairpin' as const,
 };
 
 export default function TitleScreen() {
@@ -97,7 +103,7 @@ export default function TitleScreen() {
         <span>
           <Icon name="download" size={14} /> 이 기기에 자동 저장돼요 · 슬롯 3개 · 백업 파일로 옮길 수 있어요
         </span>
-        <span className="title-ver">1단계 프로토타입 v0.2</span>
+        <span className="title-ver">1단계 프로토타입 v0.3</span>
       </footer>
 
       {dbError && (
