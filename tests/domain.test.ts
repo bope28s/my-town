@@ -69,17 +69,25 @@ describe('마을 생성 (GDD 9.2 데이터 모델)', () => {
     expect(g.village.coins).toBe(150);
     expect(g.village.day).toBe(1);
     expect(g.village.tier).toBe(1);
-    expect(g.village.unlockedJobs).toEqual(['baker']);
+    // 2단계: 처음부터 4개 직업(제빵사·플로리스트·수의사·패션디자이너)과 4개 건물이 열려 있다
+    expect(g.village.unlockedJobs).toEqual(['baker', 'florist', 'vet', 'fashion']);
     expect(g.village.plotAssignments.p1).toBe('baker');
+    expect(g.village.plotAssignments.p2).toBe('florist');
+    expect(g.village.plotAssignments.p3).toBe('vet');
+    expect(g.village.plotAssignments.p4).toBe('fashion');
     expect(Object.keys(g.village.plotAssignments)).toHaveLength(10);
     expect(g.residents.filter((r) => r.isGuide)).toHaveLength(2);
     expect(g.residents.find((r) => !r.isGuide)?.name).toBe('하늘이');
-    expect(g.jobProgress).toHaveLength(1);
+    expect(g.jobProgress).toHaveLength(4);
     expect(g.jobProgress[0]).toMatchObject({ jobId: 'baker', level: 1, xp: 0 });
+    expect(g.jobProgress.map((p) => p.jobId)).toEqual(['baker', 'florist', 'vet', 'fashion']);
     expect(g.itemUnlocks.length).toBeGreaterThan(10);
-    expect(g.buildings).toHaveLength(1);
+    expect(g.buildings).toHaveLength(4);
     expect(g.buildings[0].jobId).toBe('baker');
     expect(g.buildings[0].interiorLayout.wallpaper).toBe('wp_cream');
+    expect(g.buildings.find((b) => b.jobId === 'florist')?.customName).toBe('꽃송이 꽃집');
+    expect(g.buildings.find((b) => b.jobId === 'vet')?.customName).toBe('몽글 동물병원');
+    expect(g.buildings.find((b) => b.jobId === 'fashion')?.customName).toBe('반짝 부티크');
     expect(g.placements.length).toBeGreaterThan(8);
     expect(g.works).toHaveLength(0);
     expect(g.missions).toHaveLength(1);

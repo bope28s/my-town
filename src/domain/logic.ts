@@ -6,7 +6,11 @@ import {
   MAX_WORKS_PER_VILLAGE,
   MAX_PLACEMENTS_PER_BUILDING,
   type BackupFile,
+  type AnyWorkPayload,
   type BakerWorkPayload,
+  type FloristWorkPayload,
+  type VetWorkPayload,
+  type FashionWorkPayload,
   type Building,
   type GameData,
   type ItemDefinition,
@@ -27,9 +31,12 @@ import {
   type Village,
   type Work,
 } from './types';
-import { ITEM_BY_ID, ITEM_CATALOG, DEFAULT_ITEM_IDS, DEFAULT_BAKERY_LAYOUT } from '../data/catalog';
-import { JOB_BY_ID, JOBS, VILLAGE_PLOT_IDS } from '../data/jobs';
+import { ITEM_BY_ID, ITEM_CATALOG, DEFAULT_ITEM_IDS, defaultLayoutFor, DEFAULT_THEME_BY_JOB } from '../data/catalog';
+import { JOB_BY_ID, JOBS, VILLAGE_PLOT_IDS, OPEN_JOB_IDS } from '../data/jobs';
 import { ROOM_COLS, ROOM_ROWS, validateMissionConditions, evaluateBakerOrder, allConditionsMet, normalizeDish } from '../data/baker';
+import { validateFloristConditions, evaluateFloristOrder } from '../data/florist';
+import { validateVetConditions, evaluateVetOrder } from '../data/vet';
+import { validateFashionConditions, evaluateFashionOrder, sanitizeFashionPayload } from '../data/fashion';
 import { makeGuideResidents } from '../data/npc';
 
 export const DEFAULT_TUTORIAL_STATE = ['welcome'];
@@ -59,6 +66,50 @@ export function cleanName(raw: string, fallback: string, max = 14): string {
   return t.slice(0, max);
 }
 
+export function defaultJobProgress(slotId: SlotId, villageId: string, jobId: JobId): JobProgress {
+  const base = { id: `jp-s${slotId}-${jobId}`, villageId, jobId, level: 1, xp: 0, promotionStatus: 'idle' as const };
+  if (jobId === 'baker') return { ...base, unlockedRecipes: ['cookie', 'star', 'heart', 'toast'], unlockedTools: ['dough', 'oven', 'cream', 'topping'] };
+  if (jobId === 'florist') return { ...base, unlockedRecipes: ['rose', 'tulip', 'sunflower', 'daisy'], unlockedTools: ['trim', 'water', 'wrap'] };
+  if (jobId === 'vet') return { ...base, unlockedRecipes: ['exam', 'clue-match'], unlockedTools: ['thermometer', 'bandage', 'warm_pack', 'ointment', 'water_bowl', 'snack'] };
+  if (jobId === 'fashion') return { ...base, unlockedRecipes: ['dress', 'tee', 'jacket', 'hat'], unlockedTools: ['brush', 'eraser', 'pattern', 'deco'] };
+  return { ...base, unlockedRecipes: [], unlockedTools: [] };
+}
+
+function makeBuildingFor(slotId: SlotId, villageId: string, jobId: JobId, shopNameRaw: string | undefined, _now: number): Building {
+  const jobDef = JOB_BY_ID[jobId];
+  const shopName = cleanName(shopNameRaw ?? '', jobDef.buildingName, 16);
+  const theme = DEFAULT_THEME_BY_JOB[jobId] ?? { wallpaper: 'wp_cream', floor: 'fl_wood' };
+  const roofColor = jobId === 'baker' ? '#ff9a76' : jobId === 'florist' ? '#9fbf95' : jobId === 'vet' ? '#8fb8d8' : '#d8a7c4';
+  const awning = jobId === 'baker' ? '#ffb4a2' : jobId === 'florist' ? '#f2b8c6' : jobId === 'vet' ? '#c2dcf0' : '#efc0cf';
+  return {
+    id: `b-s${slotId}-${jobId}`,
+    villageId,
+    jobId,
+    plotId: jobDef.plotId,
+    expansionTier: 1,
+    facade: { wallColor: '#fff1dd', roofColor, signText: shopName, awningColor: awning },
+    customName: shopName,
+    displayedWorkIds: [],
+    interiorLayout: { wallpaper: theme.wallpaper, floor: theme.floor, roomW: ROOM_COLS, roomH: ROOM_ROWS },
+    savedPresets: [],
+  };
+}
+
+function makeDefaultPlacementsFor(slotId: SlotId, villageId: string, building: Building, _now: number): Placement[] {
+  return defaultLayoutFor(building.jobId).map((p, i) => ({
+    placementId: `pl-s${slotId}-${building.jobId}-${i}`,
+    villageId,
+    buildingId: building.id,
+    itemId: p.itemId,
+    workId: null,
+    x: p.x,
+    y: p.y,
+    rotation: p.rotation,
+    variant: 'default',
+    surfaceId: p.surfaceId,
+  }));
+}
+
 export function createInitialGame(
   slotId: SlotId,
   villageNameRaw: string,
@@ -70,11 +121,12 @@ export function createInitialGame(
 ): GameData {
   const villageId = `v-s${slotId}`;
   const name = cleanName(villageNameRaw, '초록빛 마을', 16);
-  const unlockedJobs: JobId[] = [jobId];
+  // 처음부터 4개 직업(제빵사·플로리스트·수의사·패션디자이너)이 모두 열려 있고 4개 건물이 마을에 자리 잡는다.
+  const unlockedJobs: JobId[] = [...OPEN_JOB_IDS];
 
   const plotAssignments: Record<string, JobId | null> = {};
   for (const pid of VILLAGE_PLOT_IDS) plotAssignments[pid] = null;
-  plotAssignments[JOB_BY_ID[jobId].plotId] = jobId;
+  for (const jid of OPEN_JOB_IDS) plotAssignments[JOB_BY_ID[jid].plotId] = jid;
 
   const village: Village = {
     id: villageId,
@@ -107,19 +159,7 @@ export function createInitialGame(
   };
 
   const residents = [player, ...makeGuideResidents(villageId)];
-
-  const jobProgress: JobProgress[] = [
-    {
-      id: `jp-s${slotId}-${jobId}`,
-      villageId,
-      jobId,
-      level: 1,
-      xp: 0,
-      unlockedRecipes: ['cookie', 'star', 'heart', 'toast'],
-      unlockedTools: ['dough', 'oven', 'cream', 'topping'],
-      promotionStatus: 'idle',
-    },
-  ];
+  const jobProgress: JobProgress[] = OPEN_JOB_IDS.map((jid) => defaultJobProgress(slotId, villageId, jid));
 
   const itemUnlocks: ItemUnlock[] = DEFAULT_ITEM_IDS.map((itemId) => ({
     id: `u-s${slotId}-${itemId}`,
@@ -129,33 +169,8 @@ export function createInitialGame(
     source: 'default',
   }));
 
-  const jobDef = JOB_BY_ID[jobId];
-  const shopName = cleanName(shopNameRaw ?? '', jobDef.buildingName, 16);
-  const building: Building = {
-    id: `b-s${slotId}-${jobId}`,
-    villageId,
-    jobId,
-    plotId: jobDef.plotId,
-    expansionTier: 1,
-    facade: { wallColor: '#fff1dd', roofColor: '#ff9a76', signText: shopName, awningColor: '#ffb4a2' },
-    customName: shopName,
-    displayedWorkIds: [],
-    interiorLayout: { wallpaper: 'wp_cream', floor: 'fl_wood', roomW: ROOM_COLS, roomH: ROOM_ROWS },
-    savedPresets: [],
-  };
-
-  const placements: Placement[] = DEFAULT_BAKERY_LAYOUT.map((p, i) => ({
-    placementId: `pl-s${slotId}-${i}`,
-    villageId,
-    buildingId: building.id,
-    itemId: p.itemId,
-    workId: null,
-    x: p.x,
-    y: p.y,
-    rotation: p.rotation,
-    variant: 'default',
-    surfaceId: p.surfaceId,
-  }));
+  const buildings: Building[] = OPEN_JOB_IDS.map((jid) => makeBuildingFor(slotId, villageId, jid, jid === jobId ? shopNameRaw : undefined, now));
+  const placements: Placement[] = buildings.flatMap((b) => makeDefaultPlacementsFor(slotId, villageId, b, now));
 
   const missions: Mission[] = [makeFirstBakerMission(villageId, slotId)];
 
@@ -177,7 +192,66 @@ export function createInitialGame(
     lastCheckpoint: { screen: 'village', savedAt: now },
   };
 
-  return { slot, village, residents, jobProgress, itemUnlocks, buildings: [building], placements, works: [], missions, settings };
+  return { slot, village, residents, jobProgress, itemUnlocks, buildings, placements, works: [], missions, settings };
+}
+
+/** 예전 저장(제빵사 1개만 열린 마을)에 4개 직업 건물·성장 정보·기본 가구를 조용히 채운다 */
+export function migrateGameData(data: GameData, now = Date.now()): GameData {
+  let changed = false;
+  const villageId = data.village.id;
+  const slotId = data.village.slotId;
+  const unlockedJobs = [...data.village.unlockedJobs];
+  for (const jid of OPEN_JOB_IDS) {
+    if (!unlockedJobs.includes(jid)) {
+      unlockedJobs.push(jid);
+      changed = true;
+    }
+  }
+  const plotAssignments = { ...data.village.plotAssignments };
+  for (const jid of OPEN_JOB_IDS) {
+    const pid = JOB_BY_ID[jid].plotId;
+    if (!plotAssignments[pid]) {
+      plotAssignments[pid] = jid;
+      changed = true;
+    }
+  }
+  let jobProgress = data.jobProgress;
+  const missingJobs = OPEN_JOB_IDS.filter((jid) => !jobProgress.some((p) => p.jobId === jid));
+  if (missingJobs.length > 0) {
+    jobProgress = [...jobProgress, ...missingJobs.map((jid) => defaultJobProgress(slotId, villageId, jid))];
+    changed = true;
+  }
+  let buildings = data.buildings;
+  let placements = data.placements;
+  const addedBuildings: Building[] = [];
+  for (const jid of OPEN_JOB_IDS) {
+    if (!buildings.some((b) => b.jobId === jid)) {
+      addedBuildings.push(makeBuildingFor(slotId, villageId, jid, undefined, now));
+    }
+  }
+  if (addedBuildings.length > 0) {
+    buildings = [...buildings, ...addedBuildings];
+    placements = [...placements, ...addedBuildings.flatMap((b) => makeDefaultPlacementsFor(slotId, villageId, b, now))];
+    changed = true;
+  }
+  let itemUnlocks = data.itemUnlocks;
+  const missingItems = DEFAULT_ITEM_IDS.filter((id) => !itemUnlocks.some((u) => u.itemId === id));
+  if (missingItems.length > 0) {
+    itemUnlocks = [
+      ...itemUnlocks,
+      ...missingItems.map((itemId) => ({ id: `u-s${slotId}-${itemId}`, villageId, itemId, unlockedAt: now, source: 'default' as const })),
+    ];
+    changed = true;
+  }
+  if (!changed) return data;
+  return {
+    ...data,
+    village: { ...data.village, unlockedJobs, plotAssignments },
+    jobProgress,
+    buildings,
+    placements,
+    itemUnlocks,
+  };
 }
 
 export function makeFirstBakerMission(villageId: string, slotId: SlotId): Mission {
@@ -202,6 +276,40 @@ export function makeFirstBakerMission(villageId: string, slotId: SlotId): Missio
 }
 
 let missionCounter = 0;
+export function makeJobMissionFromTemplate(
+  villageId: string,
+  slotId: SlotId,
+  jobId: JobId,
+  template: {
+    templateId: string;
+    title: string;
+    icon: string;
+    fromName: string;
+    type: Mission['type'];
+    conditions: MissionCondition[];
+    reward: { coins: number; xp: number };
+  },
+  day: number,
+  now = Date.now(),
+): Mission {
+  missionCounter += 1;
+  return {
+    id: `m-s${slotId}-${jobId}-${now.toString(36)}-${missionCounter}`,
+    villageId,
+    type: template.type,
+    jobId,
+    templateId: template.templateId,
+    concreteConditions: template.conditions.map((c) => ({ ...c })),
+    progress: 0,
+    status: 'open',
+    reward: { ...template.reward },
+    day,
+    orderTitle: template.title,
+    orderIcon: template.icon,
+    fromName: template.fromName,
+  };
+}
+
 export function makeBakerMissionFromTemplate(
   villageId: string,
   slotId: SlotId,
@@ -217,22 +325,71 @@ export function makeBakerMissionFromTemplate(
   day: number,
   now = Date.now(),
 ): Mission {
-  missionCounter += 1;
-  return {
-    id: `m-s${slotId}-${now.toString(36)}-${missionCounter}`,
-    villageId,
-    type: template.type,
-    jobId: 'baker',
-    templateId: template.templateId,
-    concreteConditions: template.conditions.map((c) => ({ ...c })),
-    progress: 0,
-    status: 'open',
-    reward: { ...template.reward },
-    day,
-    orderTitle: template.title,
-    orderIcon: template.icon,
-    fromName: template.fromName,
-  };
+  const m = makeJobMissionFromTemplate(villageId, slotId, 'baker', template, day, now);
+  m.id = `m-s${slotId}-${now.toString(36)}-${missionCounter}`;
+  return m;
+}
+
+/** 직업별 주문 조건 검증 · 평가 */
+export function validateConditionsForJob(jobId: JobId, conditions: MissionCondition[]): boolean {
+  switch (jobId) {
+    case 'baker':
+      return validateMissionConditions(conditions);
+    case 'florist':
+      return validateFloristConditions(conditions);
+    case 'vet':
+      return validateVetConditions(conditions);
+    case 'fashion':
+      return validateFashionConditions(conditions);
+    default:
+      return false;
+  }
+}
+
+export function evaluateConditionsForJob(jobId: JobId, conditions: MissionCondition[], payload: AnyWorkPayload) {
+  if (payload.kind !== jobId) {
+    return conditions.map((c) => ({ key: c.key, label: c.label, icon: c.icon, hint: c.hint, met: false }));
+  }
+  switch (jobId) {
+    case 'baker':
+      return evaluateBakerOrder(conditions, payload as BakerWorkPayload);
+    case 'florist':
+      return evaluateFloristOrder(conditions, payload as FloristWorkPayload);
+    case 'vet':
+      return evaluateVetOrder(conditions, payload as VetWorkPayload);
+    case 'fashion':
+      return evaluateFashionOrder(conditions, payload as FashionWorkPayload);
+    default:
+      return conditions.map((c) => ({ key: c.key, label: c.label, icon: c.icon, hint: c.hint, met: false }));
+  }
+}
+
+export function sanitizeWorkPayload(p: AnyWorkPayload): AnyWorkPayload {
+  if (p.kind === 'baker') return sanitizeBakerPayload(p);
+  if (p.kind === 'florist') {
+    return {
+      kind: 'florist',
+      style: p.style === 'pot' ? 'pot' : 'bouquet',
+      flower: ['rose', 'tulip', 'sunflower', 'daisy'].includes(p.flower) ? p.flower : 'rose',
+      leaf: ['green', 'silver', 'heart'].includes(p.leaf) ? p.leaf : 'green',
+      trimmed: Math.max(0, Math.min(3, Math.floor(Number(p.trimmed) || 0))),
+      water: Math.max(0, Math.min(1, Number(p.water) || 0)),
+      waterLevel: ['thirsty', 'perfect', 'over'].includes(p.waterLevel) ? p.waterLevel : 'thirsty',
+      wrap: String(p.wrap || 'none'),
+      ribbon: String(p.ribbon || 'none'),
+      card: String(p.card || 'none'),
+      ...(p.pot ? { pot: String(p.pot) } : {}),
+    };
+  }
+  if (p.kind === 'vet') {
+    return {
+      kind: 'vet',
+      animal: ['dog', 'cat', 'rabbit'].includes(p.animal) ? p.animal : 'dog',
+      pairs: (Array.isArray(p.pairs) ? p.pairs : []).slice(0, 3).map((x) => ({ symptom: String(x?.symptom ?? ''), tool: String(x?.tool ?? '') })),
+      card: ['heart', 'star', 'paw', 'rainbow'].includes(p.card) ? p.card : 'heart',
+    };
+  }
+  return sanitizeFashionPayload(p);
 }
 
 function touch(data: GameData, now: number): GameData {
@@ -256,7 +413,7 @@ export interface CompleteMissionOptions {
   missionId: string;
   work: {
     title: string;
-    payload: BakerWorkPayload;
+    payload: AnyWorkPayload;
     createdAt?: number;
   };
   now?: number;
@@ -285,7 +442,7 @@ export function applyMissionCompletion(
       result: {
         ok: false,
         reason: mission.status === 'completed' ? 'already_completed' : 'not_open',
-        checks: evaluateBakerOrder(mission.concreteConditions, opts.work.payload),
+        checks: evaluateConditionsForJob(jobId, mission.concreteConditions, opts.work.payload),
         coinsGained: 0,
         xpGained: 0,
         leveledUp: false,
@@ -294,14 +451,14 @@ export function applyMissionCompletion(
     };
   }
 
-  if (!validateMissionConditions(mission.concreteConditions)) {
+  if (!validateConditionsForJob(jobId, mission.concreteConditions)) {
     return {
       data,
       result: { ok: false, reason: 'conditions_not_met', checks: [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: currentLevel },
     };
   }
 
-  const checks = evaluateBakerOrder(mission.concreteConditions, opts.work.payload);
+  const checks = evaluateConditionsForJob(jobId, mission.concreteConditions, opts.work.payload);
   if (!allConditionsMet(checks)) {
     return {
       data,
@@ -322,9 +479,9 @@ export function applyMissionCompletion(
     id: workId,
     villageId: data.village.id,
     jobId,
-    type: 'baker',
+    type: opts.work.payload.kind,
     title,
-    payload: sanitizeBakerPayload(opts.work.payload) as unknown as Record<string, unknown>,
+    payload: sanitizeWorkPayload(opts.work.payload) as unknown as Record<string, unknown>,
     createdAt: opts.work.createdAt ?? now,
     updatedAt: now,
     version: 1,
@@ -367,14 +524,15 @@ export function applyMissionCompletion(
   };
 }
 
-/** 자유 창작 저장 — 처음 한 번만 소량 XP (반복 저장 악용 방지) */
+/** 자유 창작 저장 — 처음 한 번만 소량 XP (반복 저장 악용 방지). kind 로 직업을 판별한다. */
 export function applyFreeWork(
   data: GameData,
-  payload: BakerWorkPayload,
+  payload: AnyWorkPayload,
   titleRaw: string,
   now = Date.now(),
 ): { data: GameData; result: RewardResult; workId?: string } {
-  const progress = data.jobProgress.find((p) => p.jobId === 'baker');
+  const jobId: JobId = payload.kind;
+  const progress = data.jobProgress.find((p) => p.jobId === jobId);
   const currentXp = progress?.xp ?? 0;
   const currentLevel = levelFromXp(currentXp);
   if (data.works.length >= MAX_WORKS_PER_VILLAGE) {
@@ -391,10 +549,10 @@ export function applyFreeWork(
   const work: Work = {
     id: workId,
     villageId: data.village.id,
-    jobId: 'baker',
-    type: 'baker',
+    jobId,
+    type: payload.kind,
     title: cleanName(titleRaw, '자유 작품', 24),
-    payload: sanitizeBakerPayload(payload) as unknown as Record<string, unknown>,
+    payload: sanitizeWorkPayload(payload) as unknown as Record<string, unknown>,
     createdAt: now,
     updatedAt: now,
     version: 1,
@@ -402,7 +560,7 @@ export function applyFreeWork(
   const next: GameData = {
     ...data,
     jobProgress: data.jobProgress.map((p) =>
-      p.jobId === 'baker' ? { ...p, xp: newXp, level: newLevel } : p,
+      p.jobId === jobId ? { ...p, xp: newXp, level: newLevel, promotionStatus: newLevel > currentLevel ? 'available' : p.promotionStatus } : p,
     ),
     works: [...data.works, work],
     settings: firstFree ? { ...data.settings, tutorialState: [...data.settings.tutorialState, 'free-created'] } : data.settings,
@@ -543,6 +701,25 @@ const GIFT_LINES: Record<string, string[]> = {
   player: ['내가 만든 걸 선물이라니, 뿌듯해!', '스스로에게 주는 상! 맛있겠다!'],
 };
 
+const GIFT_LINES_BY_KIND: Record<string, Record<string, string[]>> = {
+  baker: GIFT_LINES,
+  florist: {
+    mina: ['우와, 꽃 냄새가 솔솔~ 정말 예쁘다! 고마워 ♥', '꽃다발을 받다니 마음까지 환해졌어!'],
+    toto: ['최고야! 내 방에 꽂아 둘래!', '와아, 해님처럼 환하게 피었어! 고마워!'],
+    player: ['내가 만든 꽃으로 마음을 채웠어!', '뿌듯해서 기분이 좋아!'],
+  },
+  vet: {
+    mina: ['아픈 친구를 잘 돌봐 줘서 고마워 ♥', '동물 친구들이 건강해졌어!'],
+    toto: ['최고야! 나도 아프면 진료받을래!', '따뜻한 마음이 느껴져! 고마워!'],
+    player: ['동물 친구를 지켜 줬어! 뿌듯해!', '오늘의 힐링 카드!'],
+  },
+  fashion: {
+    mina: ['우와, 직접 디자인한 옷이야? 멋지다!', '나도 입어 보고 싶어! 고마워 ♥'],
+    toto: ['최고야! 어디서 샀어? 나도 입을래!', '와아, 반짝반짝 멋진 옷! 고마워!'],
+    player: ['내가 디자인한 옷! 자랑스러워!', '다음엔 어떤 옷을 만들까?'],
+  },
+};
+
 export function giftWorkToResident(
   data: GameData,
   workId: string,
@@ -557,9 +734,11 @@ export function giftWorkToResident(
     return { data, result: { ok: false, reason: 'already_gifted', xpGained: 0, affinity: resident.affinity ?? 0, residentName: resident.name, line: '' } };
   }
   const key = resident.isGuide ? (resident.name === '미나' ? 'mina' : 'toto') : 'player';
-  const pool = GIFT_LINES[key] ?? GIFT_LINES.player;
+  const kindLines = GIFT_LINES_BY_KIND[work.jobId] ?? GIFT_LINES;
+  const pool = kindLines[key] ?? kindLines.player;
   const line = pool[Math.floor(Math.random() * pool.length)];
-  const progress = data.jobProgress.find((p) => p.jobId === 'baker');
+  const jobId = work.jobId;
+  const progress = data.jobProgress.find((p) => p.jobId === jobId);
   const currentXp = progress?.xp ?? 0;
   const currentLevel = levelFromXp(currentXp);
   const newXp = currentXp + GIFT_BONUS_XP;
@@ -567,7 +746,7 @@ export function giftWorkToResident(
   const next: GameData = {
     ...data,
     jobProgress: data.jobProgress.map((p) =>
-      p.jobId === 'baker' ? { ...p, xp: newXp, level: newLevel, promotionStatus: newLevel > currentLevel ? 'available' : p.promotionStatus } : p,
+      p.jobId === jobId ? { ...p, xp: newXp, level: newLevel, promotionStatus: newLevel > currentLevel ? 'available' : p.promotionStatus } : p,
     ),
     residents: data.residents.map((r) => (r.id === residentId ? { ...r, affinity: (r.affinity ?? 0) + 1 } : r)),
     works: data.works.map((w) => (w.id === workId ? { ...w, giftedTo: residentId, updatedAt: now, version: w.version + 1 } : w)),
@@ -810,7 +989,9 @@ export function applyTheme(
 
 export function resetLayout(data: GameData, buildingId: string, slotId: SlotId, now = Date.now()): GameData {
   const others = data.placements.filter((p) => p.buildingId !== buildingId);
-  const reset: Placement[] = DEFAULT_BAKERY_LAYOUT.map((p, i) => ({
+  const building = data.buildings.find((b) => b.id === buildingId);
+  const layout = defaultLayoutFor(building?.jobId ?? 'baker');
+  const reset: Placement[] = layout.map((p, i) => ({
     placementId: `pl-s${slotId}-r${now.toString(36)}-${i}`,
     villageId: data.village.id,
     buildingId,
@@ -883,18 +1064,6 @@ const VALID_JOB_IDS = new Set<string>(JOBS.map((j) => j.id));
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const VALID_STATUS = new Set(['open', 'completed', 'expired']);
 const VALID_MISSION_TYPES = new Set(['normal', 'special', 'request', 'promotion']);
-const VALID_CONDITION_KEYS = new Set([
-  'shape',
-  'dough',
-  'bake',
-  'cream',
-  'topping:strawberry',
-  'topping:blueberry',
-  'topping:candle',
-  'topping:chocochip',
-  'topping:star_candy',
-  'topping:heart_candy',
-]);
 
 export interface BackupValidationResult {
   ok: boolean;
@@ -1052,6 +1221,27 @@ export function validateBackupObject(raw: unknown, opts?: { targetSlotId?: SlotI
           break;
         }
       }
+      if (w.jobId === 'florist') {
+        const p = w.payload as Record<string, unknown>;
+        if (typeof p.style !== 'string' || typeof p.flower !== 'string' || typeof p.leaf !== 'string' || typeof p.waterLevel !== 'string') {
+          errors.push('꽃 작품 내용이 잘못됐어요.');
+          break;
+        }
+      }
+      if (w.jobId === 'vet') {
+        const p = w.payload as Record<string, unknown>;
+        if (typeof p.animal !== 'string' || !Array.isArray(p.pairs) || typeof p.card !== 'string') {
+          errors.push('동물 돌봄 작품 내용이 잘못됐어요.');
+          break;
+        }
+      }
+      if (w.jobId === 'fashion') {
+        const p = w.payload as Record<string, unknown>;
+        if (typeof p.base !== 'string' || !Array.isArray(p.strokes) || !Array.isArray(p.decos)) {
+          errors.push('의상 작품 내용이 잘못됐어요.');
+          break;
+        }
+      }
       if (w.giftedTo !== undefined && w.giftedTo !== null && typeof w.giftedTo !== 'string') {
         errors.push('작품 선물 정보가 잘못됐어요.');
         break;
@@ -1176,12 +1366,12 @@ export function validateBackupObject(raw: unknown, opts?: { targetSlotId?: SlotI
         break;
       }
       for (const c of m.concreteConditions) {
-        if (!isObj(c) || typeof c.key !== 'string' || !VALID_CONDITION_KEYS.has(c.key) || typeof c.label !== 'string' || c.label.length > 40) {
+        if (!isObj(c) || typeof c.key !== 'string' || typeof c.label !== 'string' || c.label.length > 40) {
           errors.push('주문 조건이 잘못됐어요.');
           break;
         }
       }
-      if (m.jobId === 'baker' && !validateMissionConditions(m.concreteConditions as MissionCondition[])) {
+      if (['baker', 'florist', 'vet', 'fashion'].includes(m.jobId) && !validateConditionsForJob(m.jobId as JobId, m.concreteConditions as MissionCondition[])) {
         errors.push('주문 조건이 레시피와 맞지 않아요.');
         break;
       }
@@ -1386,6 +1576,8 @@ export function checkInvariants(data: GameData): string[] {
   }
   for (const w of data.works) {
     if (w.giftedTo && !data.residents.some((r) => r.id === w.giftedTo)) issues.push('선물한 주민이 없어요');
+    const kind = (w.payload as { kind?: string }).kind;
+    if (['baker', 'florist', 'vet', 'fashion'].includes(w.jobId) && kind !== w.jobId) issues.push('작품 종류가 직업과 맞지 않아요');
   }
   return issues;
 }

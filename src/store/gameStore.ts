@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type {
-  BakerWorkPayload,
+  AnyWorkPayload,
   GameData,
   JobId,
   Mission,
@@ -19,7 +19,7 @@ import {
   applyTheme,
   createInitialGame,
   deleteWork as domDeleteWork,
-  makeBakerMissionFromTemplate,
+  makeJobMissionFromTemplate,
   movePlacement as domMovePlacement,
   removePlacement as domRemovePlacement,
   renameWork as domRenameWork,
@@ -43,10 +43,14 @@ import {
   saveGame,
 } from '../db/repository';
 import { getDb } from '../db/db';
-import { BAKER_ORDER_POOL } from '../data/baker';
+import { BAKER_ORDER_POOL, FIRST_BAKER_ORDER } from '../data/baker';
+import { FLORIST_ORDER_POOL, FIRST_FLORIST_ORDER } from '../data/florist';
+import { VET_ORDER_POOL, FIRST_VET_ORDER } from '../data/vet';
+import { FASHION_ORDER_POOL, FIRST_FASHION_ORDER } from '../data/fashion';
+import { isOpenJob } from '../data/jobs';
 import { sound, type MusicTheme } from '../audio/sound';
 
-export type Screen = 'title' | 'create-village' | 'create-resident' | 'village' | 'interior' | 'baker' | 'album';
+export type Screen = 'title' | 'create-village' | 'create-resident' | 'village' | 'interior' | 'baker' | 'florist' | 'vet' | 'fashion' | 'album';
 export type ModalId = 'settings' | 'shop' | 'today' | 'help' | null;
 
 export interface ToastMsg {
@@ -82,6 +86,7 @@ export interface GameStore {
   draft: CreationDraft | null;
   toast: ToastMsg | null;
   selectedPlacementId: string | null;
+  activeJobId: JobId;
   baker: BakerSession | null;
   lastReward: RewardResult | null;
   history: { past: Placement[][]; future: Placement[][] };
@@ -102,9 +107,9 @@ export interface GameStore {
   backToTitle: () => Promise<void>;
   deleteSaveSlot: (slotId: SlotId) => Promise<void>;
   goVillage: () => void;
-  enterInterior: () => void;
+  enterInterior: (jobId?: JobId) => void;
   leaveInterior: () => void;
-  openBaker: (mode: 'order' | 'free', seedWorkId?: string | null) => Promise<void>;
+  openBaker: (mode: 'order' | 'free', seedWorkId?: string | null, jobId?: JobId) => Promise<void>;
   leaveBaker: () => void;
   openAlbum: () => void;
   openModal: (m: ModalId) => void;
@@ -114,8 +119,9 @@ export interface GameStore {
   markTutorial: (key: string) => void;
 
   ensureBakerMission: () => Promise<Mission | null>;
-  completeOrder: (title: string, payload: BakerWorkPayload) => Promise<RewardResult>;
-  saveFreeCreation: (title: string, payload: BakerWorkPayload) => Promise<RewardResult>;
+  ensureJobMission: (jobId: JobId) => Promise<Mission | null>;
+  completeOrder: (title: string, payload: AnyWorkPayload) => Promise<RewardResult>;
+  saveFreeCreation: (title: string, payload: AnyWorkPayload) => Promise<RewardResult>;
   unlockItem: (itemId: string) => Promise<{ ok: boolean; reason?: string }>;
   nextDay: () => Promise<void>;
 
@@ -164,10 +170,24 @@ const MUSIC_FOR: Record<Screen, MusicTheme> = {
   village: 'village',
   interior: 'interior',
   baker: 'baker',
+  florist: 'florist',
+  vet: 'vet',
+  fashion: 'fashion',
   album: 'interior',
 };
 
+const ORDER_POOLS: Record<string, { first: typeof FIRST_BAKER_ORDER; pool: typeof BAKER_ORDER_POOL }> = {
+  baker: { first: FIRST_BAKER_ORDER, pool: BAKER_ORDER_POOL },
+  florist: { first: FIRST_FLORIST_ORDER, pool: FLORIST_ORDER_POOL },
+  vet: { first: FIRST_VET_ORDER, pool: VET_ORDER_POOL },
+  fashion: { first: FIRST_FASHION_ORDER, pool: FASHION_ORDER_POOL },
+};
+
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
+
+function activeBuildingIdOf(data: GameData, activeJobId: JobId): string | undefined {
+  return data.buildings.find((b) => b.jobId === activeJobId)?.id ?? data.buildings[0]?.id;
+}
 
 export const useGame = create<GameStore>()((set, get) => {
   const applyAudioSettings = (data: GameData | null) => {
@@ -237,6 +257,7 @@ export const useGame = create<GameStore>()((set, get) => {
     draft: null,
     toast: null,
     selectedPlacementId: null,
+    activeJobId: 'baker',
     baker: null,
     lastReward: null,
     history: { past: [], future: [] },
@@ -308,6 +329,7 @@ export const useGame = create<GameStore>()((set, get) => {
           data,
           screen: 'village',
           draft: null,
+          activeJobId: d.jobId,
           history: { past: [], future: [] },
           selectedPlacementId: null,
           baker: null,
@@ -335,10 +357,12 @@ export const useGame = create<GameStore>()((set, get) => {
           return false;
         }
         applyAudioSettings(data);
+        const playerJob = data.residents.find((r) => !r.isGuide)?.jobId ?? 'baker';
         set({
           data,
           screen: 'village',
           modal: null,
+          activeJobId: isOpenJob(playerJob) ? playerJob : 'baker',
           baker: null,
           lastReward: null,
           history: { past: [], future: [] },
@@ -388,11 +412,12 @@ export const useGame = create<GameStore>()((set, get) => {
       queuePersist(next);
     },
 
-    enterInterior() {
+    enterInterior(jobId) {
       const cur = get().data;
       if (!cur) return;
+      const target = jobId && isOpenJob(jobId) ? jobId : get().activeJobId;
       const next = setCheckpoint(cur, 'interior');
-      set({ data: next, screen: 'interior', modal: null, selectedPlacementId: null });
+      set({ data: next, activeJobId: target, screen: 'interior', modal: null, selectedPlacementId: null, history: { past: [], future: [] } });
       sound.play('page');
       playScreenMusic('interior');
       queuePersist(next);
@@ -402,21 +427,22 @@ export const useGame = create<GameStore>()((set, get) => {
       get().goVillage();
     },
 
-    async openBaker(mode, seedWorkId = null) {
+    async openBaker(mode, seedWorkId = null, jobId) {
       const cur = get().data;
       if (!cur) return;
+      const target: JobId = jobId && isOpenJob(jobId) ? jobId : get().activeJobId;
       sound.play('tap');
       if (mode === 'free') {
-        const next = setCheckpoint(cur, 'baker');
-        set({ data: next, baker: { mode: 'free', missionId: null, seedWorkId }, lastReward: null, screen: 'baker', modal: null });
-        playScreenMusic('baker');
+        const next = setCheckpoint(cur, 'interior');
+        set({ data: next, activeJobId: target, baker: { mode: 'free', missionId: null, seedWorkId }, lastReward: null, screen: target as Screen, modal: null });
+        playScreenMusic(target as Screen);
         queuePersist(next);
         return;
       }
-      const mission = await get().ensureBakerMission();
+      const mission = await get().ensureJobMission(target);
       if (!mission) return;
-      set({ baker: { mode: 'order', missionId: mission.id, seedWorkId: null }, lastReward: null, screen: 'baker', modal: null });
-      playScreenMusic('baker');
+      set({ activeJobId: target, baker: { mode: 'order', missionId: mission.id, seedWorkId: null }, lastReward: null, screen: target as Screen, modal: null });
+      playScreenMusic(target as Screen);
     },
 
     leaveBaker() {
@@ -470,16 +496,21 @@ export const useGame = create<GameStore>()((set, get) => {
     },
 
     async ensureBakerMission() {
+      return get().ensureJobMission('baker');
+    },
+
+    async ensureJobMission(jobId) {
       const cur = get().data;
       if (!cur) return null;
-      const existing = cur.missions.find((m) => m.jobId === 'baker' && m.status === 'open');
+      const existing = cur.missions.find((m) => m.jobId === jobId && m.status === 'open');
       if (existing) {
         set({ baker: { mode: 'order', missionId: existing.id, seedWorkId: null } });
         return existing;
       }
-      const completedCount = cur.missions.filter((m) => m.jobId === 'baker' && m.status === 'completed').length;
-      const tpl = BAKER_ORDER_POOL[(Math.max(0, completedCount - 1)) % BAKER_ORDER_POOL.length];
-      const mission = makeBakerMissionFromTemplate(cur.village.id, cur.slot.slotId, {
+      const poolSet = ORDER_POOLS[jobId] ?? ORDER_POOLS.baker;
+      const completedCount = cur.missions.filter((m) => m.jobId === jobId && m.status === 'completed').length;
+      const tpl = completedCount === 0 ? poolSet.first : poolSet.pool[(completedCount - 1) % poolSet.pool.length];
+      const mission = makeJobMissionFromTemplate(cur.village.id, cur.slot.slotId, jobId, {
         templateId: tpl.templateId,
         title: tpl.title,
         icon: tpl.icon,
@@ -488,7 +519,7 @@ export const useGame = create<GameStore>()((set, get) => {
         conditions: tpl.conditions,
         reward: tpl.reward,
       }, cur.village.day);
-      const next: GameData = setCheckpoint({ ...cur, missions: [...cur.missions, mission] }, 'baker');
+      const next: GameData = setCheckpoint({ ...cur, missions: [...cur.missions, mission] }, jobId as Screen);
       set({ data: next });
       queuePersist(next);
       return mission;
@@ -563,7 +594,7 @@ export const useGame = create<GameStore>()((set, get) => {
     async addPlacement(itemId, x, y, rotation, surface) {
       const cur = get().data;
       if (!cur) return false;
-      const buildingId = cur.buildings[0]?.id;
+      const buildingId = activeBuildingIdOf(cur, get().activeJobId);
       if (!buildingId) return false;
       const { data: next, ok, reason } = domAddPlacement(cur, buildingId, itemId, x, y, rotation, surface);
       if (!ok) {
@@ -582,7 +613,8 @@ export const useGame = create<GameStore>()((set, get) => {
       if (!cur) return false;
       const { data: next, ok } = domMovePlacement(cur, placementId, x, y, rotation);
       if (!ok) return false;
-      const buildingId = cur.buildings[0]?.id;
+      const pl = cur.placements.find((p) => p.placementId === placementId);
+      const buildingId = pl?.buildingId ?? activeBuildingIdOf(cur, get().activeJobId);
       const prevBuilding = cur.placements.filter((p) => p.buildingId === buildingId);
       const history = recordHistory
         ? { past: [...get().history.past.slice(-29), prevBuilding], future: [] }
@@ -600,7 +632,7 @@ export const useGame = create<GameStore>()((set, get) => {
         if (reason === 'occupied' || reason === 'out_of_bounds') get().setToast('여기서는 돌리면 자리가 좁아요!', 'info', 'soft');
         return false;
       }
-      const buildingId = cur.buildings[0]?.id;
+      const buildingId = activeBuildingIdOf(cur, get().activeJobId);
       const prevBuilding = cur.placements.filter((p) => p.buildingId === buildingId);
       set({ data: next, history: { past: [...get().history.past.slice(-29), prevBuilding], future: [] } });
       queuePersist(next);
@@ -610,7 +642,8 @@ export const useGame = create<GameStore>()((set, get) => {
     async removePlacement(placementId) {
       const cur = get().data;
       if (!cur) return;
-      const buildingId = cur.buildings[0]?.id;
+      const pl = cur.placements.find((p) => p.placementId === placementId);
+      const buildingId = pl?.buildingId ?? activeBuildingIdOf(cur, get().activeJobId);
       const prevBuilding = cur.placements.filter((p) => p.buildingId === buildingId);
       const next = domRemovePlacement(cur, placementId);
       set({
@@ -625,7 +658,7 @@ export const useGame = create<GameStore>()((set, get) => {
       const cur = get().data;
       const { past, future } = get().history;
       if (!cur || past.length === 0) return;
-      const buildingId = cur.buildings[0]?.id;
+      const buildingId = activeBuildingIdOf(cur, get().activeJobId);
       const prev = past[past.length - 1];
       const curBuilding = cur.placements.filter((p) => p.buildingId === buildingId);
       const next: GameData = {
@@ -644,7 +677,7 @@ export const useGame = create<GameStore>()((set, get) => {
       const cur = get().data;
       const { past, future } = get().history;
       if (!cur || future.length === 0) return;
-      const buildingId = cur.buildings[0]?.id;
+      const buildingId = activeBuildingIdOf(cur, get().activeJobId);
       const nextState = future[0];
       const curBuilding = cur.placements.filter((p) => p.buildingId === buildingId);
       const next: GameData = {
@@ -662,7 +695,7 @@ export const useGame = create<GameStore>()((set, get) => {
     async resetLayout() {
       const cur = get().data;
       if (!cur) return;
-      const buildingId = cur.buildings[0]?.id;
+      const buildingId = activeBuildingIdOf(cur, get().activeJobId);
       if (!buildingId) return;
       const prevBuilding = cur.placements.filter((p) => p.buildingId === buildingId);
       const next = domResetLayout(cur, buildingId, cur.slot.slotId);
@@ -677,7 +710,7 @@ export const useGame = create<GameStore>()((set, get) => {
     async applyThemeItem(itemId) {
       const cur = get().data;
       if (!cur) return false;
-      const buildingId = cur.buildings[0]?.id;
+      const buildingId = activeBuildingIdOf(cur, get().activeJobId);
       if (!buildingId) return false;
       const { data: next, ok } = applyTheme(cur, buildingId, itemId);
       if (ok) {
@@ -705,7 +738,7 @@ export const useGame = create<GameStore>()((set, get) => {
 
     async renameShop(name) {
       const cur = get().data;
-      const buildingId = cur?.buildings[0]?.id;
+      const buildingId = cur ? activeBuildingIdOf(cur, get().activeJobId) : undefined;
       if (!cur || !buildingId) return '';
       const { data: next, name: saved } = domRenameShop(cur, buildingId, name);
       set({ data: next });
@@ -715,7 +748,8 @@ export const useGame = create<GameStore>()((set, get) => {
 
     async displayWork(workId) {
       const cur = get().data;
-      const buildingId = cur?.buildings.find((b) => b.jobId === 'baker')?.id ?? cur?.buildings[0]?.id;
+      const work = cur?.works.find((w) => w.id === workId);
+      const buildingId = cur?.buildings.find((b) => b.jobId === (work?.jobId ?? get().activeJobId))?.id ?? cur?.buildings[0]?.id;
       if (!cur || !buildingId) return { ok: false, reason: 'no_building', count: 0 };
       const res = domDisplayWork(cur, buildingId, workId);
       if (res.ok) {
@@ -727,7 +761,8 @@ export const useGame = create<GameStore>()((set, get) => {
 
     async removeDisplayedWork(workId) {
       const cur = get().data;
-      const buildingId = cur?.buildings.find((b) => b.jobId === 'baker')?.id ?? cur?.buildings[0]?.id;
+      const work = cur?.works.find((w) => w.id === workId);
+      const buildingId = cur?.buildings.find((b) => b.jobId === (work?.jobId ?? get().activeJobId))?.id ?? cur?.buildings[0]?.id;
       if (!cur || !buildingId) return;
       const res = domRemoveDisplayedWork(cur, buildingId, workId);
       if (res.ok) {
@@ -775,7 +810,8 @@ export const useGame = create<GameStore>()((set, get) => {
         const active = get().data;
         if (active && active.slot.slotId === slotId && res.data) {
           applyAudioSettings(res.data);
-          set({ data: res.data, screen: 'village', baker: null, modal: null, selectedPlacementId: null, history: { past: [], future: [] } });
+          const playerJob = res.data.residents.find((r) => !r.isGuide)?.jobId ?? 'baker';
+          set({ data: res.data, screen: 'village', activeJobId: isOpenJob(playerJob) ? playerJob : 'baker', baker: null, modal: null, selectedPlacementId: null, history: { past: [], future: [] } });
           playScreenMusic('village');
         }
       }

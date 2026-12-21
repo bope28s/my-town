@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Process stage 2 raw images (florist / vet / fashion) into optimized game assets.
+
+Reuses the v2 soft-3D cutout pipeline (cream studio background removal) from process_assets.py.
+
+Run: python3 scripts/process_assets_stage2.py [buildings|furniture|florist|vet|fashion|stages]
+"""
+import os
+import sys
+
+import numpy as np
+from PIL import Image, ImageFilter
+from scipy import ndimage
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from process_assets import remove_bg, save_png, save_jpg, src, OUT, RAW, border_bg_color  # noqa: E402
+
+
+def raw_exists(key):
+    return os.path.exists(os.path.join(RAW, key + '.png'))
+
+
+def remove_bg_flat(im, t_main=34):
+    """Flood-fill cutout for a flat solid studio backdrop without a cast shadow.
+
+    The pale cream assets (cream wrap paper, cream gift tags, cream dress) were lost when the
+    handler shadow heuristic treated their pale surfaces as shadow. Their raws are regenerated
+    on a flat, shadow-free dark charcoal backdrop so only distance-to-backdrop decides the matte.
+    """
+    rgb = im.convert('RGB')
+    arr = np.asarray(rgb).astype(np.float32)
+    bg = border_bg_color(arr)
+    dist = np.sqrt(((arr - bg) ** 2).sum(axis=2))
+    cand = dist < t_main
+    labels, _n = ndimage.label(cand)
+    border = (
+        set(np.unique(labels[0, :]))
+        | set(np.unique(labels[-1, :]))
+        | set(np.unique(labels[:, 0]))
+        | set(np.unique(labels[:, -1]))
+    )
+    border.discard(0)
+    bg_mask = np.isin(labels, list(border))
+    fg = ~bg_mask
+    fg = ndimage.binary_opening(fg, iterations=1)
+    labels2, n2 = ndimage.label(fg)
+    if n2 > 1:
+        sizes = ndimage.sum(fg, labels2, range(1, n2 + 1))
+        keep = {i + 1 for i, s in enumerate(sizes) if s >= max(60, sizes.max() * 0.01)}
+        fg = np.isin(labels2, list(keep))
+    alpha = (fg * 255).astype(np.float32)
+    alpha_img = Image.fromarray(alpha.astype(np.uint8), mode='L')
+    eroded = alpha_img.filter(ImageFilter.MinFilter(3))
+    alpha_img = Image.blend(eroded, alpha_img, 0.55)
+    alpha_img = alpha_img.filter(ImageFilter.GaussianBlur(0.8))
+    alpha_img = alpha_img.point(lambda v: 0 if v < 12 else (255 if v > 243 else int(v)))
+    out = rgb.convert('RGBA')
+    out.putalpha(alpha_img)
+    return out
+
+
+def grid_cells(im, cols, rows):
+    w, h = im.size
+    cw, ch = w // cols, h // rows
+    cells = []
+    for r in range(rows):
+        for c in range(cols):
+            x0, x1 = c * cw, (c + 1) * cw if c < cols - 1 else w
+            y0, y1 = r * ch, (r + 1) * ch if r < rows - 1 else h
+            cells.append(im.crop((x0, y0, x1, y1)))
+    return cells
+
+
+def cut_sheet(key, cols, rows, ids, subdir, prefix, max_dim, t_main=28, t_shadow=92, method='bg', flat_t=34):
+    if not raw_exists(key):
+        print("skip missing", key)
+        return
+    if method == 'flat':
+        im = remove_bg_flat(src(key), t_main=flat_t)
+    else:
+        im = remove_bg(src(key), t_main=t_main, t_shadow=t_shadow)
+    for cell, item_id in zip(grid_cells(im, cols, rows), ids):
+        save_png(cell, os.path.join(OUT, subdir, f"{prefix}{item_id}.png"), max_dim)
+
+
+def build_buildings():
+    for key, name in [("building-florist", "shop-florist"), ("building-vet", "shop-vet"), ("building-fashion", "shop-fashion")]:
+        if raw_exists(key):
+            save_png(remove_bg(src(key)), os.path.join(OUT, "img", f"{name}.png"), 560)
+
+
+def build_furniture():
+    SHEETS = {
+        "shop-iso-florist": ["florist_table", "flower_display", "watering_can", "blossom_stand"],
+        "shop-iso-vet": ["exam_table", "medicine_shelf", "pet_bed", "cat_tree"],
+        "shop-iso-fashion": ["sewing_table", "outfit_display", "mannequin", "wall_mirror"],
+    }
+    for sheet, ids in SHEETS.items():
+        if not raw_exists(sheet):
+            print("skip missing", sheet)
+            continue
+        im = remove_bg(src(sheet))
+        for cell, item_id in zip(grid_cells(im, 2, 2), ids):
+            save_png(cell, os.path.join(OUT, "furniture", f"{item_id}.png"), 300)
+
+
+def build_florist():
+    cut_sheet("florist-flowers", 2, 2, ["rose", "tulip", "sunflower", "daisy"], "florist", "flower-", 260)
+    cut_sheet("florist-leaves", 2, 2, ["green", "silver", "heart", "wilted"], "florist", "leaf-", 240)
+    # wraps: dark charcoal flat raw (pale wrapping paper survived the cutout)
+    cut_sheet("florist-wraps", 2, 2, ["cream", "pink", "mint", "sky"], "florist", "wrap-", 300, method='flat')
+    cut_sheet("florist-ribbons", 2, 2, ["pink", "sage", "butter", "lavender"], "florist", "ribbon-", 180)
+    cut_sheet("florist-cards", 3, 1, ["heart", "star", "flower"], "florist", "card-", 180)
+    cut_sheet("florist-pots", 2, 1, ["terracotta", "sage"], "florist", "pot-", 260)
+
+
+def build_vet():
+    cut_sheet("vet-animals", 3, 1, ["dog", "cat", "rabbit"], "vet", "animal-", 280)
+    cut_sheet("vet-tools", 3, 2, ["thermometer", "bandage", "snack", "ointment", "water_bowl", "warm_pack"], "vet", "tool-", 170)
+    cut_sheet("vet-clues", 3, 2, ["fever", "paw", "tummy", "ear", "thirsty", "tired"], "vet", "clue-", 160)
+    cut_sheet("vet-cards", 2, 2, ["heart", "star", "paw", "rainbow"], "vet", "card-", 340)
+
+
+def build_fashion():
+    # bases: medium gray flat raw, no cast shadow — the pale mint tee and cream dress lost shaded
+    # edges to the cream-backdrop shadow heuristic, so use the flat cutout here too
+    cut_sheet("fashion-bases", 2, 2, ["dress", "tee", "jacket", "hat"], "fashion", "base-", 420, method='flat', flat_t=14)
+    cut_sheet("fashion-decos", 3, 2, ["ribbon", "button", "star", "flower", "heart", "pearl"], "fashion", "deco-", 150)
+
+
+def build_stages():
+    for key, name in [("stage-florist", "stage-florist"), ("stage-vet", "stage-vet"), ("stage-fashion", "stage-fashion")]:
+        raw = os.path.join(RAW, key + ".png")
+        if not os.path.exists(raw):
+            print("skip missing", key)
+            continue
+        save_jpg(src(key), os.path.join(OUT, "img", f"{name}.jpg"), quality=82)
+
+
+if __name__ == "__main__":
+    groups = sys.argv[1:] or ["buildings", "furniture", "florist", "vet", "fashion", "stages"]
+    if "buildings" in groups:
+        build_buildings()
+    if "furniture" in groups:
+        build_furniture()
+    if "florist" in groups:
+        build_florist()
+    if "vet" in groups:
+        build_vet()
+    if "fashion" in groups:
+        build_fashion()
+    if "stages" in groups:
+        build_stages()
+    print("done")

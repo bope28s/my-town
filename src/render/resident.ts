@@ -19,7 +19,8 @@ import { CHAR_FACE_META } from './charMeta';
  *    턱선·볼 경계가 머리카락으로 오인되는 번짐을 원천 차단한다.
  *  - 표정 3종: 기본 미소(원본 그대로) / 눈웃음(눈 영역만 주변 피부로 인페인팅 후 호 눈) /
  *    활짝 웃음(입 영역 인페인팅 후 열린 입).
- *  - 소품 5종은 통짜 인형 위에 얹는 별도 3D 레이어(acc-*.png). 베레모는 옷 색을 따른다.
+ *  - 소품 8종은 통짜 인형 위에 얹는 별도 3D 레이어(acc-*.png). 베레모는 옷 색을 따른다.
+ *    공용 5종(제빵사 모자·베레모·머리핀·안경·가방) + 2단계 직업 소품 3종(꽃 화관·청진기·줄자).
  */
 
 export const RESIDENT_W = 240;
@@ -87,6 +88,9 @@ export const ACCESSORY_OPTIONS: Array<{ id: AccessoryId; name: string }> = [
   { id: 'hairpin', name: '머리핀' },
   { id: 'glasses', name: '안경' },
   { id: 'bag', name: '작은 가방' },
+  { id: 'flower_crown', name: '꽃 화관' },
+  { id: 'stethoscope', name: '청진기' },
+  { id: 'tape_measure', name: '줄자' },
 ];
 
 export type NormalizedAppearance = ResidentAppearance & {
@@ -98,7 +102,7 @@ export type NormalizedAppearance = ResidentAppearance & {
 
 const HAIR_IDS: HairStyleId[] = ['bob', 'short', 'ponytail', 'bun', 'long'];
 const OUTFIT_IDS: OutfitStyleId[] = ['dress', 'overalls', 'tee', 'hoodie', 'baker_apron', 'baker_chef'];
-const ACC_IDS: AccessoryId[] = ['none', 'baker_hat', 'beret', 'hairpin', 'glasses', 'bag'];
+const ACC_IDS: AccessoryId[] = ['none', 'baker_hat', 'beret', 'hairpin', 'glasses', 'bag', 'flower_crown', 'stethoscope', 'tape_measure'];
 const EXPR_IDS: ExpressionId[] = ['smile', 'eyeSmile', 'bigSmile'];
 
 const pickIn = <T extends string>(value: unknown, list: T[], fallback: T): T =>
@@ -531,13 +535,15 @@ function getBlendedSkinPatch(
   }
 }
 
-/** 소품 5종 배치 규칙 (얼굴 좌표 meta 기준 — 통짜 인형마다 얼굴 크기·위치가 달라도 자연스럽게 얹힌다) */
+/** 소품 8종 배치 규칙 (얼굴 좌표 meta 기준 — 통짜 인형마다 얼굴 크기·위치가 달라도 자연스럽게 얹힌다) */
 interface AccCfg {
-  anchor: 'eyes' | 'eyes_pouch' | 'top' | 'eye_pair';
-  w: number; // anchor='eyes': 두 눈 바깥끝 폭(span) 대비 스프라이트 폭 / anchor='eye_pair': 눈 사이 거리 대비 배율
+  anchor: 'eyes' | 'eyes_pouch' | 'top' | 'eye_pair' | 'neck';
+  w: number; // anchor='eyes': 두 눈 바깥끝 폭(span) 대비 스프라이트 폭 / anchor='eye_pair': 눈 사이 거리 대비 배율 / anchor='neck': 넓이 배율
   dx?: number;
   dy?: number;
   bottom?: number; // anchor='top': 머리 꼭대기(headTop)에서 아래로 내려온 bottom 높이 (span 배수)
+  /** anchor='neck': 턱 아래(입 중심)에서 소품 꼭대기까지의 거리(span 배수). 높이는 h(span 배수)로 따로 잡는다 */
+  h?: number;
   pouch?: [number, number]; // 가방 주머니 중심의 스프라이트 내 상대 위치
   /** anchor='eye_pair': 스프라이트 안에서 두 렌즈 중심의 상대 좌표 (sepFrac=렌즈 간격/스프라이트 폭, midX=중심 x, yFrac=렌즈 중심 y) */
   lens?: { sepFrac: number; midX: number; yFrac: number };
@@ -550,6 +556,12 @@ const ACC_DRAW: Record<string, AccCfg> = {
   baker_hat: { anchor: 'top', w: 1.12, dx: 0.0, bottom: 0.49 },
   beret: { anchor: 'top', w: 1.45, dx: 0.03, bottom: 0.517 },
   bag: { anchor: 'eyes_pouch', w: 0.86, dx: 0.55, dy: 1.625, pouch: [0.6608, 0.7417] },
+  // 꽃 화관: 머리 위에 낮은 고리처럼 앉힌다 (뒤 고리 아치는 머리카락에 걸치고 앞 꽃이 이마 위에 온다)
+  flower_crown: { anchor: 'top', w: 1.46, dx: 0.0, bottom: 0.45 },
+  // 청진기: 양쪽 귀팁이 목 옆에 걸치고 가슴팍에 둥근 흉부가 내려오는 목걸이형
+  stethoscope: { anchor: 'neck', w: 0.72, dx: 0.0, dy: 0.15, h: 1.02 },
+  // 줄자: 목 뒤로 아치를 걸고 양 끝이 가슴 양옆으로 늘어지는 형태
+  tape_measure: { anchor: 'neck', w: 0.68, dx: 0.0, dy: 0.12, h: 1.08 },
 };
 
 function getLenslessFrame(): HTMLCanvasElement | null {
@@ -634,6 +646,13 @@ function drawAccessory(ctx: CanvasRenderingContext2D, acc: AccessoryId, outfitCo
       const [px, py] = cfg.pouch ?? [0.5, 0.5];
       x = (mx + (cfg.dx ?? 0) * span) * DPR - px * dw;
       y = (my + (cfg.dy ?? 0) * span) * DPR - py * dh;
+    } else if (cfg.anchor === 'neck') {
+      // 목에 두르는 소품(청진기·줄자): 턱 아래 입 중심에서 dy·span 아래에서 시작해 가슴까지 내려온다
+      dh = span * (cfg.h ?? 1.0) * DPR;
+      dw = (spr.width / spr.height) * dh;
+      const mouthY = meta.mouth ? meta.mouth[1] : my + span * 0.42;
+      x = (mx + (cfg.dx ?? 0) * span) * DPR - dw / 2;
+      y = (mouthY + (cfg.dy ?? 0.15) * span) * DPR;
     } else {
       const bottomY = (meta.headTop + (cfg.bottom ?? 0) * span) * DPR;
       x = (mx + (cfg.dx ?? 0) * span) * DPR - dw / 2;

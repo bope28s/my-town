@@ -1,0 +1,572 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useGame } from '../store/gameStore';
+import { CoinPill, XpPill, TopBar } from '../components/common';
+import { Icon, conditionIcon } from '../components/Icon';
+import WorkResultModal from '../components/WorkResultModal';
+import type { OrderCheck, RewardResult, VetAnimalId, VetCardId, VetWorkPayload } from '../domain/types';
+import {
+  ANIMAL_BY_ID,
+  SYMPTOM_BY_ID,
+  VET_ANIMALS,
+  VET_CARDS,
+  VET_TOOLS,
+  animalDisplayName,
+  evaluateVetOrder,
+  suggestVetTitle,
+} from '../data/vet';
+import { allConditionsMet } from '../data/baker';
+import { getShopName } from '../domain/logic';
+import { renderVetTransparentCanvas } from '../render/vet';
+import { assetUrl } from '../assets';
+import { sound } from '../audio/sound';
+
+type Step = 'clue' | 'match' | 'card';
+const STEPS: Array<{ id: Step; label: string }> = [
+  { id: 'clue', label: '단서' },
+  { id: 'match', label: '짝 찾기' },
+  { id: 'card', label: '케어 카드' },
+];
+
+export default function VetScreen() {
+  const data = useGame((s) => s.data);
+  const session = useGame((s) => s.baker);
+  const ensureJobMission = useGame((s) => s.ensureJobMission);
+  const completeOrder = useGame((s) => s.completeOrder);
+  const saveFreeCreation = useGame((s) => s.saveFreeCreation);
+  const leaveBaker = useGame((s) => s.leaveBaker);
+  const openBaker = useGame((s) => s.openBaker);
+  const openAlbum = useGame((s) => s.openAlbum);
+  const openModal = useGame((s) => s.openModal);
+  const setToast = useGame((s) => s.setToast);
+
+  const mission = useMemo(
+    () => (session?.missionId ? data?.missions.find((m) => m.id === session.missionId) ?? null : null),
+    [data, session],
+  );
+  const seedWork = useMemo(() => {
+    if (session?.mode === 'free' && session.seedWorkId && data) {
+      const w = data.works.find((x) => x.id === session.seedWorkId);
+      if (w && w.payload && (w.payload as { kind?: string }).kind === 'vet') return w.payload as unknown as VetWorkPayload;
+    }
+    return null;
+  }, [session, data]);
+
+  const isFree = session?.mode === 'free';
+  const [step, setStep] = useState<Step>(seedWork ? 'card' : 'clue');
+  const [animal, setAnimalState] = useState<VetAnimalId>(seedWork?.animal ?? 'dog');
+  const [matched, setMatched] = useState<boolean[]>(() => (seedWork ? [true, true, true] : [false, false, false]));
+  const [selectedClue, setSelectedClue] = useState(seedWork ? -1 : 0);
+  const [card, setCard] = useState<VetCardId>(seedWork?.card ?? 'heart');
+  const [wrongMsg, setWrongMsg] = useState<string | null>(null);
+  const [attempts, setAttempts] = useState(0);
+  const [missing, setMissing] = useState<OrderCheck[] | null>(null);
+  const [checkOpen, setCheckOpen] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [reward, setReward] = useState<RewardResult | null>(null);
+  const [workName, setWorkName] = useState('');
+  const [savingNow, setSavingNow] = useState(false);
+
+  const stateRef = useRef({ step, animal, matched, selectedClue, card, attempts });
+  stateRef.current = { step, animal, matched, selectedClue, card, attempts };
+
+  useEffect(() => {
+    if (session?.mode === 'order' && !mission) void ensureJobMission('vet');
+  }, [session, mission, ensureJobMission]);
+
+  const missionAnimal = !isFree ? (mission?.concreteConditions.find((c) => c.key === 'animal')?.value as VetAnimalId | undefined) : undefined;
+  useEffect(() => {
+    if (missionAnimal && ANIMAL_BY_ID[missionAnimal]) {
+      setAnimalState(missionAnimal);
+      setMatched([false, false, false]);
+      setSelectedClue(0);
+    }
+  }, [missionAnimal]);
+
+  useEffect(() => {
+    (window as unknown as { __MT_VET__?: unknown }).__MT_VET__ = {
+      getState: () => {
+        const s = stateRef.current;
+        return {
+          step: s.step,
+          animal: s.animal,
+          matchedCount: s.matched.filter(Boolean).length,
+          selectedClue: s.selectedClue,
+          card: s.card,
+          attempts: s.attempts,
+        };
+      },
+    };
+  }, []);
+
+  if (!data || !session) return null;
+
+  const animalDef = ANIMAL_BY_ID[animal];
+  const pairs = animalDef.pairs;
+  const payload: VetWorkPayload = {
+    kind: 'vet',
+    animal,
+    pairs: pairs.map((p) => ({ ...p })),
+    card,
+  };
+  const conditions = !isFree && mission ? mission.concreteConditions : [];
+  const condDefByKey = new Map(conditions.map((c) => [c.key, c]));
+  const checks = conditions.length > 0 ? evaluateVetOrder(conditions, payload) : [];
+  const suggested = suggestVetTitle(payload);
+  const firstFree = !data.settings.tutorialState.includes('free-created');
+  const freeXp = firstFree ? 5 : 0;
+  const building = data.buildings.find((b) => b.jobId === 'vet');
+  const shopName = getShopName(building);
+  const jobProgress = data.jobProgress.find((p) => p.jobId === 'vet');
+  const previewUrl = useMemo(() => renderVetTransparentCanvas(payload, 240).toDataURL('image/png'), [animal, card]);
+  const orderTitle = isFree ? '자유 창작' : mission?.orderTitle ?? '주문';
+  const orderFrom = isFree ? '나의 상상' : `${mission?.fromName ?? '친구'}의 부탁`;
+  const matchedCount = matched.filter(Boolean).length;
+  const canPickAnimal = isFree || !missionAnimal;
+  const activeIdx = selectedClue >= 0 && !matched[selectedClue] ? selectedClue : matched.findIndex((m) => !m);
+  const activePair = activeIdx >= 0 ? pairs[activeIdx] : null;
+  const allMatched = matched.every(Boolean);
+
+  const chooseAnimal = (id: VetAnimalId) => {
+    if (!canPickAnimal) return;
+    setAnimalState(id);
+    setMatched([false, false, false]);
+    setSelectedClue(0);
+    setWrongMsg(null);
+    setCard(ANIMAL_BY_ID[id].card);
+    sound.play('select');
+  };
+
+  const pickClue = (i: number) => {
+    if (matched[i]) return;
+    setSelectedClue(i);
+    setWrongMsg(null);
+    sound.play('tap');
+  };
+
+  const pickTool = (toolId: string) => {
+    if (step !== 'match') return;
+    if (!activePair) return;
+    if (toolId === activePair.tool) {
+      const next = matched.map((m, i) => (i === activeIdx ? true : m));
+      setMatched(next);
+      setWrongMsg(null);
+      setAttempts((a) => a + 1);
+      sound.play(toolId === 'thermometer' ? 'stetho' : 'sparkle');
+      const nextIdx = next.findIndex((m) => !m);
+      setSelectedClue(nextIdx);
+      if (next.every(Boolean)) {
+        sound.play('heal');
+        setTimeout(() => setStep('card'), 520);
+      }
+    } else {
+      setAttempts((a) => a + 1);
+      sound.play('softError');
+      const sym = SYMPTOM_BY_ID[activePair.symptom];
+      setWrongMsg(`아직이 아니에요! "${sym?.label ?? '아픈 곳'}"에는 다른 도구가 알맞아요. 천천히 다시 찾아봐요.`);
+    }
+  };
+
+  const onComplete = () => {
+    if (!allMatched) return;
+    if (!isFree) {
+      const cks = evaluateVetOrder(conditions, payload);
+      if (!allConditionsMet(cks)) {
+        sound.play('softError');
+        setMissing(cks.filter((c) => !c.met));
+        return;
+      }
+    }
+    sound.play('page');
+    setMissing(null);
+    setCheckOpen(true);
+  };
+
+  const quickComplete = () => {
+    if (step === 'clue' || step === 'match') {
+      setMatched([true, true, true]);
+      setSelectedClue(-1);
+      setWrongMsg(null);
+      sound.play('heal');
+      setStep('card');
+    } else {
+      onComplete();
+    }
+  };
+
+  const doSave = async () => {
+    if (savingNow || saved) return;
+    setSavingNow(true);
+    const title = (workName.trim() || suggested).slice(0, 24);
+    const res = isFree ? await saveFreeCreation(title, payload) : await completeOrder(title, payload);
+    setSavingNow(false);
+    if (res.ok) {
+      setSaved(true);
+      setReward(res);
+      sound.play('fanfare');
+      setTimeout(() => sound.play('coin'), 340);
+      if (res.leveledUp) setTimeout(() => sound.play('levelUp'), 950);
+    } else if (res.reason === 'already_completed') {
+      setSaved(true);
+      setToast('이미 저장한 작품이에요! 앨범에서 다시 볼 수 있어요.', 'info', 'info');
+    } else if (res.reason === 'works_limit') {
+      setToast('작품 앨범이 가득 찼어요! 앨범에서 하나를 정리해 주세요.', 'info', 'soft');
+    } else {
+      sound.play('softError');
+      setToast('잠깐! 조건을 다시 확인해 볼까요?', 'info', 'soft');
+      setCheckOpen(false);
+    }
+  };
+
+  const resetForNew = () => {
+    setStep('clue');
+    setAnimalState('dog');
+    setMatched([false, false, false]);
+    setSelectedClue(0);
+    setCard('heart');
+    setWrongMsg(null);
+    setAttempts(0);
+    setSaved(false);
+    setReward(null);
+    setWorkName('');
+    setCheckOpen(false);
+    setMissing(null);
+  };
+
+  const again = async () => {
+    setCheckOpen(false);
+    if (isFree) resetForNew();
+    else await openBaker('order', null, 'vet');
+  };
+
+  return (
+    <div className="screen baker-screen activity-screen vet-screen" data-testid="vet-screen" data-step={step}>
+      <TopBar
+        left={
+          <>
+            <button className="btn btn-ghost btn-sm back-btn" data-testid="vet-back-btn" onClick={() => { sound.play('whoosh'); leaveBaker(); }}>
+              <Icon name="arrowLeft" size={15} /> <span>{shopName}으로</span>
+            </button>
+            <span className="hud-village">
+              <Icon name={isFree ? 'palette' : 'paw'} size={16} /> {isFree ? '자유 창작' : '수의사 진료'}
+            </span>
+          </>
+        }
+        center={
+          <>
+            <CoinPill coins={data.village.coins} />
+            <XpPill progress={jobProgress} />
+          </>
+        }
+        right={
+          <>
+            <button className="btn btn-hud btn-sage" data-testid="vet-album-btn" onClick={() => openAlbum()}>
+              <Icon name="book" size={18} />
+              <span className="hud-btn-label">앨범</span>
+            </button>
+            <button className="btn btn-hud btn-ghost" onClick={() => openModal('settings')}>
+              <Icon name="settings" size={18} />
+              <span className="hud-btn-label">설정</span>
+            </button>
+          </>
+        }
+      />
+
+      <div className="baker-body">
+        <aside className="order-panel" data-testid="order-panel">
+          <div className="order-head">
+            <span className="order-icon" data-testid="order-icon">
+              <Icon name={isFree ? 'palette' : 'paw'} size={26} strokeWidth={1.4} />
+            </span>
+            <div>
+              <div className="order-from">{orderFrom}</div>
+              <div className="order-title" data-testid="order-title">
+                {orderTitle}
+              </div>
+            </div>
+          </div>
+          {!isFree && (
+            <>
+              <div className="order-label">꼭 필요한 것 {conditions.length}가지</div>
+              <ul className="cond-list">
+                {checks.map((c) => (
+                  <li key={c.key} className={`cond-item ${c.met ? 'ok' : ''}`} data-testid={`cond-${c.key}`} data-met={c.met ? 'true' : 'false'}>
+                    <span className="cond-mark" aria-hidden="true">
+                      {c.met ? <Icon name="check" size={12} strokeWidth={2.2} /> : null}
+                    </span>
+                    <span className="cond-ico" aria-hidden="true">
+                      <Icon name={conditionIcon(c.key, condDefByKey.get(c.key)?.value)} size={17} />
+                    </span>
+                    <span className="cond-text">
+                      <b>{c.label}</b>
+                      <small>{c.met ? '했어요!' : c.hint}</small>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <div className="free-ribbon">
+                <Icon name="heart" size={16} />
+                <span>
+                  나머지는 <b>마음대로!</b>
+                  <small>케어 카드와 이름도 내 마음대로 고를 수 있어요</small>
+                </span>
+              </div>
+            </>
+          )}
+          {isFree && (
+            <div className="free-ribbon big">
+              <Icon name="palette" size={20} />
+              <span>
+                무엇이든 <b>마음대로!</b>
+                <small>돌볼 동물 친구와 케어 카드를 골라요.</small>
+              </span>
+            </div>
+          )}
+          <div className="baker-steps" aria-label="진료 순서">
+            {STEPS.map((s, i) => (
+              <span key={s.id} className={`bstep ${step === s.id ? 'now' : ''} ${STEPS.findIndex((x) => x.id === step) > i ? 'done' : ''}`}>
+                <b>{i + 1}</b>
+                {s.label}
+              </span>
+            ))}
+          </div>
+        </aside>
+
+        <div className="baker-stage-wrap">
+          <div className="activity-stage vet-stage" style={{ backgroundImage: `url(${assetUrl('img/stage-vet.jpg')})` }}>
+            <div className="vet-stage-inner">
+              {step !== 'card' && (
+                <div className="vet-speech" data-testid="vet-speech">
+                  {step === 'match' && activePair
+                    ? `${SYMPTOM_BY_ID[activePair.symptom]?.label} — 어떤 도구가 알맞을까?`
+                    : `${animalDisplayName(animal)}가 병원에 왔어요. 그림 단서를 살펴봐요!`}
+                </div>
+              )}
+              {step !== 'card' ? (
+                <>
+                  <div className={`vet-animal ${step === 'match' ? 'talking' : ''}`}>
+                    <img src={assetUrl(`vet/animal-${animal}.png`)} alt={animalDisplayName(animal)} data-testid="vet-animal-img" draggable={false} />
+                  </div>
+                  <div className="vet-clue-row" data-testid="vet-clue-row">
+                    {pairs.map((p, i) => {
+                      const sym = SYMPTOM_BY_ID[p.symptom];
+                      const isDone = matched[i];
+                      const isSel = i === selectedClue && !isDone;
+                      return (
+                        <button
+                          key={p.symptom}
+                          className={`vet-clue-card ${isDone ? 'done' : ''} ${isSel ? 'on' : ''}`}
+                          data-testid={`vet-clue-${p.symptom}`}
+                          data-matched={isDone ? 'true' : 'false'}
+                          aria-pressed={isSel}
+                          disabled={step === 'clue' || isDone}
+                          onClick={() => pickClue(i)}
+                        >
+                          <span className="vet-clue-ico">
+                            <img src={assetUrl(`vet/clue-${p.symptom}.png`)} alt="" draggable={false} />
+                          </span>
+                          <span className="vet-clue-label">{sym?.label}</span>
+                          {isDone ? (
+                            <span className="vet-clue-check" aria-hidden="true">
+                              <Icon name="check" size={12} strokeWidth={2.4} />
+                            </span>
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : (
+                <div className="vet-recovered-wrap">
+                  <div className="vet-recovered" data-testid="vet-recovered">
+                    <span className="vet-happy-hearts" aria-hidden="true">
+                      <Icon name="heart" size={22} />
+                      <Icon name="heart" size={15} />
+                      <Icon name="sparkle" size={18} />
+                    </span>
+                    <img src={assetUrl(`vet/animal-${animal}.png`)} alt={animalDisplayName(animal)} draggable={false} />
+                    <span className="vet-happy-note">고마워요! 금방 낫겠어요!</span>
+                  </div>
+                  <div className="vet-card-preview">
+                    <img src={previewUrl} alt="케어 카드 미리보기" data-testid="vet-preview" draggable={false} />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {step === 'clue' && (
+            <div className="baker-tools activity-tools" data-testid="vet-clue-tools">
+              {canPickAnimal && (
+                <div className="tool-group scroll-x">
+                  <span className="tool-label">돌볼 동물 친구</span>
+                  <div className="shape-row">
+                    {VET_ANIMALS.map((a) => (
+                      <button
+                        key={a.id}
+                        className={`shape-card pick-card wide ${animal === a.id ? 'on' : ''}`}
+                        data-testid={`vet-animal-${a.id}`}
+                        aria-pressed={animal === a.id}
+                        onClick={() => chooseAnimal(a.id)}
+                      >
+                        <span className="pick-thumb">
+                          <img src={assetUrl(`vet/animal-${a.id}.png`)} alt="" draggable={false} />
+                        </span>
+                        <span className="shape-name">
+                          {a.kind} {a.name}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <div className="vet-clue-guide">
+                <Icon name="search" size={15} /> 아픈 곳 그림 단서 3가지를 확인하고, 알맞은 돌봄 도구를 짝지어 줘요!
+              </div>
+              <div className="tool-actions">
+                <button className="btn btn-ghost" data-testid="vet-quick-btn" onClick={quickComplete}>
+                  <Icon name="sparkle" size={15} /> 빠른 완성
+                </button>
+                <button
+                  className="btn btn-primary btn-lg tool-next"
+                  data-testid="vet-next-btn"
+                  data-step="clue"
+                  onClick={() => {
+                    sound.play('page');
+                    setStep('match');
+                    setSelectedClue(0);
+                  }}
+                >
+                  살펴보고 치료하기 <Icon name="arrowRight" size={16} />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {step === 'match' && (
+            <div className="baker-tools activity-tools" data-testid="vet-match-tools">
+              <div className="tool-group scroll-x">
+                <span className="tool-label">
+                  <Icon name="search" size={13} /> 알맞은 돌봄 도구 <small>왼쪽 단서를 누르고, 알맞은 도구를 눌러 짝지어요 · {matchedCount}/3</small>
+                </span>
+                <div className="vet-tool-row">
+                  {VET_TOOLS.map((t) => (
+                    <button
+                      key={t.id}
+                      className="shape-card pick-card vet-tool-card"
+                      data-testid={`vet-tool-${t.id}`}
+                      title={t.hint}
+                      onClick={() => pickTool(t.id)}
+                    >
+                      <span className="pick-thumb">
+                        <img src={assetUrl(`vet/tool-${t.id}.png`)} alt="" draggable={false} />
+                      </span>
+                      <span className="shape-name">{t.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {wrongMsg && (
+                <div className="vet-wrong-hint" data-testid="vet-wrong-hint">
+                  <Icon name="info" size={14} /> {wrongMsg}
+                </div>
+              )}
+              <div className="tool-actions">
+                <button className="btn btn-ghost" data-testid="vet-quick-btn" onClick={quickComplete}>
+                  <Icon name="sparkle" size={15} /> 빠른 완성
+                </button>
+                {allMatched ? (
+                  <button className="btn btn-primary btn-lg tool-next" data-testid="vet-next-btn" data-step="match" onClick={() => setStep('card')}>
+                    케어 카드 고르기 <Icon name="arrowRight" size={16} />
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          )}
+
+          {step === 'card' && (
+            <div className="baker-tools activity-tools" data-testid="vet-card-tools">
+              <div className="tool-group scroll-x">
+                <span className="tool-label">기념 케어 카드</span>
+                <div className="shape-row">
+                  {VET_CARDS.map((c) => (
+                    <button
+                      key={c.id}
+                      className={`shape-card pick-card ${card === c.id ? 'on' : ''}`}
+                      data-testid={`vet-card-${c.id}`}
+                      aria-pressed={card === c.id}
+                      title={c.hint}
+                      onClick={() => {
+                        setCard(c.id);
+                        sound.play('snap');
+                      }}
+                    >
+                      <span className="pick-thumb">
+                        <img src={assetUrl(`vet/card-${c.id}.png`)} alt="" draggable={false} />
+                      </span>
+                      <span className="shape-name">{c.name.replace(' 케어 카드', '')}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="tool-actions">
+                <button className="btn btn-ghost" data-testid="vet-quick-btn" onClick={quickComplete}>
+                  <Icon name="sparkle" size={15} /> 빠른 완성
+                </button>
+                <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="vet-complete-btn" onClick={onComplete}>
+                  {isFree ? '작품 완성!' : '케어 카드 완성!'} <Icon name="sparkle" size={16} />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {missing && missing.length > 0 && (
+            <div className="missing-card" data-testid="missing-card">
+              <div className="missing-head">거의 다 됐어요!</div>
+              <ul className="missing-list">
+                {missing.map((m) => (
+                  <li key={m.key}>
+                    <Icon name={conditionIcon(m.key, condDefByKey.get(m.key)?.value)} size={15} /> <b>{m.label}</b> — {m.hint}
+                  </li>
+                ))}
+              </ul>
+              <div className="missing-note">나머지는 정말 마음대로 해도 돼요!</div>
+              <div className="modal-actions">
+                {missing.some((m) => m.key === 'card') && (
+                  <button className="btn btn-info btn-sm" onClick={() => setMissing(null)}>
+                    <Icon name="heart" size={14} /> 카드 다시 고르기
+                  </button>
+                )}
+                <button className="btn btn-primary btn-sm" onClick={() => setMissing(null)} data-testid="missing-ok-btn">
+                  알겠어요!
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <WorkResultModal
+        open={checkOpen}
+        jobId="vet"
+        isFree={!!isFree}
+        mission={mission}
+        checks={checks}
+        payload={payload}
+        suggested={suggested}
+        workName={workName}
+        setWorkName={setWorkName}
+        saved={saved}
+        reward={reward}
+        freeXp={freeXp}
+        savingNow={savingNow}
+        onSave={() => void doSave()}
+        onAgain={() => void again()}
+        onGotoInterior={() => {
+          setCheckOpen(false);
+          leaveBaker();
+        }}
+        onClose={() => setCheckOpen(false)}
+      />
+    </div>
+  );
+}

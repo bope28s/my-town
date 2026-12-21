@@ -14,7 +14,25 @@ export const FURNITURE_IDS = [
   'balloon', 'teddy', 'cake_model', 'lamp', 'star_lamp',
   'frame_croissant', 'window_round', 'clock', 'bunting', 'wall_shelf',
   'plant_monstera', 'plant_tulip', 'plant_cactus', 'plant_sunflower', 'flower_stand',
+  // 2단계 꽃집 · 동물병원 · 부티크 전용 가구
+  'florist_table', 'flower_display', 'watering_can', 'blossom_stand',
+  'exam_table', 'medicine_shelf', 'pet_bed', 'cat_tree',
+  'sewing_table', 'outfit_display', 'mannequin', 'wall_mirror',
 ] as const;
+
+// ── 2단계 직업 3종 에셋 (플로리스트·수의사·패션디자이너) ───────
+export const FLORIST_FLOWER_IDS = ['rose', 'tulip', 'sunflower', 'daisy'] as const;
+export const FLORIST_LEAF_IDS = ['green', 'silver', 'heart', 'wilted'] as const;
+export const FLORIST_WRAP_IDS = ['cream', 'pink', 'mint', 'sky'] as const;
+export const FLORIST_RIBBON_IDS = ['pink', 'sage', 'butter', 'lavender'] as const;
+export const FLORIST_CARD_IDS = ['heart', 'star', 'flower'] as const;
+export const FLORIST_POT_IDS = ['terracotta', 'sage'] as const;
+export const VET_ANIMAL_IDS = ['dog', 'cat', 'rabbit'] as const;
+export const VET_TOOL_IDS = ['thermometer', 'bandage', 'snack', 'ointment', 'water_bowl', 'warm_pack'] as const;
+export const VET_CLUE_IDS = ['fever', 'paw', 'tummy', 'ear', 'thirsty', 'tired'] as const;
+export const VET_CARD_IDS = ['heart', 'star', 'paw', 'rainbow'] as const;
+export const FASHION_BASE_IDS = ['dress', 'tee', 'jacket', 'hat'] as const;
+export const FASHION_DECO_IDS = ['ribbon', 'button', 'star', 'flower', 'heart', 'pearl'] as const;
 
 /** 앉는 가구의 반대 방향(뒷모습) 에셋 — 4방향 회전(180/270도)에 쓴다 */
 export const FURNITURE_BACK_IDS = ['chair_pink', 'chair_mint', 'stool', 'sofa', 'bench'] as const;
@@ -25,8 +43,8 @@ export const TOPPING_IDS = ['strawberry', 'blueberry', 'candle', 'chocochip', 's
 
 /** 통짜 v2 인형 베이스 30종 (char-v032/char-{hair}-{outfit}.png) + 마스크·표정 패치 — v0.2의 238×400 `char/` 캐시와 URL을 분리한다 */
 export const CHAR_BASE_IDS: string[] = CHAR_HAIRS.flatMap((h) => CHAR_OUTFITS.map((o) => `char-${h}-${o}`));
-/** 소품 5종 레이어 */
-export const CHAR_ACC_IDS = ['baker_hat', 'beret', 'hairpin', 'glasses', 'bag'] as const;
+/** 소품 8종 레이어 (공용 5종 + 2단계 직업 소품 3종) */
+export const CHAR_ACC_IDS = ['baker_hat', 'beret', 'hairpin', 'glasses', 'bag', 'flower_crown', 'stethoscope', 'tape_measure'] as const;
 /** 표정 오버레이 스프라이트 */
 export const CHAR_EXPR_IDS = ['expr-eyes-happy', 'expr-mouth-cat'] as const;
 export const BIG_SMILE_ASSET = 'char-v032/expr-mouth-soft.svg';
@@ -40,7 +58,13 @@ export const ASSET_PATHS: string[] = [
   'img/title-bg.jpg',
   'img/village-bg.jpg',
   'img/bakery.png',
+  'img/shop-florist.png',
+  'img/shop-vet.png',
+  'img/shop-fashion.png',
   'img/plot.png',
+  'img/stage-florist.jpg',
+  'img/stage-vet.jpg',
+  'img/stage-fashion.jpg',
   'room/room-shell.jpg',
   'baker/bench-bg.jpg',
   'baker/plate.png',
@@ -50,6 +74,18 @@ export const ASSET_PATHS: string[] = [
   ...TOPPING_IDS.map((t) => `baker/topping-${t}.png`),
   ...FURNITURE_IDS.map(furnitureAssetPath),
   ...FURNITURE_BACK_IDS.map((f) => `furniture/${f}_back.png`),
+  ...FLORIST_FLOWER_IDS.map((id) => `florist/flower-${id}.png`),
+  ...FLORIST_LEAF_IDS.map((id) => `florist/leaf-${id}.png`),
+  ...FLORIST_WRAP_IDS.map((id) => `florist/wrap-${id}.png`),
+  ...FLORIST_RIBBON_IDS.map((id) => `florist/ribbon-${id}.png`),
+  ...FLORIST_CARD_IDS.map((id) => `florist/card-${id}.png`),
+  ...FLORIST_POT_IDS.map((id) => `florist/pot-${id}.png`),
+  ...VET_ANIMAL_IDS.map((id) => `vet/animal-${id}.png`),
+  ...VET_TOOL_IDS.map((id) => `vet/tool-${id}.png`),
+  ...VET_CLUE_IDS.map((id) => `vet/clue-${id}.png`),
+  ...VET_CARD_IDS.map((id) => `vet/card-${id}.png`),
+  ...FASHION_BASE_IDS.map((id) => `fashion/base-${id}.png`),
+  ...FASHION_DECO_IDS.map((id) => `fashion/deco-${id}.png`),
   ...CHAR_BASE_IDS.flatMap((b) => [`char-v032/${b}.png`, `char-v032/${b}.mask.png`, `char-v032/${b}.pe.png`, `char-v032/${b}.pm.png`]),
   ...CHAR_ACC_IDS.map((a) => `char-v032/acc-${a}.png`),
   ...CHAR_EXPR_IDS.map((e) => `char-v032/${e}.png`),

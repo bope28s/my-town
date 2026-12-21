@@ -1,0 +1,69 @@
+import type { JobId } from '../domain/types';
+import { GROWTH_REWARDS } from './baker';
+
+export interface JobGrowthReward {
+  level: number;
+  xpNeeded: number;
+  recipe: { name: string; thumb: string };
+  furniture: { name: string; itemId: string };
+  outfit: { name: string; accessory: string };
+}
+
+export const JOB_GROWTH_REWARDS: Record<JobId, Record<number, JobGrowthReward>> = {
+  baker: Object.fromEntries(
+    Object.entries(GROWTH_REWARDS).map(([lv, r]) => [
+      Number(lv),
+      {
+        level: r.level,
+        xpNeeded: r.xpNeeded,
+        recipe: { name: r.recipe.name, thumb: `baker/${r.recipe.icon}.png` },
+        furniture: r.furniture,
+        outfit: r.outfit,
+      },
+    ]),
+  ) as Record<number, JobGrowthReward>,
+  florist: {
+    2: { level: 2, xpNeeded: 60, recipe: { name: '라벤더 리본 꽃다발', thumb: 'florist/ribbon-lavender.png' }, furniture: { name: '꽃 진열장', itemId: 'flower_display' }, outfit: { name: '머리핀', accessory: 'hairpin' } },
+    3: { level: 3, xpNeeded: 160, recipe: { name: '해바라기 화분', thumb: 'florist/flower-sunflower.png' }, furniture: { name: '꽃 작업대', itemId: 'florist_table' }, outfit: { name: '베레모', accessory: 'beret' } },
+    4: { level: 4, xpNeeded: 300, recipe: { name: '버터 리본 부케', thumb: 'florist/ribbon-butter.png' }, furniture: { name: '민트 물뿌리개', itemId: 'watering_can' }, outfit: { name: '작은 가방', accessory: 'bag' } },
+    5: { level: 5, xpNeeded: 480, recipe: { name: '축제 꽃바구니', thumb: 'florist/wrap-pink.png' }, furniture: { name: '해바라기 꽃대', itemId: 'blossom_stand' }, outfit: { name: '꽃 화관', accessory: 'flower_crown' } },
+  },
+  vet: {
+    2: { level: 2, xpNeeded: 60, recipe: { name: '강아지 진찰 카드', thumb: 'vet/clue-fever.png' }, furniture: { name: '진찰대', itemId: 'exam_table' }, outfit: { name: '머리핀', accessory: 'hairpin' } },
+    3: { level: 3, xpNeeded: 160, recipe: { name: '고양이 케어 카드', thumb: 'vet/card-paw.png' }, furniture: { name: '약품 선반', itemId: 'medicine_shelf' }, outfit: { name: '베레모', accessory: 'beret' } },
+    4: { level: 4, xpNeeded: 300, recipe: { name: '토끼 회복 카드', thumb: 'vet/card-star.png' }, furniture: { name: '동물 침대', itemId: 'pet_bed' }, outfit: { name: '작은 가방', accessory: 'bag' } },
+    5: { level: 5, xpNeeded: 480, recipe: { name: '동물 건강 대장', thumb: 'vet/card-rainbow.png' }, furniture: { name: '캣타워', itemId: 'cat_tree' }, outfit: { name: '청진기', accessory: 'stethoscope' } },
+  },
+  fashion: {
+    2: { level: 2, xpNeeded: 60, recipe: { name: '도트 티셔츠', thumb: 'fashion/base-tee.png' }, furniture: { name: '재봉 작업대', itemId: 'sewing_table' }, outfit: { name: '베레모', accessory: 'beret' } },
+    3: { level: 3, xpNeeded: 160, recipe: { name: '리본 원피스', thumb: 'fashion/base-dress.png' }, furniture: { name: '의상 진열대', itemId: 'outfit_display' }, outfit: { name: '머리핀', accessory: 'hairpin' } },
+    4: { level: 4, xpNeeded: 300, recipe: { name: '와펜 재킷', thumb: 'fashion/base-jacket.png' }, furniture: { name: '마네킹', itemId: 'mannequin' }, outfit: { name: '작은 가방', accessory: 'bag' } },
+    5: { level: 5, xpNeeded: 480, recipe: { name: '축제 의상', thumb: 'fashion/base-hat.png' }, furniture: { name: '벽 거울', itemId: 'wall_mirror' }, outfit: { name: '줄자', accessory: 'tape_measure' } },
+  },
+  farmer: {},
+  artist: {},
+  composer: {},
+  firefighter: {},
+  teacher: {},
+  hotelier: {},
+};
+
+const XP_THRESHOLDS = [0, 60, 160, 300, 480];
+
+export function jobGrowthGoal(jobId: JobId, xp: number): { currentLevel: number; next: JobGrowthReward | null; xp: number; ratio: number; intoLevel: number; need: number } {
+  let level = 1;
+  for (let i = 0; i < XP_THRESHOLDS.length; i++) if (xp >= XP_THRESHOLDS[i]) level = i + 1;
+  level = Math.min(level, 5);
+  if (level >= 5) return { currentLevel: 5, next: null, xp, ratio: 1, intoLevel: xp - XP_THRESHOLDS[4], need: 1 };
+  const cur = XP_THRESHOLDS[level - 1];
+  const nxt = XP_THRESHOLDS[level];
+  const table = JOB_GROWTH_REWARDS[jobId] ?? JOB_GROWTH_REWARDS.baker;
+  return {
+    currentLevel: level,
+    next: table[level + 1] ?? null,
+    xp,
+    ratio: Math.max(0, Math.min(1, (xp - cur) / (nxt - cur))),
+    intoLevel: xp - cur,
+    need: nxt - cur,
+  };
+}

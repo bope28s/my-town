@@ -267,7 +267,17 @@ describe('v0.3.2 통짜 v2 인형 선택지 & 성장 목표', () => {
     expect(OUTFIT_STYLE_OPTIONS.filter((o) => o.job).map((o) => o.id)).toEqual(['baker_apron', 'baker_chef']);
     expect(OUTFIT_COLOR_OPTIONS).toHaveLength(6);
     expect(EXPRESSION_OPTIONS.map((o) => o.id)).toEqual(['smile', 'eyeSmile', 'bigSmile']);
-    expect(ACCESSORY_OPTIONS.map((a) => a.id)).toEqual(['none', 'baker_hat', 'beret', 'hairpin', 'glasses', 'bag']);
+    expect(ACCESSORY_OPTIONS.map((a) => a.id)).toEqual([
+      'none',
+      'baker_hat',
+      'beret',
+      'hairpin',
+      'glasses',
+      'bag',
+      'flower_crown',
+      'stethoscope',
+      'tape_measure',
+    ]);
   });
 
   it('예전 저장(모듈형 얼굴 파츠 · cap 머리 · 표정 없음)도 안전하게 통짜 인형 체계로 보정된다', () => {
@@ -323,13 +333,18 @@ describe('v0.3.2 통짜 v2 인형 선택지 & 성장 목표', () => {
     expect(GROWTH_REWARDS[2].xpNeeded).toBe(60);
   });
 
-  it('마을 부지 9곳 모두 작은 해금 조건 표시 정보를 가진다', () => {
-    const plots = JOBS.filter((j) => j.id !== 'baker');
-    expect(plots).toHaveLength(9);
+  it('아직 잠긴 빈 부지 6곳 모두 작은 해금 조건 표시 정보를 가진다 (p1~p4 4개 직업은 영업 중)', () => {
+    const open = ['baker', 'florist', 'vet', 'fashion'];
+    const plots = JOBS.filter((j) => !open.includes(j.id));
+    expect(plots).toHaveLength(6);
     for (const p of plots) {
       expect(p.unlockLabel.length).toBeGreaterThan(0);
       expect(p.unlockDetail.length).toBeGreaterThan(3);
       expect(p.futureNote?.length).toBeGreaterThan(2);
+    }
+    for (const j of JOBS.filter((x) => open.includes(x.id))) {
+      expect(j.playable).toBe(true);
+      expect(j.unlockLabel).toBe('영업 중');
     }
   });
 });

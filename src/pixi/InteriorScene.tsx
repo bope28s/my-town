@@ -2,12 +2,12 @@ import { useEffect, useRef } from 'react';
 import type { Application, Container } from 'pixi.js';
 import { usePixiApp, addTickerFn, Graphics, makeLayer, texFromCanvas, texFromImage, Sprite } from './kit';
 import type { Building, GameData, ItemDefinition, Placement, Rotation, SurfaceId } from '../domain/types';
-import { ITEM_BY_ID } from '../data/catalog';
+import { ITEM_BY_ID, JOB_DISPLAY_ITEM } from '../data/catalog';
 import { ROOM_COLS, ROOM_ROWS } from '../data/baker';
 import { canPlace, footprintOf } from '../domain/logic';
 import { getItemArtCanvas, wallpaperColors, floorColors } from '../render/items';
-import { renderPastryTransparentCanvas } from '../render/pastry';
-import type { BakerWorkPayload, Work } from '../domain/types';
+import { renderWorkTransparentCanvas, workPayloadOf } from '../render/works';
+import type { Work } from '../domain/types';
 import { getImage, assetSize } from '../assets';
 import { sound } from '../audio/sound';
 
@@ -376,7 +376,7 @@ export default function InteriorScene({
   const displayKey = (building.displayedWorkIds ?? [])
     .map((id) => {
       const w = data.works.find((x) => x.id === id);
-      return `${id}:${w ? (w.payload as unknown as BakerWorkPayload).shape + ':' + (w.updatedAt ?? 0) : 'missing'}`;
+      return `${id}:${w ? `${w.jobId}:${w.updatedAt ?? 0}` : 'missing'}`;
     })
     .join('|');
   useEffect(() => {
@@ -593,13 +593,14 @@ export default function InteriorScene({
       const selectedId = latest.current.selectedPlacementId;
       const draggingId = dragState?.placementId ?? null;
 
-      // 진열장에 올릴 작품 목록 (건물마다 최대 6개, 진열장 가구마다 3개씩 나눠 올린다)
+      // 진열 가구에 올릴 작품 목록 (가게마다 최대 6개, 진열 가구마다 3개씩 나눠 올린다)
       const bld = latest.current.building;
+      const displayItemId = JOB_DISPLAY_ITEM[bld.jobId] ?? 'display_case';
       const dispWorks: Work[] = (bld.displayedWorkIds ?? [])
         .map((id) => latest.current.data.works.find((w) => w.id === id))
-        .filter((w): w is Work => !!w && w.jobId === 'baker');
+        .filter((w): w is Work => !!w && w.jobId === bld.jobId);
       const casePlacements = list
-        .filter((p) => p.itemId === 'display_case')
+        .filter((p) => p.itemId === displayItemId)
         .sort((a, b) => a.y - b.y || a.x - b.x);
       const worksForCase = new Map<string, Work[]>();
       casePlacements.forEach((cp, ci) => {
@@ -683,8 +684,8 @@ export default function InteriorScene({
         if (p.rotation === 90 || p.rotation === 270) sp.scale.x = -sp.scale.x;
         cont.addChild(sp);
 
-        // 진열장 가구 위에 내가 만든 쿠키를 실제로 올려 보여 준다
-        if (p.itemId === 'display_case') {
+        // 진열 가구 위에 내가 만든 작품을 실제로 올려 보여 준다 (직업별 3D 작품 렌더)
+        if (p.itemId === displayItemId) {
           const works = worksForCase.get(p.placementId) ?? [];
           const slots: Array<{ dx: number; dy: number; sc: number }> = [
             { dx: -0.25, dy: 0.52, sc: 0.27 },
@@ -692,9 +693,9 @@ export default function InteriorScene({
             { dx: 0.27, dy: 0.54, sc: 0.26 },
           ];
           works.forEach((w, wi) => {
-            const payload = w.payload as unknown as BakerWorkPayload;
-            if (!payload || payload.kind !== 'baker') return;
-            const wc = renderPastryTransparentCanvas(payload, 96);
+            const payload = workPayloadOf(w);
+            if (!payload) return;
+            const wc = renderWorkTransparentCanvas(payload, 96);
             const wsp = new Sprite(texFromCanvas(wc));
             wsp.anchor.set(0.5, 0.5);
             const sz = m.w * slots[wi].sc;

@@ -3,6 +3,7 @@ import type { GameData, SlotId, SlotSummary } from '../domain/types';
 import {
   buildBackup,
   importBackupToData,
+  migrateGameData,
   parseBackupText,
   cleanName,
 } from '../domain/logic';
@@ -78,7 +79,7 @@ export async function loadGame(db: TownDatabase, slotId: SlotId): Promise<GameDa
     db.settings.get(slotId),
   ]);
   if (!settings) return null;
-  return { slot, village, residents, jobProgress, itemUnlocks, buildings, placements, works, missions, settings };
+  return migrateGameData({ slot, village, residents, jobProgress, itemUnlocks, buildings, placements, works, missions, settings });
 }
 
 export async function listSlotSummaries(db: TownDatabase): Promise<SlotSummary[]> {
@@ -142,7 +143,7 @@ export interface ImportResult {
 export async function importBackupText(db: TownDatabase, text: string, targetSlotId: SlotId): Promise<ImportResult> {
   const parsed = parseBackupText(text, { targetSlotId });
   if (!parsed.ok || !parsed.backup) return { ok: false, errors: parsed.errors };
-  const data = importBackupToData(parsed.backup, targetSlotId);
+  const data = migrateGameData(importBackupToData(parsed.backup, targetSlotId));
   try {
     await saveGame(db, data);
   } catch (err) {

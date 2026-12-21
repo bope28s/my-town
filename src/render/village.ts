@@ -23,9 +23,10 @@ export function jobAccent(jobId: string): string {
   return JOB_ACCENT[jobId] ?? '#A8BCA1';
 }
 
-// ── 달콤 베이커리 건물 스프라이트 ──────────────────────────
-const bakeryCache = new Map<string, HTMLCanvasElement>();
-export const BAKERY_SPRITE = { W: 554, H: 620, GROUND_Y: 520 };
+// ── 가게 건물 스프라이트 (제빵사·플로리스트·수의사·패션디자이너) ──
+const shopCache = new Map<string, HTMLCanvasElement>();
+export const SHOP_SPRITE = { W: 554, H: 620, GROUND_Y: 520 };
+export const BAKERY_SPRITE = SHOP_SPRITE;
 
 /** 간판 글씨를 보드 폭에 맞게 1~2줄로 나눈다 (띄어쓰기 우선, 한 단어가 길면 글자 수로 고르게 분할) */
 function layoutSignLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines = 2): string[] {
@@ -72,6 +73,32 @@ export const BAKERY_SIGN_QUAD: Array<[number, number]> = [
   [101.0, 240.2],
 ];
 export const BAKERY_SIGN = { cx: 129.6, cy: 213.6, w: 57.4, h: 39.2 };
+
+export interface ShopSpriteDef {
+  img: string;
+  signQuad: Array<[number, number]>;
+  defaultName: string;
+}
+
+/** 직업별 가게 건물 그림과 처마 간판면 (554×560 논리 좌표) */
+export const SHOP_SPRITES: Record<string, ShopSpriteDef> = {
+  baker: { img: 'img/bakery.png', signQuad: BAKERY_SIGN_QUAD, defaultName: '달콤 베이커리' },
+  florist: {
+    img: 'img/shop-florist.png',
+    signQuad: [[93, 264], [145, 262], [148, 297], [92, 299]],
+    defaultName: '꽃송이 꽃집',
+  },
+  vet: {
+    img: 'img/shop-vet.png',
+    signQuad: [[97, 242], [167, 236], [167, 284], [97, 289]],
+    defaultName: '몽글 동물병원',
+  },
+  fashion: {
+    img: 'img/shop-fashion.png',
+    signQuad: [[96, 275], [153, 269], [153, 305], [96, 310]],
+    defaultName: '반짝 부티크',
+  },
+};
 
 /** 4점 대응(p[0..3] → q[0..3]) 호모그래피 3×3(마지막 1)의 앞 8개 계수 */
 function homography(p: Array<[number, number]>, q: Array<[number, number]>): number[] {
@@ -170,14 +197,15 @@ function drawQuadWarp(
 const signBoardCache = new Map<string, HTMLCanvasElement>();
 
 /** 밝은 크림 목재 명판 + 3D 나무 프레임 + 입체 글씨 (원본 간판면용 소스 캔버스) */
-function makeSignBoard(text: string): HTMLCanvasElement {
-  const hit = signBoardCache.get(text);
+function makeSignBoard(text: string, fallback = '달콤 베이커리'): HTMLCanvasElement {
+  const clean = (text || '').replace(/\s+/g, ' ').trim() || fallback;
+  const key = `${clean}|${fallback}`;
+  const hit = signBoardCache.get(key);
   if (hit) return hit;
   const SW = 384;
   const SH = 254;
   const s = makeSurface(SW, SH, 2);
   const c = s.ctx;
-  const clean = (text || '').replace(/\s+/g, ' ').trim() || '달콤 베이커리';
 
   // 1) 나무 프레임(바깥 테두리) — 두꺼운 목재 베벨
   const frame = 24;
@@ -303,12 +331,11 @@ function makeSignBoard(text: string): HTMLCanvasElement {
     c.fillStyle = '#3D2412';
     c.fillText(line, SW / 2, y);
   });
-  signBoardCache.set(text, s.canvas);
+  signBoardCache.set(key, s.canvas);
   return s.canvas;
 }
 
-function drawShopSign(ctx: CanvasRenderingContext2D, text: string): void {
-  const quad = BAKERY_SIGN_QUAD;
+function drawShopSign(ctx: CanvasRenderingContext2D, text: string, quad: Array<[number, number]> = BAKERY_SIGN_QUAD, fallback = '달콤 베이커리'): void {
   // 1) 처마·벽에 드리우는 부드러운 그림자
   ctx.save();
   ctx.shadowColor = 'rgba(52, 32, 16, 0.45)';
@@ -324,7 +351,7 @@ function drawShopSign(ctx: CanvasRenderingContext2D, text: string): void {
   ctx.restore();
 
   // 2) 원근 사다리꼴에 맞춰 명판을 입체 워프해 얹는다
-  const board = makeSignBoard((text || '').replace(/\s+/g, ' ').trim() || '달콤 베이커리');
+  const board = makeSignBoard(text, fallback);
   // 미리 출력 해상도에 가깝게 다운샘플(고품질 필터)한 뒤 워프 — 점 샘플링 에일리어싱 방지
   const qw = Math.max(...quad.map((q) => q[0])) - Math.min(...quad.map((q) => q[0]));
   const preW = Math.round(qw * 4.2);
@@ -339,20 +366,27 @@ function drawShopSign(ctx: CanvasRenderingContext2D, text: string): void {
   drawQuadWarp(ctx, pre, quad, 4);
 }
 
-export function getBakerySprite(facade: { roofColor: string; signText: string; awningColor: string }): HTMLCanvasElement {
-  const key = facade.signText;
-  const hit = bakeryCache.get(key);
+export function getShopSprite(jobId: string, facade: { roofColor: string; signText: string; awningColor: string }): HTMLCanvasElement {
+  const spec = SHOP_SPRITES[jobId] ?? SHOP_SPRITES.baker;
+  const key = `${jobId}|${facade.signText}`;
+  const hit = shopCache.get(key);
   if (hit) return hit;
-  const { canvas, ctx } = makeSurface(BAKERY_SPRITE.W, BAKERY_SPRITE.H, 2);
-  const img = getImage('img/bakery.png');
-  if (assetSize('img/bakery.png').w > 1) ctx.drawImage(img, 0, 0, 554, 560);
-
-  // 처마 위 나무 간판 영역에 밝은 크림 명판 + 진한 갈색 가게 이름을 직접 그린다 (v0.3.1)
-  //  - 발밑 둥근 배지는 주민 이름표(토토·하늘이)와 겹쳐 제거하고, 위 간판만으로 이름을 또렷하게 보여 준다
-  drawShopSign(ctx, facade.signText);
-
-  bakeryCache.set(key, canvas);
+  const { canvas, ctx } = makeSurface(SHOP_SPRITE.W, SHOP_SPRITE.H, 2);
+  const size = assetSize(spec.img);
+  if (size.w > 1) {
+    // 554×560 논리 박스 안에 비율을 지켜 아래쪽 정렬 (제빵사 건물과 같은 기준점)
+    const scale = Math.min(554 / size.w, 560 / size.h);
+    const w = size.w * scale;
+    const h = size.h * scale;
+    ctx.drawImage(getImage(spec.img), (554 - w) / 2, 560 - h, w, h);
+  }
+  drawShopSign(ctx, facade.signText, spec.signQuad, spec.defaultName);
+  shopCache.set(key, canvas);
   return canvas;
+}
+
+export function getBakerySprite(facade: { roofColor: string; signText: string; awningColor: string }): HTMLCanvasElement {
+  return getShopSprite('baker', facade);
 }
 
 // ── 빈 부지 표지판 스프라이트 (직업 이름표는 기본 숨김) ────

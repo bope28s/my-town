@@ -6,7 +6,7 @@ asset-src/raw/char-{hair}-{outfit}.png (소프트 3D 통짜 인형 원본, 1024 
   → public/assets/char-v032/char-{hair}-{outfit}.mask.png   (R=머리, G=피부, B=의상 가중치 마스크)
   → public/assets/char-v032/char-{hair}-{outfit}.pe.png     (눈 지우기 패치: 주변 피부로 인페인팅)
   → public/assets/char-v032/char-{hair}-{outfit}.pm.png     (입 지우기 패치)
-  → public/assets/char-v032/acc-*.png                       (소품 5종 레이어)
+  → public/assets/char-v032/acc-*.png                       (소품 8종 레이어)
   → public/assets/char-v032/expr-eyes-happy.png / expr-mouth-open.png (표정 오버레이)
   → src/render/charMeta.ts (얼굴 좌표), src/render/charPartRefs.ts (재칠 기준 HSL)
 
@@ -938,8 +938,12 @@ def build_acc():
         "bag": (cutout_ramp, dict(t0=8, t1=18)),            # 초록 배경 · 갈색 가방
         "hairpin": (cutout_gradient, dict(T=22.0, colored_t=26, fill_holes_max=1200)),  # 크림 배경 + 붙은 그림자
         "glasses": (cutout_core, dict(t_core=26, keep_frac=0.05, lens_alpha=0.24)),     # 갈색 테 + 반투명 유리 렌즈
+        # 2단계 직업 소품 3종 — 단색 스튜디오 배경(파우더 블루/세이지 그린)
+        "flower_crown": (cutout_ramp, dict(t0=12, t1=26)),  # 파우더 블루 배경 · 꽃 화관
+        "stethoscope": (cutout_ramp, dict(t0=6, t1=16)),    # 세이지 그린 배경 · 청진기
+        "tape_measure": (cutout_ramp, dict(t0=6, t1=16)),   # 세이지 그린 배경 · 줄자
     }
-    for aid in ["baker_hat", "beret", "hairpin", "glasses", "bag"]:
+    for aid in ["baker_hat", "beret", "hairpin", "glasses", "bag", "flower_crown", "stethoscope", "tape_measure"]:
         raw_name = f"cp-acc-{aid}"
         p = os.path.join(RAW, raw_name + ".png")
         src = Image.open(p).convert("RGBA")
@@ -957,6 +961,11 @@ def build_acc():
     lower[: int(bh * 0.5), :] = False
     ys, xs = np.where(lower)
     print("BAG_POUCH_FRAC", round(float(xs.mean()) / bw, 4), round(float(ys.mean()) / bh, 4))
+
+
+def build_acc_group():
+    """소품 스프라이트만 다시 만든다 (원본·레시피 그대로)."""
+    build_acc()
 
 
 # ── 표정 오버레이 (웃는 호 눈 / 활짝 웃는 입) ────────────────────────
@@ -1011,6 +1020,9 @@ def build_expr():
 def main():
     if DEBUG and "--debug" in sys.argv:
         build_base(debug=True)
+        return
+    if "--acc" in sys.argv:
+        build_acc()
         return
     refs = build_base(debug=False)
     build_acc()

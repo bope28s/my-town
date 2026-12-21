@@ -4,7 +4,7 @@ import VillageScene, { type VillageApi } from '../pixi/VillageScene';
 import { CoinPill, XpPill, TopBar } from '../components/common';
 import GrowthGoal from '../components/GrowthGoal';
 import { Icon, type IconName } from '../components/Icon';
-import type { JobDefinition } from '../data/jobs';
+import { JOB_BY_ID, type JobDefinition } from '../data/jobs';
 import { getShopName } from '../domain/logic';
 import { sound } from '../audio/sound';
 
@@ -17,7 +17,8 @@ export default function VillageScreen() {
   const setToast = useGame((s) => s.setToast);
   const apiRef = useRef<VillageApi | null>(null);
 
-  const baker = data?.jobProgress.find((p) => p.jobId === 'baker');
+  const activeJobId = useGame((s) => s.activeJobId);
+  const activeJob = data?.jobProgress.find((p) => p.jobId === activeJobId) ?? data?.jobProgress[0];
   const firstDone = useMemo(
     () => !!data?.missions.some((m) => m.templateId === 'baker-first' && m.status === 'completed'),
     [data],
@@ -28,16 +29,16 @@ export default function VillageScreen() {
   if (!data) return null;
   const player = data.residents.find((r) => !r.isGuide);
   const reduced = data.settings.reducedMotion;
-  const bakeryBuilding = data.buildings.find((b) => b.jobId === 'baker') ?? data.buildings[0];
-  const shopName = getShopName(bakeryBuilding);
+  const bakeryBuilding = data.buildings.find((b) => b.jobId === activeJobId) ?? data.buildings.find((b) => b.jobId === 'baker') ?? data.buildings[0];
+  const shopJob = JOB_BY_ID[bakeryBuilding.jobId];
 
   const hint: { text: string; icon: IconName; action: 'baker' | 'shop' | 'none' } = !firstDone
-    ? { text: `${shopName}를 눌러 빵집에 들어가 봐!`, icon: 'bread', action: 'baker' }
+    ? { text: `${getShopName(data.buildings.find((b) => b.jobId === 'baker'))}를 눌러 빵집에 들어가 봐! 다른 가게도 열려 있어!`, icon: 'bread', action: 'baker' }
     : !bought
       ? { text: '상점에서 새 가구를 열어 방을 꾸며 봐!', icon: 'shop', action: 'shop' }
       : workCount < 2
-        ? { text: '빵집에서 또 다른 쿠키를 만들어 볼까?', icon: 'cookie', action: 'baker' }
-        : { text: '광장을 산책하거나 빵집에서 마음껏 만들어 봐!', icon: 'flower', action: 'none' };
+        ? { text: '열려 있는 4개 가게에서 마음껏 만들어 볼까?', icon: 'flower', action: 'none' }
+        : { text: '광장을 산책하거나 가게를 눌러 들어가 봐!', icon: 'flower', action: 'none' };
 
   const onPlotTap = (job: JobDefinition) => {
     sound.play('tap');
@@ -70,7 +71,7 @@ export default function VillageScreen() {
         center={
           <>
             <CoinPill coins={data.village.coins} />
-            <XpPill progress={baker} />
+            <XpPill progress={activeJob} />
           </>
         }
         right={
@@ -99,7 +100,7 @@ export default function VillageScreen() {
         <VillageScene
           data={data}
           reducedMotion={reduced}
-          onEnterBuilding={() => enterInterior()}
+          onEnterBuilding={(jobId) => enterInterior(jobId)}
           onPlotTap={onPlotTap}
           onNpcTalk={() => undefined}
           bindApi={(api) => {
@@ -109,11 +110,11 @@ export default function VillageScreen() {
 
         {player && (
           <div className="village-player-chip" data-testid="player-chip">
-            <Icon name="user" size={14} /> {player.name} · {data.village.unlockedJobs.length > 0 ? '제빵사' : '주민'}
+            <Icon name="user" size={14} /> {player.name} · {shopJob?.name ?? '주민'}
           </div>
         )}
 
-        <GrowthGoal xp={baker?.xp ?? 0} compact className="village-growth" testId="growth-goal" />
+        <GrowthGoal xp={activeJob?.xp ?? 0} jobId={activeJobId} compact collapsible defaultOpen={false} className="village-growth" testId="growth-goal" />
 
         <div className="map-controls" role="group" aria-label="지도 보기 조절">
           <button
@@ -157,7 +158,7 @@ export default function VillageScreen() {
           onClick={() => {
             if (hint.action === 'baker') {
               sound.play('select');
-              enterInterior();
+              enterInterior('baker');
             } else if (hint.action === 'shop') {
               openModal('shop');
             }

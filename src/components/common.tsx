@@ -1,7 +1,7 @@
 import { useEffect, useMemo, type ReactNode } from 'react';
-import type { BakerWorkPayload, JobProgress, ResidentAppearance } from '../domain/types';
+import type { AnyWorkPayload, JobProgress, ResidentAppearance } from '../domain/types';
 import { getResidentSprite } from '../render/resident';
-import { renderBakerDataUrl } from '../render/pastry';
+import { renderWorkDataUrl } from '../render/works';
 import { xpInfo } from '../domain/logic';
 import { sound } from '../audio/sound';
 import { Icon, type IconName } from './Icon';
@@ -32,8 +32,8 @@ export function AvatarImg({
   );
 }
 
-export function WorkImg({ payload, size = 140, className = '' }: { payload: BakerWorkPayload; size?: number; className?: string }) {
-  const url = useMemo(() => renderBakerDataUrl(payload, 240), [payload]);
+export function WorkImg({ payload, size = 140, className = '' }: { payload: AnyWorkPayload; size?: number; className?: string }) {
+  const url = useMemo(() => renderWorkDataUrl(payload, 240), [payload]);
   return <img src={url} alt="만든 작품" draggable={false} className={`work-img ${className}`} style={{ width: size, height: size }} />;
 }
 

@@ -3,8 +3,9 @@ import { useGame } from '../store/gameStore';
 import InteriorScene, { type InteriorApi, type PreviewState } from '../pixi/InteriorScene';
 import { CoinPill, XpPill, TopBar, Modal } from '../components/common';
 import GrowthGoal from '../components/GrowthGoal';
-import { Icon, tabIcon } from '../components/Icon';
+import { Icon, jobIcon, tabIcon } from '../components/Icon';
 import { DOCK_TABS, ITEM_BY_ID, itemsForTab, type DockTab } from '../data/catalog';
+import { JOB_BY_ID } from '../data/jobs';
 import type { ItemDefinition } from '../domain/types';
 import { getShopName, displayedWorkIdsOf } from '../domain/logic';
 import { itemThumbUrl, themeSwatchUrl } from '../render/items';
@@ -22,6 +23,22 @@ function thumbFor(item: ItemDefinition): string {
 
 /** 4방향 회전(0/90/180/270도)이 가리키는 대각선 방향 화살표 — 0=↘, 90=↙, 180=↖, 270=↗ */
 export const ROT_ARROWS: Record<number, string> = { 0: '↘', 90: '↙', 180: '↖', 270: '↗' };
+
+/** 직업별 가게 이름 추천 */
+export const SHOP_NAME_SUGGESTIONS: Record<string, string[]> = {
+  baker: ['달콤 베이커리', '별빛 베이커리', '몽글 쿠키집', '반짝 빵집'],
+  florist: ['꽃송이 꽃집', '반짝 꽃다발', '싱그러운 정원', '몽글 플라워'],
+  vet: ['몽글 동물병원', '포근 동물병원', '해님 동물클리닉', '콩이 동물병원'],
+  fashion: ['반짝 부티크', '별빛 옷가게', '몽글 스튜디오', '알록 패션하우스'],
+};
+
+/** 직업별 주문 버튼 이름 */
+export const JOB_ORDER_CTA: Record<string, string> = {
+  baker: '주문 받기',
+  florist: '꽃 주문 받기',
+  vet: '진료 보기',
+  fashion: '디자인 주문',
+};
 
 const REASON_TEXT: Record<string, string> = {
   occupied: '여기는 다른 가구가 있어요! 다른 칸을 눌러 봐요.',
@@ -46,6 +63,7 @@ export default function InteriorScreen() {
   const applyThemeItem = useGame((s) => s.applyThemeItem);
   const unlockItem = useGame((s) => s.unlockItem);
   const openBaker = useGame((s) => s.openBaker);
+  const activeJobId = useGame((s) => s.activeJobId);
   const leaveInterior = useGame((s) => s.leaveInterior);
   const openAlbum = useGame((s) => s.openAlbum);
   const openModal = useGame((s) => s.openModal);
@@ -64,7 +82,8 @@ export default function InteriorScreen() {
   const dragRef = useRef<{ itemId: string; pointerId: number; startX: number; startY: number; moved: boolean } | null>(null);
   const suppressClickRef = useRef(false);
 
-  const building = data?.buildings.find((b) => b.jobId === 'baker') ?? data?.buildings[0];
+  const building =
+    data?.buildings.find((b) => b.jobId === activeJobId) ?? data?.buildings.find((b) => b.jobId === 'baker') ?? data?.buildings[0];
   const placements = useMemo(
     () => (data && building ? data.placements.filter((p) => p.buildingId === building.id) : []),
     [data, building],
@@ -85,7 +104,9 @@ export default function InteriorScreen() {
   }, []);
 
   if (!data || !building) return null;
-  const baker = data.jobProgress.find((p) => p.jobId === 'baker');
+  const jobDef = JOB_BY_ID[building.jobId];
+  const activeJob = data.jobProgress.find((p) => p.jobId === building.jobId);
+  const nameSuggestions = SHOP_NAME_SUGGESTIONS[building.jobId] ?? SHOP_NAME_SUGGESTIONS.baker;
   const shopName = getShopName(building);
   const displayedIds = displayedWorkIdsOf(building);
   const unlockedIds = new Set(data.itemUnlocks.map((u) => u.itemId));
@@ -235,8 +256,8 @@ export default function InteriorScreen() {
             >
               <Icon name="arrowLeft" size={15} /> <span>마을로</span>
             </button>
-            <span className="hud-village shop-name-hud">
-              <Icon name="bread" size={16} />
+            <span className="hud-village shop-name-hud" data-job={building.jobId}>
+              <Icon name={jobIcon(building.jobId)} size={16} />
               <span data-testid="shop-name-label">{shopName}</span>
               <button
                 className="shop-rename-btn"
@@ -257,7 +278,7 @@ export default function InteriorScreen() {
         center={
           <>
             <CoinPill coins={data.village.coins} />
-            <XpPill progress={baker} compact />
+            <XpPill progress={activeJob} compact />
           </>
         }
         right={
@@ -277,10 +298,11 @@ export default function InteriorScreen() {
             <button
               className="btn btn-hud btn-primary bake-cta"
               data-testid="bake-start-btn"
+              data-job={building.jobId}
               onClick={() => void openBaker('order')}
             >
-              <Icon name="chef" size={18} />
-              <span className="hud-btn-label">주문 받기</span>
+              <Icon name={jobIcon(building.jobId)} size={18} />
+              <span className="hud-btn-label">{JOB_ORDER_CTA[building.jobId] ?? '주문 받기'}</span>
             </button>
           </>
         }
@@ -337,7 +359,7 @@ export default function InteriorScreen() {
             )}
           </div>
 
-          <GrowthGoal xp={baker?.xp ?? 0} compact collapsible defaultOpen={false} className="interior-growth" testId="growth-goal" />
+          <GrowthGoal xp={activeJob?.xp ?? 0} jobId={building.jobId} compact collapsible defaultOpen={false} className="interior-growth" testId="growth-goal" />
 
           {selected && selectedItem && (
             <div className="placement-bar" data-testid="placement-bar" data-rot={selected.rotation}>
@@ -496,7 +518,7 @@ export default function InteriorScreen() {
           testId="shop-name-modal"
         >
           <p className="modal-text">
-            빵집 간판과 마을 건물 이름표에 <b>바로</b> 나타나요. 우리 가게를 멋지게 지어 볼까요?
+            {jobDef?.name ?? '가게'} 간판과 마을 건물에 <b>바로</b> 나타나요. 우리 가게를 멋지게 지어 볼까요?
           </p>
           <div className="name-field">
             <input
@@ -504,7 +526,7 @@ export default function InteriorScreen() {
               data-testid="shop-name-input"
               value={shopNameDraft}
               maxLength={16}
-              placeholder="달콤 베이커리"
+              placeholder={jobDef?.buildingName ?? '달콤 베이커리'}
               aria-label="가게 이름"
               onChange={(e) => setShopNameDraft(e.target.value)}
               onKeyDown={(e) => {
@@ -517,12 +539,12 @@ export default function InteriorScreen() {
                 }
               }}
             />
-            <button className="btn btn-wood btn-round" title="기본 이름 넣기" aria-label="기본 이름 넣기" onClick={() => setShopNameDraft('달콤 베이커리')}>
+            <button className="btn btn-wood btn-round" title="기본 이름 넣기" aria-label="기본 이름 넣기" onClick={() => setShopNameDraft(jobDef?.buildingName ?? '달콤 베이커리')}>
               <Icon name="refresh" size={16} />
             </button>
           </div>
           <div className="chip-row">
-            {['달콤 베이커리', '별빛 베이커리', '몽글 쿠키집', '반짝 빵집'].map((n) => (
+            {nameSuggestions.map((n) => (
               <button
                 key={n}
                 className={`chip sm ${shopNameDraft === n ? 'on' : ''}`}

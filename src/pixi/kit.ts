@@ -36,6 +36,18 @@ export interface PixiHandle {
 }
 
 /** PixiJS Application을 만들고 호스트에 붙인다. onReady에서 반환한 정리 함수는 언마운트 때 실행. */
+/** 화면을 떠날 때 WebGL 컨텍스트를 바로 반납해, 여러 화면을 오가도 컨텍스트 한도에 걸리지 않게 한다 */
+function forceLoseWebgl(app: Application): void {
+  try {
+    const cv = app.canvas as HTMLCanvasElement | undefined;
+    if (!cv) return;
+    const gl = (cv.getContext('webgl2') || cv.getContext('webgl')) as WebGLRenderingContext | null;
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  } catch {
+    /* noop */
+  }
+}
+
 export function usePixiApp(
   hostRef: RefObject<HTMLDivElement | null>,
   onReady: (app: Application, host: HTMLDivElement) => void | (() => void),
@@ -51,13 +63,13 @@ export function usePixiApp(
 
     (async () => {
       let a: Application | null = null;
-      for (let attempt = 0; attempt < 4 && !destroyed; attempt++) {
+      for (let attempt = 0; attempt < 6 && !destroyed; attempt++) {
         const cand = new Application();
         try {
           await cand.init({
             backgroundAlpha: 0,
             antialias: true,
-            resolution: Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 1.5),
+            resolution: Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 1.25),
             autoDensity: true,
             width: Math.max(1, host.clientWidth),
             height: Math.max(1, host.clientHeight),
@@ -67,17 +79,19 @@ export function usePixiApp(
           break;
         } catch {
           // WebGL 컨텍스트가 잠시 정리 중일 수 있어 잠깐 기다렸다 다시 시도한다
+          forceLoseWebgl(cand);
           try {
             cand.destroy(true, { children: true });
           } catch {
             /* noop */
           }
           // 느린 기기·소프트웨어 렌더러에서는 이전 컨텍스트가 정리될 시간을 잠깐 준다
-          await new Promise((r) => setTimeout(r, 260 * (attempt + 1)));
+          await new Promise((r) => setTimeout(r, 320 * (attempt + 1)));
         }
       }
       if (destroyed || !a) {
         if (a) {
+          forceLoseWebgl(a);
           try {
             a.destroy(true, { children: true });
           } catch {
@@ -120,6 +134,7 @@ export function usePixiApp(
       }
       if (app) {
         const cv = app.canvas as HTMLCanvasElement | undefined;
+        forceLoseWebgl(app);
         try {
           app.destroy(true, { children: true });
         } catch {

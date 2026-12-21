@@ -194,6 +194,45 @@ export function conditionIcon(key: string, value: unknown): IconName {
     }
   }
   if (key.startsWith('topping:')) return toppingIcon(key.slice('topping:'.length));
+  // ── 2단계 직업 3종 조건 아이콘 ──
+  if (key === 'flower') return 'flower';
+  if (key === 'style') return value === 'pot' ? 'pot' : 'flower';
+  if (key === 'leaf') return 'leaf';
+  if (key === 'water') return 'drop';
+  if (key === 'wrap') return 'gift';
+  if (key === 'ribbon') return 'sparkle';
+  if (key === 'card') return 'heart';
+  if (key === 'animal') return 'paw';
+  if (key.startsWith('tool:')) {
+    switch (key.slice('tool:'.length)) {
+      case 'thermometer': return 'timer';
+      case 'bandage': return 'heart';
+      case 'warm_pack': return 'sun';
+      case 'ointment': return 'drop';
+      case 'water_bowl': return 'drop';
+      case 'snack': return 'cake';
+      default: return 'heart';
+    }
+  }
+  if (key === 'base') {
+    switch (value) {
+      case 'dress': return 'hanger';
+      case 'tee': return 'hanger';
+      case 'jacket': return 'hanger';
+      case 'hat': return 'stars';
+      default: return 'hanger';
+    }
+  }
+  if (key.startsWith('color:')) return 'palette';
+  if (key.startsWith('deco:')) {
+    switch (key.slice('deco:'.length)) {
+      case 'flower': return 'flower';
+      case 'star': return 'star';
+      case 'heart': return 'heart';
+      case 'ribbon': return 'gift';
+      default: return 'sparkle';
+    }
+  }
   return 'sparkle';
 }
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useGame } from '../store/gameStore';
-import { FIRST_JOBS, VILLAGE_NAME_SUGGESTIONS, ENGINE_INFO, JOB_BY_ID } from '../data/jobs';
+import { FIRST_JOBS, VILLAGE_NAME_SUGGESTIONS, ENGINE_INFO, JOB_BY_ID, OPEN_JOB_IDS } from '../data/jobs';
 import { BackButton } from '../components/common';
 import { Icon, engineIcon, jobIcon } from '../components/Icon';
 import { jobAccent } from '../render/village';
@@ -117,7 +117,8 @@ export default function CreateVillageScreen() {
           </div>
           <div className="shop-name-create">
             <label className="opt-label" htmlFor="shop-name-create-input">
-              <Icon name="bread" size={15} /> 빵집 이름 <small>(나중에 빵집 안에서 바꿀 수 있어요)</small>
+              <Icon name={jobIcon(selectedJob.id)} size={15} /> {selectedJob.name} 가게 이름{' '}
+              <small>(나중에 가게 안에서 바꿀 수 있어요)</small>
             </label>
             <div className="name-field">
               <input
@@ -126,8 +127,8 @@ export default function CreateVillageScreen() {
                 data-testid="shop-name-create-input"
                 value={draft.shopName ?? ''}
                 maxLength={16}
-                placeholder="달콤 베이커리"
-                aria-label="빵집 이름"
+                placeholder={selectedJob.buildingName}
+                aria-label={`${selectedJob.name} 가게 이름`}
                 onChange={(e) => updateDraft({ shopName: e.target.value })}
               />
             </div>
@@ -138,7 +139,7 @@ export default function CreateVillageScreen() {
           <h2 className="panel-title">
             <Icon name="star" size={20} /> 첫 직업을 골라요
           </h2>
-          <p className="panel-sub">지금은 제빵사로 시작해요! 다른 직업은 다음 단계에서 문을 열어요.</p>
+          <p className="panel-sub">제빵사·플로리스트·수의사·패션디자이너 4가지 직업을 처음부터 바로 골라서 시작해요! 다른 가게는 마을에서 언제든 오갈 수 있어요.</p>
           <div className="job-grid" role="group" aria-label="첫 직업 4가지">
             {FIRST_JOBS.map((job) => {
               const on = draft.jobId === job.id;
@@ -147,20 +148,20 @@ export default function CreateVillageScreen() {
               return (
                 <button
                   key={job.id}
-                  className={`job-card ${on ? 'on' : ''} ${!job.playable ? 'locked' : ''} ${shakeJob === job.id ? 'shake' : ''}`}
+                  className={`job-card ${on ? 'on' : ''} ${!OPEN_JOB_IDS.includes(job.id) ? 'locked' : ''} ${shakeJob === job.id ? 'shake' : ''}`}
                   style={{ ['--job-color' as string]: accent, ['--job-soft' as string]: JOB_SOFT[job.id] ?? '#F3ECDD' }}
                   data-testid={`job-card-${job.id}`}
                   aria-pressed={on}
                   onClick={() => {
-                    if (!job.playable) {
+                    if (!OPEN_JOB_IDS.includes(job.id)) {
                       sound.play('softError');
                       setShakeJob(job.id);
                       setTimeout(() => setShakeJob(null), 500);
-                      setToast(`${job.name}는 ${job.futureNote}! 지금은 제빵사로 먼저 시작해요.`, 'info', 'soft');
+                      setToast(`${job.name}는 ${job.futureNote}! 지금 열려 있는 4가지 직업 중에서 골라 주세요.`, 'info', 'soft');
                       return;
                     }
                     sound.play('select');
-                    updateDraft({ jobId: job.id });
+                    updateDraft({ jobId: job.id, shopName: '' });
                   }}
                 >
                   <span className="job-emoji">
@@ -171,7 +172,7 @@ export default function CreateVillageScreen() {
                   <span className="job-engine">
                     <Icon name={engineIcon(job.engine)} size={12} /> {engine.name}
                   </span>
-                  {job.playable ? (
+                  {OPEN_JOB_IDS.includes(job.id) ? (
                     on && (
                       <span className="job-check">
                         <Icon name="check" size={13} strokeWidth={2.2} />

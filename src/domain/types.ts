@@ -58,7 +58,17 @@ export type EyeStyleId = 'round' | 'happy' | 'sparkle' | 'sleepy';
 export type NoseStyleId = 'dot' | 'button' | 'tiny';
 export type MouthStyleId = 'smile' | 'open' | 'cat' | 'grin';
 export type EarStyleId = 'round' | 'small' | 'pointed';
-export type AccessoryId = 'none' | 'baker_hat' | 'beret' | 'hairpin' | 'glasses' | 'bag';
+export type AccessoryId =
+  | 'none'
+  | 'baker_hat'
+  | 'beret'
+  | 'hairpin'
+  | 'glasses'
+  | 'bag'
+  // 2단계 직업 소품 3종 — 플로리스트 꽃 화관 · 수의사 청진기 · 패션디자이너 줄자
+  | 'flower_crown'
+  | 'stethoscope'
+  | 'tape_measure';
 export type ExpressionId = 'smile' | 'eyeSmile' | 'bigSmile';
 export type HairStyleId = 'bob' | 'short' | 'ponytail' | 'bun' | 'long';
 export type OutfitStyleId = 'dress' | 'overalls' | 'tee' | 'hoodie' | 'baker_apron' | 'baker_chef';
@@ -194,6 +204,92 @@ export interface BakerWorkPayload {
 
 export type BakerShapeId = 'cookie' | 'star' | 'heart' | 'toast';
 export type BakeLevel = 'soft' | 'perfect' | 'toasty';
+
+// ── 2단계 직업 3종 작품 데이터 (플로리스트·수의사·패션디자이너) ──────
+export type WorkKind = 'baker' | 'florist' | 'vet' | 'fashion';
+
+export type FloristStyleId = 'bouquet' | 'pot';
+export type FloristFlowerId = 'rose' | 'tulip' | 'sunflower' | 'daisy';
+export type FloristLeafId = 'green' | 'silver' | 'heart';
+export type WaterLevel = 'thirsty' | 'perfect' | 'over';
+
+export interface FloristWorkPayload {
+  kind: 'florist';
+  style: FloristStyleId;
+  flower: FloristFlowerId;
+  leaf: FloristLeafId;
+  /** 시든 잎 정리한 개수 (0~3) */
+  trimmed: number;
+  /** 물주기 게이지 0~1 */
+  water: number;
+  waterLevel: WaterLevel;
+  /** 포장지 id ('cream'|'pink'|'mint'|'sky'|'none') */
+  wrap: string;
+  /** 리본 id ('pink'|'sage'|'butter'|'lavender'|'none') */
+  ribbon: string;
+  /** 카드 id ('heart'|'star'|'flower'|'none') */
+  card: string;
+  /** 화분 색 ('terracotta'|'sage') — 화분 스타일에서만 쓴다 */
+  pot?: string;
+}
+
+export type VetAnimalId = 'dog' | 'cat' | 'rabbit';
+export type VetCardId = 'heart' | 'star' | 'paw' | 'rainbow';
+
+export interface VetCluePair {
+  /** 증상 id (fever·paw·tummy·ear·thirsty·tired) */
+  symptom: string;
+  /** 알맞은 돌봄 도구 id (thermometer·bandage·warm_pack·ointment·water_bowl·snack) */
+  tool: string;
+}
+
+export interface VetWorkPayload {
+  kind: 'vet';
+  animal: VetAnimalId;
+  /** 단서-도구 짝 (아픈 증상 3가지와 맞춰 준 돌봄) */
+  pairs: VetCluePair[];
+  card: VetCardId;
+}
+
+export type FashionBaseId = 'dress' | 'tee' | 'jacket' | 'hat';
+
+export interface FashionStroke {
+  /** 팔레트 색 id (pink·blue·yellow·green·purple·orange·white·ink) */
+  color: string;
+  /** 선 굵기 (0~1 정규화 좌표 기준) */
+  size: number;
+  erase?: boolean;
+  /** 정규화 좌표 [x, y] (0~1) */
+  pts: Array<[number, number]>;
+}
+
+export interface FashionPatternPlacement {
+  /** 도장 패턴 id (dots·stripes·stars·hearts) */
+  id: string;
+  x: number;
+  y: number;
+  color: string;
+  size?: number;
+}
+
+export interface FashionDecoPlacement {
+  /** 장식 id (ribbon·button·star·flower·heart·pearl) */
+  id: string;
+  x: number;
+  y: number;
+  scale?: number;
+  rot?: number;
+}
+
+export interface FashionWorkPayload {
+  kind: 'fashion';
+  base: FashionBaseId;
+  strokes: FashionStroke[];
+  patterns: FashionPatternPlacement[];
+  decos: FashionDecoPlacement[];
+}
+
+export type AnyWorkPayload = BakerWorkPayload | FloristWorkPayload | VetWorkPayload | FashionWorkPayload;
 
 export interface Work {
   id: string;

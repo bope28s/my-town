@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
-import { growthGoalFor } from '../data/baker';
+import { jobGrowthGoal } from '../data/growth';
+import { JOB_BY_ID } from '../data/jobs';
 import { assetUrl } from '../assets';
 import { itemThumbUrl } from '../render/items';
-import { residentThumbUrl, HAIR_STYLE_OPTIONS } from '../render/resident';
-import type { AccessoryId, ResidentAppearance } from '../domain/types';
+import { residentThumbUrl } from '../render/resident';
+import type { AccessoryId, JobId, ResidentAppearance } from '../domain/types';
 import { Icon } from './Icon';
 
 const BASE_PREVIEW_APP: ResidentAppearance = {
@@ -16,14 +17,13 @@ const BASE_PREVIEW_APP: ResidentAppearance = {
 };
 
 /**
- * 다음 성장 목표 & 보상 예고 카드 (v0.3 / v0.3.1)
- *  - `제빵사 Lv.2 도전 (20/60 XP)` 진행 막대 + Lv.2 달성 시 해금되는
- *    새 레시피 · 특별 가구 · 특별 의상/소품 미리보기를 그림으로 보여 준다.
- *  - collapsible: 빵집 내부처럼 방을 가리면 안 되는 곳에서는 작은 배지(접힘)로
- *    시작해, 누르면 보상 미리보기까지 펼쳐 보여 준다.
+ * 다음 성장 목표 & 보상 예고 카드 — 직업별(제빵사·플로리스트·수의사·패션디자이너)로 바뀐다.
+ *  - `제빵사 Lv.2 도전 (20/60 XP)` 진행 막대 + 다음 레벨 보상 미리보기(새 레시피 · 특별 가구 · 특별 소품)
+ *  - collapsible: 방을 가리면 안 되는 곳에서는 작은 배지(접힘)로 시작한다.
  */
 export default function GrowthGoal({
   xp,
+  jobId = 'baker',
   compact = false,
   testId = 'growth-goal',
   className = '',
@@ -31,6 +31,7 @@ export default function GrowthGoal({
   defaultOpen = true,
 }: {
   xp: number;
+  jobId?: JobId;
   compact?: boolean;
   testId?: string;
   className?: string;
@@ -38,18 +39,18 @@ export default function GrowthGoal({
   defaultOpen?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
-  const goal = useMemo(() => growthGoalFor(xp), [xp]);
+  const goal = useMemo(() => jobGrowthGoal(jobId, xp), [jobId, xp]);
+  const jobName = JOB_BY_ID[jobId]?.name ?? '제빵사';
   const outfitThumb = useMemo(() => {
     const acc = (goal.next?.outfit.accessory ?? 'baker_hat') as AccessoryId;
-    void HAIR_STYLE_OPTIONS;
     return residentThumbUrl(BASE_PREVIEW_APP, 'accessory', 72, { accessory: acc });
   }, [goal.next?.outfit.accessory]);
 
   if (!goal.next) {
     return (
-      <div className={`growth-goal ${compact ? 'compact' : ''} ${className}`} data-testid={testId} data-level={goal.currentLevel}>
+      <div className={`growth-goal ${compact ? 'compact' : ''} ${className}`} data-testid={testId} data-level={goal.currentLevel} data-job={jobId}>
         <span className="growth-title">
-          <Icon name="star" size={15} /> 제빵사 Lv.{goal.currentLevel} — 최고 레벨이에요!
+          <Icon name="star" size={15} /> {jobName} Lv.{goal.currentLevel} — 최고 레벨이에요!
         </span>
       </div>
     );
@@ -65,15 +66,16 @@ export default function GrowthGoal({
         className={`growth-goal growth-pill ${compact ? 'compact' : ''} ${className}`}
         data-testid={testId}
         data-level={goal.currentLevel}
+        data-job={jobId}
         data-collapsed="true"
         aria-expanded={false}
-        aria-label={`제빵사 Lv.${next.level} 도전 목표 펼쳐 보기`}
+        aria-label={`${jobName} Lv.${next.level} 도전 목표 펼쳐 보기`}
         onClick={() => setOpen(true)}
       >
         <span className="growth-pill-main">
           <Icon name="star" size={15} />
           <span className="growth-title">
-            제빵사 Lv.{next.level} 도전 <b data-testid="growth-xp">({xp}/{next.xpNeeded} XP)</b>
+            {jobName} Lv.{next.level} 도전 <b data-testid="growth-xp">({xp}/{next.xpNeeded} XP)</b>
           </span>
         </span>
         <span className="growth-pct">{pct}%</span>
@@ -92,11 +94,12 @@ export default function GrowthGoal({
       className={`growth-goal ${compact ? 'compact' : ''} ${collapsible ? 'is-collapsible' : ''} ${className}`}
       data-testid={testId}
       data-level={goal.currentLevel}
+      data-job={jobId}
       data-collapsed={collapsible ? 'false' : undefined}
     >
       <div className="growth-head">
         <span className="growth-title">
-          <Icon name="star" size={15} /> 제빵사 Lv.{next.level} 도전{' '}
+          <Icon name="star" size={15} /> {jobName} Lv.{next.level} 도전{' '}
           <b data-testid="growth-xp">
             ({xp}/{next.xpNeeded} XP)
           </b>
@@ -125,7 +128,7 @@ export default function GrowthGoal({
       <div className="growth-rewards">
         <span className="growth-reward" data-testid="growth-reward-recipe">
           <span className="growth-thumb recipe">
-            <img src={assetUrl(`baker/${next.recipe.icon}.png`)} alt="" draggable={false} />
+            <img src={assetUrl(next.recipe.thumb)} alt="" draggable={false} />
           </span>
           <span className="growth-rw-text">
             <small>새 레시피</small>

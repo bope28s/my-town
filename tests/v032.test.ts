@@ -26,11 +26,25 @@ const APP: ResidentAppearance = {
 };
 
 describe('v0.3.2 통짜 v2 인형 메타 & 의자 4방향', () => {
-  it('선택지가 5헤어(긴 웨이브 포함) · 6의상(제빵사 2종 포함) · 표정 3종 · 소품 5종+없음 체계다', () => {
+  it('선택지가 5헤어(긴 웨이브 포함) · 6의상(제빵사 2종 포함) · 표정 3종 · 소품 8종+없음 체계다', () => {
     expect(HAIR_STYLE_OPTIONS.map((o) => o.id)).toEqual(HAIRS);
     expect(OUTFIT_STYLE_OPTIONS.map((o) => o.id)).toEqual(OUTFITS);
     expect(EXPRESSION_OPTIONS.map((o) => o.id)).toEqual(['smile', 'eyeSmile', 'bigSmile']);
-    expect(ACCESSORY_OPTIONS.map((o) => o.id)).toEqual(['none', 'baker_hat', 'beret', 'hairpin', 'glasses', 'bag']);
+    expect(ACCESSORY_OPTIONS.map((o) => o.id)).toEqual([
+      'none',
+      'baker_hat',
+      'beret',
+      'hairpin',
+      'glasses',
+      'bag',
+      'flower_crown',
+      'stethoscope',
+      'tape_measure',
+    ]);
+    // 2단계 직업 소품 3종의 한국어 이름
+    expect(ACCESSORY_OPTIONS.find((o) => o.id === 'flower_crown')?.name).toBe('꽃 화관');
+    expect(ACCESSORY_OPTIONS.find((o) => o.id === 'stethoscope')?.name).toBe('청진기');
+    expect(ACCESSORY_OPTIONS.find((o) => o.id === 'tape_measure')?.name).toBe('줄자');
     // 옛 cap(베레모) 헤어는 헤어 목록에서 빠지고 소품 베레모로 옮겨졌다
     expect((HAIR_STYLE_OPTIONS as Array<{ id: string }>).some((o) => o.id === 'cap')).toBe(false);
   });
@@ -79,8 +93,8 @@ describe('v0.3.2 통짜 v2 인형 메타 & 의자 4방향', () => {
 
   it('인형 에셋은 캐시 버스팅된 char-v032/ 경로만 쓴다 (옛 char/ 238×400 캐시 히트 차단)', () => {
     const charPaths = ASSET_PATHS.filter((p) => p.startsWith('char'));
-    // 통짜 인형 30×4(본체·마스크·눈패치·입패치) + 소품 5 + 표정 3 = 128
-    expect(charPaths).toHaveLength(128);
+    // 통짜 인형 30×4(본체·마스크·눈패치·입패치) + 소품 8 + 표정 3 = 131
+    expect(charPaths).toHaveLength(131);
     expect(charPaths.every((p) => p.startsWith('char-v032/'))).toBe(true);
     expect(ASSET_PATHS.some((p) => p.startsWith('char/'))).toBe(false);
     expect(residentImagePath(APP)).toBe('char-v032/char-bob-dress.png');
@@ -95,6 +109,10 @@ describe('v0.3.2 통짜 v2 인형 메타 & 의자 4방향', () => {
     expect(b.outfitStyle).toBe('baker_apron');
     expect(b.expression).toBe('eyeSmile');
     expect(b.accessory).toBe('glasses');
+    // 2단계 직업 소품 3종도 저장값 그대로 유지된다
+    for (const acc of ['flower_crown', 'stethoscope', 'tape_measure'] as const) {
+      expect(normalizeAppearance({ ...APP, accessory: acc }).accessory).toBe(acc);
+    }
   });
 
   it('피부색은 밝은 2톤(크림·꿀빛)이고 예전 4톤 저장값은 가까운 톤으로 안전하게 보정된다', () => {

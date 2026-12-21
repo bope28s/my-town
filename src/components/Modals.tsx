@@ -1,8 +1,19 @@
 import { useGame } from '../store/gameStore';
 import { Modal, CoinPill } from './common';
-import { Icon, conditionIcon, type IconName } from './Icon';
-import { BAKER_ORDER_POOL } from '../data/baker';
+import { Icon, conditionIcon, jobIcon, type IconName } from './Icon';
+import { BAKER_ORDER_POOL, FIRST_BAKER_ORDER } from '../data/baker';
+import { FIRST_FLORIST_ORDER, FLORIST_ORDER_POOL } from '../data/florist';
+import { FIRST_VET_ORDER, VET_ORDER_POOL } from '../data/vet';
+import { FIRST_FASHION_ORDER, FASHION_ORDER_POOL } from '../data/fashion';
+import { JOB_BY_ID, OPEN_JOB_IDS } from '../data/jobs';
 import { sound } from '../audio/sound';
+
+const TODAY_POOLS: Record<string, { first: typeof FIRST_BAKER_ORDER; pool: typeof BAKER_ORDER_POOL }> = {
+  baker: { first: FIRST_BAKER_ORDER, pool: BAKER_ORDER_POOL },
+  florist: { first: FIRST_FLORIST_ORDER, pool: FLORIST_ORDER_POOL },
+  vet: { first: FIRST_VET_ORDER, pool: VET_ORDER_POOL },
+  fashion: { first: FIRST_FASHION_ORDER, pool: FASHION_ORDER_POOL },
+};
 
 export function TodayModal() {
   const data = useGame((s) => s.data);
@@ -23,6 +34,20 @@ export function TodayModal() {
   const isUpcoming = !openMission;
   const completed = completedCount;
   const player = data.residents.find((r) => !r.isGuide);
+  const jobToday = OPEN_JOB_IDS.map((jid) => {
+    const om = data.missions.find((m) => m.jobId === jid && m.status === 'open');
+    const done = data.missions.filter((m) => m.jobId === jid && m.status === 'completed').length;
+    const set = TODAY_POOLS[jid] ?? TODAY_POOLS.baker;
+    const next = done === 0 ? set.first : set.pool[(done - 1) % set.pool.length];
+    return {
+      jobId: jid,
+      title: om ? om.orderTitle : next.title,
+      fromName: om ? om.fromName : next.fromName,
+      open: !!om,
+      done,
+      jp: data.jobProgress.find((p) => p.jobId === jid),
+    };
+  });
 
   return (
     <Modal title={`오늘의 마을 · ${data.village.day}일차`} icon="sun" onClose={closeModal} className="today-card" testId="today-modal">
@@ -70,9 +95,22 @@ export function TodayModal() {
           <small>마을 등급</small>
         </div>
       </div>
+      <div className="today-job-list" data-testid="today-job-list">
+        {jobToday.map((j) => (
+          <div key={j.jobId} className={`today-job-row ${j.open ? 'open' : ''}`} data-testid={`today-job-${j.jobId}`}>
+            <span className="today-job-name">
+              <Icon name={jobIcon(j.jobId)} size={14} /> {JOB_BY_ID[j.jobId].name}
+              <small>Lv.{j.jp?.level ?? 1}</small>
+            </span>
+            <span className="today-job-order">
+              {j.open ? '지금 주문' : '다음 주문'}: <b>{j.title}</b> — {j.fromName}의 부탁 <small>(완료 {j.done})</small>
+            </span>
+          </div>
+        ))}
+      </div>
       <div className="today-tips">
         <div className="today-tip">
-          <Icon name="chair" size={15} /> 빵집 안에서 가구를 끌어다 방을 예쁘게 꾸며 보세요.
+          <Icon name="chair" size={15} /> 가게 안에서 가구를 끌어다 방을 예쁘게 꾸며 보세요.
         </div>
         <div className="today-tip">
           <Icon name="heart" size={15} /> 주문에서 꼭 필요한 것만 맞추면 모양·색·토핑·이름은 모두 내 마음대로!
@@ -88,7 +126,7 @@ export function TodayModal() {
         <span className="today-who">
           {player ? (
             <>
-              <Icon name="user" size={14} /> {player.name} · 제빵사
+              <Icon name="user" size={14} /> {player.name} · {JOB_BY_ID[player.jobId ?? 'baker']?.name ?? '주민'}
             </>
           ) : (
             ''
@@ -129,7 +167,7 @@ export function HelpModal() {
               <b>마을 둘러보기</b>: 화면을 끌면 이동해요. 휠(마우스)이나 두 손가락으로 확대·축소할 수 있어요.
             </li>
             <li>
-              <b>빵집 들어가기</b>: 달콤 베이커리 건물을 누르면 안으로 들어가요.
+              <b>가게 들어가기</b>: 마을 지도에서 빵집·꽃집·동물병원·부티크 건물을 누르면 안으로 들어가요.
             </li>
             <li>
               <b>가구 놓기</b>: 오른쪽 가구 목록에서 <b>끌어다 방에 놓거나</b>, 가구를 누른 뒤 방 칸을 눌러도 돼요.

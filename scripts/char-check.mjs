@@ -2,7 +2,7 @@
  * 캐릭터 렌더링 검수 시트 — 실제 앱 코드(src/render/resident.ts)로 조합별 캐릭터를 그려 PNG 시트로 저장한다.
  *   - 30종(5헤어×6의상) × 피부 2톤 × 표정 3종 얼굴 확대 시트
  *   - 안경 착용 확대 컷 (단발·양갈래·긴 웨이브 × 기본 미소/눈웃음/활짝 웃음)
- *   - 소품 5종 착용 컷
+ *   - 소품 8종 착용 컷 (공용 5종 + 직업 소품 3종)
  * 실행: LD_LIBRARY_PATH=/workspace/tmp-browser/libs/lib TMPDIR=/workspace/tmp-browser/run-tmp node scripts/char-check.mjs
  */
 import { spawn } from 'node:child_process';
@@ -140,9 +140,9 @@ try {
       out['closeup-glasses'] = c.toDataURL('image/png');
     }
 
-    // 3) 소품 5종 착용 컷 (긴 웨이브 + 제빵사 앞치마, 피부 2톤)
+    // 3) 소품 8종 착용 컷 (긴 웨이브 + 제빵사 앞치마, 피부 2톤)
     {
-      const accs = ['none', 'baker_hat', 'beret', 'hairpin', 'glasses', 'bag'];
+      const accs = ['none', 'baker_hat', 'beret', 'hairpin', 'glasses', 'bag', 'flower_crown', 'stethoscope', 'tape_measure'];
       const cw = 240;
       const ch = 340;
       const { c, ctx } = makeSheet(accs.length, SKINS.length, cw, ch);
@@ -153,6 +153,23 @@ try {
         }
       }
       out['accessories'] = c.toDataURL('image/png');
+    }
+
+    // 3b) 새 직업 소품 3종: 헤어 5종 × 소품 3종 착용 클로즈업 (머리 위 화관·목 청진기/줄자 정렬 확인)
+    {
+      const hairList = ['bob', 'short', 'ponytail', 'bun', 'long'];
+      const accs = ['flower_crown', 'stethoscope', 'tape_measure'];
+      const cw = 240;
+      const ch = 340;
+      const { c, ctx } = makeSheet(hairList.length, accs.length, cw, ch);
+      for (let r = 0; r < accs.length; r++) {
+        for (let i = 0; i < hairList.length; i++) {
+          const outfit = r === 0 ? 'dress' : r === 1 ? 'baker_apron' : 'tee';
+          const app = { ...base, skin: SKINS[0], hairStyle: hairList[i], outfitStyle: outfit, expression: 'smile', accessory: accs[r] };
+          drawCell(ctx, app, i * cw, r * ch, cw, ch, null);
+        }
+      }
+      out['accessories-new'] = c.toDataURL('image/png');
     }
 
     // 4) 전체 전신 샘플: 단발+원피스 / 긴 웨이브+앞치마, 피부 2톤 × 표정 3종

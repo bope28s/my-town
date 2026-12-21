@@ -52,6 +52,21 @@ const SEEDS: ItemSeed[] = [
   { id: 'bunting', name: '알록 가랜드', category: 'decor', description: '축제 분위기 장식', w: 3, h: 1, layer: 'wall', surfaces: ['wall'], cost: 40, shop: true },
   { id: 'wall_shelf', name: '벽 선반', category: 'decor', description: '작은 화분을 올려요', w: 2, h: 1, layer: 'wall', surfaces: ['wall'], cost: 30, shop: true },
   // ── 꽃과 식물 ────────────────────────────────────────────────
+  // ── 2단계 전용: 꽃집 ────────────────────────────────────────
+  { id: 'florist_table', name: '꽃 작업대', category: 'equipment', description: '꽃다발과 화분을 다듬는 곳', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
+  { id: 'flower_display', name: '꽃 진열대', category: 'equipment', description: '완성한 꽃 작품을 보여 줘요', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
+  { id: 'watering_can', name: '민트 물뿌리개', category: 'decor', description: '꽃에 촉촉한 물을 줘요', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 30, shop: true },
+  { id: 'blossom_stand', name: '해바라기 꽃대', category: 'plant', description: '큼직한 해바라기 꽃다발', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 40, shop: true, blocks: true },
+  // ── 2단계 전용: 동물병원 ────────────────────────────────────
+  { id: 'exam_table', name: '진찰대', category: 'equipment', description: '아픈 동물 친구를 살펴보는 곳', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
+  { id: 'medicine_shelf', name: '약품 선반', category: 'equipment', description: '작은 약병과 붕대를 정리해요', w: 1, h: 1, layer: 'object', surfaces: ['floor'], blocks: true },
+  { id: 'pet_bed', name: '동물 침대', category: 'furniture', description: '폭신폭신 회복 침대', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
+  { id: 'cat_tree', name: '고양이 캣타워', category: 'decor', description: '올라가 노는 캣타워', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 50, shop: true, blocks: true },
+  // ── 2단계 전용: 패션 부티크 ─────────────────────────────────
+  { id: 'sewing_table', name: '재봉 작업대', category: 'equipment', description: '옷을 짓고 다듬는 곳', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
+  { id: 'outfit_display', name: '의상 진열대', category: 'equipment', description: '완성한 의상 작품을 보여 줘요', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
+  { id: 'mannequin', name: '마네킹', category: 'furniture', description: '분홍 원피스가 걸린 마네킹', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 45, shop: true, blocks: true },
+  { id: 'wall_mirror', name: '벽 거울', category: 'decor', description: '리본이 달린 우드 거울', w: 1, h: 1, layer: 'wall', surfaces: ['wall'] },
   { id: 'plant_monstera', name: '몬스테라 화분', category: 'plant', description: '싱그러운 초록 잎', w: 1, h: 1, layer: 'object', surfaces: ['floor'], blocks: true },
   { id: 'plant_tulip', name: '튤립 화분', category: 'plant', description: '봄 햇살 같은 튤립', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 25, shop: true, blocks: true },
   { id: 'plant_cactus', name: '선인장', category: 'plant', description: '동글동글 가시 없는 선인장', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 20, shop: true, blocks: true },
@@ -141,3 +156,78 @@ export const DEFAULT_BAKERY_LAYOUT: DefaultPlacementSeed[] = [
   { itemId: 'plant_monstera', x: 0, y: 4, rotation: 0, surfaceId: 'floor' },
   { itemId: 'shelf', x: 0, y: 1, rotation: 0, surfaceId: 'floor' },
 ];
+
+/** 꽃송이 꽃집 기본 방 배치 (벽지 wp_mint · 바닥 fl_wood) */
+export const DEFAULT_FLORIST_LAYOUT: DefaultPlacementSeed[] = [
+  { itemId: 'window_round', x: 3, y: 0, rotation: 0, surfaceId: 'wall' },
+  { itemId: 'clock', x: 1, y: 0, rotation: 0, surfaceId: 'wall' },
+  { itemId: 'window_round', x: 6, y: 0, rotation: 0, surfaceId: 'wall' },
+  { itemId: 'florist_table', x: 0, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'flower_display', x: 3, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'shelf', x: 6, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'plant_monstera', x: 8, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'rug_flower', x: 1, y: 2, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'table_round', x: 4, y: 2, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'chair_pink', x: 5, y: 2, rotation: 270, surfaceId: 'floor' },
+  { itemId: 'chair_pink', x: 4, y: 3, rotation: 180, surfaceId: 'floor' },
+  { itemId: 'plant_monstera', x: 8, y: 3, rotation: 0, surfaceId: 'floor' },
+];
+
+/** 몽글 동물병원 기본 방 배치 (벽지 wp_sky · 바닥 fl_checker) */
+export const DEFAULT_VET_LAYOUT: DefaultPlacementSeed[] = [
+  { itemId: 'clock', x: 1, y: 0, rotation: 0, surfaceId: 'wall' },
+  { itemId: 'window_round', x: 4, y: 0, rotation: 0, surfaceId: 'wall' },
+  { itemId: 'exam_table', x: 0, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'medicine_shelf', x: 3, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'pet_bed', x: 5, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'plant_monstera', x: 8, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'chair_pink', x: 0, y: 2, rotation: 90, surfaceId: 'floor' },
+  { itemId: 'table_round', x: 1, y: 2, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'chair_pink', x: 2, y: 2, rotation: 270, surfaceId: 'floor' },
+  { itemId: 'shelf', x: 3, y: 4, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'rug_flower', x: 4, y: 3, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'plant_monstera', x: 7, y: 3, rotation: 0, surfaceId: 'floor' },
+];
+
+/** 반짝 부티크 기본 방 배치 (벽지 wp_peach · 바닥 fl_pink) */
+export const DEFAULT_FASHION_LAYOUT: DefaultPlacementSeed[] = [
+  { itemId: 'wall_mirror', x: 1, y: 0, rotation: 0, surfaceId: 'wall' },
+  { itemId: 'window_round', x: 4, y: 0, rotation: 0, surfaceId: 'wall' },
+  { itemId: 'clock', x: 7, y: 0, rotation: 0, surfaceId: 'wall' },
+  { itemId: 'sewing_table', x: 0, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'outfit_display', x: 3, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'shelf', x: 6, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'plant_monstera', x: 8, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'rug_flower', x: 1, y: 2, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'table_round', x: 5, y: 2, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'chair_pink', x: 6, y: 2, rotation: 270, surfaceId: 'floor' },
+  { itemId: 'chair_pink', x: 5, y: 3, rotation: 180, surfaceId: 'floor' },
+  { itemId: 'plant_monstera', x: 8, y: 3, rotation: 0, surfaceId: 'floor' },
+];
+
+export const DEFAULT_LAYOUTS: Record<string, DefaultPlacementSeed[]> = {
+  baker: DEFAULT_BAKERY_LAYOUT,
+  florist: DEFAULT_FLORIST_LAYOUT,
+  vet: DEFAULT_VET_LAYOUT,
+  fashion: DEFAULT_FASHION_LAYOUT,
+};
+
+export function defaultLayoutFor(jobId: string): DefaultPlacementSeed[] {
+  return DEFAULT_LAYOUTS[jobId] ?? DEFAULT_BAKERY_LAYOUT;
+}
+
+/** 직업별 기본 벽지·바닥 테마 */
+export const DEFAULT_THEME_BY_JOB: Record<string, { wallpaper: string; floor: string }> = {
+  baker: { wallpaper: 'wp_cream', floor: 'fl_wood' },
+  florist: { wallpaper: 'wp_mint', floor: 'fl_wood' },
+  vet: { wallpaper: 'wp_sky', floor: 'fl_checker' },
+  fashion: { wallpaper: 'wp_peach', floor: 'fl_pink' },
+};
+
+/** 직업별 완성 작품을 올려 보여 주는 진열 가구 */
+export const JOB_DISPLAY_ITEM: Record<string, string> = {
+  baker: 'display_case',
+  florist: 'flower_display',
+  vet: 'exam_table',
+  fashion: 'outfit_display',
+};

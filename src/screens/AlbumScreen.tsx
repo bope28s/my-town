@@ -1,17 +1,17 @@
 import { useMemo, useState } from 'react';
 import { useGame } from '../store/gameStore';
 import { CoinPill, Modal, TopBar, WorkImg, XpPill, formatShortDate } from '../components/common';
-import { Icon } from '../components/Icon';
-import type { BakerWorkPayload, Work } from '../domain/types';
+import { Icon, jobIcon } from '../components/Icon';
+import type { JobId, Work } from '../domain/types';
+import { JOB_BY_ID, OPEN_JOB_IDS } from '../data/jobs';
+import { workPayloadOf } from '../render/works';
 import { sound } from '../audio/sound';
 
-function workPayload(w: Work): BakerWorkPayload | null {
-  const p = w.payload as unknown as BakerWorkPayload;
-  return p && p.kind === 'baker' ? p : null;
-}
+type Filter = 'all' | JobId;
 
 export default function AlbumScreen() {
   const data = useGame((s) => s.data);
+  const activeJobId = useGame((s) => s.activeJobId);
   const goVillage = useGame((s) => s.goVillage);
   const enterInterior = useGame((s) => s.enterInterior);
   const openBaker = useGame((s) => s.openBaker);
@@ -23,12 +23,15 @@ export default function AlbumScreen() {
   const [nameDraft, setNameDraft] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [reuseConfirmId, setReuseConfirmId] = useState<string | null>(null);
+  const [filter, setFilter] = useState<Filter>('all');
 
   const works = useMemo(() => (data ? [...data.works].sort((a, b) => b.createdAt - a.createdAt) : []), [data]);
   if (!data) return null;
-  const baker = data.jobProgress.find((p) => p.jobId === 'baker');
+  const activeJob = data.jobProgress.find((p) => p.jobId === activeJobId);
+  const shownWorks = filter === 'all' ? works : works.filter((w) => w.jobId === filter);
   const opened = openId ? works.find((w) => w.id === openId) ?? null : null;
-  const openedPayload = opened ? workPayload(opened) : null;
+  const openedPayload = opened ? workPayloadOf(opened) : null;
+  const openedJob = opened ? JOB_BY_ID[opened.jobId] : null;
 
   const openDetail = (w: Work) => {
     sound.play('page');
@@ -36,6 +39,11 @@ export default function AlbumScreen() {
     setNameDraft(w.title);
     setConfirmDelete(false);
     setReuseConfirmId(null);
+  };
+
+  const startReuse = (w: Work) => {
+    setOpenId(null);
+    void openBaker('free', w.id, w.jobId);
   };
 
   return (
@@ -61,7 +69,7 @@ export default function AlbumScreen() {
                 enterInterior();
               }}
             >
-              <Icon name="bread" size={15} /> <span>빵집으로</span>
+              <Icon name={jobIcon(activeJobId)} size={15} /> <span>{JOB_BY_ID[activeJobId]?.name ?? '가게'}로</span>
             </button>
             <span className="hud-village">
               <Icon name="book" size={16} /> 내 작품 앨범
@@ -71,7 +79,7 @@ export default function AlbumScreen() {
         center={
           <>
             <CoinPill coins={data.village.coins} />
-            <XpPill progress={baker} compact />
+            <XpPill progress={activeJob} compact />
             <span className="hud-badge" data-testid="album-count">
               <Icon name="palette" size={13} /> {works.length}개
             </span>
@@ -98,8 +106,8 @@ export default function AlbumScreen() {
               <Icon name="cake" size={52} strokeWidth={1.2} />
             </div>
             <h2 className="album-empty-title">아직 만든 작품이 없어요</h2>
-            <p className="album-empty-sub">빵집에서 첫 쿠키를 만들면 여기에 차곡차곡 모여요!</p>
-            <button className="btn btn-primary btn-lg" data-testid="album-empty-go" onClick={() => enterInterior()}>
+            <p className="album-empty-sub">4개 가게에서 첫 작품을 만들면 여기에 차곡차곡 모여요!</p>
+            <button className="btn btn-primary btn-lg" data-testid="album-empty-go" onClick={() => enterInterior('baker')}>
               <Icon name="strawberry" size={17} /> 빵집에서 첫 쿠키 만들기
             </button>
           </div>
@@ -108,16 +116,40 @@ export default function AlbumScreen() {
             <div className="album-note">
               <Icon name="info" size={15} /> 작품을 누르면 크게 보고, 이름을 바꾸거나 <b>다시 꺼내 꾸밀 수 있어요!</b>
             </div>
-            <div className="work-grid" data-testid="work-grid">
-              {works.map((w, idx) => {
-                const p = workPayload(w);
+            <div className="album-filter" role="group" aria-label="직업별 작품 보기">
+              <button
+                className={`chip sm ${filter === 'all' ? 'on' : ''}`}
+                data-testid="album-filter-all"
+                aria-pressed={filter === 'all'}
+                onClick={() => { sound.play('tap'); setFilter('all'); }}
+              >
+                전체 {works.length}
+              </button>
+              {OPEN_JOB_IDS.map((jid) => {
+                const n = works.filter((w) => w.jobId === jid).length;
                 return (
-                  <button key={w.id} className="work-card" data-testid={`work-card-${idx}`} onClick={() => openDetail(w)}>
+                  <button
+                    key={jid}
+                    className={`chip sm ${filter === jid ? 'on' : ''}`}
+                    data-testid={`album-filter-${jid}`}
+                    aria-pressed={filter === jid}
+                    onClick={() => { sound.play('tap'); setFilter(jid); }}
+                  >
+                    <Icon name={jobIcon(jid)} size={13} /> {JOB_BY_ID[jid].name} {n}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="work-grid" data-testid="work-grid">
+              {shownWorks.map((w, idx) => {
+                const p = workPayloadOf(w);
+                return (
+                  <button key={w.id} className="work-card" data-testid={`work-card-${idx}`} data-job={w.jobId} onClick={() => openDetail(w)}>
                     <div className="work-card-img">{p ? <WorkImg payload={p} size={132} /> : <span className="work-missing"><Icon name="palette" size={36} /></span>}</div>
                     <div className="work-card-title">{w.title}</div>
                     <div className="work-card-meta">
                       <span>
-                        <Icon name="bread" size={12} /> 제빵사
+                        <Icon name={jobIcon(w.jobId)} size={12} /> {JOB_BY_ID[w.jobId]?.name ?? '작품'}
                       </span>
                       <span>{formatShortDate(w.createdAt)}</span>
                     </div>
@@ -141,7 +173,7 @@ export default function AlbumScreen() {
             </div>
             <div className="work-detail-info">
               <div className="work-detail-meta">
-                <Icon name="bread" size={13} /> 제빵사 · {formatShortDate(opened.createdAt)} · {formatShortDate(opened.updatedAt)} 저장
+                <Icon name={jobIcon(opened.jobId)} size={13} /> {openedJob?.name ?? '작품'} · {formatShortDate(opened.createdAt)} · {formatShortDate(opened.updatedAt)} 저장
               </div>
               <label className="opt-label" htmlFor="work-rename-input">
                 <Icon name="pencil" size={15} /> 작품 이름
@@ -176,8 +208,7 @@ export default function AlbumScreen() {
                     if (!data.settings.tutorialState.includes('reuse-guided')) {
                       setReuseConfirmId(opened.id);
                     } else {
-                      setOpenId(null);
-                      void openBaker('free', opened.id);
+                      startReuse(opened);
                     }
                   }}
                 >
@@ -218,7 +249,7 @@ export default function AlbumScreen() {
                 </div>
               )}
               <p className="result-note">
-                다시 꾸미기를 누르면 이 작품의 모양·크림·토핑을 그대로 불러와서 이어서 꾸밀 수 있어요. (원래 작품은 그대로 남아요!)
+                다시 꾸미기를 누르면 이 작품의 모습을 그대로 불러와서 이어서 꾸밀 수 있어요. (원래 작품은 그대로 남아요!)
               </p>
             </div>
           </div>
@@ -233,7 +264,7 @@ export default function AlbumScreen() {
           className="confirm-card"
         >
           <p className="modal-text">
-            이 작품의 <b>모양·반죽색·크림·토핑</b>을 그대로 불러와 자유롭게 이어서 꾸밀 수 있어요. 원래 작품은 앨범에 그대로 남아요!
+            이 작품을 그대로 불러와 자유롭게 이어서 꾸밀 수 있어요. 원래 작품은 앨범에 그대로 남아요!
           </p>
           <div className="modal-actions">
             <button className="btn btn-ghost" onClick={() => setReuseConfirmId(null)}>
@@ -245,13 +276,12 @@ export default function AlbumScreen() {
               onClick={() => {
                 const id = reuseConfirmId;
                 setReuseConfirmId(null);
-                setOpenId(null);
-                void openBaker('free', id).then(() => {
-                  const cur = useGame.getState().data;
-                  if (cur && !cur.settings.tutorialState.includes('reuse-guided')) {
-                    void useGame.getState().updateSettings({ tutorialState: [...cur.settings.tutorialState, 'reuse-guided'] });
-                  }
-                });
+                const target = works.find((w) => w.id === id);
+                const cur = useGame.getState().data;
+                if (cur && !cur.settings.tutorialState.includes('reuse-guided')) {
+                  void useGame.getState().updateSettings({ tutorialState: [...cur.settings.tutorialState, 'reuse-guided'] });
+                }
+                if (target) startReuse(target);
               }}
             >
               <Icon name="refresh" size={15} /> 다시 꾸미기

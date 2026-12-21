@@ -21,9 +21,18 @@ export type SfxName =
   | 'levelUp'
   | 'whoosh'
   | 'page'
-  | 'select';
+  | 'select'
+  // ── 2단계 직업 3종 효과음 ──
+  | 'water'
+  | 'snip'
+  | 'bloom'
+  | 'sparkle'
+  | 'stetho'
+  | 'heal'
+  | 'brush'
+  | 'stamp';
 
-export type MusicTheme = 'village' | 'interior' | 'baker' | 'title';
+export type MusicTheme = 'village' | 'interior' | 'baker' | 'florist' | 'vet' | 'fashion' | 'title';
 
 interface ToneOpts {
   freq: number;
@@ -105,6 +114,42 @@ const MUSIC: Record<MusicTheme, MusicDef> = {
       [N.D4, N.F4 + 1, N.A4],
     ],
     bass: [N.G2, N.E2, N.C3, N.D3 - 12 + 12],
+  },
+  florist: {
+    bpm: 96,
+    voice: 'musicbox',
+    steps: [N.C5, N.E5, N.G5, N.A5, N.G5, N.E5, N.D5, N.E5, N.C5, N.E5, N.G5, N.C6, N.A5, N.G5, N.E5, 0],
+    chords: [
+      [N.C4, N.E4, N.G4],
+      [N.F3, N.A3, N.C4],
+      [N.G3, N.B3, N.D4],
+      [N.A3, N.C4, N.E4],
+    ],
+    bass: [N.C3, N.F2, N.G2, N.A2],
+  },
+  vet: {
+    bpm: 104,
+    voice: 'soft',
+    steps: [N.D5, N.F5, N.A5, N.G5, N.F5, N.E5, N.D5, 0, N.E5, N.G5, N.A5, N.C6, N.A5, N.G5, N.E5, 0],
+    chords: [
+      [N.D3, N.F3, N.A3],
+      [N.Bb4 - 24, N.D4, N.F4],
+      [N.C4, N.E4, N.G4],
+      [N.A3, N.C4, N.E4],
+    ],
+    bass: [N.D2 + 12, N.Bb4 - 36, N.C3, N.A2],
+  },
+  fashion: {
+    bpm: 108,
+    voice: 'musicbox',
+    steps: [N.E5, N.G5, N.B5, N.A5, N.G5, N.E5, N.D5, N.E5, N.G5, N.B5, N.E6, N.D6, N.B5, N.A5, N.G5, 0],
+    chords: [
+      [N.E4, N.G4, N.B4],
+      [N.C4, N.E4, N.G4],
+      [N.A3, N.C4, N.E4],
+      [N.B3 + 12, N.D4 + 12, N.F4 + 12],
+    ],
+    bass: [N.E2, N.C3, N.A2, N.B2],
   },
 };
 
@@ -332,6 +377,45 @@ export class SoundEngine {
         break;
       case 'page':
         this.noise({ dur: 0.12, gain: 0.045, freq: 2800, slideTo: 1200, type: 'bandpass' });
+        break;
+      case 'water':
+        // 물이 잔잔히 흩뿌려지는 소리 (꽃집 물주기)
+        this.noise({ dur: 0.24, gain: 0.07, freq: 1500, slideTo: 2600, type: 'bandpass', q: 2.2 });
+        [520, 700, 900].forEach((f, i) => this.tone({ freq: f, slideTo: f * 1.45, type: 'sine', dur: 0.09, gain: 0.075, when: i * 0.055 }));
+        break;
+      case 'snip':
+        // 시든 잎을 톡 떼어내는 가위 소리
+        this.noise({ dur: 0.06, gain: 0.1, freq: 4200, type: 'highpass' });
+        this.tone({ freq: 1250, slideTo: 780, type: 'triangle', dur: 0.07, gain: 0.1, when: 0.015 });
+        break;
+      case 'bloom':
+        // 꽃이 활짝 피어나는 반짝 소리
+        [N.E5, N.G5, N.C6].forEach((n, i) => this.bell(midi(n), i * 0.07, 0.7, 0.1));
+        this.noise({ dur: 0.3, gain: 0.025, freq: 6200, type: 'highpass', when: 0.08 });
+        break;
+      case 'sparkle':
+        // 반짝반짝 짧은 반짝임
+        [N.C6, N.E6, N.G6, N.C6].forEach((n, i) => this.tone({ freq: midi(n), type: 'sine', dur: 0.16, gain: 0.075, when: i * 0.045 }));
+        break;
+      case 'stetho':
+        // 청진기로 콩닥콩닥 심장 소리를 듣는 소리
+        this.tone({ freq: 96, slideTo: 72, type: 'sine', dur: 0.11, gain: 0.18 });
+        this.tone({ freq: 88, slideTo: 68, type: 'sine', dur: 0.12, gain: 0.15, when: 0.17 });
+        break;
+      case 'heal':
+        // 아픈 친구가 회복하는 따뜻한 화음
+        [N.G4, N.B4, N.D5, N.G5].forEach((n, i) => this.tone({ freq: midi(n), type: 'triangle', dur: 0.34, gain: 0.1, when: i * 0.06 }));
+        this.bell(midi(N.G5), 0.24, 0.8, 0.09);
+        break;
+      case 'brush':
+        // 붓이 옷 위를 쓱 지나가는 소리
+        this.noise({ dur: 0.1, gain: 0.05, freq: 900, slideTo: 1900, type: 'bandpass', q: 1.1 });
+        this.tone({ freq: 660, slideTo: 820, type: 'sine', dur: 0.06, gain: 0.04 });
+        break;
+      case 'stamp':
+        // 도장을 쿵 찍는 소리
+        this.tone({ freq: 240, slideTo: 150, type: 'triangle', dur: 0.09, gain: 0.16 });
+        this.noise({ dur: 0.04, gain: 0.05, freq: 2200, type: 'bandpass' });
         break;
     }
   }

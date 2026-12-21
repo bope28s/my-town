@@ -52,11 +52,10 @@ export const JOBS: JobDefinition[] = [
     tagline: '꽃다발과 정원을 예쁘게 꾸며요!',
     buildingName: '꽃송이 꽃집',
     firstJob: true,
-    playable: false,
+    playable: true,
     plotId: 'p2',
-    futureNote: '다음 단계에서 열려요',
-    unlockLabel: 'Lv.2',
-    unlockDetail: '제빵사 Lv.2를 달성하면 열려요 · 다음 업데이트',
+    unlockLabel: '영업 중',
+    unlockDetail: '지금 바로 운영해요!',
   },
   {
     id: 'vet',
@@ -68,11 +67,10 @@ export const JOBS: JobDefinition[] = [
     tagline: '아픈 동물 친구를 돌봐 줘요!',
     buildingName: '몽글 동물병원',
     firstJob: true,
-    playable: false,
+    playable: true,
     plotId: 'p3',
-    futureNote: '다음 단계에서 열려요',
-    unlockLabel: 'Lv.3',
-    unlockDetail: '제빵사 Lv.3을 달성하면 열려요 · 다음 업데이트',
+    unlockLabel: '영업 중',
+    unlockDetail: '지금 바로 운영해요!',
   },
   {
     id: 'fashion',
@@ -84,11 +82,10 @@ export const JOBS: JobDefinition[] = [
     tagline: '멋진 옷을 직접 디자인해요!',
     buildingName: '반짝 부티크',
     firstJob: true,
-    playable: false,
+    playable: true,
     plotId: 'p4',
-    futureNote: '다음 단계에서 열려요',
-    unlockLabel: 'Lv.4',
-    unlockDetail: '제빵사 Lv.4를 달성하면 열려요 · 다음 업데이트',
+    unlockLabel: '영업 중',
+    unlockDetail: '지금 바로 운영해요!',
   },
   {
     id: 'farmer',
@@ -193,6 +190,12 @@ export const JOB_BY_ID: Record<JobId, JobDefinition> = Object.fromEntries(
 ) as Record<JobId, JobDefinition>;
 
 export const FIRST_JOBS = JOBS.filter((j) => j.firstJob);
+/** 처음부터 바로 열려 있는 4개 직업 (제빵사·플로리스트·수의사·패션디자이너) */
+export const OPEN_JOB_IDS: JobId[] = ['baker', 'florist', 'vet', 'fashion'];
+export const OPEN_JOBS = JOBS.filter((j) => OPEN_JOB_IDS.includes(j.id));
+export function isOpenJob(jobId: string): boolean {
+  return (OPEN_JOB_IDS as string[]).includes(jobId);
+}
 export const VILLAGE_PLOT_IDS = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10'] as const;
 
 export const VILLAGE_NAME_SUGGESTIONS = ['초록빛 마을', '몽글몽글 마을', '별빛 마을', '꿈나무 마을', '해바라기 마을'];

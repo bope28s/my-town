@@ -11,7 +11,7 @@ import {
   residentThumbUrl,
   normalizeAppearance,
 } from '../render/resident';
-import { RESIDENT_NAME_SUGGESTIONS, JOB_BY_ID } from '../data/jobs';
+import { RESIDENT_NAME_SUGGESTIONS, JOB_BY_ID, FIRST_JOBS, OPEN_JOB_IDS } from '../data/jobs';
 import { AvatarImg } from '../components/common';
 import { Icon, jobIcon, type IconName } from '../components/Icon';
 import { StepDots } from './CreateVillageScreen';
@@ -24,7 +24,7 @@ const DRESS_TABS: Array<{ id: DressTab; label: string; icon: IconName; hint: str
   { id: 'face', label: '얼굴', icon: 'user', hint: '피부·머리색·표정' },
   { id: 'hair', label: '헤어', icon: 'stars', hint: '5종' },
   { id: 'outfit', label: '의상', icon: 'hanger', hint: '6종 · 색 6종' },
-  { id: 'accessory', label: '소품', icon: 'gift', hint: '모자·안경·가방' },
+  { id: 'accessory', label: '소품', icon: 'gift', hint: '모자·화관·청진기·줄자' },
 ];
 
 export default function CreateResidentScreen() {
@@ -134,6 +134,28 @@ export default function CreateResidentScreen() {
 
         {/* 오른쪽: 4탭 + 그림 썸네일 드레싱 룸 */}
         <section className="dress-panel">
+          <div className="dress-jobbar" role="group" aria-label="직업 고르기" data-testid="dress-jobbar">
+            <span className="opt-label">
+              <Icon name="star" size={15} /> 직업
+            </span>
+            <div className="chip-row inline">
+              {FIRST_JOBS.map((j) => (
+                <button
+                  key={j.id}
+                  className={`chip sm ${draft.jobId === j.id ? 'on' : ''}`}
+                  data-testid={`dress-job-${j.id}`}
+                  aria-pressed={draft.jobId === j.id}
+                  onClick={() => {
+                    if (!OPEN_JOB_IDS.includes(j.id)) return;
+                    sound.play('select');
+                    updateDraft({ jobId: j.id, shopName: '' });
+                  }}
+                >
+                  <Icon name={jobIcon(j.id)} size={13} /> {j.name}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="dress-namebar">
             <label className="opt-label" htmlFor="resident-name-input">
               <Icon name="pencil" size={15} /> 이름

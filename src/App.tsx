@@ -5,6 +5,9 @@ import CreateResidentScreen from './screens/CreateResidentScreen';
 import VillageScreen from './screens/VillageScreen';
 import InteriorScreen from './screens/InteriorScreen';
 import BakerScreen from './screens/BakerScreen';
+import FloristScreen from './screens/FloristScreen';
+import VetScreen from './screens/VetScreen';
+import FashionScreen from './screens/FashionScreen';
 import AlbumScreen from './screens/AlbumScreen';
 import ShopModal from './components/ShopModal';
 import SettingsModal from './components/SettingsModal';
@@ -32,7 +35,7 @@ export default function App() {
   const baker = useGame((s) => s.baker);
   const data = useGame((s) => s.data);
 
-  const needsData = screen === 'village' || screen === 'interior' || screen === 'baker' || screen === 'album';
+  const needsData = screen === 'village' || screen === 'interior' || screen === 'baker' || screen === 'florist' || screen === 'vet' || screen === 'fashion' || screen === 'album';
   const effectiveScreen = needsData && !data ? 'title' : screen;
 
   return (
@@ -48,6 +51,15 @@ export default function App() {
           {effectiveScreen === 'interior' && <InteriorScreen />}
           {effectiveScreen === 'baker' && baker && (
             <BakerScreen key={`${baker.mode}-${baker.missionId ?? 'free'}-${baker.seedWorkId ?? ''}`} />
+          )}
+          {effectiveScreen === 'florist' && baker && (
+            <FloristScreen key={`${baker.mode}-${baker.missionId ?? 'free'}-${baker.seedWorkId ?? ''}`} />
+          )}
+          {effectiveScreen === 'vet' && baker && (
+            <VetScreen key={`${baker.mode}-${baker.missionId ?? 'free'}-${baker.seedWorkId ?? ''}`} />
+          )}
+          {effectiveScreen === 'fashion' && baker && (
+            <FashionScreen key={`${baker.mode}-${baker.missionId ?? 'free'}-${baker.seedWorkId ?? ''}`} />
           )}
           {effectiveScreen === 'album' && <AlbumScreen />}
         </>

@@ -38,7 +38,8 @@ export const BAKERY_DOOR = { x: 700, y: 760 };
 export const PLAYER_HOME = { x: 600, y: 900 };
 
 /** 첫 화면(줌인 포커스 뷰)에 담기는 논리 영역 — 베이커리+광장+다리+인근 부지 3~4곳 */
-export const FOCUS = { cx: 920, cy: 690, w: 1780, h: 1150 };
+// 2단계: 기본 포커스 뷰에도 열려 있는 4개 가게(빵집·꽃집·동물병원·부티크)가 모두 보이도록 영역을 넓혔다
+export const FOCUS = { cx: 1160, cy: 340, w: 2400, h: 1180 };
 
 /** 토토가 걷는 돌길·나무 다리 코스 (광장 → 다리 → 오른쪽 초원) */
 export const TOTO_PATH: Array<[number, number]> = [
