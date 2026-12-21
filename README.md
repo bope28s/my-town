@@ -29,6 +29,8 @@
 | Playwright 태블릿 1024×768 | **251/251 통과** · console error 0 · page error 0 |
 | Playwright 데스크톱 1280×800 | **248/248 통과** · console error 0 · page error 0 |
 | 시각 검수 | `35d-fashion-decorated`(지우개 후 티셔츠 온전 + 지운 자국만 비침) · `35-fashion-start`(의상 본 4종 썸네일) · `25-florist-decorate`(포장지·카드 썸네일) · `29/30-vet-*`(말풍선) · `03d~03f-create-resident-accessory-*`(새 소품 3종 착용) · `screenshots/char-v032/accessories-new.png`(헤어 5종 × 새 소품 3종) |
+| 라이브 검증 (`live-stage2-check.mjs`, https://my-town-roan.vercel.app) | **모바일 19/19 · 데스크톱 19/19 통과** · 콘솔·페이지·네트워크 오류 0 · 라이브 번들 `index-CWc2cd-z.js` = 로컬 빌드 · 새 소품 3종·복구 에셋 로드 확인 · 서비스워커 precache에 새 소품 3종(내용 해시) 포함 |
+| 배포 | `bope28s/my-town` `main` 푸시 `a94396c` → Vercel 프로덕션 자동 배포 (라이브 스크린샷 `screenshots/live/{mobile,desktop}/s2-*.png`, gitignored) |
 
 ---
 
