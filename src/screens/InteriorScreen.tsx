@@ -10,6 +10,7 @@ import type { ItemDefinition } from '../domain/types';
 import { getShopName, displayedWorkIdsOf } from '../domain/logic';
 import { itemThumbUrl, themeSwatchUrl } from '../render/items';
 import { sound } from '../audio/sound';
+import { josa } from '../domain/josa';
 
 const thumbCache = new Map<string, string>();
 function thumbFor(item: ItemDefinition): string {
@@ -206,7 +207,7 @@ export default function InteriorScreen() {
       if (ok) {
         sound.play('place');
         setToast(
-          item.category === 'wallpaper' ? `벽지를 ${item.name}(으)로 바꿨어요!` : `바닥을 ${item.name}(으)로 바꿨어요!`,
+          item.category === 'wallpaper' ? `벽지를 ${item.name}${josa(item.name, '으로/로')} 바꿨어요!` : `바닥을 ${item.name}${josa(item.name, '으로/로')} 바꿨어요!`,
           'check',
           'good',
         );
@@ -225,7 +226,7 @@ export default function InteriorScreen() {
     const res = await unlockItem(promptItem.id);
     if (res.ok) {
       sound.play('unlock');
-      setToast(`${promptItem.name}을(를) 열었어요! 이제 어디에든 놓을 수 있어요.`, 'check', 'good');
+      setToast(`${promptItem.name}${josa(promptItem.name, '을/를')} 열었어요! 이제 어디에든 놓을 수 있어요.`, 'check', 'good');
       setUnlockPromptId(null);
     } else if (res.reason === 'insufficient_coins') {
       sound.play('softError');
@@ -534,7 +535,7 @@ export default function InteriorScreen() {
                   void (async () => {
                     const saved = await renameShop(shopNameDraft);
                     setShopNameOpen(false);
-                    setToast(`가게 이름을 「${saved}」(으)로 바꿨어요!`, 'check', 'good');
+                    setToast(`가게 이름을 「${saved}」${josa(saved, '으로/로')} 바꿨어요!`, 'check', 'good');
                   })();
                 }
               }}
@@ -568,7 +569,7 @@ export default function InteriorScreen() {
                 const saved = await renameShop(shopNameDraft);
                 sound.play('place');
                 setShopNameOpen(false);
-                setToast(`가게 이름을 「${saved}」(으)로 바꿨어요!`, 'check', 'good');
+                setToast(`가게 이름을 「${saved}」${josa(saved, '으로/로')} 바꿨어요!`, 'check', 'good');
               }}
             >
               <Icon name="check" size={15} /> 이 이름으로 저장
@@ -579,7 +580,7 @@ export default function InteriorScreen() {
 
       {promptItem && (
         <Modal
-          title={`${promptItem.name}을(를) 열까요?`}
+          title={`${promptItem.name}${josa(promptItem.name, '을/를')} 열까요?`}
           icon="shop"
           onClose={() => setUnlockPromptId(null)}
           className="unlock-card"

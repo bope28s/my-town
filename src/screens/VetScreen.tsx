@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useGame } from '../store/gameStore';
-import { CoinPill, XpPill, TopBar } from '../components/common';
+import { useGame, activityDraftKey } from '../store/gameStore';
+import { CoinPill, Modal, XpPill, TopBar } from '../components/common';
 import { Icon, conditionIcon } from '../components/Icon';
 import WorkResultModal from '../components/WorkResultModal';
 import type { OrderCheck, RewardResult, VetAnimalId, VetCardId, VetWorkPayload } from '../domain/types';
@@ -21,6 +21,16 @@ import { assetUrl } from '../assets';
 import { sound } from '../audio/sound';
 
 type Step = 'clue' | 'match' | 'card';
+
+interface VetDraftData {
+  step: Step;
+  animal: VetAnimalId;
+  matched: boolean[];
+  autoFilled: boolean[];
+  selectedClue: number;
+  card: VetCardId;
+  attempts: number;
+}
 const STEPS: Array<{ id: Step; label: string }> = [
   { id: 'clue', label: '단서' },
   { id: 'match', label: '짝 찾기' },
@@ -52,13 +62,22 @@ export default function VetScreen() {
   }, [session, data]);
 
   const isFree = session?.mode === 'free';
-  const [step, setStep] = useState<Step>(seedWork ? 'card' : 'clue');
-  const [animal, setAnimalState] = useState<VetAnimalId>(seedWork?.animal ?? 'dog');
-  const [matched, setMatched] = useState<boolean[]>(() => (seedWork ? [true, true, true] : [false, false, false]));
-  const [selectedClue, setSelectedClue] = useState(seedWork ? -1 : 0);
-  const [card, setCard] = useState<VetCardId>(seedWork?.card ?? 'heart');
+  const draftKey = activityDraftKey('vet', session);
+  // 앨범·설정을 잠깐 다녀와도 진료 진행이 그대로 남도록 메모리 초안에서 복원한다
+  const [initialDraft] = useState<VetDraftData | null>(() => {
+    const d = draftKey ? useGame.getState().activityDrafts[draftKey]?.data : undefined;
+    return (d as VetDraftData | undefined) ?? null;
+  });
+  const [step, setStep] = useState<Step>(initialDraft?.step ?? (seedWork ? 'card' : 'clue'));
+  const [animal, setAnimalState] = useState<VetAnimalId>(initialDraft?.animal ?? seedWork?.animal ?? 'dog');
+  const [matched, setMatched] = useState<boolean[]>(initialDraft?.matched ?? (seedWork ? [true, true, true] : [false, false, false]));
+  // '빠른 완성'으로 의도적으로 건너뛴 짝 (실제로 맞힌 짝과 구분)
+  const [autoFilled, setAutoFilled] = useState<boolean[]>(initialDraft?.autoFilled ?? [false, false, false]);
+  const [selectedClue, setSelectedClue] = useState(initialDraft?.selectedClue ?? (seedWork ? -1 : 0));
+  const [card, setCard] = useState<VetCardId>(initialDraft?.card ?? seedWork?.card ?? 'heart');
   const [wrongMsg, setWrongMsg] = useState<string | null>(null);
-  const [attempts, setAttempts] = useState(0);
+  const [attempts, setAttempts] = useState(initialDraft?.attempts ?? 0);
+  const [exitConfirm, setExitConfirm] = useState(false);
   const [missing, setMissing] = useState<OrderCheck[] | null>(null);
   const [checkOpen, setCheckOpen] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -66,21 +85,29 @@ export default function VetScreen() {
   const [workName, setWorkName] = useState('');
   const [savingNow, setSavingNow] = useState(false);
 
-  const stateRef = useRef({ step, animal, matched, selectedClue, card, attempts });
-  stateRef.current = { step, animal, matched, selectedClue, card, attempts };
+  const stateRef = useRef({ step, animal, matched, autoFilled, selectedClue, card, attempts });
+  stateRef.current = { step, animal, matched, autoFilled, selectedClue, card, attempts };
 
   useEffect(() => {
     if (session?.mode === 'order' && !mission) void ensureJobMission('vet');
   }, [session, mission, ensureJobMission]);
 
   const missionAnimal = !isFree ? (mission?.concreteConditions.find((c) => c.key === 'animal')?.value as VetAnimalId | undefined) : undefined;
+  const missionAnimalInit = useRef(true);
   useEffect(() => {
+    if (missionAnimalInit.current) {
+      missionAnimalInit.current = false;
+      // 작업 초안에서 복원한 경우에는 진행 상태를 덮어쓰지 않는다
+      if (initialDraft) return;
+    }
     if (missionAnimal && ANIMAL_BY_ID[missionAnimal]) {
       setAnimalState(missionAnimal);
       setMatched([false, false, false]);
+      setAutoFilled([false, false, false]);
       setSelectedClue(0);
+      setStep('clue');
     }
-  }, [missionAnimal]);
+  }, [missionAnimal, initialDraft]);
 
   useEffect(() => {
     (window as unknown as { __MT_VET__?: unknown }).__MT_VET__ = {
@@ -90,6 +117,7 @@ export default function VetScreen() {
           step: s.step,
           animal: s.animal,
           matchedCount: s.matched.filter(Boolean).length,
+          autoFilled: s.autoFilled,
           selectedClue: s.selectedClue,
           card: s.card,
           attempts: s.attempts,
@@ -97,6 +125,12 @@ export default function VetScreen() {
       },
     };
   }, []);
+
+  // 작업 초안 저장 (완료·저장된 작품은 제외)
+  useEffect(() => {
+    if (!draftKey || saved) return;
+    useGame.getState().setActivityDraft(draftKey, 'vet', { step, animal, matched, autoFilled, selectedClue, card, attempts });
+  }, [draftKey, saved, step, animal, matched, autoFilled, selectedClue, card, attempts]);
 
   if (!data || !session) return null;
 
@@ -111,6 +145,24 @@ export default function VetScreen() {
   const conditions = !isFree && mission ? mission.concreteConditions : [];
   const condDefByKey = new Map(conditions.map((c) => [c.key, c]));
   const checks = conditions.length > 0 ? evaluateVetOrder(conditions, payload) : [];
+  // 도구 조건은 '자동 정답'이 아니라 플레이어가 실제로 맞힌 짝 기준으로 표시한다.
+  // (오답·미시도는 미완료, 정답 선택 시 체크, '빠른 완성'은 의도적 건너뛰기로 구분)
+  const toolIndex = (key: string) => {
+    if (!key.startsWith('tool:')) return -1;
+    const tool = key.slice('tool:'.length);
+    return pairs.findIndex((p) => p.tool === tool);
+  };
+  const sidebarChecks: OrderCheck[] = checks.map((c) => {
+    const idx = toolIndex(c.key);
+    if (idx < 0) return c;
+    if (autoFilled[idx]) return { ...c, met: false, skipped: true };
+    return { ...c, met: !!matched[idx] };
+  });
+  const resultChecks: OrderCheck[] = checks.map((c) => {
+    const idx = toolIndex(c.key);
+    if (idx >= 0 && autoFilled[idx]) return { ...c, met: true, skipped: true };
+    return c;
+  });
   const suggested = suggestVetTitle(payload);
   const firstFree = !data.settings.tutorialState.includes('free-created');
   const freeXp = firstFree ? 5 : 0;
@@ -130,6 +182,7 @@ export default function VetScreen() {
     if (!canPickAnimal) return;
     setAnimalState(id);
     setMatched([false, false, false]);
+    setAutoFilled([false, false, false]);
     setSelectedClue(0);
     setWrongMsg(null);
     setCard(ANIMAL_BY_ID[id].card);
@@ -149,6 +202,7 @@ export default function VetScreen() {
     if (toolId === activePair.tool) {
       const next = matched.map((m, i) => (i === activeIdx ? true : m));
       setMatched(next);
+      setAutoFilled((a) => a.map((v, i) => (i === activeIdx ? false : v)));
       setWrongMsg(null);
       setAttempts((a) => a + 1);
       sound.play(toolId === 'thermometer' ? 'stetho' : 'sparkle');
@@ -183,6 +237,8 @@ export default function VetScreen() {
 
   const quickComplete = () => {
     if (step === 'clue' || step === 'match') {
+      // 아직 맞히지 않은 짝을 '빠른 완성'으로 건너뛴 것으로 표시해 둔다
+      setAutoFilled(matched.map((m) => !m));
       setMatched([true, true, true]);
       setSelectedClue(-1);
       setWrongMsg(null);
@@ -200,12 +256,14 @@ export default function VetScreen() {
     const res = isFree ? await saveFreeCreation(title, payload) : await completeOrder(title, payload);
     setSavingNow(false);
     if (res.ok) {
+      useGame.getState().clearActivityDraft(draftKey);
       setSaved(true);
       setReward(res);
       sound.play('fanfare');
       setTimeout(() => sound.play('coin'), 340);
       if (res.leveledUp) setTimeout(() => sound.play('levelUp'), 950);
     } else if (res.reason === 'already_completed') {
+      useGame.getState().clearActivityDraft(draftKey);
       setSaved(true);
       setToast('이미 저장한 작품이에요! 앨범에서 다시 볼 수 있어요.', 'info', 'info');
     } else if (res.reason === 'works_limit') {
@@ -218,9 +276,11 @@ export default function VetScreen() {
   };
 
   const resetForNew = () => {
+    useGame.getState().clearActivityDraft(draftKey);
     setStep('clue');
     setAnimalState('dog');
     setMatched([false, false, false]);
+    setAutoFilled([false, false, false]);
     setSelectedClue(0);
     setCard('heart');
     setWrongMsg(null);
@@ -238,12 +298,23 @@ export default function VetScreen() {
     else await openBaker('order', null, 'vet');
   };
 
+  const hasWork = step !== (seedWork ? 'card' : 'clue') || matched.some(Boolean) || attempts > 0;
+  const onBack = () => {
+    if (!saved && hasWork) {
+      sound.play('tap');
+      setExitConfirm(true);
+      return;
+    }
+    sound.play('whoosh');
+    leaveBaker();
+  };
+
   return (
     <div className="screen baker-screen activity-screen vet-screen" data-testid="vet-screen" data-step={step}>
       <TopBar
         left={
           <>
-            <button className="btn btn-ghost btn-sm back-btn" data-testid="vet-back-btn" onClick={() => { sound.play('whoosh'); leaveBaker(); }}>
+            <button className="btn btn-ghost btn-sm back-btn" data-testid="vet-back-btn" onClick={onBack}>
               <Icon name="arrowLeft" size={15} /> <span>{shopName}으로</span>
             </button>
             <span className="hud-village">
@@ -288,8 +359,14 @@ export default function VetScreen() {
             <>
               <div className="order-label">꼭 필요한 것 {conditions.length}가지</div>
               <ul className="cond-list">
-                {checks.map((c) => (
-                  <li key={c.key} className={`cond-item ${c.met ? 'ok' : ''}`} data-testid={`cond-${c.key}`} data-met={c.met ? 'true' : 'false'}>
+                {sidebarChecks.map((c) => (
+                  <li
+                    key={c.key}
+                    className={`cond-item ${c.met ? 'ok' : ''} ${c.skipped ? 'skipped' : ''}`}
+                    data-testid={`cond-${c.key}`}
+                    data-met={c.met ? 'true' : 'false'}
+                    data-skipped={c.skipped ? 'true' : 'false'}
+                  >
                     <span className="cond-mark" aria-hidden="true">
                       {c.met ? <Icon name="check" size={12} strokeWidth={2.2} /> : null}
                     </span>
@@ -298,7 +375,7 @@ export default function VetScreen() {
                     </span>
                     <span className="cond-text">
                       <b>{c.label}</b>
-                      <small>{c.met ? '했어요!' : c.hint}</small>
+                      <small>{c.met ? '했어요!' : c.skipped ? '빠른 완성으로 건너뛰었어요' : c.hint}</small>
                     </span>
                   </li>
                 ))}
@@ -550,7 +627,7 @@ export default function VetScreen() {
         jobId="vet"
         isFree={!!isFree}
         mission={mission}
-        checks={checks}
+        checks={resultChecks}
         payload={payload}
         suggested={suggested}
         workName={workName}
@@ -567,6 +644,35 @@ export default function VetScreen() {
         }}
         onClose={() => setCheckOpen(false)}
       />
+
+      {exitConfirm && (
+        <Modal
+          title="진료를 그만둘까요?"
+          icon="paw"
+          onClose={() => setExitConfirm(false)}
+          className="confirm-card"
+          testId="work-exit-confirm"
+        >
+          <p className="modal-text">지금 나가면 지금까지 짝지은 단서·돌봄 기록이 사라져요.</p>
+          <div className="modal-actions">
+            <button className="btn btn-ghost" data-testid="work-exit-cancel" onClick={() => setExitConfirm(false)}>
+              계속 진료하기
+            </button>
+            <button
+              className="btn btn-rose"
+              data-testid="work-exit-confirm-btn"
+              onClick={() => {
+                setExitConfirm(false);
+                useGame.getState().clearActivityDraft(draftKey);
+                sound.play('whoosh');
+                leaveBaker();
+              }}
+            >
+              그만두기
+            </button>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

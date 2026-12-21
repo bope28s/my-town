@@ -6,6 +6,7 @@ import type { ItemDefinition } from '../domain/types';
 import { itemThumbUrl, themeSwatchUrl } from '../render/items';
 import { Icon, tabIcon } from './Icon';
 import { sound } from '../audio/sound';
+import { josa } from '../domain/josa';
 
 const thumbCache = new Map<string, string>();
 function thumbFor(item: ItemDefinition): string {
@@ -57,7 +58,7 @@ export default function ShopModal() {
     setBusyId(null);
     if (res.ok) {
       sound.play('unlock');
-      setToast(`${item.name}을(를) 열었어요! 이제 어디에든 놓을 수 있어요.`, 'check', 'good');
+      setToast(`${item.name}${josa(item.name, '을/를')} 열었어요! 이제 어디에든 놓을 수 있어요.`, 'check', 'good');
     } else if (res.reason === 'insufficient_coins') {
       sound.play('softError');
       setToast('코인이 조금 모자라요! 주문을 완성하면 코인을 받아요.', 'info', 'soft');

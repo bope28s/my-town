@@ -396,6 +396,8 @@ export interface OrderCheck {
   icon: string;
   met: boolean;
   hint: string;
+  /** '빠른 완성'으로 의도적으로 건너뛴 항목 (성공 체크와 구분해 표시) */
+  skipped?: boolean;
 }
 
 export interface RewardResult {

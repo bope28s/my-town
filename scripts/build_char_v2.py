@@ -99,7 +99,7 @@ def fill_small_holes(mask, max_area):
 def load_base(name):
     p = os.path.join(RAW, name + ".png")
     raw_im = Image.open(p).convert("RGBA")
-    im = pa.remove_bg(raw_im)
+    im = pa.remove_bg_legacy(raw_im)
     # remove_bg 가 옷 하이라이트를 배경으로 착각해 빼버린 안쪽 픽셀을 원본으로 복원
     arr = np.asarray(im).astype(np.float32).copy()
     raw_rgb = np.asarray(raw_im.convert("RGB")).astype(np.float32)
@@ -971,7 +971,7 @@ def build_acc_group():
 # ── 표정 오버레이 (웃는 호 눈 / 활짝 웃는 입) ────────────────────────
 def build_expr():
     # cp-eyes 2×2: TL round, TR happy(웃는 호), BL sparkle, BR sleepy
-    sheet = pa.remove_bg(Image.open(os.path.join(RAW, "cp-eyes.png")).convert("RGBA"))
+    sheet = pa.remove_bg_legacy(Image.open(os.path.join(RAW, "cp-eyes.png")).convert("RGBA"))
     cells = bp.split_cells_raw(sheet, 2, 2)
     happy = cells[1]
     # TR 칸에는 웃는 호(⌒ ⌒) 위에 별도의 갈색 눈썹 2개가 함께 들어 있다.
@@ -1007,10 +1007,10 @@ def build_expr():
     print("expr eyes happy", happy2.size)
 
     # cp-mouths 2×2: TL smile, TR open(활짝), BL cat, BR grin
-    ms = pa.remove_bg(Image.open(os.path.join(RAW, "cp-mouths.png")).convert("RGBA"))
+    ms = pa.remove_bg_legacy(Image.open(os.path.join(RAW, "cp-mouths.png")).convert("RGBA"))
     mc = bp.split_cells_raw(ms, 2, 2)
     for idx, key in [(1, "open"), (2, "cat")]:
-        m = bp.crop_alpha(pa.remove_bg(mc[idx]), pad=2)
+        m = bp.crop_alpha(pa.remove_bg_legacy(mc[idx]), pad=2)
         if key == "open":
             m = finish_smile_matte(m)
         m.save(os.path.join(OUT, f"expr-mouth-{key}.png"), "PNG", optimize=True)

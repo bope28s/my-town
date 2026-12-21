@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useGame } from '../store/gameStore';
+import { useGame, activityDraftKey } from '../store/gameStore';
 import BakerStage, { type BakerApi } from '../pixi/BakerStage';
 import { AvatarImg, CoinPill, XpPill, Modal, TopBar, WorkImg } from '../components/common';
 import { Icon, bakeLevelIcon, conditionIcon, shapeIcon } from '../components/Icon';
@@ -39,6 +39,23 @@ function dishThumb(shape: DishShapeId, color: string): string {
 
 type Step = 'dough' | 'bake' | 'decorate';
 
+interface BakerDraftData {
+  step: Step;
+  shape: BakerShapeId;
+  doughColor: string;
+  bake: BakeLevel;
+  bakeMeter: number;
+  cream: string | null;
+  toppings: BakerToppingPlacement[];
+  dishShape: DishShapeId;
+  dishColor: string;
+  rollProgress: number;
+  bakeLocked: boolean;
+  ovenMeter: number;
+  topScale: number;
+  topRot: number;
+}
+
 function clampNorm(n: number): number {
   if (n > 0.95) return 0.95;
   if (n < -0.95) return -0.95;
@@ -73,16 +90,22 @@ export default function BakerScreen() {
   }, [baker, data]);
 
   const isFree = baker?.mode === 'free';
-  const [step, setStep] = useState<Step>(seedWork ? 'decorate' : 'dough');
-  const [shape, setShape] = useState<BakerShapeId>(seedWork?.shape ?? 'cookie');
-  const [doughColor, setDoughColor] = useState(seedWork?.doughColor ?? 'butter');
-  const [bake, setBake] = useState<BakeLevel>(seedWork?.bake ?? 'perfect');
-  const [bakeMeter, setBakeMeter] = useState(seedWork?.bakeMeter ?? 0.5);
-  const [cream, setCream] = useState<string | null>(seedWork?.cream ?? null);
-  const [toppings, setToppings] = useState<BakerToppingPlacement[]>(seedWork?.toppings ? sanitizePayloadToppings(seedWork.toppings) : []);
-  const [dishShape, setDishShape] = useState<DishShapeId>(seedWork?.dish?.shape ?? 'round');
-  const [dishColor, setDishColor] = useState(seedWork?.dish?.color ?? 'cream');
-  const [rollProgress, setRollProgress] = useState(seedWork ? 1 : 0);
+  const draftKey = activityDraftKey('baker', baker);
+  // 앨범·설정을 잠깐 다녀와도 만들던 쿠키가 그대로 남도록 메모리 초안에서 복원한다
+  const [initialDraft] = useState<BakerDraftData | null>(() => {
+    const d = draftKey ? useGame.getState().activityDrafts[draftKey]?.data : undefined;
+    return (d as BakerDraftData | undefined) ?? null;
+  });
+  const [step, setStep] = useState<Step>(initialDraft?.step ?? (seedWork ? 'decorate' : 'dough'));
+  const [shape, setShape] = useState<BakerShapeId>(initialDraft?.shape ?? seedWork?.shape ?? 'cookie');
+  const [doughColor, setDoughColor] = useState(initialDraft?.doughColor ?? seedWork?.doughColor ?? 'butter');
+  const [bake, setBake] = useState<BakeLevel>(initialDraft?.bake ?? seedWork?.bake ?? 'perfect');
+  const [bakeMeter, setBakeMeter] = useState(initialDraft?.bakeMeter ?? seedWork?.bakeMeter ?? 0.5);
+  const [cream, setCream] = useState<string | null>(initialDraft?.cream ?? seedWork?.cream ?? null);
+  const [toppings, setToppings] = useState<BakerToppingPlacement[]>(initialDraft?.toppings ?? (seedWork?.toppings ? sanitizePayloadToppings(seedWork.toppings) : []));
+  const [dishShape, setDishShape] = useState<DishShapeId>(initialDraft?.dishShape ?? seedWork?.dish?.shape ?? 'round');
+  const [dishColor, setDishColor] = useState(initialDraft?.dishColor ?? seedWork?.dish?.color ?? 'cream');
+  const [rollProgress, setRollProgress] = useState(initialDraft?.rollProgress ?? (seedWork ? 1 : 0));
   const [topScale, setTopScale] = useState(1);
   const [topRot, setTopRot] = useState(0);
   const [giftPickerOpen, setGiftPickerOpen] = useState(false);
@@ -91,9 +114,10 @@ export default function BakerScreen() {
   const [displayCount, setDisplayCount] = useState(0);
   const [tapTopping, setTapTopping] = useState<string | null>(null);
   const [dragTopping, setDragTopping] = useState<{ id: string; clientX: number; clientY: number } | null>(null);
-  const [bakeLocked, setBakeLocked] = useState(!!seedWork);
+  const [bakeLocked, setBakeLocked] = useState(initialDraft?.bakeLocked ?? !!seedWork);
   const [ovenRunning, setOvenRunning] = useState(false);
-  const [ovenMeter, setOvenMeter] = useState(seedWork?.bakeMeter ?? 0);
+  const [ovenMeter, setOvenMeter] = useState(initialDraft?.ovenMeter ?? seedWork?.bakeMeter ?? 0);
+  const [exitConfirm, setExitConfirm] = useState(false);
   const [missing, setMissing] = useState<OrderCheck[] | null>(null);
   const [checkOpen, setCheckOpen] = useState(false);
   const [celebrate, setCelebrate] = useState(false);
@@ -102,7 +126,7 @@ export default function BakerScreen() {
   const [workName, setWorkName] = useState('');
   const [savingNow, setSavingNow] = useState(false);
 
-  const meterRef = useRef(seedWork?.bakeMeter ?? 0);
+  const meterRef = useRef(initialDraft?.bakeMeter ?? seedWork?.bakeMeter ?? 0);
   const rafRef = useRef<number | null>(null);
   const stageApiRef = useRef<BakerApi | null>(null);
   const dragRef = useRef<{ id: string; pointerId: number; startX: number; startY: number; moved: boolean } | null>(null);
@@ -140,6 +164,20 @@ export default function BakerScreen() {
   useEffect(() => {
     if (seedWork) markTutorial('baker-guided');
   }, [seedWork, markTutorial]);
+
+  // 작업 초안 저장 (완료·저장된 작품은 제외)
+  useEffect(() => {
+    if (!draftKey || saved) return;
+    useGame.getState().setActivityDraft(draftKey, 'baker', {
+      step, shape, doughColor, bake, bakeMeter, cream, toppings, dishShape, dishColor, rollProgress, bakeLocked, ovenMeter, topScale, topRot,
+    });
+  }, [draftKey, saved, step, shape, doughColor, bake, bakeMeter, cream, toppings, dishShape, dishColor, rollProgress, bakeLocked, ovenMeter, topScale, topRot]);
+
+  // 오븐 단계에서 나갔다 돌아온 경우 오븐을 다시 돌린다
+  useEffect(() => {
+    if (step === 'bake' && !bakeLocked && !initialDraft?.bakeLocked) startOven();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (!data || !baker) return null;
 
@@ -289,12 +327,14 @@ export default function BakerScreen() {
     const res = isFree ? await saveFreeCreation(title, payload) : await completeOrder(title, payload);
     setSavingNow(false);
     if (res.ok) {
+      useGame.getState().clearActivityDraft(draftKey);
       setSaved(true);
       setReward(res);
       sound.play('fanfare');
       setTimeout(() => sound.play('coin'), 340);
       if (res.leveledUp) setTimeout(() => sound.play('levelUp'), 950);
     } else if (res.reason === 'already_completed') {
+      useGame.getState().clearActivityDraft(draftKey);
       setSaved(true);
       setToast('이미 저장한 작품이에요! 앨범에서 다시 볼 수 있어요.', 'info', 'info');
     } else if (res.reason === 'works_limit') {
@@ -368,6 +408,7 @@ export default function BakerScreen() {
 
   const resetForNew = () => {
     cancelOven();
+    useGame.getState().clearActivityDraft(draftKey);
     setShape('cookie');
     setDoughColor('butter');
     setBake('perfect');
@@ -407,6 +448,14 @@ export default function BakerScreen() {
     }
   };
 
+  const hasWork =
+    step !== (seedWork ? 'decorate' : 'dough') ||
+    shape !== (seedWork?.shape ?? 'cookie') ||
+    doughColor !== (seedWork?.doughColor ?? 'butter') ||
+    cream !== (seedWork?.cream ?? null) ||
+    toppings.length > 0 ||
+    dishShape !== (seedWork?.dish?.shape ?? 'round') ||
+    dishColor !== (seedWork?.dish?.color ?? 'cream');
   const missingHasBake = missing?.some((m) => m.key === 'bake');
   const missingHasDough = missing?.some((m) => m.key === 'shape' || m.key === 'dough');
   const selectedCreamDef = cream ? CREAM_BY_ID[cream] : null;
@@ -422,6 +471,11 @@ export default function BakerScreen() {
               className="btn btn-ghost btn-sm back-btn"
               data-testid="baker-back-btn"
               onClick={() => {
+                if (!saved && hasWork) {
+                  sound.play('tap');
+                  setExitConfirm(true);
+                  return;
+                }
                 cancelOven();
                 sound.play('whoosh');
                 leaveBaker();
@@ -546,7 +600,7 @@ export default function BakerScreen() {
           />
 
           {/* 단계별 도구 */}
-          {step === 'dough' && (
+          {(step === 'dough' || step === 'decorate') && (
             <div className="dish-bar" data-testid="dish-bar" role="group" aria-label="그릇 고르기">
               <span className="dish-bar-label">그릇</span>
               {DISH_SHAPES.map((d) => (
@@ -589,7 +643,7 @@ export default function BakerScreen() {
           {step === 'dough' && (
             <div className={`roll-hint ${rollProgress >= 1 ? 'done' : ''}`} data-testid="roll-meter">
               <Icon name={rollProgress >= 1 ? 'check' : 'rotate'} size={14} />
-              {rollProgress >= 1 ? '반죽이 쫙 폈어요!' : `밀대를 문질러 펴요 (${Math.round(rollProgress * 100)}%)`}
+              {rollProgress >= 1 ? '반죽이 쫙 펴졌어요!' : `밀대를 문질러 펴요 (${Math.round(rollProgress * 100)}%)`}
             </div>
           )}
           {step === 'dough' && (
@@ -744,12 +798,8 @@ export default function BakerScreen() {
                       }}
                     >
                       <span className="topping-emoji" aria-hidden="true">
-                        <img
-                          src={assetUrl(`baker/topping-${t.id}.png`)}
-                          alt=""
-                          draggable={false}
-                          style={{ transform: `rotate(${topRot}deg) scale(${topScale})` }}
-                        />
+                        {/* 팔레트 아이콘은 항상 기본 크기·0° 고정 (회전·확대는 보드 위 토핑에만 적용) */}
+                        <img src={assetUrl(`baker/topping-${t.id}.png`)} alt="" draggable={false} />
                       </span>
                       <span className="topping-name">{t.name}</span>
                     </button>
@@ -840,6 +890,36 @@ export default function BakerScreen() {
         <div className="drag-ghost topping-ghost" style={{ left: dragTopping.clientX, top: dragTopping.clientY }} aria-hidden="true">
           <img src={assetUrl(`baker/topping-${dragTopping.id}.png`)} alt="" />
         </div>
+      )}
+
+      {exitConfirm && (
+        <Modal
+          title="만들던 쿠키를 그만둘까요?"
+          icon="chef"
+          onClose={() => setExitConfirm(false)}
+          className="confirm-card"
+          testId="work-exit-confirm"
+        >
+          <p className="modal-text">지금 나가면 지금까지 만든 반죽·크림·토핑이 사라져요.</p>
+          <div className="modal-actions">
+            <button className="btn btn-ghost" data-testid="work-exit-cancel" onClick={() => setExitConfirm(false)}>
+              계속 만들기
+            </button>
+            <button
+              className="btn btn-rose"
+              data-testid="work-exit-confirm-btn"
+              onClick={() => {
+                setExitConfirm(false);
+                cancelOven();
+                useGame.getState().clearActivityDraft(draftKey);
+                sound.play('whoosh');
+                leaveBaker();
+              }}
+            >
+              그만두기
+            </button>
+          </div>
+        </Modal>
       )}
 
       {checkOpen && (

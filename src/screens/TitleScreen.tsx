@@ -5,6 +5,7 @@ import { JOB_BY_ID } from '../data/jobs';
 import { AvatarImg, Modal } from '../components/common';
 import { Icon, jobIcon } from '../components/Icon';
 import { sound } from '../audio/sound';
+import { josa } from '../domain/josa';
 
 const MASCOT = {
   skin: '#FBE3CE',
@@ -228,7 +229,7 @@ export default function TitleScreen() {
 
       {deleteTarget && (
         <Modal
-          title={`슬롯 ${deleteTarget.slotId}을(를) 지울까요?`}
+          title={`슬롯 ${deleteTarget.slotId}${josa(String(deleteTarget.slotId), '을/를')} 지울까요?`}
           icon="trash"
           onClose={() => setDeleteTarget(null)}
           className="confirm-card"

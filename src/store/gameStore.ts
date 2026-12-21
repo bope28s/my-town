@@ -76,6 +76,20 @@ export interface BakerSession {
   seedWorkId: string | null;
 }
 
+/** 화면을 잠깐 벗어나도(앨범·설정 왕복) 만들던 작품이 사라지지 않도록 메모리에만 보관하는 작업 초안 */
+export interface ActivityDraft {
+  key: string;
+  jobId: JobId;
+  data: Record<string, unknown>;
+  updatedAt: number;
+}
+
+/** 같은 주문(세션)의 작업 초안을 찾는 키 — 직업·모드·주문·다시꾸미기 원본으로 결정된다 */
+export function activityDraftKey(jobId: JobId, session: BakerSession | null): string | null {
+  if (!session) return null;
+  return `${jobId}|${session.mode}|${session.missionId ?? 'free'}|${session.seedWorkId ?? ''}`;
+}
+
 export interface GameStore {
   booted: boolean;
   dbError: string | null;
@@ -88,6 +102,10 @@ export interface GameStore {
   selectedPlacementId: string | null;
   activeJobId: JobId;
   baker: BakerSession | null;
+  activityDrafts: Record<string, ActivityDraft>;
+  setActivityDraft: (key: string, jobId: JobId, data: Record<string, unknown>) => void;
+  clearActivityDraft: (key: string | null) => void;
+  clearActivityDrafts: () => void;
   lastReward: RewardResult | null;
   history: { past: Placement[][]; future: Placement[][] };
   saving: boolean;
@@ -259,6 +277,7 @@ export const useGame = create<GameStore>()((set, get) => {
     selectedPlacementId: null,
     activeJobId: 'baker',
     baker: null,
+    activityDrafts: {},
     lastReward: null,
     history: { past: [], future: [] },
     saving: false,
@@ -333,6 +352,7 @@ export const useGame = create<GameStore>()((set, get) => {
           history: { past: [], future: [] },
           selectedPlacementId: null,
           baker: null,
+          activityDrafts: {},
           lastReward: null,
           busy: false,
           saveError: null,
@@ -364,6 +384,7 @@ export const useGame = create<GameStore>()((set, get) => {
           modal: null,
           activeJobId: isOpenJob(playerJob) ? playerJob : 'baker',
           baker: null,
+          activityDrafts: {},
           lastReward: null,
           history: { past: [], future: [] },
           selectedPlacementId: null,
@@ -385,7 +406,7 @@ export const useGame = create<GameStore>()((set, get) => {
         await flushPersist();
       }
       await refreshSlotsInternal();
-      set({ screen: 'title', modal: null, data: null, baker: null, lastReward: null, selectedPlacementId: null });
+      set({ screen: 'title', modal: null, data: null, baker: null, activityDrafts: {}, lastReward: null, selectedPlacementId: null });
       sound.play('whoosh');
       playScreenMusic('title');
     },
@@ -406,7 +427,7 @@ export const useGame = create<GameStore>()((set, get) => {
       const cur = get().data;
       if (!cur) return;
       const next = setCheckpoint(cur, 'village');
-      set({ data: next, screen: 'village', modal: null, selectedPlacementId: null, baker: null });
+      set({ data: next, screen: 'village', modal: null, selectedPlacementId: null, baker: null, activityDrafts: {} });
       sound.play('whoosh');
       playScreenMusic('village');
       queuePersist(next);
@@ -448,7 +469,15 @@ export const useGame = create<GameStore>()((set, get) => {
     leaveBaker() {
       const cur = get().data;
       if (!cur) return;
-      set({ baker: null });
+      const sess = get().baker;
+      const drafts = { ...get().activityDrafts };
+      if (sess) {
+        for (const job of ['baker', 'florist', 'vet', 'fashion'] as JobId[]) {
+          const k = activityDraftKey(job, sess);
+          if (k) delete drafts[k];
+        }
+      }
+      set({ baker: null, activityDrafts: drafts });
       set({ screen: 'interior', modal: null });
       sound.play('whoosh');
       playScreenMusic('interior');
@@ -458,6 +487,24 @@ export const useGame = create<GameStore>()((set, get) => {
       sound.play('page');
       set({ screen: 'album', modal: null });
       playScreenMusic('album');
+    },
+
+    setActivityDraft(key, jobId, data) {
+      set((st) => ({ activityDrafts: { ...st.activityDrafts, [key]: { key, jobId, data, updatedAt: Date.now() } } }));
+    },
+
+    clearActivityDraft(key) {
+      if (!key) return;
+      set((st) => {
+        if (!(key in st.activityDrafts)) return st;
+        const next = { ...st.activityDrafts };
+        delete next[key];
+        return { activityDrafts: next };
+      });
+    },
+
+    clearActivityDrafts() {
+      set({ activityDrafts: {} });
     },
 
     openModal(m) {

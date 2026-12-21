@@ -16,6 +16,7 @@ import {
 } from '../data/npc';
 import {
   getShopSprite,
+  getShopSignOverlay,
   getPlotSprite,
   getPlotLabelSprite,
   getPlotBadgeSprite,
@@ -32,6 +33,14 @@ import { getImage, assetSize } from '../assets';
 /** 부지/건물 표준 크기 — 달콤 베이커리(0.5)와 빈 부지(0.52)의 비율을 통일 */
 export const BAKERY_SCALE = 0.5;
 export const PLOT_SCALE = 0.52;
+/** 빈 부지 밑판(마름모) 중심은 스프라이트 기준점(def.y)보다 50px 위 — 선택 링·배지·이름표 오프셋 */
+export const PLOT_RING_OFFSET_Y = 50;
+export const PLOT_RING_RX = 82;
+export const PLOT_RING_RY = 40;
+export const PLOT_BADGE_OFFSET_Y = 162;
+export const PLOT_LABEL_OFFSET_Y = 8;
+/** 가게 스프라이트(554×620 world, 지붕 꼭대기 약 520px)가 월드 위쪽 경계(0) 밖으로 올라가는 만큼의 여유 */
+export const VILLAGE_TOP_OVERHANG = 340;
 /** 주민 키 — 480×680 캔버스(DPR 2, 240×340 논리)를 약 142 논리 px(사람 키 약 128)로 그린다 */
 export const RESIDENT_DPR = 4.8;
 
@@ -153,6 +162,9 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
     const plotLabelLayer = makeLayer('plot-labels');
     const bubbleLayer = makeLayer('bubbles');
     world.addChild(plotLabelLayer, bubbleLayer);
+    // 간판 오버레이 레이어: 이웃 가게(꽃집↔동물병원)가 겹쳐도 간판 글씨가 가리지 않도록 건물들 위에 한 번 더 그린다
+    const signLayer = makeLayer('shop-signs');
+    world.addChild(signLayer);
 
     interface PlotObj {
       job: JobDefinition;
@@ -169,9 +181,10 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
       if (openPlotIds.has(job.plotId)) continue;
       const def = PLOT_LAYOUT[job.plotId];
       if (!def) continue;
+      // plot.png 의 마름모 밑판은 스프라이트 기준점(앞 모서리, GROUND_Y) 위 50px 지점이 중심이다 → 링을 밑판 중심에 맞춘다
       const ring = new Graphics();
-      ring.ellipse(def.x, def.y + 6, 96, 40).fill({ color: jobAccent(job.id), alpha: 0.16 });
-      ring.ellipse(def.x, def.y + 6, 96, 40).stroke({ width: 3, color: jobAccent(job.id), alpha: 0.9 });
+      ring.ellipse(def.x, def.y - PLOT_RING_OFFSET_Y, PLOT_RING_RX, PLOT_RING_RY).fill({ color: jobAccent(job.id), alpha: 0.16 });
+      ring.ellipse(def.x, def.y - PLOT_RING_OFFSET_Y, PLOT_RING_RX, PLOT_RING_RY).stroke({ width: 3, color: jobAccent(job.id), alpha: 0.9 });
       ring.visible = false;
       groundLayer.addChild(ring);
 
@@ -187,13 +200,13 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
       const badge = canvasSprite(getPlotBadgeSprite(job), 2);
       badge.anchor.set(0.5, 0.5);
       badge.scale.set(0.86);
-      badge.position.set(def.x, def.y - 108);
+      badge.position.set(def.x, def.y - PLOT_BADGE_OFFSET_Y);
       plotLabelLayer.addChild(badge);
 
       const label = canvasSprite(getPlotLabelSprite(job), 2);
       label.anchor.set(0.5, 0);
       label.scale.set(0.8);
-      label.position.set(def.x, def.y + 12);
+      label.position.set(def.x, def.y + PLOT_LABEL_OFFSET_Y);
       label.visible = false;
       plotLabelLayer.addChild(label);
 
@@ -211,9 +224,10 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
     // ── 열려 있는 가게 건물 4곳 (제빵사·플로리스트·수의사·패션디자이너) ──
     let pulseRing: Graphics | null = null;
     let bakeryPos: { x: number; y: number } | null = null;
-    const buildingSprites: Array<{ sprite: Sprite; baseY: number; phase: number; jobId: JobId }> = [];
+    const buildingSprites: Array<{ sprite: Sprite; sign: Sprite | null; baseY: number; phase: number; jobId: JobId }> = [];
     const buildingPos: Partial<Record<JobId, { x: number; y: number }>> = {};
     const buildingById = new Map<string, Sprite>();
+    const signOverlayById = new Map<string, Sprite>();
 
     for (const b of d0.buildings) {
       const def = PLOT_LAYOUT[b.plotId];
@@ -225,7 +239,14 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
       sp.zIndex = def.y;
       sp.label = b.jobId === 'baker' ? 'bakery' : `building-${b.jobId}`;
       depthLayer.addChild(sp);
-      buildingSprites.push({ sprite: sp, baseY: def.y, phase: 0.4 + buildingSprites.length * 0.7, jobId: b.jobId });
+      const signSp = canvasSprite(getShopSignOverlay(b.jobId, b.facade.signText), 2);
+      signSp.anchor.set(0.5, SHOP_SPRITE.GROUND_Y / SHOP_SPRITE.H);
+      signSp.scale.set(BAKERY_SCALE);
+      signSp.position.set(def.x, def.y);
+      signSp.label = `sign-${b.jobId}`;
+      signLayer.addChild(signSp);
+      signOverlayById.set(b.id, signSp);
+      buildingSprites.push({ sprite: sp, sign: signSp, baseY: def.y, phase: 0.4 + buildingSprites.length * 0.7, jobId: b.jobId });
       buildingPos[b.jobId] = { x: def.x, y: def.y };
       buildingById.set(b.id, sp);
       if (b.jobId === 'baker') {
@@ -244,6 +265,8 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
         if (!sp) continue;
         sp.texture = texFromCanvas(getShopSprite(b.jobId, { roofColor: b.facade.roofColor, signText: b.facade.signText, awningColor: b.facade.awningColor }));
         sp.scale.set(BAKERY_SCALE);
+        const so = signOverlayById.get(b.id);
+        if (so) so.texture = texFromCanvas(getShopSignOverlay(b.jobId, b.facade.signText));
       }
     };
     signSyncRef.current = syncBakerySign;
@@ -406,26 +429,29 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
       const hh = view.vh / (2 * S);
       if (VILLAGE_W * S <= view.vw + 0.5) view.cx = VILLAGE_W / 2;
       else view.cx = Math.max(hw, Math.min(VILLAGE_W - hw, view.cx));
-      // 위쪽 가게(p2~p4)의 지붕까지 보여 줄 수 있도록 월드 위쪽으로 약간(100) 여유를 둔다
-      const topPad = 100;
-      if (VILLAGE_H * S <= view.vh + 0.5) view.cy = VILLAGE_H / 2;
+      // 위쪽 가게(p2~p4)의 지붕 꼭대기(월드 y ≈ -320)까지 보여 줄 수 있도록 위쪽 여유를 둔다
+      const topPad = VILLAGE_TOP_OVERHANG;
+      if (VILLAGE_H * S <= view.vh + 0.5) view.cy = (VILLAGE_H - topPad) / 2;
       else view.cy = Math.max(hh - topPad, Math.min(VILLAGE_H - hh, view.cy));
     };
 
     const syncView = () => {
       view.vw = app.screen.width;
       view.vh = app.screen.height;
-      view.fitScale = Math.min(view.vw / VILLAGE_W, view.vh / VILLAGE_H);
+      // 전체 보기: 위쪽 가게 지붕이 HUD·화면 위쪽에 잘리지 않도록 월드 위 여유(OVERHANG)까지 포함해 맞춘다
+      const contentTop = -VILLAGE_TOP_OVERHANG;
+      const contentH = VILLAGE_H - contentTop;
+      view.fitScale = Math.min(view.vw / VILLAGE_W, view.vh / contentH);
       view.focusScale = Math.min(1.3, Math.max(view.vw / FOCUS.w, view.vh / FOCUS.h));
       const zMin = view.fitScale / view.focusScale;
       if (view.whole) {
         view.z = zMin;
         view.cx = VILLAGE_W / 2;
-        view.cy = VILLAGE_H / 2;
+        view.cy = (VILLAGE_H + contentTop) / 2;
       } else {
         view.z = Math.max(zMin, Math.min(2.4, view.z));
+        clampCenter();
       }
-      clampCenter();
       const S = scaleOf();
       const ox = view.vw / 2 - view.cx * S;
       const oy = view.vh / 2 - view.cy * S;
@@ -451,12 +477,14 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
     const pointers = new Map<number, { x: number; y: number }>();
     let dragStart: { x: number; y: number; cx: number; cy: number; moved: boolean; pinchDist: number; pinchZ: number } | null = null;
 
+    // NPC(미나·토토·플레이어)는 건물보다 항상 먼저 판정한다 — 빵집 문 앞에 서 있을 때도 NPC 대화가 열리도록
     const hitActor = (lx: number, ly: number): Actor | null => {
       let best: Actor | null = null;
       let bestD = Infinity;
       for (const a of actors) {
-        if (Math.abs(lx - a.x) < 34 && ly > a.y - 140 && ly < a.y + 16) {
-          const d = Math.hypot(lx - a.x, ly - (a.y - 60));
+        const halfW = 46;
+        if (Math.abs(lx - a.x) < halfW && ly > a.y - 152 && ly < a.y + 20) {
+          const d = Math.hypot(lx - a.x, ly - (a.y - 64));
           if (d < bestD) {
             bestD = d;
             best = a;
@@ -682,7 +710,7 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
             selected: selectedPlot,
             labelsVisible: plotObjs.filter((p) => p.label.visible).map((p) => p.job.plotId),
             badgesVisible: plotObjs.filter((p) => p.badge.visible).map((p) => p.job.plotId),
-            badgePoints: plotObjs.map((p) => ({ plotId: p.job.plotId, x: p.def.x, y: p.def.y - 108 })),
+            badgePoints: plotObjs.map((p) => ({ plotId: p.job.plotId, x: p.badge.x, y: p.badge.y })),
             count: plotObjs.length,
           },
         };
@@ -701,11 +729,9 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
 
       // 건물 숨쉬기 + 빵집 안내 링
       for (const b of buildingSprites) {
-        if (calm) {
-          b.sprite.y = b.baseY;
-        } else {
-          b.sprite.y = b.baseY + Math.sin(t * 1.4 + b.phase) * 1.4;
-        }
+        const by = calm ? b.baseY : b.baseY + Math.sin(t * 1.4 + b.phase) * 1.4;
+        b.sprite.y = by;
+        if (b.sign) b.sign.y = by;
       }
       const firstDone = latest.current.data.missions.some((m) => m.templateId === 'baker-first' && m.status === 'completed');
       if (pulseRing) {

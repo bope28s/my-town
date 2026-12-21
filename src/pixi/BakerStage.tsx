@@ -3,7 +3,7 @@ import type { Application, Sprite as SpriteType } from 'pixi.js';
 import { usePixiApp, addTickerFn, Graphics, makeLayer, texFromCanvas, texFromImage, Sprite } from './kit';
 import type { BakerWorkPayload, BakerToppingPlacement } from '../domain/types';
 import { TOPPING_BY_ID } from '../data/baker';
-import { getCookieCanvas, getCreamCanvas, getToppingCanvas, getDishCanvas } from '../render/pastry';
+import { getCookieCanvas, getCreamCanvas, getToppingCanvas, getDishCanvas, creamPlacement } from '../render/pastry';
 import { getImage } from '../assets';
 import { normalizeDish } from '../data/baker';
 
@@ -240,6 +240,8 @@ export default function BakerStage({
     let creamAnimT = 1;
     let creamAnimating = false;
 
+    let creamBaseX = 0;
+    let creamBaseY = -12;
     const setCreamSize = (factor: number) => {
       const p = latest.current.payload;
       if (!p.cream) {
@@ -249,9 +251,14 @@ export default function BakerStage({
       const cc = getCreamCanvas(p.cream);
       creamSprite.texture = texFromCanvas(cc);
       creamSprite.visible = true;
-      const kr = PASTRY_R * 1.98 * Math.max(0.02, factor);
+      const cookieW = PASTRY_R * 2.14;
+      const cp = creamPlacement(p.shape, 0, 0, cookieW);
+      creamBaseX = cp.cx;
+      creamBaseY = cp.cy;
+      const kr = cp.w * Math.max(0.02, factor);
       creamSprite.width = kr;
       creamSprite.height = kr * (cc.height / cc.width);
+      creamSprite.position.set(creamBaseX, creamBaseY);
     };
 
     const applyBase = () => {
@@ -518,9 +525,9 @@ export default function BakerStage({
       }
       // 크림 짜기: 짤주머니가 살짝 흔들리며 크림을 짜 올린다
       if (creamAnimating) {
-        creamSprite.position.set(Math.sin(elapsed * 26) * 4, -12);
+        creamSprite.position.set(creamBaseX + Math.sin(elapsed * 26) * 4, creamBaseY);
       } else {
-        creamSprite.position.set(0, -12);
+        creamSprite.position.set(creamBaseX, creamBaseY);
       }
 
       // 오븐 빛

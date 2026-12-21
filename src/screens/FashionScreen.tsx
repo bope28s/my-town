@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useGame } from '../store/gameStore';
-import { CoinPill, XpPill, TopBar } from '../components/common';
+import { useGame, activityDraftKey } from '../store/gameStore';
+import { CoinPill, Modal, XpPill, TopBar } from '../components/common';
 import { Icon, conditionIcon } from '../components/Icon';
 import WorkResultModal from '../components/WorkResultModal';
 import type {
@@ -35,6 +35,19 @@ import { sound } from '../audio/sound';
 
 type Tool = 'brush' | 'eraser' | 'pattern' | 'deco';
 
+interface FashionDraftData {
+  base: FashionBaseId;
+  strokes: FashionStroke[];
+  patterns: FashionPatternPlacement[];
+  decos: FashionDecoPlacement[];
+  ops: Array<'stroke' | 'pattern' | 'deco'>;
+  tool: Tool;
+  color: string;
+  brushId: string;
+  patternId: string;
+  decoId: string;
+}
+
 function clamp01(n: number): number {
   return Math.max(0, Math.min(1, n));
 }
@@ -66,18 +79,26 @@ export default function FashionScreen() {
   }, [session, data]);
 
   const isFree = session?.mode === 'free';
-  const [base, setBase] = useState<FashionBaseId>(seedWork?.base ?? 'dress');
-  const [strokes, setStrokes] = useState<FashionStroke[]>(seedWork?.strokes ?? []);
-  const [patterns, setPatterns] = useState<FashionPatternPlacement[]>(seedWork?.patterns ?? []);
-  const [decos, setDecos] = useState<FashionDecoPlacement[]>(seedWork?.decos ?? []);
+  const draftKey = activityDraftKey('fashion', session);
+  // 앨범·설정을 잠깐 다녀와도 만들던 옷·붓질·패턴·장식이 그대로 남도록 메모리 초안에서 복원한다
+  const [initialDraft] = useState<FashionDraftData | null>(() => {
+    const d = draftKey ? useGame.getState().activityDrafts[draftKey]?.data : undefined;
+    return (d as FashionDraftData | undefined) ?? null;
+  });
+  const [base, setBase] = useState<FashionBaseId>(initialDraft?.base ?? seedWork?.base ?? 'dress');
+  const [strokes, setStrokes] = useState<FashionStroke[]>(initialDraft?.strokes ?? seedWork?.strokes ?? []);
+  const [patterns, setPatterns] = useState<FashionPatternPlacement[]>(initialDraft?.patterns ?? seedWork?.patterns ?? []);
+  const [decos, setDecos] = useState<FashionDecoPlacement[]>(initialDraft?.decos ?? seedWork?.decos ?? []);
   const [ops, setOps] = useState<Array<'stroke' | 'pattern' | 'deco'>>(() =>
-    seedWork ? [...seedWork.strokes.map(() => 'stroke' as const), ...seedWork.patterns.map(() => 'pattern' as const), ...seedWork.decos.map(() => 'deco' as const)] : [],
+    initialDraft?.ops ??
+    (seedWork ? [...seedWork.strokes.map(() => 'stroke' as const), ...seedWork.patterns.map(() => 'pattern' as const), ...seedWork.decos.map(() => 'deco' as const)] : []),
   );
-  const [tool, setTool] = useState<Tool>('brush');
-  const [color, setColor] = useState('pink');
-  const [brushId, setBrushId] = useState('medium');
-  const [patternId, setPatternId] = useState('dots');
-  const [decoId, setDecoId] = useState('ribbon');
+  const [tool, setTool] = useState<Tool>(initialDraft?.tool ?? 'brush');
+  const [color, setColor] = useState(initialDraft?.color ?? 'pink');
+  const [brushId, setBrushId] = useState(initialDraft?.brushId ?? 'medium');
+  const [patternId, setPatternId] = useState(initialDraft?.patternId ?? 'dots');
+  const [decoId, setDecoId] = useState(initialDraft?.decoId ?? 'ribbon');
+  const [exitConfirm, setExitConfirm] = useState(false);
   const [missing, setMissing] = useState<OrderCheck[] | null>(null);
   const [checkOpen, setCheckOpen] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -150,6 +171,12 @@ export default function FashionScreen() {
     paintRef.current();
   }); // 상태가 바뀔 때마다 다시 그린다
 
+  // 작업 초안 저장 (완료·저장된 작품은 제외)
+  useEffect(() => {
+    if (!draftKey || saved) return;
+    useGame.getState().setActivityDraft(draftKey, 'fashion', { base, strokes, patterns, decos, ops, tool, color, brushId, patternId, decoId });
+  }, [draftKey, saved, base, strokes, patterns, decos, ops, tool, color, brushId, patternId, decoId]);
+
   if (!data || !session) return null;
 
   const payload: FashionWorkPayload = { kind: 'fashion', base, strokes, patterns, decos };
@@ -165,6 +192,17 @@ export default function FashionScreen() {
   const orderTitle = isFree ? '자유 창작' : mission?.orderTitle ?? '주문';
   const orderFrom = isFree ? '나의 상상' : `${mission?.fromName ?? '친구'}의 부탁`;
   const brushDef = FASHION_BRUSHES.find((b) => b.id === brushId) ?? FASHION_BRUSHES[1];
+  const hasWork =
+    base !== (seedWork?.base ?? 'dress') || strokes.length > 0 || patterns.length > 0 || decos.length > 0;
+  const onBack = () => {
+    if (!saved && hasWork) {
+      sound.play('tap');
+      setExitConfirm(true);
+      return;
+    }
+    sound.play('whoosh');
+    leaveBaker();
+  };
 
   const commitStrokes = (next: FashionStroke[]) => {
     strokesRef.current = next;
@@ -354,12 +392,14 @@ export default function FashionScreen() {
     const res = isFree ? await saveFreeCreation(title, payload) : await completeOrder(title, payload);
     setSavingNow(false);
     if (res.ok) {
+      useGame.getState().clearActivityDraft(draftKey);
       setSaved(true);
       setReward(res);
       sound.play('fanfare');
       setTimeout(() => sound.play('coin'), 340);
       if (res.leveledUp) setTimeout(() => sound.play('levelUp'), 950);
     } else if (res.reason === 'already_completed') {
+      useGame.getState().clearActivityDraft(draftKey);
       setSaved(true);
       setToast('이미 저장한 작품이에요! 앨범에서 다시 볼 수 있어요.', 'info', 'info');
     } else if (res.reason === 'works_limit') {
@@ -372,6 +412,7 @@ export default function FashionScreen() {
   };
 
   const resetForNew = () => {
+    useGame.getState().clearActivityDraft(draftKey);
     setBase('dress');
     commitStrokes([]);
     commitPatterns([]);
@@ -400,7 +441,7 @@ export default function FashionScreen() {
       <TopBar
         left={
           <>
-            <button className="btn btn-ghost btn-sm back-btn" data-testid="fashion-back-btn" onClick={() => { sound.play('whoosh'); leaveBaker(); }}>
+            <button className="btn btn-ghost btn-sm back-btn" data-testid="fashion-back-btn" onClick={onBack}>
               <Icon name="arrowLeft" size={15} /> <span>{shopName}으로</span>
             </button>
             <span className="hud-village">
@@ -678,6 +719,35 @@ export default function FashionScreen() {
           )}
         </div>
       </div>
+
+      {exitConfirm && (
+        <Modal
+          title="만들던 옷을 그만둘까요?"
+          icon="hanger"
+          onClose={() => setExitConfirm(false)}
+          className="confirm-card"
+          testId="work-exit-confirm"
+        >
+          <p className="modal-text">지금 나가면 지금까지 그린 붓질·패턴·장식이 사라져요.</p>
+          <div className="modal-actions">
+            <button className="btn btn-ghost" data-testid="work-exit-cancel" onClick={() => setExitConfirm(false)}>
+              계속 만들기
+            </button>
+            <button
+              className="btn btn-rose"
+              data-testid="work-exit-confirm-btn"
+              onClick={() => {
+                setExitConfirm(false);
+                useGame.getState().clearActivityDraft(draftKey);
+                sound.play('whoosh');
+                leaveBaker();
+              }}
+            >
+              그만두기
+            </button>
+          </div>
+        </Modal>
+      )}
 
       <WorkResultModal
         open={checkOpen}

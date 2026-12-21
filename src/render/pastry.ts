@@ -126,6 +126,22 @@ export function getCookieCanvas(shape: BakerShapeId, doughColor: string, bake: B
   return out;
 }
 
+// ── 쿠키 모양별 크림 배치 (쿠키 너비 대비) ─────────────────────
+// 작업대(BakerStage)·완성/결과(renderBakerCanvas)·진열/앨범(투명 캔버스) 모두 같은 값을 쓴다.
+// 하트·별처럼 각진 쿠키는 크림을 조금 작게·모양 중심에 맞춰 가장자리와 꼭짓점이 보이게 한다.
+export const CREAM_LAYOUT: Record<BakerShapeId, { w: number; dx: number; dy: number }> = {
+  cookie: { w: 0.92, dx: 0, dy: -0.02 },
+  toast: { w: 0.9, dx: 0, dy: -0.02 },
+  heart: { w: 0.82, dx: 0, dy: -0.045 },
+  star: { w: 0.74, dx: 0, dy: 0.0 },
+};
+
+/** 쿠키(중심 cookieCx, cookieCy · 너비 cookieW) 위에 크림을 놓을 위치·너비 */
+export function creamPlacement(shape: BakerShapeId, cookieCx: number, cookieCy: number, cookieW: number): { cx: number; cy: number; w: number } {
+  const L = CREAM_LAYOUT[shape] ?? CREAM_LAYOUT.cookie;
+  return { cx: cookieCx + L.dx * cookieW, cy: cookieCy + L.dy * cookieW, w: cookieW * L.w };
+}
+
 // ── 크림 색 (파스텔 톤 — 채도를 한 톤 낮춘 부드러운 색) ────────
 const CREAM_COLOR_HEX: Record<string, string> = {
   pink: '#F3CBD4',
@@ -335,9 +351,9 @@ export function renderPastryTransparentCanvas(payload: BakerWorkPayload, size: n
   ctx.drawImage(cookie, cx - cw / 2, cy - ch / 2 + r * 0.06, cw, ch);
   if (payload.cream && CREAM_BY_ID[payload.cream]) {
     const cream = getCreamCanvas(payload.cream);
-    const kr = r * 1.95;
-    const kh = kr * (cream.height / cream.width);
-    ctx.drawImage(cream, cx - kr / 2, cy - kh / 2, kr, kh);
+    const cp = creamPlacement(payload.shape, cx, cy + r * 0.06, cw);
+    const kh = cp.w * (cream.height / cream.width);
+    ctx.drawImage(cream, cp.cx - cp.w / 2, cp.cy - kh / 2, cp.w, kh);
   }
   for (const t of payload.toppings) {
     if (!TOPPING_BY_ID[t.id] || !assetSize(`baker/topping-${t.id}.png`).w) continue;
@@ -394,12 +410,12 @@ export function renderBakerCanvas(payload: BakerWorkPayload, size: number): HTML
   const ch = cw * (cookie.height / cookie.width);
   ctx.drawImage(cookie, cx - cw / 2, cy - size * 0.02 - ch / 2, cw, ch);
 
-  // 크림
+  // 크림 (모양별 배치 — 작업대·투명 캔버스와 같은 기준)
   if (payload.cream && CREAM_BY_ID[payload.cream]) {
     const cream = getCreamCanvas(payload.cream);
-    const kr = r * 1.95;
-    const kh = kr * (cream.height / cream.width);
-    ctx.drawImage(cream, cx - kr / 2, cy - size * 0.04 - kh / 2, kr, kh);
+    const cp = creamPlacement(payload.shape, cx, cy - size * 0.02, cw);
+    const kh = cp.w * (cream.height / cream.width);
+    ctx.drawImage(cream, cp.cx - cp.w / 2, cp.cy - kh / 2, cp.w, kh);
   }
 
   // 토핑

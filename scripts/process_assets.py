@@ -47,8 +47,9 @@ def border_bg_color(arr):
     return np.median(ring, axis=0)
 
 
-def remove_bg(im, t_main=28, t_shadow=92, sat_max=0.16, ratio_min=0.68):
-    """Return RGBA PIL image with the cream studio background (and soft shadow) removed."""
+def remove_bg_legacy(im, t_main=28, t_shadow=92, sat_max=0.16, ratio_min=0.68):
+    """이전 세대 누끼 (캐릭터 통짜 인형 전용) — 크림 하이라이트를 복원하는 load_base 보정과 함께
+    검증된 결과가 나오므로 캐릭터는 이 경로를 유지한다."""
     rgb = im.convert("RGB")
     arr = np.asarray(rgb).astype(np.float32)
     bg = border_bg_color(arr)
@@ -59,15 +60,111 @@ def remove_bg(im, t_main=28, t_shadow=92, sat_max=0.16, ratio_min=0.68):
     mx = arr.max(axis=2)
     mn = arr.min(axis=2)
     sat = (mx - mn) / np.maximum(1.0, mx)
-    # shadow: darker, desaturated version of the cream background
     shadow_like = (ratio > ratio_min) & (ratio < 1.03) & (sat < sat_max) & (dist < 110)
     cand = (dist < t_main) | (shadow_like & (dist < t_shadow))
-
-    # keep only candidate regions connected to the image border
     labels, n = ndimage.label(cand)
     border = set(np.unique(labels[0, :])) | set(np.unique(labels[-1, :])) | set(np.unique(labels[:, 0])) | set(np.unique(labels[:, -1]))
     border.discard(0)
     bg_mask = np.isin(labels, list(border))
+    fg = ~bg_mask
+    fg = ndimage.binary_opening(fg, iterations=1)
+    labels2, n2 = ndimage.label(fg)
+    if n2 > 1:
+        sizes = ndimage.sum(fg, labels2, range(1, n2 + 1))
+        keep = {i + 1 for i, s in enumerate(sizes) if s >= max(60, sizes.max() * 0.01)}
+        fg = np.isin(labels2, list(keep))
+    alpha = (fg * 255).astype(np.float32)
+    alpha_img = Image.fromarray(alpha.astype(np.uint8), mode="L")
+    eroded = alpha_img.filter(ImageFilter.MinFilter(3))
+    alpha_img = Image.blend(eroded, alpha_img, 0.55)
+    alpha_img = alpha_img.filter(ImageFilter.GaussianBlur(0.8))
+    alpha_img = alpha_img.point(lambda v: 0 if v < 12 else (255 if v > 243 else int(v)))
+    out = rgb.convert("RGBA")
+    out.putalpha(alpha_img)
+    return out
+
+
+# Matting profiles (see remove_bg). The old cream-distance threshold (28px) and the loose
+# shadow heuristic flooded into cream/white/pastel objects; the new matte uses a tight
+# noise-adaptive distance, a hysteresis gradient barrier around every silhouette, and a
+# smoothness-gated shadow pass so soft ground shadow is cleared without eating pale surfaces.
+MATTE_PROFILES = {
+    "default": {},
+    # Conservative: never bypass the edge barrier for flat shadow (keeps very pale, smooth
+    # white objects such as the gauze bandage and pearl beads intact; leaves a soft shadow rim).
+    "keep_pale": {"lstd_max": 0.0},
+}
+
+MATTE_DEFAULTS = dict(
+    sigma=1.2, t_bg_mult=2.2, t_bg_min=6.0,
+    proj_lo=0.70, proj_hi=1.01, shadow_resid=24.0, shadow_sat=0.24, shadow_dist=150.0,
+    t_lo=0.8, t_hi=3.2, lstd_max=0.92, hp_sigma=3.0, win=5,
+    pocket_dist=4.0, pocket_min=40, pocket_lstd=0.9, pocket_gm=1.0,
+)
+
+
+def remove_bg(im, t_main=None, t_shadow=None, sat_max=None, ratio_min=None, profile=None):
+    """Return RGBA PIL image with the cream studio background (and soft shadow) removed.
+
+    Legacy kwargs (t_main/t_shadow/sat_max/ratio_min) are accepted for compatibility and ignored;
+    pass profile="keep_pale" (or a dict of MATTE_DEFAULTS overrides) to tune a sheet.
+    """
+    P = dict(MATTE_DEFAULTS)
+    if isinstance(profile, str):
+        P.update(MATTE_PROFILES[profile])
+    elif isinstance(profile, dict):
+        P.update(profile)
+    rgb = im.convert("RGB")
+    arr = np.asarray(rgb).astype(np.float32)
+    bg = border_bg_color(arr)
+    dist = np.sqrt(((arr - bg) ** 2).sum(axis=2))
+    bd = np.concatenate([dist[:8].ravel(), dist[-8:].ravel(), dist[:, :8].ravel(), dist[:, -8:].ravel()])
+    noise = max(1.0, float(np.percentile(bd, 99)))
+    t_bg = max(P["t_bg_min"], P["t_bg_mult"] * noise)
+
+    # Colour gradient magnitude; weak edges only count where they connect to a strong edge
+    # (hysteresis), so soft shading noise never forms a barrier on its own.
+    sm = ndimage.gaussian_filter(arr, (P["sigma"], P["sigma"], 0))
+    gy3 = np.gradient(sm, axis=0)
+    gx3 = np.gradient(sm, axis=1)
+    gm = np.sqrt((gx3 ** 2).sum(2) + (gy3 ** 2).sum(2))
+    weak = gm > P["t_lo"]
+    strong = gm > P["t_hi"]
+    lab_e, _ = ndimage.label(weak, structure=np.ones((3, 3)))
+    hit = set(np.unique(lab_e[strong])) - {0}
+    barrier = np.isin(lab_e, list(hit))
+
+    # Shadow colour model: darker than the backdrop along the backdrop's own colour ray
+    proj = (arr * bg).sum(2) / (bg ** 2).sum()
+    resid = np.sqrt(np.maximum(0, (arr ** 2).sum(2) - proj ** 2 * (bg ** 2).sum()))
+    mx = arr.max(2)
+    mn = arr.min(2)
+    sat = (mx - mn) / np.maximum(1.0, mx)
+    shadow = (
+        (proj > P["proj_lo"]) & (proj < P["proj_hi"]) & (resid < P["shadow_resid"])
+        & (sat < P["shadow_sat"]) & (dist < P["shadow_dist"])
+    )
+    # Smooth (texture-free) shadow bypasses the edge barrier; pale but textured surfaces do not.
+    lum = arr @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
+    hp = lum - ndimage.gaussian_filter(lum, P["hp_sigma"])
+    lstd = np.sqrt(np.maximum(0.0, ndimage.uniform_filter(hp * hp, P["win"]) - ndimage.uniform_filter(hp, P["win"]) ** 2))
+    shadow_flat = shadow & (lstd < P["lstd_max"]) if P["lstd_max"] > 0 else np.zeros_like(shadow)
+
+    passable = (dist < t_bg) | shadow_flat | (shadow & ~barrier)
+    lab, n = ndimage.label(passable)
+    border = set(np.unique(lab[0, :])) | set(np.unique(lab[-1, :])) | set(np.unique(lab[:, 0])) | set(np.unique(lab[:, -1]))
+    border.discard(0)
+    bg_mask = np.isin(lab, list(border))
+
+    # Enclosed pure-backdrop pockets (gaps between balloon strings, inside handles)
+    pocket = (~bg_mask) & (dist < P["pocket_dist"]) & (gm < P["pocket_gm"]) & (lstd < P["pocket_lstd"])
+    plab, pn = ndimage.label(pocket)
+    if pn:
+        sizes = ndimage.sum(pocket, plab, range(1, pn + 1))
+        keep = {i + 1 for i, s in enumerate(sizes) if s >= P["pocket_min"]}
+        if keep:
+            bg_mask |= np.isin(plab, list(keep))
+
     fg = ~bg_mask
     # clean tiny speckles in the background and stray foreground islands
     fg = ndimage.binary_opening(fg, iterations=1)

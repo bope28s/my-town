@@ -120,10 +120,10 @@ export default function WorkResultModal({
           {!isFree && checks.length > 0 && (
             <ul className="check-list" data-testid="result-checks">
               {checks.map((c) => (
-                <li key={c.key} className={c.met ? 'ok' : 'no'}>
-                  <Icon name={c.met ? 'check' : 'close'} size={13} strokeWidth={2} />
+                <li key={c.key} className={`${c.met ? 'ok' : 'no'}${c.skipped ? ' skipped' : ''}`}>
+                  <Icon name={c.skipped ? 'sparkle' : c.met ? 'check' : 'close'} size={13} strokeWidth={2} />
                   <Icon name={conditionIcon(c.key, condDefByKey.get(c.key)?.value)} size={14} />
-                  <span>{c.label}</span>
+                  <span>{c.label}{c.skipped ? ' · 빠른 완성으로 건너뜀' : ''}</span>
                 </li>
               ))}
             </ul>

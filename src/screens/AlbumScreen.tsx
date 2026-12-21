@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
-import { useGame } from '../store/gameStore';
+import { activityDraftKey, useGame } from '../store/gameStore';
 import { CoinPill, Modal, TopBar, WorkImg, XpPill, formatShortDate } from '../components/common';
 import { Icon, jobIcon } from '../components/Icon';
 import type { JobId, Work } from '../domain/types';
 import { JOB_BY_ID, OPEN_JOB_IDS } from '../data/jobs';
 import { workPayloadOf } from '../render/works';
 import { sound } from '../audio/sound';
+import { josa } from '../domain/josa';
 
 type Filter = 'all' | JobId;
 
@@ -19,6 +20,9 @@ export default function AlbumScreen() {
   const renameWork = useGame((s) => s.renameWork);
   const deleteWork = useGame((s) => s.deleteWork);
   const setToast = useGame((s) => s.setToast);
+  const bakerSession = useGame((s) => s.baker);
+  const activityDrafts = useGame((s) => s.activityDrafts);
+  const [exitConfirm, setExitConfirm] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -27,6 +31,11 @@ export default function AlbumScreen() {
 
   const works = useMemo(() => (data ? [...data.works].sort((a, b) => b.createdAt - a.createdAt) : []), [data]);
   if (!data) return null;
+  const residentName = (id?: string | null) => (id ? data.residents.find((r) => r.id === id)?.name ?? null : null);
+  // 진행 중인 작업(초안)이 있으면 '마을로' 나가기 전에 확인한다 (앨범 왕복 자체는 작업을 버리지 않는다)
+  const activeDraftKey = bakerSession ? activityDraftKey(activeJobId, bakerSession) : null;
+  const activeDraft = activeDraftKey ? activityDrafts[activeDraftKey] : undefined;
+  const hasActiveDraft = !!activeDraft;
   const activeJob = data.jobProgress.find((p) => p.jobId === activeJobId);
   const shownWorks = filter === 'all' ? works : works.filter((w) => w.jobId === filter);
   const opened = openId ? works.find((w) => w.id === openId) ?? null : null;
@@ -55,6 +64,11 @@ export default function AlbumScreen() {
               className="btn btn-ghost btn-sm back-btn"
               data-testid="album-village-btn"
               onClick={() => {
+                if (hasActiveDraft) {
+                  sound.play('tap');
+                  setExitConfirm(true);
+                  return;
+                }
                 sound.play('whoosh');
                 goVillage();
               }}
@@ -153,6 +167,11 @@ export default function AlbumScreen() {
                       </span>
                       <span>{formatShortDate(w.createdAt)}</span>
                     </div>
+                    {residentName(w.giftedTo) && (
+                      <span className="work-card-gift" data-testid={`work-card-gift-${idx}`}>
+                        <Icon name="gift" size={11} /> {residentName(w.giftedTo)}에게 선물함
+                      </span>
+                    )}
                     <span className="work-card-open">
                       눌러서 크게 보기 <Icon name="eye" size={12} />
                     </span>
@@ -175,6 +194,11 @@ export default function AlbumScreen() {
               <div className="work-detail-meta">
                 <Icon name={jobIcon(opened.jobId)} size={13} /> {openedJob?.name ?? '작품'} · {formatShortDate(opened.createdAt)} · {formatShortDate(opened.updatedAt)} 저장
               </div>
+              {residentName(opened.giftedTo) && (
+                <div className="work-detail-gift" data-testid="work-detail-gift">
+                  <Icon name="gift" size={14} /> {residentName(opened.giftedTo)}에게 선물함
+                </div>
+              )}
               <label className="opt-label" htmlFor="work-rename-input">
                 <Icon name="pencil" size={15} /> 작품 이름
               </label>
@@ -227,7 +251,7 @@ export default function AlbumScreen() {
               </div>
               {confirmDelete && (
                 <div className="delete-confirm" data-testid="delete-confirm">
-                  <p>「{opened.title}」을(를) 앨범에서 지울까요? 되돌릴 수 없어요.</p>
+                  <p>「{opened.title}」{josa(opened.title, '을/를')} 앨범에서 지울까요? 되돌릴 수 없어요.</p>
                   <div className="modal-actions">
                     <button className="btn btn-ghost btn-sm" onClick={() => setConfirmDelete(false)}>
                       그만두기
@@ -252,6 +276,34 @@ export default function AlbumScreen() {
                 다시 꾸미기를 누르면 이 작품의 모습을 그대로 불러와서 이어서 꾸밀 수 있어요. (원래 작품은 그대로 남아요!)
               </p>
             </div>
+          </div>
+        </Modal>
+      )}
+
+      {exitConfirm && (
+        <Modal
+          title="만들던 작품을 그만둘까요?"
+          icon="palette"
+          onClose={() => setExitConfirm(false)}
+          className="confirm-card"
+          testId="album-exit-confirm"
+        >
+          <p className="modal-text">마을로 나가면 지금 만들던 작품이 사라져요. 이어서 만들려면 '<b>가게로</b>'를 눌러 주세요.</p>
+          <div className="modal-actions">
+            <button className="btn btn-ghost" data-testid="album-exit-cancel" onClick={() => setExitConfirm(false)}>
+              계속 만들기
+            </button>
+            <button
+              className="btn btn-rose"
+              data-testid="album-exit-confirm-btn"
+              onClick={() => {
+                setExitConfirm(false);
+                sound.play('whoosh');
+                goVillage();
+              }}
+            >
+              그만두기
+            </button>
           </div>
         </Modal>
       )}

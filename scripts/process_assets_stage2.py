@@ -59,6 +59,42 @@ def remove_bg_flat(im, t_main=34):
     return out
 
 
+def remove_bg_tight(im, t=8):
+    """매우 빽빽한 배경 거리 임계값(t)으로 테두리부터만 플러드필하는 누끼.
+
+    크림/흰색이 배경과 거의 같은 파스텔 도구(체온계·붕대·연고·물그릇·찜질팩 등)는 배경 거리·그림자
+    모델이 물체 안쪽까지 침투해 구멍을 낸다. 배경 색과의 거리가 아주 작은 픽셀만 배경으로 보고,
+    작은 미세 조각(그라데이션 잡음)은 버리고 안쪽 구멍은 채워 물체를 온전히 남긴다.
+    대신 바닥 그림자는 함께 남는다(연한 크림색)."""
+    rgb = im.convert('RGB')
+    arr = np.asarray(rgb).astype(np.float32)
+    bg = border_bg_color(arr)
+    dist = np.sqrt(((arr - bg) ** 2).sum(axis=2))
+    cand = dist < t
+    labels, _n = ndimage.label(cand)
+    border = (
+        set(np.unique(labels[0, :]))
+        | set(np.unique(labels[-1, :]))
+        | set(np.unique(labels[:, 0]))
+        | set(np.unique(labels[:, -1]))
+    )
+    border.discard(0)
+    fg = ~np.isin(labels, list(border))
+    fg = ndimage.binary_opening(fg, iterations=1)
+    lab2, n2 = ndimage.label(fg)
+    if n2 > 1:
+        sizes = ndimage.sum(fg, lab2, range(1, n2 + 1))
+        keep = {i + 1 for i, sz in enumerate(sizes) if sz >= sizes.max() * 0.15}
+        fg = np.isin(lab2, list(keep))
+    fg = ndimage.binary_fill_holes(fg)
+    alpha_img = Image.fromarray((fg * 255).astype(np.uint8), mode='L')
+    alpha_img = alpha_img.filter(ImageFilter.GaussianBlur(0.7))
+    alpha_img = alpha_img.point(lambda v: 0 if v < 16 else (255 if v > 240 else int(v)))
+    out = rgb.convert('RGBA')
+    out.putalpha(alpha_img)
+    return out
+
+
 def grid_cells(im, cols, rows):
     w, h = im.size
     cw, ch = w // cols, h // rows
@@ -71,15 +107,29 @@ def grid_cells(im, cols, rows):
     return cells
 
 
-def cut_sheet(key, cols, rows, ids, subdir, prefix, max_dim, t_main=28, t_shadow=92, method='bg', flat_t=34):
+def cut_sheet(key, cols, rows, ids, subdir, prefix, max_dim, t_main=28, t_shadow=92, method='bg', flat_t=34,
+              profile=None, pale=(), tight=()):
+    """Cut a grid sheet into cells. Items listed in `pale` are matted with the conservative
+    keep_pale profile (no flat-shadow bypass) because their smooth white surface is matte-identical
+    to the backdrop; the rest use the normal profile."""
     if not raw_exists(key):
         print("skip missing", key)
         return
     if method == 'flat':
         im = remove_bg_flat(src(key), t_main=flat_t)
+    elif method == 'tight':
+        im = remove_bg_tight(src(key), t=flat_t)
     else:
-        im = remove_bg(src(key), t_main=t_main, t_shadow=t_shadow)
-    for cell, item_id in zip(grid_cells(im, cols, rows), ids):
+        im = remove_bg(src(key), profile=profile)
+        im_pale = remove_bg(src(key), profile='keep_pale') if pale else None
+    cells = grid_cells(im, cols, rows)
+    cells_pale = grid_cells(im_pale, cols, rows) if pale else None
+    cells_tight = grid_cells(remove_bg_tight(src(key), t=flat_t), cols, rows) if tight else None
+    for idx, (cell, item_id) in enumerate(zip(cells, ids)):
+        if cells_tight is not None and item_id in tight:
+            cell = cells_tight[idx]
+        elif cells_pale is not None and item_id in pale:
+            cell = cells_pale[idx]
         save_png(cell, os.path.join(OUT, subdir, f"{prefix}{item_id}.png"), max_dim)
 
 
@@ -116,7 +166,10 @@ def build_florist():
 
 def build_vet():
     cut_sheet("vet-animals", 3, 1, ["dog", "cat", "rabbit"], "vet", "animal-", 280)
-    cut_sheet("vet-tools", 3, 2, ["thermometer", "bandage", "snack", "ointment", "water_bowl", "warm_pack"], "vet", "tool-", 170)
+    # 흰 거즈 붕대·크림 뚜껑·연한 물그릇은 배경과 색이 거의 같아 배경 거리·그림자 모델이 물체 안쪽까지 파먹는다
+    # → 아주 빽빽한 임계값(t=8) 테두리 플러드필로 물체를 온전히 살린다 (바닥 그림자는 연하게 함께 남음)
+    cut_sheet("vet-tools", 3, 2, ["thermometer", "bandage", "snack", "ointment", "water_bowl", "warm_pack"], "vet", "tool-", 170,
+              method='tight', flat_t=8)
     cut_sheet("vet-clues", 3, 2, ["fever", "paw", "tummy", "ear", "thirsty", "tired"], "vet", "clue-", 160)
     cut_sheet("vet-cards", 2, 2, ["heart", "star", "paw", "rainbow"], "vet", "card-", 340)
 
@@ -125,7 +178,9 @@ def build_fashion():
     # bases: medium gray flat raw, no cast shadow — the pale mint tee and cream dress lost shaded
     # edges to the cream-backdrop shadow heuristic, so use the flat cutout here too
     cut_sheet("fashion-bases", 2, 2, ["dress", "tee", "jacket", "hat"], "fashion", "base-", 420, method='flat', flat_t=14)
-    cut_sheet("fashion-decos", 3, 2, ["ribbon", "button", "star", "flower", "heart", "pearl"], "fashion", "deco-", 150)
+    # white pearl beads are texture-free and background-coloured: 아주 빽빽한 임계값(t=8) 테두리 누끼로 구슬을 온전히 살린다
+    cut_sheet("fashion-decos", 3, 2, ["ribbon", "button", "star", "flower", "heart", "pearl"], "fashion", "deco-", 150,
+              tight=("pearl",), flat_t=8)
 
 
 def build_stages():

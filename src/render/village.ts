@@ -90,7 +90,8 @@ export const SHOP_SPRITES: Record<string, ShopSpriteDef> = {
   },
   vet: {
     img: 'img/shop-vet.png',
-    signQuad: [[97, 242], [167, 236], [167, 284], [97, 289]],
+    // 철제 괄호에 매달린 나무 명판 실측 (shop-vet.png 560×487 → 554×560 스프라이트 좌표)
+    signQuad: [[100, 227], [173, 225], [173, 281], [100, 283]],
     defaultName: '몽글 동물병원',
   },
   fashion: {
@@ -197,13 +198,14 @@ function drawQuadWarp(
 const signBoardCache = new Map<string, HTMLCanvasElement>();
 
 /** 밝은 크림 목재 명판 + 3D 나무 프레임 + 입체 글씨 (원본 간판면용 소스 캔버스) */
-function makeSignBoard(text: string, fallback = '달콤 베이커리'): HTMLCanvasElement {
+function makeSignBoard(text: string, fallback = '달콤 베이커리', aspect = 384 / 254): HTMLCanvasElement {
   const clean = (text || '').replace(/\s+/g, ' ').trim() || fallback;
-  const key = `${clean}|${fallback}`;
+  const ratio = Math.max(0.9, Math.min(2.2, aspect));
+  const key = `${clean}|${fallback}|${ratio.toFixed(3)}`;
   const hit = signBoardCache.get(key);
   if (hit) return hit;
   const SW = 384;
-  const SH = 254;
+  const SH = Math.max(150, Math.round(SW / ratio));
   const s = makeSurface(SW, SH, 2);
   const c = s.ctx;
 
@@ -350,8 +352,10 @@ function drawShopSign(ctx: CanvasRenderingContext2D, text: string, quad: Array<[
   ctx.fill();
   ctx.restore();
 
-  // 2) 원근 사다리꼴에 맞춰 명판을 입체 워프해 얹는다
-  const board = makeSignBoard(text, fallback);
+  // 2) 원근 사다리꼴에 맞춰 명판을 입체 워프해 얹는다 (보드 캔버스 비율을 대상 사다리꼴에 맞춰 글씨가 찌그러지지 않게)
+  const quadW = (Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]) + Math.hypot(quad[2][0] - quad[3][0], quad[2][1] - quad[3][1])) / 2;
+  const quadH = (Math.hypot(quad[3][0] - quad[0][0], quad[3][1] - quad[0][1]) + Math.hypot(quad[2][0] - quad[1][0], quad[2][1] - quad[1][1])) / 2;
+  const board = makeSignBoard(text, fallback, quadW / Math.max(1, quadH));
   // 미리 출력 해상도에 가깝게 다운샘플(고품질 필터)한 뒤 워프 — 점 샘플링 에일리어싱 방지
   const qw = Math.max(...quad.map((q) => q[0])) - Math.min(...quad.map((q) => q[0]));
   const preW = Math.round(qw * 4.2);
@@ -364,6 +368,19 @@ function drawShopSign(ctx: CanvasRenderingContext2D, text: string, quad: Array<[
   pctx.imageSmoothingQuality = 'high';
   pctx.drawImage(board, 0, 0, preW, preH);
   drawQuadWarp(ctx, pre, quad, 4);
+}
+
+/** 간판만 따로 그린 투명 오버레이 캔버스(554×620) — 이웃 가게에 가리지 않도록 건물 위 레이어에 얹는다 */
+const signOverlayCache = new Map<string, HTMLCanvasElement>();
+export function getShopSignOverlay(jobId: string, signText: string): HTMLCanvasElement {
+  const spec = SHOP_SPRITES[jobId] ?? SHOP_SPRITES.baker;
+  const key = `${jobId}|${signText}`;
+  const hit = signOverlayCache.get(key);
+  if (hit) return hit;
+  const { canvas, ctx } = makeSurface(SHOP_SPRITE.W, SHOP_SPRITE.H, 2);
+  drawShopSign(ctx, signText, spec.signQuad, spec.defaultName);
+  signOverlayCache.set(key, canvas);
+  return canvas;
 }
 
 export function getShopSprite(jobId: string, facade: { roofColor: string; signText: string; awningColor: string }): HTMLCanvasElement {

@@ -24,7 +24,7 @@ export interface PlotDef {
 export const PLOT_LAYOUT: Record<string, PlotDef> = {
   p1: { id: 'p1', x: 700, y: 690, heading: 'down' }, // 달콤 베이커리 — 광장 위쪽
   p2: { id: 'p2', x: 640, y: 225, heading: 'down' }, // 위쪽 왼편 울타리 빈터
-  p3: { id: 'p3', x: 1010, y: 200, heading: 'down' }, // 위쪽 가운데 나무 그늘 옆
+  p3: { id: 'p3', x: 1110, y: 200, heading: 'down' }, // 위쪽 가운데 나무 그늘 옆 (p2 꽃집과 겹쳐 간판이 가리지 않게 오른쪽으로 이동)
   p4: { id: 'p4', x: 1700, y: 290, heading: 'down' }, // 시냇가 위쪽 데이지 들판
   p5: { id: 'p5', x: 1950, y: 720, heading: 'left' }, // 오른쪽 울타리 초원 (텃밭 위)
   p6: { id: 'p6', x: 190, y: 560, heading: 'right' }, // 왼쪽 작은 초원
