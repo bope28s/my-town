@@ -3,6 +3,7 @@ import { useGame, activityDraftKey } from '../store/gameStore';
 import { CoinPill, Modal, XpPill, TopBar } from '../components/common';
 import { Icon, conditionIcon } from '../components/Icon';
 import WorkResultModal from '../components/WorkResultModal';
+import WorksLimitModal from '../components/WorksLimitModal';
 import type {
   FashionBaseId,
   FashionDecoPlacement,
@@ -29,7 +30,9 @@ import {
 } from '../data/fashion';
 import { allConditionsMet } from '../data/baker';
 import { getShopName } from '../domain/logic';
+import { josa } from '../domain/josa';
 import { FASHION_CANVAS, drawFashionBase, drawFashionDecos, renderFashionLayer } from '../render/fashion';
+import { measureFashionEvidence } from '../render/fashionCoverage';
 import { assetUrl } from '../assets';
 import { sound } from '../audio/sound';
 
@@ -105,6 +108,9 @@ export default function FashionScreen() {
   const [reward, setReward] = useState<RewardResult | null>(null);
   const [workName, setWorkName] = useState('');
   const [savingNow, setSavingNow] = useState(false);
+  const [big, setBig] = useState(false);
+  const [limitOpen, setLimitOpen] = useState(false);
+  const [limitTried, setLimitTried] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const liveRef = useRef<{ active: boolean; pointerId: number; stroke: FashionStroke | null; lastSound: number }>({
@@ -122,6 +128,11 @@ export default function FashionScreen() {
   decosRef.current = decos;
   const stateRef = useRef({ base, strokes, patterns, decos, tool, color });
   stateRef.current = { base, strokes, patterns, decos, tool, color };
+  const payload: FashionWorkPayload = { kind: 'fashion', base, strokes, patterns, decos };
+  // 의상 마스크 안에 실제로 남은 색상 픽셀로 조건을 판정한다 (바깥 빈 곳 터치·지우개로 지우기 → 미충족)
+  const evidence = useMemo(() => measureFashionEvidence(payload), [base, strokes, patterns, decos]); // eslint-disable-line react-hooks/exhaustive-deps
+  const evidenceRef = useRef(evidence);
+  evidenceRef.current = evidence;
 
   useEffect(() => {
     if (session?.mode === 'order' && !mission) void ensureJobMission('fashion');
@@ -140,6 +151,9 @@ export default function FashionScreen() {
           colors: usedFashionColors(payload),
           tool: s.tool,
           color: s.color,
+          coverage: evidenceRef.current.colorRatio ?? null,
+          decoOnCloth: evidenceRef.current.decoOnCloth ?? null,
+          evidenceSource: evidenceRef.current.source,
         };
       },
     };
@@ -179,10 +193,9 @@ export default function FashionScreen() {
 
   if (!data || !session) return null;
 
-  const payload: FashionWorkPayload = { kind: 'fashion', base, strokes, patterns, decos };
   const conditions = !isFree && mission ? mission.concreteConditions : [];
   const condDefByKey = new Map(conditions.map((c) => [c.key, c]));
-  const checks = conditions.length > 0 ? evaluateFashionOrder(conditions, payload) : [];
+  const checks = conditions.length > 0 ? evaluateFashionOrder(conditions, payload, evidence) : [];
   const suggested = suggestFashionTitle(payload);
   const firstFree = !data.settings.tutorialState.includes('free-created');
   const freeXp = firstFree ? 5 : 0;
@@ -355,7 +368,7 @@ export default function FashionScreen() {
     let nd = decosRef.current;
     for (const c of conditions) {
       const cur: FashionWorkPayload = { kind: 'fashion', base: nb, strokes: ns, patterns: np, decos: nd };
-      if (evaluateFashionOrder([c], cur)[0]?.met) continue;
+      if (evaluateFashionOrder([c], cur, measureFashionEvidence(cur))[0]?.met) continue;
       if (c.key === 'base') {
         nb = (c.value as FashionBaseId) ?? nb;
       } else if (c.key.startsWith('color:')) {
@@ -403,12 +416,32 @@ export default function FashionScreen() {
       setSaved(true);
       setToast('이미 저장한 작품이에요! 앨범에서 다시 볼 수 있어요.', 'info', 'info');
     } else if (res.reason === 'works_limit') {
-      setToast('작품 앨범이 가득 찼어요! 앨범에서 하나를 정리해 주세요.', 'info', 'soft');
+      // 앨범 200개 만석: 갇히지 않도록 선택지 창을 띄운다 (임시 초안은 activityDrafts 에 남아 있다)
+      sound.play('softError');
+      setLimitTried(true);
+      setLimitOpen(true);
     } else {
       sound.play('softError');
       setToast('잠깐! 조건을 다시 확인해 볼까요?', 'info', 'soft');
       setCheckOpen(false);
     }
+  };
+
+  /** 만석 창 — 앨범 정리하러 가기 전에 지금 작업을 임시 초안으로 확실히 남긴다 */
+  const limitCleanup = () => {
+    setLimitOpen(false);
+    setCheckOpen(false);
+    if (draftKey) {
+      useGame.getState().setActivityDraft(draftKey, 'fashion', { base, strokes, patterns, decos, ops, tool, color, brushId, patternId, decoId });
+    }
+    openAlbum({ returnToActivity: true });
+  };
+  const limitContinue = () => {
+    setLimitOpen(false);
+    setCheckOpen(false);
+  };
+  const limitClose = () => {
+    setLimitOpen(false);
   };
 
   const resetForNew = () => {
@@ -428,6 +461,8 @@ export default function FashionScreen() {
     setReward(null);
     setWorkName('');
     setCheckOpen(false);
+    setLimitOpen(false);
+    setLimitTried(false);
   };
 
   const again = async () => {
@@ -437,12 +472,12 @@ export default function FashionScreen() {
   };
 
   return (
-    <div className="screen baker-screen activity-screen fashion-screen" data-testid="fashion-screen" data-tool={tool}>
+    <div className={`screen baker-screen activity-screen fashion-screen ${big ? 'fashion-big' : ''}`} data-testid="fashion-screen" data-tool={tool} data-big={big ? 'true' : 'false'}>
       <TopBar
         left={
           <>
             <button className="btn btn-ghost btn-sm back-btn" data-testid="fashion-back-btn" onClick={onBack}>
-              <Icon name="arrowLeft" size={15} /> <span>{shopName}으로</span>
+              <Icon name="arrowLeft" size={15} /> <span>{shopName}{josa(shopName, '으로/로')}</span>
             </button>
             <span className="hud-village">
               <Icon name={isFree ? 'palette' : 'hanger'} size={16} /> {isFree ? '자유 창작' : '패션디자이너 주문'}
@@ -530,10 +565,27 @@ export default function FashionScreen() {
               <b>3</b>완성
             </span>
           </div>
+          {data.works.length >= 200 && (
+            <div className="works-limit-pill" data-testid="works-limit-pill">
+              <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 새 작품 저장 전에 하나를 정리해요
+            </div>
+          )}
         </aside>
 
         <div className="baker-stage-wrap">
           <div className="activity-stage fashion-stage" style={{ backgroundImage: `url(${assetUrl('img/stage-fashion.jpg')})` }}>
+            <button
+              type="button"
+              className="fashion-big-toggle"
+              data-testid="fashion-big-toggle"
+              aria-pressed={big}
+              onClick={() => {
+                sound.play('tap');
+                setBig((v) => !v);
+              }}
+            >
+              <Icon name={big ? 'undo' : 'eye'} size={14} /> {big ? '도구 보이기' : '크게 그리기'}
+            </button>
             <div className="fashion-canvas-wrap">
               <canvas
                 ref={canvasRef}
@@ -560,6 +612,7 @@ export default function FashionScreen() {
           </div>
 
           <div className="baker-tools activity-tools fashion-tools" data-testid="fashion-tools">
+            <div className="activity-tool-scroll">
             <div className="tool-group scroll-x">
               <span className="tool-label">의상 본</span>
               <div className="shape-row">
@@ -681,7 +734,7 @@ export default function FashionScreen() {
                 )}
               </div>
             </div>
-
+            </div>
 
             <div className="tool-actions fashion-actions">
               <button className="btn btn-ghost btn-sm" data-testid="fashion-undo-btn" disabled={ops.length === 0} onClick={undo}>
@@ -769,8 +822,27 @@ export default function FashionScreen() {
           setCheckOpen(false);
           leaveBaker();
         }}
-        onClose={() => setCheckOpen(false)}
+        onClose={() => {
+          // 저장 완료 창 X → 가게 화면으로 정상 복귀 (뒤에서 이어 그린 데이터가 유실되지 않게)
+          setCheckOpen(false);
+          leaveBaker();
+        }}
+        onRework={() => {
+          const wid = reward?.workId;
+          if (wid) void openBaker('free', wid, 'fashion');
+        }}
+        allowClose={limitTried}
+        onEditClose={() => setCheckOpen(false)}
       />
+
+      {limitOpen && (
+        <WorksLimitModal
+          jobLabel="반짝 부티크"
+          onClose={limitClose}
+          onContinue={limitContinue}
+          onCleanup={limitCleanup}
+        />
+      )}
     </div>
   );
 }

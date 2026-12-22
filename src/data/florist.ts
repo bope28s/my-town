@@ -232,7 +232,8 @@ export function evaluateFloristCondition(condition: MissionCondition, payload: F
     case 'water':
       return payload.waterLevel === condition.value;
     case 'wrap':
-      return payload.wrap === condition.value;
+      // 포장지는 꽃다발에만 입혀진다 — 화분 스타일에서는 포장지 옵션이 보이지 않으므로 조건도 충족되지 않는다
+      return payload.style === 'bouquet' && payload.wrap === condition.value;
     case 'ribbon':
       return payload.ribbon === condition.value;
     case 'card':
@@ -247,7 +248,8 @@ export function evaluateFloristOrder(conditions: MissionCondition[], payload: Fl
     key: c.key,
     label: c.label,
     icon: c.icon,
-    hint: c.hint,
+    // 화분 스타일에서 포장지 조건이 남아 있으면 왜 안 되는지 알려 준다
+    hint: c.key === 'wrap' && payload.style === 'pot' ? '꽃다발 스타일로 바꾸고 꾸미기에서 포장지를 골라요' : c.hint,
     met: evaluateFloristCondition(c, payload),
   }));
 }

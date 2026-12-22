@@ -39,6 +39,11 @@ export default function CreateResidentScreen() {
   const busy = useGame((s) => s.busy);
   const [happy, setHappy] = useState(false);
   const [tab, setTab] = useState<DressTab>('face');
+  // 의사 가운을 고를 때 '자동으로' 맞춰 준 하양인지 — 사용자가 하양 칩을 직접 고른 경우와 구분한다
+  const [autoWhite, setAutoWhite] = useState<boolean>(() => {
+    const a = draft?.appearance;
+    return !!a && a.outfitStyle === 'vet_coat' && a.outfitColor.toUpperCase() === OUTFIT_WHITE_COLOR;
+  });
 
   useEffect(() => {
     if (!draft) void backToTitle();
@@ -67,6 +72,7 @@ export default function CreateResidentScreen() {
       expression: pick(EXPRESSION_OPTIONS).id,
       accessory: pick(ACCESSORY_OPTIONS).id,
     });
+    setAutoWhite(outfitStyle === 'vet_coat');
     updateDraft({ residentName: pick(RESIDENT_NAME_SUGGESTIONS) });
     sound.play('pop');
     setHappy(true);
@@ -79,10 +85,15 @@ export default function CreateResidentScreen() {
     if (id === norm.outfitStyle) return;
     if (id === 'vet_coat') {
       setApp({ outfitStyle: id, outfitColor: OUTFIT_WHITE_COLOR });
-    } else if (norm.outfitStyle === 'vet_coat' && app.outfitColor.toUpperCase() === OUTFIT_WHITE_COLOR) {
+      setAutoWhite(true);
+    } else if (norm.outfitStyle === 'vet_coat' && autoWhite && app.outfitColor.toUpperCase() === OUTFIT_WHITE_COLOR) {
+      // 의사 가운 기본값으로 자동으로 맞춰 둔 하양만 기본 분홍으로 되돌린다
       setApp({ outfitStyle: id, outfitColor: OUTFIT_DEFAULT_COLOR });
+      setAutoWhite(false);
     } else {
+      // 사용자가 직접 고른 색(하양 포함)은 그대로 옮겨 간다
       setApp({ outfitStyle: id });
+      setAutoWhite(false);
     }
   };
 
@@ -164,6 +175,8 @@ export default function CreateResidentScreen() {
                   aria-pressed={draft.jobId === j.id}
                   onClick={() => {
                     if (!OPEN_JOB_IDS.includes(j.id)) return;
+                    // 이미 고른 같은 직업을 다시 눌러도 입력해 둔 가게 이름은 유지한다
+                    if (draft.jobId === j.id) return;
                     sound.play('select');
                     updateDraft({ jobId: j.id, shopName: '' });
                   }}
@@ -369,7 +382,7 @@ export default function CreateResidentScreen() {
                         aria-label={`옷 색 ${o.name}`}
                         aria-pressed={app.outfitColor === o.id}
                         title={o.name}
-                        onClick={() => { sound.play('select'); setApp({ outfitColor: o.id }); }}
+                        onClick={() => { sound.play('select'); setApp({ outfitColor: o.id }); setAutoWhite(false); }}
                       />
                     ))}
                   </div>
@@ -407,7 +420,7 @@ export default function CreateResidentScreen() {
 
       <footer className="create-foot">
         <span className="foot-note">
-          <Icon name="info" size={15} /> 이름과 외모는 나중에 언제든 바꿀 수 있어요
+          <Icon name="info" size={15} /> 이름과 외모는 마음에 드는지 잘 살펴보고 정해요 · 나중에 바꿀 수 없어요
         </span>
         <button className="btn btn-primary btn-lg" data-testid="enter-village-btn" onClick={enter} disabled={busy}>
           <Icon name="home" size={17} /> 마을에 입장!

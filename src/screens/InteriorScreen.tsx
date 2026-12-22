@@ -335,6 +335,15 @@ export default function InteriorScreen() {
             }}
           />
 
+          {data.works.length >= 200 && (
+            <div className="album-full-chip" data-testid="album-full-chip">
+              <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200)
+              <button type="button" data-testid="album-full-cleanup-btn" onClick={() => openAlbum()}>
+                앨범 정리
+              </button>
+            </div>
+          )}
+
           <div className="stage-tools">
             <button
               className="tool-btn"

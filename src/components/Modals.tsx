@@ -1,6 +1,7 @@
 import { useGame } from '../store/gameStore';
 import { Modal, CoinPill } from './common';
 import { Icon, conditionIcon, jobIcon, type IconName } from './Icon';
+import { playerJobIdOf } from '../domain/firstJob';
 import { BAKER_ORDER_POOL, FIRST_BAKER_ORDER } from '../data/baker';
 import { FIRST_FLORIST_ORDER, FLORIST_ORDER_POOL } from '../data/florist';
 import { FIRST_VET_ORDER, VET_ORDER_POOL } from '../data/vet';
@@ -20,9 +21,13 @@ export function TodayModal() {
   const closeModal = useGame((s) => s.closeModal);
   const nextDay = useGame((s) => s.nextDay);
   if (!data) return null;
-  const openMission = data.missions.find((m) => m.jobId === 'baker' && m.status === 'open');
-  const completedCount = data.missions.filter((m) => m.jobId === 'baker' && m.status === 'completed').length;
-  const upcoming = BAKER_ORDER_POOL[Math.max(0, completedCount - 1) % BAKER_ORDER_POOL.length];
+  const player = data.residents.find((r) => !r.isGuide);
+  // 오늘의 대표 주문은 플레이어가 처음 고른 직업의 주문으로 보여 준다
+  const heroJobId = playerJobIdOf(data);
+  const heroSet = TODAY_POOLS[heroJobId] ?? TODAY_POOLS.baker;
+  const openMission = data.missions.find((m) => m.jobId === heroJobId && m.status === 'open');
+  const completedCount = data.missions.filter((m) => m.jobId === heroJobId && m.status === 'completed').length;
+  const upcoming = completedCount === 0 ? heroSet.first : heroSet.pool[(completedCount - 1) % heroSet.pool.length];
   const shown = openMission
     ? {
         icon: openMission.orderIcon,
@@ -32,8 +37,9 @@ export function TodayModal() {
       }
     : { icon: upcoming.icon, title: upcoming.title, fromName: upcoming.fromName, conditions: upcoming.conditions };
   const isUpcoming = !openMission;
-  const completed = completedCount;
-  const player = data.residents.find((r) => !r.isGuide);
+  // '오늘의 마을' 완료 주문 수는 열려 있는 4개 직업 전체를 합산한다
+  const completed = data.missions.filter((m) => m.status === 'completed' && (OPEN_JOB_IDS as string[]).includes(m.jobId)).length;
+  const heroJobName = JOB_BY_ID[heroJobId]?.name ?? '가게';
   const jobToday = OPEN_JOB_IDS.map((jid) => {
     const om = data.missions.find((m) => m.jobId === jid && m.status === 'open');
     const done = data.missions.filter((m) => m.jobId === jid && m.status === 'completed').length;
@@ -53,10 +59,12 @@ export function TodayModal() {
     <Modal title={`오늘의 마을 · ${data.village.day}일차`} icon="sun" onClose={closeModal} className="today-card" testId="today-modal">
       <div className="today-hero">
         <span className="today-emoji" aria-hidden="true">
-          <Icon name="bread" size={34} strokeWidth={1.4} />
+          <Icon name={jobIcon(heroJobId)} size={34} strokeWidth={1.4} />
         </span>
         <div>
-          <div className="today-order-label">{isUpcoming ? '다음에 받을 주문 (빵집에서 주문 받기!)' : '지금 받은 주문'}</div>
+          <div className="today-order-label">
+            {isUpcoming ? `다음에 받을 주문 (${heroJobName} 가게에서 주문 받기!)` : `지금 받은 주문 · ${heroJobName}`}
+          </div>
           <div className="today-order-title" data-testid="today-order-title">
             {shown.title} — {shown.fromName}의 부탁
           </div>
@@ -81,7 +89,7 @@ export function TodayModal() {
         </div>
         <div className="today-stat">
           <Icon name="check" size={18} />
-          <b>{completed}</b>
+          <b data-testid="today-completed-count">{completed}</b>
           <small>완료한 주문</small>
         </div>
         <div className="today-stat">

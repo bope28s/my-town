@@ -28,6 +28,9 @@ export default function WorkResultModal({
   onAgain,
   onGotoInterior,
   onClose,
+  onRework,
+  allowClose = false,
+  onEditClose,
   celebrate = true,
 }: {
   open: boolean;
@@ -46,7 +49,13 @@ export default function WorkResultModal({
   onSave: () => void;
   onAgain: () => void;
   onGotoInterior: () => void;
+  /** 저장 완료 창을 닫을 때(가게 화면으로 정상 복귀) */
   onClose?: () => void;
+  /** '복사해서 다시 꾸미기' — 방금 저장한 작품을 새 자유 창작으로 불러온다(원본 보존) */
+  onRework?: () => void;
+  /** 저장이 막혔을 때(만석 등) 편집 화면으로 돌아갈 수 있게 X 를 허용 */
+  allowClose?: boolean;
+  onEditClose?: () => void;
   celebrate?: boolean;
 }) {
   const data = useGame((s) => s.data);
@@ -100,8 +109,8 @@ export default function WorkResultModal({
     <Modal
       title={saved ? '앨범에 저장했어요!' : '멋진 작품이 완성됐어요!'}
       icon={saved ? 'book' : 'sparkle'}
-      onClose={saved ? onClose : undefined}
-      lockBackdrop={!saved}
+      onClose={saved ? onClose : allowClose ? onEditClose : undefined}
+      lockBackdrop={!saved && !allowClose}
       className={`result-card result-card-${jobId}`}
       testId="result-modal"
     >
@@ -262,10 +271,15 @@ export default function WorkResultModal({
                   </span>
                 </div>
               )}
-              <div className="modal-actions secondary">
+              <div className="modal-actions secondary result-secondary">
                 <button className="btn btn-ghost btn-sm" data-testid="result-interior-btn" onClick={onGotoInterior}>
                   <Icon name="home" size={14} /> {jobDef.name} 가게로
                 </button>
+                {onRework && (
+                  <button className="btn btn-ghost btn-sm" data-testid="result-rework-btn" onClick={onRework}>
+                    <Icon name="refresh" size={14} /> 복사해서 다시 꾸미기
+                  </button>
+                )}
                 <button className="btn btn-primary btn-sm" data-testid="result-again-btn" onClick={onAgain}>
                   <Icon name="sparkle" size={14} /> 한 번 더
                 </button>

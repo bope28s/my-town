@@ -163,6 +163,100 @@ export function dominantFashionColor(payload: FashionWorkPayload): string | null
   return best;
 }
 
+/**
+ * 드로잉 조건 판정 증거 — 브라우저에서는 의상 실루엣(마스크) 안쪽에 실제로 남은 픽셀을 재어 채운다.
+ * (픽셀을 잴 수 없는 환경에서는 아래 기하학 근사로 대신 판정한다)
+ */
+export interface FashionEvidence {
+  source: 'pixels' | 'fallback';
+  clothPixels?: number;
+  /** 옷 영역 대비 남아 있는 색상 픽셀 비율 (0~1) */
+  colorRatio?: Record<string, number>;
+  /** decos 와 같은 순서 — 이 장식의 중심이 의상 실루엣 위에 있는지 */
+  decoOnCloth?: boolean[];
+}
+
+/** 색 조건 충족 최소 비율 — 옷 영역의 0.05% 이상 (아주 작은 붓 점 하나도 통과하되, 바깥 빈 곳은 0) */
+export const FASHION_COLOR_MIN_RATIO = 0.0005;
+
+/** 픽셀 측정을 할 수 없을 때 쓰는 근사 의상 영역 (캔버스 정규화 좌표의 타원) */
+const FALLBACK_CLOTH = { cx: 0.5, cy: 0.52, rx: 0.36, ry: 0.3 };
+
+function inFallbackCloth(x: number, y: number): boolean {
+  const dx = (x - FALLBACK_CLOTH.cx) / FALLBACK_CLOTH.rx;
+  const dy = (y - FALLBACK_CLOTH.cy) / FALLBACK_CLOTH.ry;
+  return dx * dx + dy * dy <= 1;
+}
+
+function segDist(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const vx = bx - ax;
+  const vy = by - ay;
+  const len2 = vx * vx + vy * vy;
+  const t = len2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / len2)) : 0;
+  return Math.hypot(px - (ax + vx * t), py - (ay + vy * t));
+}
+
+export function eraseCoverageAt(payload: FashionWorkPayload, x: number, y: number): boolean {
+  for (const st of payload.strokes) {
+    if (!st.erase || st.pts.length === 0) continue;
+    const r = st.size / 2;
+    if (st.pts.length === 1) {
+      if (Math.hypot(x - st.pts[0][0], y - st.pts[0][1]) <= r) return true;
+      continue;
+    }
+    for (let i = 1; i < st.pts.length; i++) {
+      if (segDist(x, y, st.pts[i - 1][0], st.pts[i - 1][1], st.pts[i][0], st.pts[i][1]) <= r) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * 픽셀을 잴 수 없을 때(단위 테스트 등)의 기하학 근사 — 붓질 샘플이 의상 영역 안에 남아 있는지 세어 비율을 낸다.
+ * 지우개가 샘플을 모두 덮으면 그 색의 비율은 0 이 된다.
+ */
+export function fashionColorCoverageFallback(payload: FashionWorkPayload): Record<string, number> {
+  const clothArea = Math.PI * FALLBACK_CLOTH.rx * FALLBACK_CLOTH.ry;
+  const areas: Record<string, number> = {};
+  for (const st of payload.strokes) {
+    if (st.erase || st.pts.length === 0) continue;
+    const size = Math.max(0.008, st.size);
+    if (st.pts.length === 1) {
+      const [x, y] = st.pts[0];
+      if (inFallbackCloth(x, y) && !eraseCoverageAt(payload, x, y)) {
+        areas[st.color] = (areas[st.color] ?? 0) + Math.PI * (size / 2) ** 2;
+      }
+      continue;
+    }
+    const step = Math.max(0.006, size / 3);
+    for (let i = 1; i < st.pts.length; i++) {
+      const [ax, ay] = st.pts[i - 1];
+      const [bx, by] = st.pts[i];
+      const len = Math.hypot(bx - ax, by - ay);
+      const n = Math.max(1, Math.ceil(len / step));
+      for (let k = 0; k < n; k++) {
+        const t = (k + 0.5) / n;
+        const x = ax + (bx - ax) * t;
+        const y = ay + (by - ay) * t;
+        if (!inFallbackCloth(x, y) || eraseCoverageAt(payload, x, y)) continue;
+        areas[st.color] = (areas[st.color] ?? 0) + (len / n) * size;
+      }
+    }
+  }
+  for (const pt of payload.patterns) {
+    if (!inFallbackCloth(pt.x, pt.y)) continue;
+    const s = Math.max(0.03, pt.size ?? 0.08);
+    areas[pt.color] = (areas[pt.color] ?? 0) + 0.28 * s * s;
+  }
+  const ratio: Record<string, number> = {};
+  for (const [c, a] of Object.entries(areas)) ratio[c] = a / clothArea;
+  return ratio;
+}
+
+export function fashionDecoOnClothFallback(payload: FashionWorkPayload): boolean[] {
+  return payload.decos.map((d) => inFallbackCloth(d.x, d.y));
+}
+
 export interface FashionOrderTemplate {
   templateId: string;
   title: string;
@@ -277,26 +371,29 @@ export function validateFashionConditions(conditions: MissionCondition[]): boole
   return true;
 }
 
-export function evaluateFashionCondition(condition: MissionCondition, payload: FashionWorkPayload): boolean {
+export function evaluateFashionCondition(condition: MissionCondition, payload: FashionWorkPayload, evidence?: FashionEvidence): boolean {
   if (condition.key === 'base') return payload.base === condition.value;
   if (condition.key.startsWith('color:')) {
     const id = condition.key.slice('color:'.length);
-    return usedFashionColors(payload).includes(id);
+    // 칠한 기록(획)이 아니라 의상 영역 안에 실제로 남아 있는 색상 픽셀 비율로 판정한다
+    const ratio = evidence?.colorRatio?.[id] ?? fashionColorCoverageFallback(payload)[id] ?? 0;
+    return ratio >= FASHION_COLOR_MIN_RATIO;
   }
   if (condition.key.startsWith('deco:')) {
     const id = condition.key.slice('deco:'.length);
-    return payload.decos.some((d) => d.id === id);
+    const flags = evidence?.decoOnCloth ?? fashionDecoOnClothFallback(payload);
+    return payload.decos.some((d, i) => d.id === id && flags[i]);
   }
   return false;
 }
 
-export function evaluateFashionOrder(conditions: MissionCondition[], payload: FashionWorkPayload): OrderCheck[] {
+export function evaluateFashionOrder(conditions: MissionCondition[], payload: FashionWorkPayload, evidence?: FashionEvidence): OrderCheck[] {
   return conditions.map((c) => ({
     key: c.key,
     label: c.label,
     icon: c.icon,
     hint: c.hint,
-    met: evaluateFashionCondition(c, payload),
+    met: evaluateFashionCondition(c, payload, evidence),
   }));
 }
 

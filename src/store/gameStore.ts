@@ -112,6 +112,8 @@ export interface GameStore {
   saveError: string | null;
   busy: boolean;
   tutorialSeen: string[];
+  /** 만석 안내의 '앨범 정리하기'로 들어온 경우 — 앨범에서 만들던 작업 화면으로 곧바로 돌아갈 수 있다 */
+  albumReturnToActivity: boolean;
 
   boot: () => Promise<void>;
   refreshSlots: () => Promise<void>;
@@ -129,7 +131,8 @@ export interface GameStore {
   leaveInterior: () => void;
   openBaker: (mode: 'order' | 'free', seedWorkId?: string | null, jobId?: JobId) => Promise<void>;
   leaveBaker: () => void;
-  openAlbum: () => void;
+  openAlbum: (opts?: { returnToActivity?: boolean }) => void;
+  returnToActivityFromAlbum: () => void;
   openModal: (m: ModalId) => void;
   closeModal: () => void;
   setToast: (text: string, icon?: string, tone?: ToastMsg['tone']) => void;
@@ -284,6 +287,7 @@ export const useGame = create<GameStore>()((set, get) => {
     saveError: null,
     busy: false,
     tutorialSeen: [],
+    albumReturnToActivity: false,
 
     async boot() {
       await get().refreshSlots();
@@ -438,7 +442,7 @@ export const useGame = create<GameStore>()((set, get) => {
       if (!cur) return;
       const target = jobId && isOpenJob(jobId) ? jobId : get().activeJobId;
       const next = setCheckpoint(cur, 'interior');
-      set({ data: next, activeJobId: target, screen: 'interior', modal: null, selectedPlacementId: null, history: { past: [], future: [] } });
+      set({ data: next, activeJobId: target, screen: 'interior', modal: null, selectedPlacementId: null, history: { past: [], future: [] }, albumReturnToActivity: false });
       sound.play('page');
       playScreenMusic('interior');
       queuePersist(next);
@@ -483,10 +487,23 @@ export const useGame = create<GameStore>()((set, get) => {
       playScreenMusic('interior');
     },
 
-    openAlbum() {
+    openAlbum(opts) {
       sound.play('page');
-      set({ screen: 'album', modal: null });
+      set({ screen: 'album', modal: null, albumReturnToActivity: !!opts?.returnToActivity });
       playScreenMusic('album');
+    },
+
+    returnToActivityFromAlbum() {
+      const cur = get().data;
+      const sess = get().baker;
+      const job = get().activeJobId;
+      if (!cur || !sess || !['baker', 'florist', 'vet', 'fashion'].includes(job)) {
+        get().enterInterior();
+        return;
+      }
+      sound.play('page');
+      set({ screen: job as Screen, modal: null, albumReturnToActivity: false });
+      playScreenMusic(job as Screen);
     },
 
     setActivityDraft(key, jobId, data) {

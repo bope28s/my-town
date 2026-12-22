@@ -34,9 +34,10 @@ import {
 import { ITEM_BY_ID, ITEM_CATALOG, DEFAULT_ITEM_IDS, defaultLayoutFor, DEFAULT_THEME_BY_JOB } from '../data/catalog';
 import { JOB_BY_ID, JOBS, VILLAGE_PLOT_IDS, OPEN_JOB_IDS } from '../data/jobs';
 import { ROOM_COLS, ROOM_ROWS, validateMissionConditions, evaluateBakerOrder, allConditionsMet, normalizeDish } from '../data/baker';
-import { validateFloristConditions, evaluateFloristOrder } from '../data/florist';
-import { validateVetConditions, evaluateVetOrder } from '../data/vet';
-import { validateFashionConditions, evaluateFashionOrder, sanitizeFashionPayload } from '../data/fashion';
+import { FIRST_FLORIST_ORDER, validateFloristConditions, evaluateFloristOrder } from '../data/florist';
+import { FIRST_VET_ORDER, validateVetConditions, evaluateVetOrder } from '../data/vet';
+import { FIRST_FASHION_ORDER, validateFashionConditions, evaluateFashionOrder, sanitizeFashionPayload } from '../data/fashion';
+import { canMeasureFashionPixels, measureFashionEvidence } from '../render/fashionCoverage';
 import { makeGuideResidents } from '../data/npc';
 
 export const DEFAULT_TUTORIAL_STATE = ['welcome'];
@@ -172,7 +173,7 @@ export function createInitialGame(
   const buildings: Building[] = OPEN_JOB_IDS.map((jid) => makeBuildingFor(slotId, villageId, jid, jid === jobId ? shopNameRaw : undefined, now));
   const placements: Placement[] = buildings.flatMap((b) => makeDefaultPlacementsFor(slotId, villageId, b, now));
 
-  const missions: Mission[] = [makeFirstBakerMission(villageId, slotId)];
+  const missions: Mission[] = [makeFirstMissionForJob(villageId, slotId, jobId, now)];
 
   const settings: Settings = {
     id: `settings-s${slotId}`,
@@ -252,6 +253,14 @@ export function migrateGameData(data: GameData, now = Date.now()): GameData {
     placements,
     itemUnlocks,
   };
+}
+
+/** 선택한 첫 직업에 맞는 첫 주문(오늘의 대표 주문)을 만든다 — 제빵사는 기존 첫 주문을 그대로 쓴다 */
+export function makeFirstMissionForJob(villageId: string, slotId: SlotId, jobId: JobId, now = Date.now()): Mission {
+  if (jobId === 'florist') return makeJobMissionFromTemplate(villageId, slotId, 'florist', FIRST_FLORIST_ORDER, 1, now);
+  if (jobId === 'vet') return makeJobMissionFromTemplate(villageId, slotId, 'vet', FIRST_VET_ORDER, 1, now);
+  if (jobId === 'fashion') return makeJobMissionFromTemplate(villageId, slotId, 'fashion', FIRST_FASHION_ORDER, 1, now);
+  return makeFirstBakerMission(villageId, slotId);
 }
 
 export function makeFirstBakerMission(villageId: string, slotId: SlotId): Mission {
@@ -357,8 +366,12 @@ export function evaluateConditionsForJob(jobId: JobId, conditions: MissionCondit
       return evaluateFloristOrder(conditions, payload as FloristWorkPayload);
     case 'vet':
       return evaluateVetOrder(conditions, payload as VetWorkPayload);
-    case 'fashion':
-      return evaluateFashionOrder(conditions, payload as FashionWorkPayload);
+    case 'fashion': {
+      const fp = payload as FashionWorkPayload;
+      // 브라우저에서는 의상 마스크 안에 실제로 남은 색상 픽셀로 판정한다
+      const evidence = canMeasureFashionPixels(fp.base) ? measureFashionEvidence(fp) : undefined;
+      return evaluateFashionOrder(conditions, fp, evidence);
+    }
     default:
       return conditions.map((c) => ({ key: c.key, label: c.label, icon: c.icon, hint: c.hint, met: false }));
   }
@@ -367,15 +380,17 @@ export function evaluateConditionsForJob(jobId: JobId, conditions: MissionCondit
 export function sanitizeWorkPayload(p: AnyWorkPayload): AnyWorkPayload {
   if (p.kind === 'baker') return sanitizeBakerPayload(p);
   if (p.kind === 'florist') {
+    const style = p.style === 'pot' ? 'pot' : 'bouquet';
     return {
       kind: 'florist',
-      style: p.style === 'pot' ? 'pot' : 'bouquet',
+      style,
       flower: ['rose', 'tulip', 'sunflower', 'daisy'].includes(p.flower) ? p.flower : 'rose',
       leaf: ['green', 'silver', 'heart'].includes(p.leaf) ? p.leaf : 'green',
       trimmed: Math.max(0, Math.min(3, Math.floor(Number(p.trimmed) || 0))),
       water: Math.max(0, Math.min(1, Number(p.water) || 0)),
       waterLevel: ['thirsty', 'perfect', 'over'].includes(p.waterLevel) ? p.waterLevel : 'thirsty',
-      wrap: String(p.wrap || 'none'),
+      // 화분에는 포장지가 렌더링되지 않으므로 저장할 때도 'none' 으로 맞춘다
+      wrap: style === 'pot' ? 'none' : String(p.wrap || 'none'),
       ribbon: String(p.ribbon || 'none'),
       card: String(p.card || 'none'),
       ...(p.pot ? { pot: String(p.pot) } : {}),

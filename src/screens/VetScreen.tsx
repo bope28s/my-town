@@ -3,6 +3,8 @@ import { useGame, activityDraftKey } from '../store/gameStore';
 import { CoinPill, Modal, XpPill, TopBar } from '../components/common';
 import { Icon, conditionIcon } from '../components/Icon';
 import WorkResultModal from '../components/WorkResultModal';
+import WorksLimitModal from '../components/WorksLimitModal';
+import { josa } from '../domain/josa';
 import type { OrderCheck, RewardResult, VetAnimalId, VetCardId, VetWorkPayload } from '../domain/types';
 import {
   ANIMAL_BY_ID,
@@ -84,6 +86,8 @@ export default function VetScreen() {
   const [reward, setReward] = useState<RewardResult | null>(null);
   const [workName, setWorkName] = useState('');
   const [savingNow, setSavingNow] = useState(false);
+  const [limitOpen, setLimitOpen] = useState(false);
+  const [limitTried, setLimitTried] = useState(false);
 
   const stateRef = useRef({ step, animal, matched, autoFilled, selectedClue, card, attempts });
   stateRef.current = { step, animal, matched, autoFilled, selectedClue, card, attempts };
@@ -267,12 +271,31 @@ export default function VetScreen() {
       setSaved(true);
       setToast('이미 저장한 작품이에요! 앨범에서 다시 볼 수 있어요.', 'info', 'info');
     } else if (res.reason === 'works_limit') {
-      setToast('작품 앨범이 가득 찼어요! 앨범에서 하나를 정리해 주세요.', 'info', 'soft');
+      sound.play('softError');
+      setLimitTried(true);
+      setLimitOpen(true);
     } else {
       sound.play('softError');
       setToast('잠깐! 조건을 다시 확인해 볼까요?', 'info', 'soft');
       setCheckOpen(false);
     }
+  };
+
+  /** 만석 창 — 앨범 정리하러 가기 전에 지금 작업을 임시 초안으로 확실히 남긴다 */
+  const limitCleanup = () => {
+    setLimitOpen(false);
+    setCheckOpen(false);
+    if (draftKey) {
+      useGame.getState().setActivityDraft(draftKey, 'vet', { step, animal, matched, autoFilled, selectedClue, card, attempts });
+    }
+    openAlbum({ returnToActivity: true });
+  };
+  const limitContinue = () => {
+    setLimitOpen(false);
+    setCheckOpen(false);
+  };
+  const limitClose = () => {
+    setLimitOpen(false);
   };
 
   const resetForNew = () => {
@@ -290,6 +313,8 @@ export default function VetScreen() {
     setWorkName('');
     setCheckOpen(false);
     setMissing(null);
+    setLimitOpen(false);
+    setLimitTried(false);
   };
 
   const again = async () => {
@@ -315,7 +340,7 @@ export default function VetScreen() {
         left={
           <>
             <button className="btn btn-ghost btn-sm back-btn" data-testid="vet-back-btn" onClick={onBack}>
-              <Icon name="arrowLeft" size={15} /> <span>{shopName}으로</span>
+              <Icon name="arrowLeft" size={15} /> <span>{shopName}{josa(shopName, '으로/로')}</span>
             </button>
             <span className="hud-village">
               <Icon name={isFree ? 'palette' : 'paw'} size={16} /> {isFree ? '자유 창작' : '수의사 진료'}
@@ -406,6 +431,11 @@ export default function VetScreen() {
               </span>
             ))}
           </div>
+          {data.works.length >= 200 && (
+            <div className="works-limit-pill" data-testid="works-limit-pill">
+              <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 새 작품 저장 전에 하나를 정리해요
+            </div>
+          )}
         </aside>
 
         <div className="baker-stage-wrap">
@@ -473,6 +503,7 @@ export default function VetScreen() {
 
           {step === 'clue' && (
             <div className="baker-tools activity-tools" data-testid="vet-clue-tools">
+              <div className="activity-tool-scroll">
               {canPickAnimal && (
                 <div className="tool-group scroll-x">
                   <span className="tool-label">돌볼 동물 친구</span>
@@ -499,6 +530,7 @@ export default function VetScreen() {
               <div className="vet-clue-guide">
                 <Icon name="search" size={15} /> 아픈 곳 그림 단서 3가지를 확인하고, 알맞은 돌봄 도구를 짝지어 줘요!
               </div>
+              </div>
               <div className="tool-actions">
                 <button className="btn btn-ghost" data-testid="vet-quick-btn" onClick={quickComplete}>
                   <Icon name="sparkle" size={15} /> 빠른 완성
@@ -521,6 +553,7 @@ export default function VetScreen() {
 
           {step === 'match' && (
             <div className="baker-tools activity-tools" data-testid="vet-match-tools">
+              <div className="activity-tool-scroll">
               <div className="tool-group scroll-x">
                 <span className="tool-label">
                   <Icon name="search" size={13} /> 알맞은 돌봄 도구 <small>왼쪽 단서를 누르고, 알맞은 도구를 눌러 짝지어요 · {matchedCount}/3</small>
@@ -547,6 +580,7 @@ export default function VetScreen() {
                   <Icon name="info" size={14} /> {wrongMsg}
                 </div>
               )}
+              </div>
               <div className="tool-actions">
                 <button className="btn btn-ghost" data-testid="vet-quick-btn" onClick={quickComplete}>
                   <Icon name="sparkle" size={15} /> 빠른 완성
@@ -562,6 +596,7 @@ export default function VetScreen() {
 
           {step === 'card' && (
             <div className="baker-tools activity-tools" data-testid="vet-card-tools">
+              <div className="activity-tool-scroll">
               <div className="tool-group scroll-x">
                 <span className="tool-label">기념 케어 카드</span>
                 <div className="shape-row">
@@ -584,6 +619,7 @@ export default function VetScreen() {
                     </button>
                   ))}
                 </div>
+              </div>
               </div>
               <div className="tool-actions">
                 <button className="btn btn-ghost" data-testid="vet-quick-btn" onClick={quickComplete}>
@@ -642,8 +678,27 @@ export default function VetScreen() {
           setCheckOpen(false);
           leaveBaker();
         }}
-        onClose={() => setCheckOpen(false)}
+        onClose={() => {
+          // 저장 완료 창 X → 가게 화면으로 정상 복귀
+          setCheckOpen(false);
+          leaveBaker();
+        }}
+        onRework={() => {
+          const wid = reward?.workId;
+          if (wid) void openBaker('free', wid, 'vet');
+        }}
+        allowClose={limitTried}
+        onEditClose={() => setCheckOpen(false)}
       />
+
+      {limitOpen && (
+        <WorksLimitModal
+          jobLabel="몽글 동물병원"
+          onClose={limitClose}
+          onContinue={limitContinue}
+          onCleanup={limitCleanup}
+        />
+      )}
 
       {exitConfirm && (
         <Modal

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useGame, activityDraftKey } from '../store/gameStore';
 import BakerStage, { type BakerApi } from '../pixi/BakerStage';
 import { AvatarImg, CoinPill, XpPill, Modal, TopBar, WorkImg } from '../components/common';
+import WorksLimitModal from '../components/WorksLimitModal';
 import { Icon, bakeLevelIcon, conditionIcon, shapeIcon } from '../components/Icon';
 import type { BakerShapeId, BakerToppingPlacement, BakerWorkPayload, BakeLevel, DishShapeId, OrderCheck, RewardResult, Resident } from '../domain/types';
 import {
@@ -125,6 +126,8 @@ export default function BakerScreen() {
   const [reward, setReward] = useState<RewardResult | null>(null);
   const [workName, setWorkName] = useState('');
   const [savingNow, setSavingNow] = useState(false);
+  const [limitOpen, setLimitOpen] = useState(false);
+  const [limitTried, setLimitTried] = useState(false);
 
   const meterRef = useRef(initialDraft?.bakeMeter ?? seedWork?.bakeMeter ?? 0);
   const rafRef = useRef<number | null>(null);
@@ -338,13 +341,36 @@ export default function BakerScreen() {
       setSaved(true);
       setToast('이미 저장한 작품이에요! 앨범에서 다시 볼 수 있어요.', 'info', 'info');
     } else if (res.reason === 'works_limit') {
-      setToast('작품 앨범이 가득 찼어요! 앨범에서 하나를 정리해 주세요.', 'info', 'soft');
+      sound.play('softError');
+      setLimitTried(true);
+      setLimitOpen(true);
     } else {
       sound.play('softError');
       setToast('잠깐! 조건을 다시 확인해 볼까요?', 'info', 'soft');
       setCheckOpen(false);
       setCelebrate(false);
     }
+  };
+
+  /** 만석 창 — 앨범 정리하러 가기 전에 지금 작업을 임시 초안으로 확실히 남긴다 */
+  const limitCleanup = () => {
+    setLimitOpen(false);
+    setCheckOpen(false);
+    setCelebrate(false);
+    if (draftKey) {
+      useGame.getState().setActivityDraft(draftKey, 'baker', {
+        step, shape, doughColor, bake, bakeMeter, cream, toppings, dishShape, dishColor, rollProgress, bakeLocked, ovenMeter, topScale, topRot,
+      });
+    }
+    openAlbum({ returnToActivity: true });
+  };
+  const limitContinue = () => {
+    setLimitOpen(false);
+    setCheckOpen(false);
+    setCelebrate(false);
+  };
+  const limitClose = () => {
+    setLimitOpen(false);
   };
 
   // ── 빠른 완성 / 건너뛰기 (반복 플레이용 원터치) ──
@@ -436,6 +462,8 @@ export default function BakerScreen() {
     setOvenRunning(false);
     setOvenMeter(0);
     meterRef.current = 0;
+    setLimitOpen(false);
+    setLimitTried(false);
   };
 
   const again = async () => {
@@ -569,6 +597,11 @@ export default function BakerScreen() {
               </span>
             ))}
           </div>
+          {data.works.length >= 200 && (
+            <div className="works-limit-pill" data-testid="works-limit-pill">
+              <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 새 작품 저장 전에 하나를 정리해요
+            </div>
+          )}
         </aside>
 
         {/* 가운데: 무대 + 도구 */}
@@ -655,6 +688,7 @@ export default function BakerScreen() {
           )}
           {step === 'dough' && (
             <div className="baker-tools dough-tools" data-testid="dough-tools">
+              <div className="baker-tool-scroll">
               <div className="tool-group scroll-x">
                 <span className="tool-label">모양</span>
                 <div className="shape-row">
@@ -698,6 +732,7 @@ export default function BakerScreen() {
                     </button>
                   ))}
                 </div>
+              </div>
               </div>
               <div className="tool-actions">
                 <button className="btn btn-ghost" data-testid="baker-quick-btn" onClick={quickComplete}>
@@ -761,6 +796,7 @@ export default function BakerScreen() {
 
           {step === 'decorate' && (
             <div className="baker-tools decorate-tools" data-testid="decorate-tools">
+              <div className="baker-tool-scroll">
               <div className="tool-group cream-group">
                 <span className="tool-label">크림 {selectedCreamDef ? `· ${selectedCreamDef.name}` : '· 없음'}</span>
                 <div className="cream-row scroll-x">
@@ -829,6 +865,7 @@ export default function BakerScreen() {
                     <Icon name="rotate" size={13} /> 오른쪽
                   </button>
                 </div>
+              </div>
               </div>
               <div className="tool-actions">
                 <button className="btn btn-ghost" data-testid="baker-quick-btn" onClick={quickComplete}>
@@ -927,8 +964,14 @@ export default function BakerScreen() {
         <Modal
           title={saved ? '앨범에 저장했어요!' : '멋진 작품이 완성됐어요!'}
           icon={saved ? 'book' : 'sparkle'}
-          onClose={saved ? () => { setCheckOpen(false); setCelebrate(false); } : undefined}
-          lockBackdrop={!saved}
+          onClose={
+            saved
+              ? () => { setCheckOpen(false); setCelebrate(false); leaveBaker(); }
+              : limitTried
+                ? () => { setCheckOpen(false); setCelebrate(false); }
+                : undefined
+          }
+          lockBackdrop={!saved && !limitTried}
           className="result-card"
           testId="result-modal"
         >
@@ -1095,7 +1138,7 @@ export default function BakerScreen() {
                       </span>
                     </div>
                   )}
-                  <div className="modal-actions secondary">
+                  <div className="modal-actions secondary result-secondary">
                     <button
                       className="btn btn-ghost btn-sm"
                       data-testid="result-interior-btn"
@@ -1107,6 +1150,19 @@ export default function BakerScreen() {
                     >
                       <Icon name="home" size={14} /> 빵집으로
                     </button>
+                    {savedWorkId && (
+                      <button
+                        className="btn btn-ghost btn-sm"
+                        data-testid="result-rework-btn"
+                        onClick={() => {
+                          setCheckOpen(false);
+                          setCelebrate(false);
+                          void openBaker('free', savedWorkId, 'baker');
+                        }}
+                      >
+                        <Icon name="refresh" size={14} /> 복사해서 다시 꾸미기
+                      </button>
+                    )}
                     <button className="btn btn-primary btn-sm" data-testid="result-again-btn" onClick={() => void again()}>
                       <Icon name="sparkle" size={14} /> 한 번 더
                     </button>
@@ -1116,6 +1172,15 @@ export default function BakerScreen() {
             </div>
           </div>
         </Modal>
+      )}
+
+      {limitOpen && (
+        <WorksLimitModal
+          jobLabel="달콤 베이커리"
+          onClose={limitClose}
+          onContinue={limitContinue}
+          onCleanup={limitCleanup}
+        />
       )}
     </div>
   );

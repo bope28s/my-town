@@ -1,11 +1,13 @@
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useGame } from '../store/gameStore';
 import VillageScene, { type VillageApi } from '../pixi/VillageScene';
 import { CoinPill, XpPill, TopBar } from '../components/common';
 import GrowthGoal from '../components/GrowthGoal';
-import { Icon, type IconName } from '../components/Icon';
+import { Icon, jobIcon, type IconName } from '../components/Icon';
 import { JOB_BY_ID, type JobDefinition } from '../data/jobs';
 import { getShopName } from '../domain/logic';
+import { withJosa } from '../domain/josa';
+import { playerJobIdOf, isFirstOrderDone } from '../domain/firstJob';
 import { sound } from '../audio/sound';
 
 export default function VillageScreen() {
@@ -16,24 +18,33 @@ export default function VillageScreen() {
   const backToTitle = useGame((s) => s.backToTitle);
   const setToast = useGame((s) => s.setToast);
   const apiRef = useRef<VillageApi | null>(null);
+  const [hintClosed, setHintClosed] = useState(false);
 
   const activeJobId = useGame((s) => s.activeJobId);
   const activeJob = data?.jobProgress.find((p) => p.jobId === activeJobId) ?? data?.jobProgress[0];
-  const firstDone = useMemo(
-    () => !!data?.missions.some((m) => m.templateId === 'baker-first' && m.status === 'completed'),
-    [data],
-  );
+  const playerJobId = data ? playerJobIdOf(data) : ('baker' as const);
+  const firstDone = useMemo(() => (data ? isFirstOrderDone(data, playerJobId) : false), [data, playerJobId]);
   const bought = data?.itemUnlocks.some((u) => u.source === 'purchase') ?? false;
   const workCount = data?.works.length ?? 0;
 
   if (!data) return null;
   const player = data.residents.find((r) => !r.isGuide);
   const reduced = data.settings.reducedMotion;
-  const bakeryBuilding = data.buildings.find((b) => b.jobId === activeJobId) ?? data.buildings.find((b) => b.jobId === 'baker') ?? data.buildings[0];
-  const shopJob = JOB_BY_ID[bakeryBuilding.jobId];
+  const homeBuilding = data.buildings.find((b) => b.jobId === playerJobId) ?? data.buildings.find((b) => b.jobId === activeJobId) ?? data.buildings[0];
+  const shopJob = JOB_BY_ID[homeBuilding.jobId];
+  const homeShopName = getShopName(homeBuilding);
+  // 좁은 가로 화면(740·800 등)에서는 안내 문구를 짧게 줄여 지도 확대 버튼과 절대 겹치지 않게 한다
+  const narrowHint = typeof window !== 'undefined' && window.innerWidth <= 899;
 
-  const hint: { text: string; icon: IconName; action: 'baker' | 'shop' | 'none' } = !firstDone
-    ? { text: `${getShopName(data.buildings.find((b) => b.jobId === 'baker'))}를 눌러 빵집에 들어가 봐! 다른 가게도 열려 있어!`, icon: 'bread', action: 'baker' }
+  const hint: { text: string; icon: IconName; action: 'job' | 'shop' | 'none'; jobId?: typeof playerJobId } = !firstDone
+    ? {
+        text: narrowHint
+          ? `${homeShopName}에 들어가 볼까?`
+          : `${withJosa(homeShopName)} 눌러 ${shopJob?.name ?? '가게'}에 들어가 봐! 다른 가게도 열려 있어!`,
+        icon: jobIcon(playerJobId),
+        action: 'job',
+        jobId: playerJobId,
+      }
     : !bought
       ? { text: '상점에서 새 가구를 열어 방을 꾸며 봐!', icon: 'shop', action: 'shop' }
       : workCount < 2
@@ -152,23 +163,40 @@ export default function VillageScreen() {
           </button>
         </div>
 
-        <button
-          className={`village-hint ${!firstDone ? 'urgent' : ''}`}
-          data-testid="village-hint"
-          onClick={() => {
-            if (hint.action === 'baker') {
-              sound.play('select');
-              enterInterior('baker');
-            } else if (hint.action === 'shop') {
-              openModal('shop');
-            }
-          }}
-        >
-          <span className="hint-ico" aria-hidden="true">
-            <Icon name={hint.icon} size={18} />
-          </span>
-          <span>{hint.text}</span>
-        </button>
+        {!hintClosed && (
+          <div className={`village-hint-wrap ${!firstDone ? 'urgent' : ''}`} data-testid="village-hint-wrap">
+            <button
+              className={`village-hint ${!firstDone ? 'urgent' : ''}`}
+              data-testid="village-hint"
+              onClick={() => {
+                if (hint.action === 'job') {
+                  sound.play('select');
+                  enterInterior(hint.jobId ?? playerJobId);
+                } else if (hint.action === 'shop') {
+                  openModal('shop');
+                }
+              }}
+            >
+              <span className="hint-ico" aria-hidden="true">
+                <Icon name={hint.icon} size={18} />
+              </span>
+              <span className="hint-text">{hint.text}</span>
+            </button>
+            <button
+              type="button"
+              className="village-hint-close"
+              data-testid="village-hint-close"
+              aria-label="안내 닫기"
+              title="안내 닫기"
+              onClick={() => {
+                sound.play('tap');
+                setHintClosed(true);
+              }}
+            >
+              <Icon name="close" size={13} />
+            </button>
+          </div>
+        )}
 
         <div className="map-help" aria-hidden="true">
           끌어서 둘러보기 · 휠/핀치로 확대 · 가게를 눌러 들어가기

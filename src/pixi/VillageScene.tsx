@@ -28,6 +28,7 @@ import {
   BODY_FONT,
 } from '../render/village';
 import { getResidentGroundShadow, getResidentSprite } from '../render/resident';
+import { playerJobIdOf, isFirstOrderDone } from '../domain/firstJob';
 import { makeSurface, rrPath } from '../render/canvas';
 import { getImage, assetSize } from '../assets';
 
@@ -226,6 +227,8 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
 
     // ── 열려 있는 가게 건물 4곳 (제빵사·플로리스트·수의사·패션디자이너) ──
     let pulseRing: Graphics | null = null;
+    // 첫 안내 링은 플레이어가 처음 고른 직업의 가게에 띄운다 (제빵사 고정 X)
+    const pulseRingJobId: JobId = playerJobIdOf(d0);
     let bakeryPos: { x: number; y: number } | null = null;
     const buildingSprites: Array<{ sprite: Sprite; sign: Sprite | null; baseY: number; phase: number; jobId: JobId }> = [];
     const buildingPos: Partial<Record<JobId, { x: number; y: number }>> = {};
@@ -252,13 +255,13 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
       buildingSprites.push({ sprite: sp, sign: signSp, baseY: def.y, phase: 0.4 + buildingSprites.length * 0.7, jobId: b.jobId });
       buildingPos[b.jobId] = { x: def.x, y: def.y };
       buildingById.set(b.id, sp);
-      if (b.jobId === 'baker') {
-        bakeryPos = { x: def.x, y: def.y };
+      if (b.jobId === 'baker') bakeryPos = { x: def.x, y: def.y };
+      if (b.jobId === pulseRingJobId) {
         pulseRing = new Graphics();
         pulseRing.ellipse(def.x, def.y + 18, 152, 46).stroke({ width: 3, color: 0xe8b6b5, alpha: 0.9 });
         groundLayer.addChild(pulseRing);
       } else {
-        // 2단계 외부 건물(꽃집·동물병원·부티크) 발밑에 넓고 옅은 접지 그림자 타원 (2겹으로 부드럽게)
+        // 가게 발밑에 넓고 옅은 접지 그림자 타원 (2겹으로 부드럽게)
         const groundShadow = new Graphics();
         groundShadow.ellipse(def.x, def.y + 14, 172, 46).fill({ color: 0x3a3528, alpha: 0.13 });
         groundShadow.ellipse(def.x, def.y + 14, 126, 28).fill({ color: 0x3a3528, alpha: 0.13 });
@@ -711,6 +714,7 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
             player: { x: player.x, y: player.y, bubble: player.bubble, tagFlip: player.tag.scale.x, bob: player.bob },
           },
           bakery: bakeryPos,
+          pulse: { jobId: pulseRingJobId, visible: pulseRing?.visible ?? false },
           bakerySignText: latest.current.data.buildings.find((b) => b.jobId === 'baker')?.facade.signText ?? '',
           buildings: latest.current.data.buildings.map((b) => {
             const p = PLOT_LAYOUT[b.plotId];
@@ -747,7 +751,7 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
         b.sprite.y = by;
         if (b.sign) b.sign.y = by;
       }
-      const firstDone = latest.current.data.missions.some((m) => m.templateId === 'baker-first' && m.status === 'completed');
+      const firstDone = isFirstOrderDone(latest.current.data, pulseRingJobId);
       if (pulseRing) {
         pulseRing.visible = !firstDone;
         if (!calm && !firstDone) {

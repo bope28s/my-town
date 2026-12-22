@@ -22,6 +22,8 @@ export default function AlbumScreen() {
   const setToast = useGame((s) => s.setToast);
   const bakerSession = useGame((s) => s.baker);
   const activityDrafts = useGame((s) => s.activityDrafts);
+  const albumReturnToActivity = useGame((s) => s.albumReturnToActivity);
+  const returnToActivityFromAlbum = useGame((s) => s.returnToActivityFromAlbum);
   const [exitConfirm, setExitConfirm] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState('');
@@ -80,10 +82,13 @@ export default function AlbumScreen() {
               data-testid="album-interior-btn"
               onClick={() => {
                 sound.play('page');
-                enterInterior();
+                // 만석 안내의 '앨범 정리하기'로 온 경우, 만들던 작업 화면으로 바로 돌아가 초안을 이어서 저장한다
+                if (albumReturnToActivity && bakerSession && hasActiveDraft) returnToActivityFromAlbum();
+                else enterInterior();
               }}
             >
-              <Icon name={jobIcon(activeJobId)} size={15} /> <span>{JOB_BY_ID[activeJobId]?.name ?? '가게'}로</span>
+              <Icon name={jobIcon(activeJobId)} size={15} />{' '}
+              <span>{albumReturnToActivity && bakerSession && hasActiveDraft ? '만들던 화면으로' : `${JOB_BY_ID[activeJobId]?.name ?? '가게'}로`}</span>
             </button>
             <span className="hud-village">
               <Icon name="book" size={16} /> 내 작품 앨범
@@ -127,6 +132,11 @@ export default function AlbumScreen() {
           </div>
         ) : (
           <>
+            {albumReturnToActivity && (
+              <div className="album-return-note" data-testid="album-return-note">
+                <Icon name="warn" size={15} /> 하나를 지우고 왼쪽 위 <b>만들던 화면으로</b>를 누르면, 만들던 작품을 그대로 이어서 저장할 수 있어요!
+              </div>
+            )}
             <div className="album-note">
               <Icon name="info" size={15} /> 작품을 누르면 크게 보고, 이름을 바꾸거나 <b>다시 꺼내 꾸밀 수 있어요!</b>
             </div>

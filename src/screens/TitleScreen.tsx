@@ -78,10 +78,10 @@ export default function TitleScreen() {
       <main className="title-hero">
         <div className="title-hero-card">
           <p className="title-hero-kicker">
-            <Icon name="bread" size={16} /> 달콤 베이커리에서 시작하는 이야기
+            <Icon name="sparkle" size={16} /> 빵집·꽃집·동물병원·부티크, 4개 가게에서 펼쳐지는 이야기
           </p>
           <h2 className="title-hero-title">
-            쿠키를 굽고, 빵집을 꾸미고,
+            쿠키를 굽고, 꽃다발을 만들고, 옷을 디자인하고,
             <br />
             나만의 마을을 만들어 보세요!
           </h2>
@@ -104,7 +104,7 @@ export default function TitleScreen() {
         <span>
           <Icon name="download" size={14} /> 이 기기에 자동 저장돼요 · 슬롯 3개 · 백업 파일로 옮길 수 있어요
         </span>
-        <span className="title-ver">1단계 프로토타입 v0.3</span>
+        <span className="title-ver">4개 직업 체험 · 제빵사 · 플로리스트 · 수의사 · 패션디자이너</span>
       </footer>
 
       {dbError && (
