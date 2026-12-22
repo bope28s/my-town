@@ -47,9 +47,83 @@ def border_bg_color(arr):
     return np.median(ring, axis=0)
 
 
+def remove_bg_character(im, t_bg=15.0, shadow_zone=0.84, lstd_max=2.5, dark_ratio=0.68):
+    """캐릭터 통짜 인형 전용 안전 누끼.
+
+    이전 remove_bg_legacy 는 '배경색 광선 위의 어두운 픽셀 = 바닥 그림자' 규칙(dist<110)으로
+    바닥 그림자까지 배경으로 지웠는데, 크림색 옷(멜빵 소매 흰 줄무늬·후드 크림 바지·티셔츠
+    크림 반바지·조리복 넥타이)이 같은 색 광선 위에 있어 실루엣 가장자리가 빗살처럼 파였다.
+    → 배경을 2차 곡면(스튜디오 비네트)으로 추정해 국소 배경색과의 거리(t_bg)로만 배경을 잇고,
+      바닥 그림자는 '캐릭터 아래쪽(shadow_zone 이후) + 아주 매끈한(lstd 낮음) 픽셀'로 한정한다.
+    """
+    rgb = im.convert("RGB")
+    arr = np.asarray(rgb).astype(np.float32)
+    H, W = arr.shape[:2]
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    xn = (xx - W / 2) / (W / 2)
+    yn = (yy - H / 2) / (H / 2)
+    ring = np.zeros((H, W), bool)
+    ring[:10] = True
+    ring[-10:] = True
+    ring[:, :10] = True
+    ring[:, -10:] = True
+    med = np.median(np.concatenate([
+        arr[:8].reshape(-1, 3), arr[-8:].reshape(-1, 3),
+        arr[:, :8].reshape(-1, 3), arr[:, -8:].reshape(-1, 3),
+    ]), axis=0)
+    d0 = np.sqrt(((arr - med) ** 2).sum(2))
+    sel = ring & (d0 < 22)
+    est = np.zeros_like(arr)
+    if sel.sum() >= 30:
+        A = np.stack([np.ones(sel.sum(), np.float32), xn[sel], yn[sel], xn[sel] ** 2, yn[sel] ** 2, xn[sel] * yn[sel]], axis=1)
+        for c in range(3):
+            coef, *_ = np.linalg.lstsq(A, arr[..., c][sel], rcond=None)
+            est[..., c] = coef[0] + coef[1] * xn + coef[2] * yn + coef[3] * xn ** 2 + coef[4] * yn ** 2 + coef[5] * xn * yn
+    else:
+        est[:] = med
+    dist = np.sqrt(((arr - est) ** 2).sum(2))
+    lum = arr @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
+    el = np.maximum(1.0, est @ np.array([0.299, 0.587, 0.114], dtype=np.float32))
+    ratio = lum / el
+    mx = arr.max(2)
+    mn = arr.min(2)
+    sat = (mx - mn) / np.maximum(1.0, mx)
+    hp = lum - ndimage.gaussian_filter(lum, 3.0)
+    lstd = np.sqrt(np.maximum(0.0, ndimage.uniform_filter(hp * hp, 5) - ndimage.uniform_filter(hp, 5) ** 2))
+    strong = dist > 60
+    ys = np.where(strong.any(1))[0]
+    ytop, ybot = (int(ys.min()), int(ys.max())) if len(ys) else (0, H - 1)
+    zone_y = ytop + shadow_zone * (ybot - ytop)
+    shadow = (
+        (ratio > dark_ratio) & (ratio < 1.03) & (sat < 0.16) & (dist < 110)
+        & (lstd < lstd_max) & (yy > zone_y)
+    )
+    passable = (dist < t_bg) | shadow
+    labels, _n = ndimage.label(passable)
+    border = set(np.unique(labels[0, :])) | set(np.unique(labels[-1, :])) | set(np.unique(labels[:, 0])) | set(np.unique(labels[:, -1]))
+    border.discard(0)
+    bg_mask = np.isin(labels, list(border))
+    fg = ~bg_mask
+    fg = ndimage.binary_opening(fg, iterations=1)
+    labels2, n2 = ndimage.label(fg)
+    if n2 > 1:
+        sizes = ndimage.sum(fg, labels2, range(1, n2 + 1))
+        keep = {i + 1 for i, s in enumerate(sizes) if s >= max(60, sizes.max() * 0.01)}
+        fg = np.isin(labels2, list(keep))
+    alpha = (fg * 255).astype(np.float32)
+    alpha_img = Image.fromarray(alpha.astype(np.uint8), mode="L")
+    eroded = alpha_img.filter(ImageFilter.MinFilter(3))
+    alpha_img = Image.blend(eroded, alpha_img, 0.55)
+    alpha_img = alpha_img.filter(ImageFilter.GaussianBlur(0.8))
+    alpha_img = alpha_img.point(lambda v: 0 if v < 12 else (255 if v > 243 else int(v)))
+    out = rgb.convert("RGBA")
+    out.putalpha(alpha_img)
+    return out
+
+
 def remove_bg_legacy(im, t_main=28, t_shadow=92, sat_max=0.16, ratio_min=0.68):
-    """이전 세대 누끼 (캐릭터 통짜 인형 전용) — 크림 하이라이트를 복원하는 load_base 보정과 함께
-    검증된 결과가 나오므로 캐릭터는 이 경로를 유지한다."""
+    """이전 세대 누끼 (캐릭터 통짜 인형 전용) — 크림 옷을 파먹는 문제가 있어
+    build_char_v2.py 는 이제 remove_bg_character 를 쓴다. 참고용으로 남김."""
     rgb = im.convert("RGB")
     arr = np.asarray(rgb).astype(np.float32)
     bg = border_bg_color(arr)
@@ -316,11 +390,42 @@ def src(name):
 
 
 # ── 1. Scenery ────────────────────────────────────────────────────────
-def build_scenery():
-    # Wide full-bleed world background 2400x1600
+# 마을 지도 위쪽 여유 — 가게 지붕이 지도 밖으로 삐져나가지 않도록 배경 상단을 이만큼(월드 px) 위로 펼친다.
+# src/data/npc.ts 의 VILLAGE_BG_TOP 과 같은 값이어야 한다.
+VILLAGE_BG_TOP = 300
+
+
+def extend_village_bg_top(bg, ext):
+    """지도 배경을 위로 ext px 자연스럽게 연장한다.
+
+    원본 2400×1600 아트 밖(월드 y<0)은 크림 여백이라, 위쪽 가게(꽃집·동물병원·부티크)의 지붕이
+    지도 밖으로 삐져나갔다. 상단 띠를 거울반전하고 위로 갈수록 점점 흐리게(원경 느낌) 이어붙인다.
+    대부분은 건물 뒤에 가려지고 양쪽 끝의 숲·초원만 보인다.
+    """
+    w, h = bg.size
+    top = bg.crop((0, 0, w, ext)).transpose(Image.FLIP_TOP_BOTTOM)
+    arr = np.asarray(top).astype(np.float32)
+    blur1 = np.asarray(top.filter(ImageFilter.GaussianBlur(6))).astype(np.float32)
+    blur2 = np.asarray(top.filter(ImageFilter.GaussianBlur(16))).astype(np.float32)
+    r = np.linspace(1.0, 0.0, ext)[:, None, None]  # 0 at the seam with the original top row
+    out = arr * (1 - r) + (blur1 * (1 - np.abs(2 * r - 1)) + blur2 * np.abs(2 * r - 1)) * r
+    full = Image.new("RGB", (w, h + ext))
+    full.paste(Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)), (0, 0))
+    full.paste(bg, (0, ext))
+    return full
+
+
+def build_village_bg():
     bg = src("village-bg-wide").convert("RGB")
     bg = bg.resize((WORLD_W, WORLD_H), Image.LANCZOS)
+    bg = extend_village_bg_top(bg, VILLAGE_BG_TOP)
     save_jpg(bg, os.path.join(OUT, "img", "village-bg.jpg"), quality=84)
+    return bg
+
+
+def build_scenery():
+    # Wide full-bleed world background 2400×1600 + top extension (total 2400×(1600+VILLAGE_BG_TOP))
+    build_village_bg()
 
     # Title panorama
     tb = src("title-bg").convert("RGB")

@@ -537,11 +537,13 @@ function getBlendedSkinPatch(
 
 /** 소품 8종 배치 규칙 (얼굴 좌표 meta 기준 — 통짜 인형마다 얼굴 크기·위치가 달라도 자연스럽게 얹힌다) */
 interface AccCfg {
-  anchor: 'eyes' | 'eyes_pouch' | 'top' | 'eye_pair' | 'neck';
+  anchor: 'eyes' | 'eyes_pouch' | 'top' | 'head' | 'eye_pair' | 'neck';
   w: number; // anchor='eyes': 두 눈 바깥끝 폭(span) 대비 스프라이트 폭 / anchor='eye_pair': 눈 사이 거리 대비 배율 / anchor='neck': 넓이 배율
   dx?: number;
   dy?: number;
   bottom?: number; // anchor='top': 머리 꼭대기(headTop)에서 아래로 내려온 bottom 높이 (span 배수)
+  /** anchor='head': 눈 중심(eyeMid)에서 아래로 내려온 아랫변 높이 (span 배수, 음수=위) — 화관처럼 머리에 쓰는 소품 */
+  headBottom?: number;
   /** anchor='neck': 턱 아래(입 중심)에서 소품 꼭대기까지의 거리(span 배수). 높이는 h(span 배수)로 따로 잡는다 */
   h?: number;
   pouch?: [number, number]; // 가방 주머니 중심의 스프라이트 내 상대 위치
@@ -555,13 +557,13 @@ const ACC_DRAW: Record<string, AccCfg> = {
   hairpin: { anchor: 'eyes', w: 0.42, dx: 0.59, dy: -0.417 },
   baker_hat: { anchor: 'top', w: 1.12, dx: 0.0, bottom: 0.49 },
   beret: { anchor: 'top', w: 1.45, dx: 0.03, bottom: 0.517 },
-  bag: { anchor: 'eyes_pouch', w: 0.86, dx: 0.55, dy: 1.625, pouch: [0.6608, 0.7417] },
-  // 꽃 화관: 머리 위에 낮은 고리처럼 앉힌다 (뒤 고리 아치는 머리카락에 걸치고 앞 꽃이 이마 위에 온다)
-  flower_crown: { anchor: 'top', w: 1.46, dx: 0.0, bottom: 0.45 },
-  // 청진기: 양쪽 귀팁이 목 옆에 걸치고 가슴팍에 둥근 흉부가 내려오는 목걸이형
-  stethoscope: { anchor: 'neck', w: 0.72, dx: 0.0, dy: 0.15, h: 1.02 },
-  // 줄자: 목 뒤로 아치를 걸고 양 끝이 가슴 양옆으로 늘어지는 형태
-  tape_measure: { anchor: 'neck', w: 0.68, dx: 0.0, dy: 0.12, h: 1.08 },
+  bag: { anchor: 'eyes_pouch', w: 0.86, dx: 0.55, dy: 1.33, pouch: [0.6608, 0.7417] },
+  // 꽃 화관: 머리 위 허공의 고리(halo)처럼 뜨지 않고 앞 꽃이 이마 헤어라인·뒤 꽃띠가 정수리에 닿도록
+  // 눈 중심 기준(head)으로 내렸다. w 1.50 → 머리 폭 안에 자연스럽게 앉는다
+  flower_crown: { anchor: 'head', w: 1.5, dx: 0.0, headBottom: -0.44 },
+  // 청진기·줄자: 목둘레·어깨선에 붙도록 약간 작게·위로 (끝이 칼라 안쪽에 걸친다)
+  stethoscope: { anchor: 'neck', w: 0.68, dx: 0.0, dy: 0.08, h: 0.98 },
+  tape_measure: { anchor: 'neck', w: 0.65, dx: 0.0, dy: 0.07, h: 1.03 },
 };
 
 function getLenslessFrame(): HTMLCanvasElement | null {
@@ -653,6 +655,11 @@ function drawAccessory(ctx: CanvasRenderingContext2D, acc: AccessoryId, outfitCo
       const mouthY = meta.mouth ? meta.mouth[1] : my + span * 0.42;
       x = (mx + (cfg.dx ?? 0) * span) * DPR - dw / 2;
       y = (mouthY + (cfg.dy ?? 0.15) * span) * DPR;
+    } else if (cfg.anchor === 'head') {
+      // 화관 등 머리에 쓰는 소품: 아랫변(앞 꽃)을 눈 중심에서 headBottom·span 아래에 앉힌다
+      const bottomY = (my + (cfg.headBottom ?? -0.44) * span) * DPR;
+      x = (mx + (cfg.dx ?? 0) * span) * DPR - dw / 2;
+      y = bottomY - dh;
     } else {
       const bottomY = (meta.headTop + (cfg.bottom ?? 0) * span) * DPR;
       x = (mx + (cfg.dx ?? 0) * span) * DPR - dw / 2;

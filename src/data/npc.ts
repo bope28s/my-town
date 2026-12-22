@@ -7,6 +7,11 @@ import type { GameData, Resident } from '../domain/types';
  */
 export const VILLAGE_W = 2400;
 export const VILLAGE_H = 1600;
+/** 마을 지도 배경(img/village-bg.jpg)이 월드 y=0 위로 펌쳐 놓은 윗 여유(월드 px).
+ *  위쪽 가게 지붕(-263)이 지도 밖 크림 여백으로 삐져나가지 않게 배경 상단을 이만큼 연장한다.
+ *  scripts/process_assets.py VILLAGE_BG_TOP 과 같은 값.
+ */
+export const VILLAGE_BG_TOP = 300;
 
 /** 중앙 광장(곡선 돌길이 모이는 큰 원형 광장) — 시각적 타원 */
 export const PLAZA = { cx: 700, cy: 780, rx: 380, ry: 190 };

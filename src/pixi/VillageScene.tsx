@@ -6,6 +6,7 @@ import { JOB_BY_ID, JOBS, OPEN_JOBS, type JobDefinition } from '../data/jobs';
 import {
   VILLAGE_W,
   VILLAGE_H,
+  VILLAGE_BG_TOP,
   PLOT_LAYOUT,
   PLAZA_WALK,
   TOTO_PATH,
@@ -39,8 +40,8 @@ export const PLOT_RING_RX = 82;
 export const PLOT_RING_RY = 40;
 export const PLOT_BADGE_OFFSET_Y = 162;
 export const PLOT_LABEL_OFFSET_Y = 8;
-/** 가게 스프라이트(554×620 world, 지붕 꼭대기 약 520px)가 월드 위쪽 경계(0) 밖으로 올라가는 만큼의 여유 */
-export const VILLAGE_TOP_OVERHANG = 340;
+/** 지도 배경이 월드 y=0 위로 펌쳐 놓은 윗 여유 — 가게 지붕(최대 y≈-263)이 지도 밖으로 나가지 않는다 */
+export const VILLAGE_TOP_OVERHANG = VILLAGE_BG_TOP;
 /** 주민 키 — 480×680 캔버스(DPR 2, 240×340 논리)를 약 142 논리 px(사람 키 약 128)로 그린다 */
 export const RESIDENT_DPR = 4.8;
 
@@ -143,15 +144,15 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
     const world = makeLayer('world');
     app.stage.addChild(world);
 
-    // ── 마을 월드 배경 (2400×1600 넓은 초원 디오라마) ──
+    // ── 마을 월드 배경 (2400×1600 넓은 초원 디오라마 + 위쪽 300px 연장부 = 2400×1900) ──
     const groundLayer = makeLayer('ground');
     world.addChild(groundLayer);
     if (assetSize('img/village-bg.jpg').w > 1) {
       const bgTex = texFromImage(getImage('img/village-bg.jpg') as HTMLImageElement);
       const bg = new Sprite(bgTex);
       bg.width = VILLAGE_W;
-      bg.height = VILLAGE_H;
-      bg.position.set(0, 0);
+      bg.height = VILLAGE_H + VILLAGE_BG_TOP;
+      bg.position.set(0, -VILLAGE_BG_TOP);
       groundLayer.addChild(bg);
     }
 

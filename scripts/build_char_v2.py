@@ -95,34 +95,13 @@ def fill_small_holes(mask, max_area):
     return out
 
 
-# ── 원본 처리 (v2 process_assets.build_chars 와 동일) ────────────────
+# ── 원본 처리 ─────────────────────────────────────────────────────────
 def load_base(name):
     p = os.path.join(RAW, name + ".png")
     raw_im = Image.open(p).convert("RGBA")
-    im = pa.remove_bg_legacy(raw_im)
-    # remove_bg 가 옷 하이라이트를 배경으로 착각해 빼버린 안쪽 픽셀을 원본으로 복원
-    arr = np.asarray(im).astype(np.float32).copy()
-    raw_rgb = np.asarray(raw_im.convert("RGB")).astype(np.float32)
-    hh, ww = raw_rgb.shape[:2]
-    ring = np.concatenate([
-        raw_rgb[:8, :, :].reshape(-1, 3), raw_rgb[-8:, :, :].reshape(-1, 3),
-        raw_rgb[:, :8, :].reshape(-1, 3), raw_rgb[:, -8:, :].reshape(-1, 3),
-    ])
-    bg = np.median(ring, axis=0)
-    dist = np.sqrt(((raw_rgb - bg) ** 2).sum(axis=2))
-    trans = arr[..., 3] < 128
-    cand = trans & (dist > 36)  # 원본에서 배경색과 확실히 다른 안쪽 픽셀
-    if cand.any():
-        outside = trans & ~cand
-        lab, n = ndimage.label(outside)
-        if n > 0:
-            border = set(np.unique(lab[0])) | set(np.unique(lab[-1])) | set(np.unique(lab[:, 0])) | set(np.unique(lab[:, -1]))
-            border.discard(0)
-            out_border = np.isin(lab, list(border))
-            restore = cand & ~ndimage.binary_dilation(out_border, structure=disk(1))
-            arr[..., :3][restore] = raw_rgb[restore]
-            arr[..., 3][restore] = 255.0
-    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGBA")
+    # 크림 옷(멜빵 흰 줄무늬·후드 바지·티셔츠 반바지·조리복 넥타이)을 파먹지 않는 안전 누끼.
+    # (remove_bg_legacy 는 바닥 그림자 규칙이 크림 옷 실루엣 가장자리를 빗살처럼 지웠다)
+    im = pa.remove_bg_character(raw_im)
     im = pa.bbox_crop(im)
     im = pa.fit_resize(im, 400)
     return im  # RGBA 400px tall
@@ -577,7 +556,175 @@ def protect_facial_features(canvas, mask, eyes, variant):
     return Image.fromarray(m, "RGB")
 
 
-def finish_frame_masks(canvas, mask, hair_kind, outfit_kind, eyes=()):
+def _rgb_hsv_stats(cols):
+    """cols: (N,3) 0..255 → 평균 픽셀의 (h, s, v)"""
+    r, g, b = cols.mean(axis=0) / 255.0
+    mx, mn = max(r, g, b), min(r, g, b)
+    d = mx - mn
+    if d == 0:
+        return 0.0, 0.0, mx
+    s = d / mx
+    if mx == r:
+        h = ((g - b) / d) % 6
+    elif mx == g:
+        h = ((b - r) / d) + 2
+    else:
+        h = ((r - g) / d) + 4
+    return h * 60.0, s, mx
+
+
+def fill_pale_hand_skin(canvas, mask):
+    """손목의 아주 밝은 살구빛(피부)이 임계값 밖이어서 피부(G)·머리(R)·옷(B) 어디에도
+    안 잡혀 원래 크림색으로 남는 작은 구멍을 피부 가중치로 채운다. (예: 단발 dress 왼손목)
+    짧은 반바지·크림 소매도 같은 밝기지만 색조(h≈35~37)가 달라 제외된다."""
+    rgba = np.asarray(canvas)
+    m = np.array(mask.convert("RGB"))
+    h, w = rgba.shape[:2]
+    fg = rgba[..., 3] > 128
+    yy, _xx = np.mgrid[0:h, 0:w]
+    gap = fg & (m.max(axis=2) < 24) & (yy > int(0.53 * h))
+    labels, n = ndimage.label(gap, structure=np.ones((3, 3)))
+    fill = np.zeros((h, w), bool)
+    rgb = rgba[..., :3].astype(np.float32)
+    for i in range(1, n + 1):
+        comp = labels == i
+        size = int(comp.sum())
+        if size < 20 or size > 800:
+            continue
+        hh, ss, vv = _rgb_hsv_stats(rgb[comp])
+        if hh <= 31.0 and 0.17 <= ss <= 0.36 and vv >= 0.88:
+            fill |= comp
+    if not fill.any():
+        return mask
+    weight = ndimage.gaussian_filter(fill.astype(np.float32), sigma=0.8)
+    weight = np.clip(weight * 1.25, 0, 1)
+    m[..., 0] = np.rint(m[..., 0] * (1 - weight)).astype(np.uint8)
+    m[..., 2] = np.rint(m[..., 2] * (1 - weight)).astype(np.uint8)
+    m[..., 1] = np.maximum(m[..., 1], np.rint(weight * 255)).astype(np.uint8)
+    return Image.fromarray(m, "RGB")
+
+
+def normalize_eyebrows(canvas, mask, eyes):
+    """눈썹은 머리카락과 같은 털 → 머리색을 칠할 때 좌우 눈썹이 같은 정도로 물들어야 한다.
+    기존 마스크는 한쪽 눈썹만 R(머리)로 잡히고 반대쪽은 G(피부)로 덮여, 머리색을 바꾸면
+    한쪽만 파랗고 다른 쪽은 갈색빛으로 남는 비대칭이 있었다. 눈 바로 위 타원 창에서
+    따뜻한 눈썹 픽셀만 골라 R 가중치를 주고 G를 뺀다."""
+    if not eyes:
+        return mask
+    a = np.asarray(canvas.convert("RGBA")).astype(np.float32)
+    m = np.array(mask.convert("RGB"))
+    h, w = a.shape[:2]
+    yy, xx = np.mgrid[0:h, 0:w]
+    fg = a[..., 3] > 128
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    mx = np.maximum(np.maximum(r, g), b)
+    mn = np.minimum(np.minimum(r, g), b)
+    v = mx / 255.0
+    sat = (mx - mn) / np.maximum(mx, 1.0)
+    weight = np.zeros((h, w), np.float32)
+    for cx, cy, ew, eh in eyes:
+        if ew <= 0 or eh <= 0:
+            continue
+        X, Y, Wp, Hp = cx * S, cy * S, ew * S, eh * S
+        top = Y - Hp / 2.0
+        d = ((xx - (X + 0.02 * Wp)) / (0.80 * Wp)) ** 2 + ((yy - (top - 0.47 * Hp)) / (0.38 * Hp)) ** 2
+        zone = (d <= 1.0) & fg
+        warm = zone & ((r - g) >= 34) & ((g - b) >= 5) & (sat >= 0.30) & (v > 0.30) & (v <= 0.73)
+        weight = np.maximum(weight, warm.astype(np.float32))
+    if not weight.any():
+        return mask
+    soft = np.clip(ndimage.gaussian_filter(weight, sigma=0.55) * 1.3, 0, 1)
+    m[..., 0] = np.maximum(m[..., 0], np.rint(soft * 255).astype(np.uint8))
+    m[..., 1] = np.where(soft > 0.3, 0, m[..., 1]).astype(np.uint8)
+    m[..., 2] = np.where(soft > 0.3, 0, m[..., 2]).astype(np.uint8)
+    return Image.fromarray(m, "RGB")
+
+
+def fix_bob_neck_bleed(canvas, mask, eyes, mouth=None):
+    """단발: 턱 아래 목 그늘이 머리(R)로 잡혀 머리색을 바꾸면 목이 파래지고,
+    반대로 흰 칼라 그늘에는 G(피부)가 번져 피부색을 바꾸면 칼라에 얼굴색 얼룩이 진다.
+    턱·칼라 띠에서 따뜻도가 낮은(피부가 아닌) 픽셀의 G를 걷어낸다."""
+    if not eyes:
+        return mask
+    e0, e1 = sorted(eyes, key=lambda e: e[0])
+    ecx = (e0[0] + e1[0]) / 2.0 * S
+    if mouth:
+        mcx, mcy, mw, mh = mouth[:4]
+        y0 = (mcy + 1.35 * mh) * S
+        y1 = (mcy + 3.4 * mh) * S
+    else:
+        y0 = (e0[1] + 42.0) * S
+        y1 = (e0[1] + 66.0) * S
+        mcx = ecx / S
+    a = np.asarray(canvas.convert("RGBA")).astype(np.float32)
+    m = np.array(mask.convert("RGB"))
+    h, w = a.shape[:2]
+    yy, xx = np.mgrid[0:h, 0:w]
+    fg = a[..., 3] > 128
+    band = fg & (yy > y0) & (yy < y1) & (np.abs(xx - mcx * S) < S * 34)
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    mx = np.maximum(np.maximum(r, g), b)
+    v = mx / 255.0
+    not_skin = band & (m[..., 1] > 0) & ((r - g) < 34) & (v >= 0.55)
+    m[..., 1][not_skin] = 0
+    return Image.fromarray(m, "RGB")
+
+
+def fix_baker_apron_masks(canvas, mask):
+    """제빵사 앞치마: ① 앞치마와 소매 사이 그늘 주름이 머리(R)로 잡혀 머리색을 바꾸면
+    소매·앞치마 가장자리에 파란 줄이 생긴다 → 그늘 주름(밝은 갈색)을 옷(B)으로 옮긴다.
+    ② 주머니 속 나무 숟가락이 옷(B)에 들어가 옷 색을 바꾸면 숟가락까지 물든다 → 빼낸다."""
+    a = np.asarray(canvas.convert("RGBA")).astype(np.float32)
+    m = np.array(mask.convert("RGB"))
+    h, w = a.shape[:2]
+    yy, xx = np.mgrid[0:h, 0:w]
+    fg = a[..., 3] > 128
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    mx = np.maximum(np.maximum(r, g), b)
+    mn = np.minimum(np.minimum(r, g), b)
+    v = mx / 255.0
+    sat = (mx - mn) / np.maximum(mx, 1.0)
+    fabric = m[..., 2] > 100
+    band = ndimage.binary_dilation(fabric, structure=disk(14))
+    crease = band & fg & (m[..., 0] > 4) & ((r - g) <= 36) & (sat <= 0.44) & (v >= 0.30) & ((g - b) <= 44)
+    if crease.any():
+        moved = np.rint(m[..., 0].astype(np.float32) * crease).astype(np.uint8)
+        m[..., 0] = m[..., 0] - moved
+        m[..., 2] = np.maximum(m[..., 2], moved)
+    # 주머니 속 나무 숟가락(따뜻한 목재색) — 옷·머리 가중치 제거
+    pocket = fg & (np.abs(xx - w * 0.5) < w * 0.22) & (yy > h * 0.575) & (yy < h * 0.69)
+    wood = pocket & ((r - g) >= 20) & ((g - b) >= 14) & (r > 135) & (r < 240) & (v > 0.45) & (sat >= 0.2) & ((m[..., 1] < 100))
+    if wood.any():
+        m[..., 2][wood] = 0
+        m[..., 0][wood] = 0
+    return Image.fromarray(m, "RGB")
+
+
+def fix_collar_bleed(canvas, mask, mouth):
+    """턱 아래 흰 칼라 그늘이 머리카락(R)으로 잡혀 머리색을 바꾸면 칼라 일부가 머리색으로
+    물든다 (예: 양갈래 dress·hoodie 의 오른쪽 칼라 날개). 턱~칼라 띠에서 창빛이 덜 배지만
+    밝은 크림 픽셀의 R(머리) 가중치를 걷어낸다."""
+    if not mouth:
+        return mask
+    mcx, mcy, mw, mh = mouth[:4]
+    a = np.asarray(canvas.convert("RGBA")).astype(np.float32)
+    m = np.array(mask.convert("RGB"))
+    h, w = a.shape[:2]
+    yy, xx = np.mgrid[0:h, 0:w]
+    fg = a[..., 3] > 128
+    band = fg & (yy > (mcy + 0.45 * mh) * S) & (yy < (mcy + 2.9 * mh) * S) & (np.abs(xx - mcx * S) < S * 30)
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    mx = np.maximum(np.maximum(r, g), b)
+    mn = np.minimum(np.minimum(r, g), b)
+    v = mx / 255.0
+    sat = (mx - mn) / np.maximum(mx, 1.0)
+    # 창백한 크림 픽셀과 그늘진 크림(밤색보람 덜한 갈색빛) 모두 포함 — 진한 밤색 머리카락(r-g>36)은 유지
+    pale = band & (m[..., 0] > 0) & ((r - g) <= 36) & (sat <= 0.42)
+    m[..., 0][pale] = 0
+    return Image.fromarray(m, "RGB")
+
+
+def finish_frame_masks(canvas, mask, hair_kind, outfit_kind, eyes=(), mouth=None):
     """Apply the same finishing pass to fresh frames or the checked-in PNGs."""
     m = np.array(mask.convert("RGB"))
     canvas = pa.finish_character_matte(canvas, hair_kind, m)
@@ -631,7 +778,15 @@ def finish_frame_masks(canvas, mask, hair_kind, outfit_kind, eyes=()):
     m[rgba[..., 3] == 0] = 0
     variant = f"{hair_kind}|{outfit_kind}"
     skin_mask = protect_ear_skin(canvas, Image.fromarray(m, "RGB"), eyes, variant)
-    return canvas, protect_facial_features(canvas, skin_mask, eyes, variant)
+    skin_mask = protect_facial_features(canvas, skin_mask, eyes, variant)
+    skin_mask = fill_pale_hand_skin(canvas, skin_mask)
+    skin_mask = normalize_eyebrows(canvas, skin_mask, eyes)
+    skin_mask = fix_collar_bleed(canvas, skin_mask, mouth)
+    if hair_kind == "bob":
+        skin_mask = fix_bob_neck_bleed(canvas, skin_mask, eyes, mouth)
+    if outfit_kind == "baker_apron":
+        skin_mask = fix_baker_apron_masks(canvas, skin_mask)
+    return canvas, skin_mask
 
 
 def trim_lower_lip_matte(im):
@@ -747,7 +902,7 @@ def build_base(debug=False):
             whc, wsc, woc = weight_canvas(wh), weight_canvas(ws), weight_canvas(wo)
             mask_rgb = np.dstack([whc, wsc, woc, np.ones_like(whc)])
             mask = Image.fromarray((np.clip(mask_rgb, 0, 1) * 255).astype(np.uint8), "RGBA").convert("RGB")
-            canvas, mask = finish_frame_masks(canvas, mask, hair, outfit, geo["eyes"])
+            canvas, mask = finish_frame_masks(canvas, mask, hair, outfit, geo["eyes"], geo.get("mouth"))
             canvas.save(os.path.join(OUT, f"{name}.png"), "PNG", optimize=True)
             mask.save(os.path.join(OUT, f"{name}.mask.png"), "PNG", optimize=True)
 

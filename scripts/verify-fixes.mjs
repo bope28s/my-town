@@ -82,7 +82,7 @@ async function run(browser, cfg) {
   await page.waitForSelector('[data-testid=village-screen]', { timeout: 30000 });
   await sleep(1300);
 
-  // ── 1) 마을 '전체 보기' 상단 지붕 잘림 없음 ─────────────────────────────
+  // ── 1) 마을 '전체 보기' 상단 지붕 잘림 없음 + 가게 지붕이 지도(배경) 밖으로 나가지 않음 ──
   await tap('[data-testid=zoom-reset]');
   await sleep(650);
   const whole = await page.evaluate(() => {
@@ -90,17 +90,23 @@ async function run(browser, cfg) {
     const snap = api.getSnapshot();
     const host = document.querySelector('.village-canvas').getBoundingClientRect();
     const tops = snap.buildings.map((b) => {
-      const p = api.logicalToClient(b.x, b.y - 520); // 가게 스프라이트 지붕 꼭대기(그라운드 - 520 world)
+      // 가게 스프라이트 지붕 그림 꼭대기 — 직업별 실측 오프셋(아틀라스 554×620, GROUND_Y 520)
+      const artTop = { baker: 504, florist: 488, vet: 426, fashion: 483 }[b.jobId] ?? 520;
+      const p = api.logicalToClient(b.x, b.y - artTop);
       return { jobId: b.jobId, y: Math.round(p.y), x: Math.round(p.x) };
     });
     const worldTop = snap.view.cy - snap.view.vh / (2 * snap.view.scale);
-    return { view: snap.view, hostTop: host.top, hostBottom: host.bottom, hostLeft: host.left, hostRight: host.right, tops, worldTop };
+    const bgTop = api.logicalToClient(0, -300); // 지도 배경(img/village-bg.jpg) 상단 가장자리(y=-300)
+    return { view: snap.view, hostTop: host.top, hostBottom: host.bottom, hostLeft: host.left, hostRight: host.right, tops, worldTop, bgTopY: bgTop.y };
   });
-  const roofsOk = whole.tops.every((t) => t.y >= whole.hostTop - 0.5 && t.y <= whole.hostBottom) && whole.worldTop <= -320;
+  const roofsOk =
+    whole.tops.every((t) => t.y >= whole.hostTop - 0.5 && t.y <= whole.hostBottom) &&
+    whole.worldTop <= -299 &&
+    whole.tops.every((t) => t.y >= whole.bgTopY + 4);
   ok(
-    '마을 전체 보기: 상단 HUD 바 아래에서 4개 가게 지붕 꼭대기까지 보임',
+    '마을 전체 보기: 상단 HUD 아래에서 4개 가게 지붕까지 보이고, 모든 지붕이 지도 배경 안쪽에 들어옴',
     roofsOk,
-    `worldTop=${whole.worldTop.toFixed(0)} tops=${whole.tops.map((t) => `${t.jobId}:${t.y}`).join(',')} hostTop=${Math.round(whole.hostTop)}`,
+    `worldTop=${whole.worldTop.toFixed(0)} bgTopY=${Math.round(whole.bgTopY)} tops=${whole.tops.map((t) => `${t.jobId}:${t.y}`).join(',')} hostTop=${Math.round(whole.hostTop)}`,
   );
   await shot('01-village-whole');
   // Lv.5 농부 부지 선택 (링·배지 오프셋 보정 확인용 기록)
