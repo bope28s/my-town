@@ -415,11 +415,11 @@ describe('2단계: 자유 창작 · 백업 · 예전 저장 이전 · 성장 목
     expect(fsG.currentLevel).toBe(5);
     expect(fsG.next).toBeNull();
     expect(jobGrowthGoal('baker', 0).next?.furniture.name).toBe('무지개 진열장');
-    // 2단계 직업 Lv.5 보상은 그 직업의 전용 소품(꽃 화관·청진기·줄자)이다
+    // 2단계 직업 Lv.5 보상은 그 직업의 전용 소품(꽃 화관·청진기·리본 브로치)이다
     expect(jobGrowthGoal('florist', 300).next?.level).toBe(5);
     expect(jobGrowthGoal('florist', 300).next?.outfit).toEqual({ name: '꽃 화관', accessory: 'flower_crown' });
     expect(jobGrowthGoal('vet', 300).next?.outfit).toEqual({ name: '청진기', accessory: 'stethoscope' });
-    expect(jobGrowthGoal('fashion', 300).next?.outfit).toEqual({ name: '줄자', accessory: 'tape_measure' });
+    expect(jobGrowthGoal('fashion', 300).next?.outfit).toEqual({ name: '리본 브로치', accessory: 'ribbon_brooch' });
   });
 });
 
@@ -430,8 +430,8 @@ describe('2단계 직업 소품 3종 에셋', () => {
     // PNG 시그니처 8바이트 + IHDR 길이/타입 8바이트 뒤에 width/height (big-endian)
     return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20), bytes: buf.length };
   };
-  it('꽃 화관·청진기·줄자 스프라이트가 투명 PNG 로 존재하고 충분한 해상도다', () => {
-    for (const id of ['flower_crown', 'stethoscope', 'tape_measure']) {
+  it('꽃 화관·청진기·리본 브로치 스프라이트가 투명 PNG 로 존재하고 충분한 해상도다', () => {
+    for (const id of ['flower_crown', 'stethoscope', 'ribbon_brooch']) {
       const f = path.join(dir, `acc-${id}.png`);
       expect(fs.existsSync(f), f).toBe(true);
       const { w, h, bytes } = readPngSize(f);
@@ -439,12 +439,14 @@ describe('2단계 직업 소품 3종 에셋', () => {
       expect(h, id).toBeGreaterThanOrEqual(300);
       expect(bytes, id).toBeGreaterThan(50_000);
     }
-    // 꽃 화관은 가로로 넓고(머리 위), 청진기·줄자는 세로로 긴(목걸이형) 비율이다
+    // 꽃 화관·리본 브로치는 가로로 넓고, 청진기는 세로로 긴(목걸이형) 비율이다
     const crown = readPngSize(path.join(dir, 'acc-flower_crown.png'));
     const stetho = readPngSize(path.join(dir, 'acc-stethoscope.png'));
-    const tape = readPngSize(path.join(dir, 'acc-tape_measure.png'));
+    const ribbon = readPngSize(path.join(dir, 'acc-ribbon_brooch.png'));
     expect(crown.w / crown.h).toBeGreaterThan(1.4);
     expect(stetho.h / stetho.w).toBeGreaterThan(1.3);
-    expect(tape.h / tape.w).toBeGreaterThan(1.3);
+    expect(ribbon.w / ribbon.h).toBeGreaterThan(1.1);
+    // 줄자 소품은 리본 브로치로 교체됐다
+    expect(fs.existsSync(path.join(dir, 'acc-tape_measure.png'))).toBe(false);
   });
 });

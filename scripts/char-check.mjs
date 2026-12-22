@@ -1,6 +1,6 @@
 /**
  * 캐릭터 렌더링 검수 시트 — 실제 앱 코드(src/render/resident.ts)로 조합별 캐릭터를 그려 PNG 시트로 저장한다.
- *   - 30종(5헤어×6의상) × 피부 2톤 × 표정 3종 얼굴 확대 시트
+ *   - 35종(5헤어×7의상) × 피부 2톤 × 표정 3종 얼굴 확대 시트
  *   - 안경 착용 확대 컷 (단발·양갈래·긴 웨이브 × 기본 미소/눈웃음/활짝 웃음)
  *   - 소품 8종 착용 컷 (공용 5종 + 직업 소품 3종)
  * 실행: LD_LIBRARY_PATH=/workspace/tmp-browser/libs/lib TMPDIR=/workspace/tmp-browser/run-tmp node scripts/char-check.mjs
@@ -59,7 +59,7 @@ try {
     const R = await import('/src/render/resident.ts');
     const META = (await import('/src/render/charMeta.ts')).CHAR_FACE_META;
     const HAIRS = ['bob', 'short', 'ponytail', 'bun', 'long'];
-    const OUTFITS = ['dress', 'overalls', 'tee', 'hoodie', 'baker_apron', 'baker_chef'];
+    const OUTFITS = ['dress', 'overalls', 'tee', 'hoodie', 'baker_apron', 'baker_chef', 'vet_coat'];
     const SKINS = R.SKIN_OPTIONS.map((o) => o.id);
     const base = { skin: SKINS[0], hairColor: '#8A5E45', outfitColor: '#A8BCA1' };
     const out = {};
@@ -100,7 +100,7 @@ try {
       return { c, ctx };
     };
 
-    // 1) 30종 × 피부 2톤 × 표정 3종 얼굴 확대 시트
+    // 1) 35종 × 피부 2톤 × 표정 3종 얼굴 확대 시트
     for (const skin of SKINS) {
       for (const expr of ['smile', 'eyeSmile', 'bigSmile']) {
         const cw = 200;
@@ -142,7 +142,7 @@ try {
 
     // 3) 소품 8종 착용 컷 (긴 웨이브 + 제빵사 앞치마, 피부 2톤)
     {
-      const accs = ['none', 'baker_hat', 'beret', 'hairpin', 'glasses', 'bag', 'flower_crown', 'stethoscope', 'tape_measure'];
+      const accs = ['none', 'baker_hat', 'beret', 'hairpin', 'glasses', 'bag', 'flower_crown', 'stethoscope', 'ribbon_brooch'];
       const cw = 240;
       const ch = 340;
       const { c, ctx } = makeSheet(accs.length, SKINS.length, cw, ch);
@@ -155,10 +155,10 @@ try {
       out['accessories'] = c.toDataURL('image/png');
     }
 
-    // 3b) 새 직업 소품 3종: 헤어 5종 × 소품 3종 착용 클로즈업 (머리 위 화관·목 청진기/줄자 정렬 확인)
+    // 3b) 새 직업 소품 3종: 헤어 5종 × 소품 3종 착용 클로즈업 (머리 위 화관·목 청진기/리본 브로치 정렬 확인)
     {
       const hairList = ['bob', 'short', 'ponytail', 'bun', 'long'];
-      const accs = ['flower_crown', 'stethoscope', 'tape_measure'];
+      const accs = ['flower_crown', 'stethoscope', 'ribbon_brooch'];
       const cw = 240;
       const ch = 340;
       const { c, ctx } = makeSheet(hairList.length, accs.length, cw, ch);

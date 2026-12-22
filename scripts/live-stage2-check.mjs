@@ -88,7 +88,7 @@ async function runFlow(browser, cfg) {
     const paths = [
       'assets/char-v032/acc-flower_crown.png',
       'assets/char-v032/acc-stethoscope.png',
-      'assets/char-v032/acc-tape_measure.png',
+      'assets/char-v032/acc-ribbon_brooch.png',
       'assets/fashion/base-tee.png',
       'assets/fashion/base-hat.png',
       'assets/florist/wrap-cream.png',
@@ -108,7 +108,7 @@ async function runFlow(browser, cfg) {
   });
   ok('새 직업 소품·복구 에셋이 라이브에서 모두 로드됨', assetChecks.every((a) => a.w > 100 && a.h > 100), assetChecks.map((a) => `${a.p.split('/').pop()}:${a.w}×${a.h}`).join(' '));
   const swText = await page.evaluate(async () => (await fetch('/sw.js', { cache: 'no-store' })).text());
-  ok('서비스워커 precache에 새 소품 3종과 내용 해시 포함', ['acc-flower_crown.png', 'acc-stethoscope.png', 'acc-tape_measure.png'].every((n) => swText.includes(n)) && /acc-flower_crown\.png",revision:"[a-f0-9]{8}/.test(swText));
+  ok('서비스워커 precache에 새 소품 3종과 내용 해시 포함', ['acc-flower_crown.png', 'acc-stethoscope.png', 'acc-ribbon_brooch.png'].every((n) => swText.includes(n)) && /acc-flower_crown\.png",revision:"[a-f0-9]{8}/.test(swText));
 
   // 3) 마을 만들기 → 드레싱룸
   await tap('[data-testid=title-start-btn]');
@@ -137,12 +137,12 @@ async function runFlow(browser, cfg) {
   await sleep(280);
   const uStetho = await avatarUrl();
   await shot('s2-02-accessory-stethoscope');
-  await tap('[data-testid=accessory-tape_measure]');
+  await tap('[data-testid=accessory-ribbon_brooch]');
   await sleep(280);
-  const uTape = await avatarUrl();
-  await shot('s2-03-accessory-tape-measure');
-  ok('새 소품 3종 선택 시 착용 모습이 각각 바뀜', uCrown.length > 1000 && uStetho.length > 1000 && uTape.length > 1000 && uCrown !== uStetho && uStetho !== uTape && uCrown !== uTape);
-  ok('꽃 화관·청진기·줄자 선택 상태', (await page.locator('[data-testid=accessory-tape_measure]').getAttribute('aria-pressed')) === 'true' && (await page.locator('[data-testid=accessory-flower_crown]').count()) === 1 && (await page.locator('[data-testid=accessory-stethoscope]').count()) === 1);
+  const uRibbon = await avatarUrl();
+  await shot('s2-03-accessory-ribbon-brooch');
+  ok('새 소품 3종 선택 시 착용 모습이 각각 바뀜', uCrown.length > 1000 && uStetho.length > 1000 && uRibbon.length > 1000 && uCrown !== uStetho && uStetho !== uRibbon && uCrown !== uRibbon);
+  ok('꽃 화관·청진기·리본 브로치 선택 상태', (await page.locator('[data-testid=accessory-ribbon_brooch]').getAttribute('aria-pressed')) === 'true' && (await page.locator('[data-testid=accessory-flower_crown]').count()) === 1 && (await page.locator('[data-testid=accessory-stethoscope]').count()) === 1);
   await tap('[data-testid=accessory-baker_hat]');
   await sleep(200);
   await tap('[data-testid=enter-village-btn]');

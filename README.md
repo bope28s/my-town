@@ -6,6 +6,32 @@
 
 ---
 
+## 🆕 의사 가운(vet_coat) 추가 · 청진기 목 뒤 마스킹 · 가방 끈 · 리본 브로치 (2026-12-22, 작업 브랜치 `fix/full-asset-and-playtest-audit`)
+
+5헤어 × **의사 가운** 통짜 인형 5종을 새로 만들고, 청진기가 얼굴 앞에 붙어 보이던 문제와 작은 가방 끈이 칼라에서 끊기던 문제를 고쳤으며, 패션디자이너 Lv.5 소품 **줄자(`tape_measure`)를 리본 브로치(`ribbon_brooch`)로 교체**했습니다. (원격 푸시·Vercel 배포는 하지 않음)
+
+| 영역 | 구현 내용 |
+| --- | --- |
+| **1. 의사 가운 5종** | `asset-src/raw/char-{bob,short,ponytail,bun,long}-vet_coat.png`를 기존 `images --edit` 톤(3등신 소프트 3D 클레이, 크림 배경·조명)으로 생성 — 흰 가운 + 민트 셔츠 + 베이지 바지, 청진기 없는 기본 가운. `build_char_v2.py`에 `vet_coat` 분기(`vet_coat_outfit`: 흰 가운 덩어리만 B 채널에, 조끼·셔츠·바지·피부·머리는 원래 색 유지) · `process_assets.remove_bg_character(edge_barrier=…)` — 흰 가운 하이라이트가 크림 배경과 거리가 15 미만이라 거리 플러드가 소매를 파먹던 것을 하이스테리시스 색 경사 장벽 + 2px 축소 + 테두리 크림 팀 벱기로 막아 기존 30종과 같은 누끼 두께로 맞췄다(기존 30종은 barrier 미사용 — 파일 동일). `charMeta.ts`(5종 추가 35·기존 30줄 그대로)·`charPartRefs.ts`(기준 HSL 불변) 자동 생성 스트립. |
+| **2. 의사 가운 등록·염색** | `OutfitStyleId`·`CHAR_OUTFITS`·`OUTFIT_STYLE_OPTIONS`에 `vet_coat`('의사 가운', `job:true`, `jobTag:'수의사'`) 등록, 생성 화면 의상 탭 7종(3열 그리드) · 직업 태그를 `o.jobTag`로 표시. 흰 가운은 원본 밝기가 세이지옷과 달라 `recolorWithMask(…, paleFabric=true)`로 마스크 B 픽셀에서 기준 밝기를 직접 재고 색상·채도는 목표 색으로 고정 — `targetsFor`가 `vet_coat`의 옷 색 6종을 항상 염색(명암 유지). |
+| **3. 청진기 목 뒤 마스킹** | `resident.ts` `drawStethoscope` — 소품 레이어를 먼저 합성한 뒤 마스크 G(피부: 얼굴·턱·목) 영역에서 아치 윗부분(귀팁)을 지워 턱 뒤로 들어가게 했다(가위로 `mouthY + 0.62·span` 위 띠만 — 손·팔은 건드리지 않음). 이제 목에 건 청진기처럼 턱 아래 목에서 나와 가슴 패드가 가슴에 닿는다. |
+| **4. 작은 가방 어깨 끈** | `build_char_v2.build_bag_strap`으로 원본 끈 스텁의 단면 색·질감을 그대로 이어 만든 전용 끈 레이어 `acc-bag-strap.png`(640×44)를 추가하고 `acc-bag.png`는 본체(329×304)만 남겼다. `resident.ts` `drawBagStrap`이 가방 고리에서 반대쪽(화면 왼) 어깨 꼭대기까지 대각선으로 그리며, `getBaseAlpha` 실루엣 밖은 잘리고 `getMaskChannels().r`(머리카락 마스크) 뒤로 넘어간 부분은 가려진다(긴 머리·양갈래는 머리카락 뒤, 단발·짧은머리·동그리는 어깨선 실루엣에서 끝남). |
+| **5. 줄자 → 리본 브로치** | `cp-acc-ribbon_brooch.png`(파스텔 분홍 리본 + 크림 진주, 세이지 배경) 생성 → `cutout_ramp` → `acc-ribbon_brooch.png`(667×556). `AccessoryId`·`ACCESSORY_OPTIONS`('리본 브로치')·`ACC_IDS`·`CHAR_ACC_IDS`·`ACC_DRAW`(anchor `eyes`, w 0.5, dx 0.30, dy 1.05 — 왼쪽 가슴 옷깃 위) · 패션디자이너 Lv.5 보상(`growth.ts`) · 생성 화면 소품 힌트 · 옛 저장 `tape_measure`→`ribbon_brooch` 자동 이전. `acc-tape_measure.png` 삭제. |
+
+### 검증 결과
+
+| 항목 | 결과 |
+| --- | --- |
+| `npx tsc --noEmit` | 0 오류 |
+| `npm test` | 9 파일 · **97/97 통과** (35종 메타·의상 7종·소품 개명·Lv.5 보상·리본 스프라이트 검사 갱신) |
+| `npm run build` | 성공 (PWA precache 307개 · 새 에셋 내용 해시 반영) |
+| `scripts/verify-fixes.mjs` (912×440 · 844×390 · 1280×800) | **93/93 통과** |
+| `scripts/screenshots.mjs` (mobile 844×390) | 251/252 — 실패 1건은 이번 작업 전 `d53187c`에서도 동일(안경 렌즈 픽셀 검사, `eyesSame=false`, 기존 버그) |
+| 의사 가운·소품 검수 (`scripts/char-vet-check.mjs`) | `screenshots/char-v032/vet-*` — 5헤어 × 옷 색 6종 염색 시트, 다크 배경(#222), 피부 2톤 × 머리색 6종, 소품(청진기·가방·리본 브로치) × 5헤어 × 의상 3종 클로즈업, 생성 화면 캡처 912×440·844×390·1280×800 (5헤어 의사 가운 · 소품 3종 · 하늘 염색) |
+| `scripts/char-p1-check.mjs` (갱신) | 35종 컨택트 시트 라이트/다크 · 소품 9종 × 헤어 5종(리본 브로치 포함) 재생성 · console error 0 |
+
+---
+
 ## 🆕 P1 캐릭터 마스크 보정 · 마을 지도 상단 · 소품 착용감 (2026-12-22, 작업 브랜치 `fix/full-asset-and-playtest-audit`)
 
 `char-v032/` 통짜 인형의 투명 알파와 RGB 마스크(R=머리, G=피부, B=옷)를 다시 굽고, 마을 지도 위쪽 건물이 지도 밖으로 나가던 문제와 소품이 떠 보이던 착용감을 고쳤습니다. (원격 푸시·Vercel 배포는 하지 않음)

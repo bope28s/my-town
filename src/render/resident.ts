@@ -13,14 +13,15 @@ import { CHAR_FACE_META } from './charMeta';
  * 주민 캐릭터 — v0.3.2 통짜 v2 인형 렌더러
  *  - `public/assets/char-v032/char-{hair}-{outfit}.png` (480×680 정규 프레임 투명 PNG):
  *    (경로를 v0.2의 238×400 `char/`와 분리해 브라우저·SW 캐시의 옛 이미지가 절대 히트하지 않게 한다)
- *    v2 소프트 3D 통짜 인형(3등신 피규어 톤) 5헤어 × 6의상 = 30종.
- *  - 피부색(4) · 머리색(6) · 옷 색(6) 재칠은 에셋 빌드 시 만든
+ *    v2 소프트 3D 통짜 인형(3등신 피규어 톤) 5헤어 × 7의상(일반 4 + 제빵사 2 + 의사 가운) = 35종.
+ *  - 피부색(2) · 머리색(6) · 옷 색(6) 재칠은 에셋 빌드 시 만든
  *    **분리 마스크**(`char-*.mask.png`: R=머리, G=피부, B=의상)**의 가중치로만** 적용해
  *    턱선·볼 경계가 머리카락으로 오인되는 번짐을 원천 차단한다.
+ *  - 의사 가운(vet_coat)은 원본이 흰색이라 밝기 기준을 자기 원본에서 재고, 옷 색 6종을 항상 염색한다.
  *  - 표정 3종: 기본 미소(원본 그대로) / 눈웃음(눈 영역만 주변 피부로 인페인팅 후 호 눈) /
  *    활짝 웃음(입 영역 인페인팅 후 열린 입).
  *  - 소품 8종은 통짜 인형 위에 얹는 별도 3D 레이어(acc-*.png). 베레모는 옷 색을 따른다.
- *    공용 5종(제빵사 모자·베레모·머리핀·안경·가방) + 2단계 직업 소품 3종(꽃 화관·청진기·줄자).
+ *    공용 5종(제빵사 모자·베레모·머리핀·안경·가방) + 2단계 직업 소품 3종(꽃 화관·청진기·리본 브로치).
  */
 
 export const RESIDENT_W = 240;
@@ -66,13 +67,14 @@ export const HAIR_STYLE_OPTIONS: Array<{ id: HairStyleId; name: string }> = [
   { id: 'long', name: '긴 웨이브' },
 ];
 
-export const OUTFIT_STYLE_OPTIONS: Array<{ id: OutfitStyleId; name: string; job?: boolean }> = [
+export const OUTFIT_STYLE_OPTIONS: Array<{ id: OutfitStyleId; name: string; job?: boolean; jobTag?: string }> = [
   { id: 'dress', name: '원피스' },
   { id: 'overalls', name: '멜빵' },
   { id: 'tee', name: '티셔츠' },
   { id: 'hoodie', name: '후드' },
-  { id: 'baker_apron', name: '제빵사 앞치마', job: true },
-  { id: 'baker_chef', name: '제빵사 조리복', job: true },
+  { id: 'baker_apron', name: '제빵사 앞치마', job: true, jobTag: '제빵사' },
+  { id: 'baker_chef', name: '제빵사 조리복', job: true, jobTag: '제빵사' },
+  { id: 'vet_coat', name: '의사 가운', job: true, jobTag: '수의사' },
 ];
 
 export const EXPRESSION_OPTIONS: Array<{ id: ExpressionId; name: string }> = [
@@ -90,7 +92,7 @@ export const ACCESSORY_OPTIONS: Array<{ id: AccessoryId; name: string }> = [
   { id: 'bag', name: '작은 가방' },
   { id: 'flower_crown', name: '꽃 화관' },
   { id: 'stethoscope', name: '청진기' },
-  { id: 'tape_measure', name: '줄자' },
+  { id: 'ribbon_brooch', name: '리본 브로치' },
 ];
 
 export type NormalizedAppearance = ResidentAppearance & {
@@ -101,8 +103,8 @@ export type NormalizedAppearance = ResidentAppearance & {
 };
 
 const HAIR_IDS: HairStyleId[] = ['bob', 'short', 'ponytail', 'bun', 'long'];
-const OUTFIT_IDS: OutfitStyleId[] = ['dress', 'overalls', 'tee', 'hoodie', 'baker_apron', 'baker_chef'];
-const ACC_IDS: AccessoryId[] = ['none', 'baker_hat', 'beret', 'hairpin', 'glasses', 'bag', 'flower_crown', 'stethoscope', 'tape_measure'];
+const OUTFIT_IDS: OutfitStyleId[] = ['dress', 'overalls', 'tee', 'hoodie', 'baker_apron', 'baker_chef', 'vet_coat'];
+const ACC_IDS: AccessoryId[] = ['none', 'baker_hat', 'beret', 'hairpin', 'glasses', 'bag', 'flower_crown', 'stethoscope', 'ribbon_brooch'];
 const EXPR_IDS: ExpressionId[] = ['smile', 'eyeSmile', 'bigSmile'];
 
 const pickIn = <T extends string>(value: unknown, list: T[], fallback: T): T =>
@@ -134,13 +136,15 @@ export function normalizeSkin(hex: unknown): string {
 /** 예전 저장(cap 머리 · 모듈형 얼굴 파츠 · 표정 없음 · 4톤 피부)도 통짜 인형 체계로 안전하게 보정 */
 export function normalizeAppearance(app: ResidentAppearance): NormalizedAppearance {
   const legacyCap = (app.hairStyle as string) === 'cap';
+  // 옛 줄자(tape_measure) 소품은 리본 브로치로 교체됐다 — 옛 저장은 브로치로 이어 준다
+  const acc = (app.accessory as string) === 'tape_measure' ? 'ribbon_brooch' : app.accessory;
   return {
     ...app,
     skin: normalizeSkin(app.skin),
     hairStyle: legacyCap ? 'short' : pickIn(app.hairStyle, HAIR_IDS, 'bob'),
     outfitStyle: pickIn(app.outfitStyle, OUTFIT_IDS, 'dress'),
     expression: pickIn(app.expression, EXPR_IDS, 'smile'),
-    accessory: pickIn(app.accessory, ACC_IDS, legacyCap ? 'beret' : 'none'),
+    accessory: pickIn(acc, ACC_IDS, legacyCap ? 'beret' : 'none'),
   };
 }
 
@@ -238,7 +242,10 @@ function targetsFor(app: NormalizedAppearance): Targets | null {
   const t: Targets = {};
   if (app.hairColor.toUpperCase() !== BASE_HAIR) t.hair = hexToHsl(app.hairColor, BASE_HAIR);
   if (app.skin.toUpperCase() !== BASE_SKIN) t.skin = hexToHsl(app.skin, BASE_SKIN);
-  if (app.outfitColor.toUpperCase() !== BASE_OUTFIT) t.fabric = hexToHsl(app.outfitColor, BASE_OUTFIT);
+  // 의사 가운(vet_coat)은 원본이 흰색이라 '원본 그대로'에 해당하는 옷 색이 없다 — 옷 색 6종을 항상 염색한다
+  if (app.outfitStyle === 'vet_coat' || app.outfitColor.toUpperCase() !== BASE_OUTFIT) {
+    t.fabric = hexToHsl(app.outfitColor, BASE_OUTFIT);
+  }
   return Object.keys(t).length ? t : null;
 }
 
@@ -257,6 +264,7 @@ function recolorWithMask(
   targets: Targets,
   alphaMask = false,
   eyes: FaceAnchor[] = [],
+  paleFabric = false,
 ): HTMLCanvasElement {
   // 원본 크기와 무관하게 항상 정규 프레임(FW×FH = 480×680) 기준으로 재칠한다
   const out = document.createElement('canvas');
@@ -293,12 +301,31 @@ function recolorWithMask(
     return out;
   }
   const d = img.data;
+  // 흰 가운은 원본 밝기가 기존 세이지 옷보다 훨씬 밝아 전역 기준(CHAR_PART_REFS.fabric)을 그대로 쓰면
+  // 명암이 포화돼 평평해진다. 마스크 B(의상) 픽셀에서 이 원본의 기준 HSL을 직접 잰다.
+  let fabricRef: HslRef | undefined;
+  if (paleFabric && targets.fabric && !alphaMask) {
+    let sh = 0;
+    let ss = 0;
+    let sl = 0;
+    let sn = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 128 || maskData[i + 2] < 168) continue;
+      const c = rgbToHslParts(d[i] / 255, d[i + 1] / 255, d[i + 2] / 255);
+      sh += c.h;
+      ss += c.s;
+      sl += c.l;
+      sn += 1;
+    }
+    if (sn > 60) fabricRef = [sh / sn, ss / sn, sl / sn];
+  }
   const prepared = CH_KEYS.map(({ ch, key }) => {
     const tgt = targets[key];
     if (!tgt) return null;
-    const ref: HslRef = CHAR_PART_REFS[key];
-    return { ch, tgt, refH: ref[0], refS: ref[1], refL: ref[2] };
-  }).filter((v): v is { ch: 0 | 1 | 2; tgt: HSL; refH: number; refS: number; refL: number } => !!v);
+    const pale = key === 'fabric' && !!fabricRef;
+    const ref: HslRef = pale ? (fabricRef as HslRef) : CHAR_PART_REFS[key];
+    return { ch, tgt, pale, refH: ref[0], refS: ref[1], refL: ref[2] };
+  }).filter((v): v is { ch: 0 | 1 | 2; tgt: HSL; pale: boolean; refH: number; refS: number; refL: number } => !!v);
   if (!prepared.length) return out;
 
   // Treat the eye apertures independently of the generated hair mask. This
@@ -320,8 +347,12 @@ function recolorWithMask(
     for (const p of prepared) {
       const w = p.ch === 0 ? wHair : p.ch === 1 ? wSkin : wFab;
       if (w < 0.004) continue;
-      const h2 = p.tgt.h + (c.h - p.refH) * 0.35;
-      const s2 = clamp01(p.tgt.s * (0.7 + 0.3 * (c.s / Math.max(1e-3, p.refS))));
+      const h2 = p.pale ? p.tgt.h : p.tgt.h + (c.h - p.refH) * 0.35;
+      // 흰 옷은 그림자·하이라이트 모두 거의 무채색이라 원본 색상·채도가 노이즈뿐이다 → 쓸 수 없고,
+      // 밝기만 따지며 하이라이트는 살짝 연한 면이 되게 채도를 조금 낮춘다.
+      const s2 = p.pale
+        ? clamp01(p.tgt.s * (1 - 0.3 * clamp01((c.l - p.refL) / 0.12)))
+        : clamp01(p.tgt.s * (0.7 + 0.3 * (c.s / Math.max(1e-3, p.refS))));
       const k = Math.max(0.35, Math.min(1, p.tgt.l / Math.max(1e-3, p.refL)));
       let l2 = clamp01(p.tgt.l + (c.l - p.refL) * k);
       if (l2 > 0.86) l2 = 0.86 + (l2 - 0.86) * 0.45;
@@ -406,7 +437,7 @@ function getRecoloredLayer(path: string, baseName: string, app: NormalizedAppear
   } else {
     const mask = loadAssetCanvas(`char-v032/${baseName}.mask.png`);
     const meta = CHAR_FACE_META[`${app.hairStyle}|${app.outfitStyle}`];
-    res = mask ? recolorWithMask(src, mask, targets, false, meta?.eyes) : src;
+    res = mask ? recolorWithMask(src, mask, targets, false, meta?.eyes, app.outfitStyle === 'vet_coat') : src;
   }
   layerCache.set(key, res);
   return res;
@@ -557,14 +588,163 @@ const ACC_DRAW: Record<string, AccCfg> = {
   hairpin: { anchor: 'eyes', w: 0.42, dx: 0.59, dy: -0.417 },
   baker_hat: { anchor: 'top', w: 1.12, dx: 0.0, bottom: 0.49 },
   beret: { anchor: 'top', w: 1.45, dx: 0.03, bottom: 0.517 },
-  bag: { anchor: 'eyes_pouch', w: 0.86, dx: 0.55, dy: 1.33, pouch: [0.6608, 0.7417] },
+  // 작은 가방은 이제 본체만(329×304) — 어깨까지 이어지는 긴 끈은 전용 레이어(acc-bag-strap.png)를 따로 그린다
+  bag: { anchor: 'eyes_pouch', w: 0.576, dx: 0.55, dy: 1.33, pouch: [0.494, 0.474] },
   // 꽃 화관: 머리 위 허공의 고리(halo)처럼 뜨지 않고 앞 꽃이 이마 헤어라인·뒤 꽃띠가 정수리에 닿도록
   // 눈 중심 기준(head)으로 내렸다. w 1.50 → 머리 폭 안에 자연스럽게 앉는다
   flower_crown: { anchor: 'head', w: 1.5, dx: 0.0, headBottom: -0.44 },
-  // 청진기·줄자: 목둘레·어깨선에 붙도록 약간 작게·위로 (끝이 칼라 안쪽에 걸친다)
+  // 청진기: 목에 걸친 아치 윗부분은 얼굴·턱 뒤로 가려지고 가슴패드가 가슴에 닿도록
   stethoscope: { anchor: 'neck', w: 0.68, dx: 0.0, dy: 0.08, h: 0.98 },
-  tape_measure: { anchor: 'neck', w: 0.65, dx: 0.0, dy: 0.07, h: 1.03 },
+  // 리본 브로치: 왼쪽 가슴(화면 오른쪽) 옷깃 위에 딱 붙게
+  ribbon_brooch: { anchor: 'eyes', w: 0.5, dx: 0.3, dy: 1.05 },
 };
+
+// ── 소품 가림용 마스크 채널 (얼굴·턱 뒤로 청진기 아치를, 머리카락 뒤로 가방 끈을 숨긴다) ──
+interface MaskChannels {
+  r: Uint8Array; // 머리카락
+  g: Uint8Array; // 피부(얼굴·턱·목·손)
+}
+const maskChannelCache = new Map<string, MaskChannels | null>();
+
+function getMaskChannels(baseName: string): MaskChannels | null {
+  const hit = maskChannelCache.get(baseName);
+  if (hit !== undefined) return hit;
+  const mc = loadAssetCanvas(`char-v032/${baseName}.mask.png`);
+  if (!mc) {
+    maskChannelCache.set(baseName, null);
+    return null;
+  }
+  const t = document.createElement('canvas');
+  t.width = FW;
+  t.height = FH;
+  const tctx = t.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+  tctx.drawImage(mc, 0, 0, FW, FH);
+  const d = tctx.getImageData(0, 0, FW, FH).data;
+  const r = new Uint8Array(FW * FH);
+  const g = new Uint8Array(FW * FH);
+  for (let i = 0, j = 0; i < r.length; i++, j += 4) {
+    r[i] = d[j];
+    g[i] = d[j + 1];
+  }
+  const res = { r, g };
+  maskChannelCache.set(baseName, res);
+  return res;
+}
+
+const baseAlphaCache = new Map<string, Uint8Array | null>();
+
+function getBaseAlpha(baseName: string): Uint8Array | null {
+  const hit = baseAlphaCache.get(baseName);
+  if (hit !== undefined) return hit;
+  const c = loadAssetCanvas(`char-v032/${baseName}.png`);
+  if (!c) {
+    baseAlphaCache.set(baseName, null);
+    return null;
+  }
+  const t = document.createElement('canvas');
+  t.width = FW;
+  t.height = FH;
+  const tctx = t.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+  tctx.drawImage(c, 0, 0, FW, FH);
+  const d = tctx.getImageData(0, 0, FW, FH).data;
+  const a = new Uint8Array(FW * FH);
+  for (let i = 0, j = 3; i < a.length; i++, j += 4) a[i] = d[j];
+  baseAlphaCache.set(baseName, a);
+  return a;
+}
+
+/** 청진기: 아치 윗부분(귀팁·윗단)을 얼굴·턱·목(피부 마스크 G) 뒤로 가리고 가슴 위에만 보이게 */
+function drawStethoscope(
+  ctx: CanvasRenderingContext2D,
+  spr: HTMLCanvasElement,
+  x: number,
+  y: number,
+  dw: number,
+  dh: number,
+  baseName: string,
+  meta: (typeof CHAR_FACE_META)[string],
+): void {
+  const layer = document.createElement('canvas');
+  layer.width = FW;
+  layer.height = FH;
+  const lc = layer.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+  lc.drawImage(spr, x, y, dw, dh);
+  const mask = getMaskChannels(baseName);
+  if (mask) {
+    const img = lc.getImageData(0, 0, FW, FH);
+    const d = img.data;
+    const mouthY = meta.mouth ? meta.mouth[1] : meta.eyeMid[1] + meta.span * 0.42;
+    // 목 아래(손 등)의 피부는 건드리지 않기 위해 턱·목 띠까지만 가린다
+    const cutY = Math.min(FH, Math.round((mouthY + meta.span * 0.62) * DPR));
+    for (let yy = 0; yy < cutY; yy++) {
+      const row = yy * FW;
+      for (let xx = 0; xx < FW; xx++) {
+        const w = mask.g[row + xx];
+        if (w < 6) continue;
+        const i = (row + xx) * 4 + 3;
+        if (d[i]) d[i] = Math.round(d[i] * Math.max(0, 1 - w / 110));
+      }
+    }
+    lc.putImageData(img, 0, 0);
+  }
+  ctx.drawImage(layer, 0, 0);
+}
+
+/** 작은 가방: 가방 고리에 붙는 끈을 반대쪽(화면 왼쪽) 어깨 위까지 이어 그리고,
+ *  몸 밖으로 나가는 부분은 실루엣으로 잘라내고 머리카락 뒤로 넘어가면 가린다. */
+function drawBagStrap(
+  ctx: CanvasRenderingContext2D,
+  bx: number,
+  by: number,
+  dw: number,
+  dh: number,
+  baseName: string,
+  meta: (typeof CHAR_FACE_META)[string],
+): void {
+  const strap = loadAssetCanvas('char-v032/acc-bag-strap.png');
+  if (!strap) return;
+  const S = meta.span;
+  const mx = meta.eyeMid[0];
+  const mouthY = meta.mouth ? meta.mouth[1] : meta.eyeMid[1] + S * 0.42;
+  // 가방 왼쪽 위 고리(스프라이트 안 상대 위치)에서 화면 왼쪽 어깨 꼭대기까지
+  const ax = bx + 0.070 * dw;
+  const ay = by + 0.049 * dh;
+  const tx = (mx - 0.62 * S) * DPR;
+  const ty = (mouthY + 0.42 * S) * DPR;
+  const dx = tx - ax;
+  const dy = ty - ay;
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len;
+  const uy = dy / len;
+  const ext = 0.07 * S * DPR; // 가방 뒤로 살짝 들어가 이음매를 가린다
+  const height = 0.063 * S * DPR;
+  const layer = document.createElement('canvas');
+  layer.width = FW;
+  layer.height = FH;
+  const lc = layer.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+  lc.save();
+  lc.translate(ax - ux * ext, ay - uy * ext);
+  lc.rotate(Math.atan2(dy, dx));
+  lc.imageSmoothingEnabled = true;
+  lc.imageSmoothingQuality = 'high';
+  lc.drawImage(strap, 0, -height / 2, len + ext, height);
+  lc.restore();
+  const mask = getMaskChannels(baseName);
+  const alpha = getBaseAlpha(baseName);
+  if (mask && alpha) {
+    const img = lc.getImageData(0, 0, FW, FH);
+    const d = img.data;
+    for (let i = 0, p = 3; i < alpha.length; i++, p += 4) {
+      if (!d[p]) continue;
+      const a = alpha[i] / 255;
+      const hw = mask.r[i];
+      const keep = a * (hw > 8 ? Math.max(0, 1 - hw / 110) : 1);
+      d[p] = Math.round(d[p] * keep);
+    }
+    lc.putImageData(img, 0, 0);
+  }
+  ctx.drawImage(layer, 0, 0);
+}
 
 function getLenslessFrame(): HTMLCanvasElement | null {
   const key = 'glasses-frame-only';
@@ -615,7 +795,7 @@ function getAccessorySprite(acc: AccessoryId, outfitColor: string): HTMLCanvasEl
   return loadAssetCanvas(`char-v032/acc-${acc}.png`);
 }
 
-function drawAccessory(ctx: CanvasRenderingContext2D, acc: AccessoryId, outfitColor: string, meta: (typeof CHAR_FACE_META)[string] | undefined): void {
+function drawAccessory(ctx: CanvasRenderingContext2D, acc: AccessoryId, outfitColor: string, meta: (typeof CHAR_FACE_META)[string] | undefined, baseName: string): void {
   if (acc === 'none' || !meta) return;
   const cfg = ACC_DRAW[acc];
   if (!cfg) return;
@@ -649,7 +829,7 @@ function drawAccessory(ctx: CanvasRenderingContext2D, acc: AccessoryId, outfitCo
       x = (mx + (cfg.dx ?? 0) * span) * DPR - px * dw;
       y = (my + (cfg.dy ?? 0) * span) * DPR - py * dh;
     } else if (cfg.anchor === 'neck') {
-      // 목에 두르는 소품(청진기·줄자): 턱 아래 입 중심에서 dy·span 아래에서 시작해 가슴까지 내려온다
+      // 목에 두르는 소품(청진기): 턱 아래 입 중심에서 dy·span 아래에서 시작해 가슴까지 내려온다 (아치 상단은 drawStethoscope에서 얼굴·턱 뒤로 가린다)
       dh = span * (cfg.h ?? 1.0) * DPR;
       dw = (spr.width / spr.height) * dh;
       const mouthY = meta.mouth ? meta.mouth[1] : my + span * 0.42;
@@ -672,6 +852,15 @@ function drawAccessory(ctx: CanvasRenderingContext2D, acc: AccessoryId, outfitCo
     ctx.globalCompositeOperation = 'source-atop';
     paintSoftEllipse(ctx, x + dw / 2, y + dh * 0.94, dw * 0.43, span * 0.085 * DPR, 0.24);
     ctx.restore();
+  }
+  if (acc === 'stethoscope') {
+    drawStethoscope(ctx, spr, x, y, dw, dh, baseName, meta);
+    return;
+  }
+  if (acc === 'bag') {
+    drawBagStrap(ctx, x, y, dw, dh, baseName, meta);
+    ctx.drawImage(spr, x, y, dw, dh);
+    return;
   }
   ctx.drawImage(spr, x, y, dw, dh);
 }
@@ -771,7 +960,7 @@ function composeResident(app: NormalizedAppearance): HTMLCanvasElement {
   }
 
   // 3) 소품 레이어 — 얼굴 좌표에 맞춰 배치
-  drawAccessory(ctx, app.accessory, app.outfitColor, meta);
+  drawAccessory(ctx, app.accessory, app.outfitColor, meta, baseName);
 
   return canvas;
 }

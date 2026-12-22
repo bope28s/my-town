@@ -136,13 +136,13 @@ async function runFlow(browser, cfg) {
 
   await tap('[data-testid=dress-tab-outfit]');
   await sleep(300);
-  ok('의상 6종(제빵사 앞치마·조리복 포함)', (await page.locator('[data-testid=dress-body-outfit] .thumb-card').count()) === 6 && (await page.locator('[data-testid=outfit-baker_apron]').count()) === 1 && (await page.locator('[data-testid=outfit-baker_chef]').count()) === 1);
+  ok('의상 7종(제빵사 앞치마·조리복·의사 가운 포함)', (await page.locator('[data-testid=dress-body-outfit] .thumb-card').count()) === 7 && (await page.locator('[data-testid=outfit-baker_apron]').count()) === 1 && (await page.locator('[data-testid=outfit-baker_chef]').count()) === 1 && (await page.locator('[data-testid=outfit-vet_coat]').count()) === 1);
   await tap('[data-testid=outfit-overalls]');
   await sleep(200);
 
   await tap('[data-testid=dress-tab-accessory]');
   await sleep(300);
-  ok('소품 탭 6종(없음 포함)', (await page.locator('[data-testid=dress-body-accessory] .thumb-card').count()) === 6);
+  ok('소품 탭 9종(없음 포함)', (await page.locator('[data-testid=dress-body-accessory] .thumb-card').count()) === 9);
   await tap('[data-testid=accessory-glasses]');
   await sleep(300);
   ok('안경 선택', (await page.locator('[data-testid=accessory-glasses]').getAttribute('aria-pressed')) === 'true');

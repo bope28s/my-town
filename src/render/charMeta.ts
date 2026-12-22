@@ -175,6 +175,34 @@ export const CHAR_FACE_META: Record<string, CharFaceMeta> = {
   "span": 65.9,
   "headTop": 40.2
  },
+ "bob|vet_coat": {
+  "eyes": [
+   [
+    94.0,
+    129.8,
+    18.8,
+    19.5
+   ],
+   [
+    145.4,
+    129.6,
+    19.5,
+    19.5
+   ]
+  ],
+  "mouth": [
+   119.6,
+   154.8,
+   25.5,
+   9.0
+  ],
+  "eyeMid": [
+   119.7,
+   129.7
+  ],
+  "span": 70.6,
+  "headTop": 41.0
+ },
  "short|dress": {
   "eyes": [
    [
@@ -341,6 +369,34 @@ export const CHAR_FACE_META: Record<string, CharFaceMeta> = {
    122.6
   ],
   "span": 62.3,
+  "headTop": 41.0
+ },
+ "short|vet_coat": {
+  "eyes": [
+   [
+    99.4,
+    116.7,
+    16.5,
+    13.5
+   ],
+   [
+    139.7,
+    116.8,
+    16.5,
+    13.5
+   ]
+  ],
+  "mouth": [
+   119.4,
+   139.7,
+   27.0,
+   8.2
+  ],
+  "eyeMid": [
+   119.6,
+   116.8
+  ],
+  "span": 56.8,
   "headTop": 41.0
  },
  "ponytail|dress": {
@@ -511,6 +567,34 @@ export const CHAR_FACE_META: Record<string, CharFaceMeta> = {
   "span": 59.7,
   "headTop": 41.0
  },
+ "ponytail|vet_coat": {
+  "eyes": [
+   [
+    98.8,
+    113.6,
+    17.2,
+    13.5
+   ],
+   [
+    140.4,
+    113.6,
+    18.0,
+    14.2
+   ]
+  ],
+  "mouth": [
+   118.8,
+   136.6,
+   29.2,
+   8.2
+  ],
+  "eyeMid": [
+   119.6,
+   113.6
+  ],
+  "span": 59.2,
+  "headTop": 41.0
+ },
  "bun|dress": {
   "eyes": [
    [
@@ -679,6 +763,34 @@ export const CHAR_FACE_META: Record<string, CharFaceMeta> = {
   "span": 60.4,
   "headTop": 41.0
  },
+ "bun|vet_coat": {
+  "eyes": [
+   [
+    97.9,
+    135.7,
+    17.2,
+    16.5
+   ],
+   [
+    140.9,
+    135.9,
+    17.2,
+    17.2
+   ]
+  ],
+  "mouth": [
+   119.1,
+   173.1,
+   29.2,
+   6.8
+  ],
+  "eyeMid": [
+   119.4,
+   135.8
+  ],
+  "span": 60.2,
+  "headTop": 41.0
+ },
  "long|dress": {
   "eyes": [
    [
@@ -845,6 +957,34 @@ export const CHAR_FACE_META: Record<string, CharFaceMeta> = {
    114.3
   ],
   "span": 61.6,
+  "headTop": 41.0
+ },
+ "long|vet_coat": {
+  "eyes": [
+   [
+    97.0,
+    117.9,
+    21.8,
+    17.2
+   ],
+   [
+    142.4,
+    117.9,
+    20.2,
+    16.5
+   ]
+  ],
+  "mouth": [
+   119.3,
+   141.5,
+   23.2,
+   7.5
+  ],
+  "eyeMid": [
+   119.7,
+   117.9
+  ],
+  "span": 66.4,
   "headTop": 41.0
  }
 };

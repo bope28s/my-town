@@ -47,7 +47,7 @@ def border_bg_color(arr):
     return np.median(ring, axis=0)
 
 
-def remove_bg_character(im, t_bg=15.0, shadow_zone=0.84, lstd_max=2.5, dark_ratio=0.68):
+def remove_bg_character(im, t_bg=15.0, shadow_zone=0.84, lstd_max=2.5, dark_ratio=0.68, edge_barrier=None):
     """캐릭터 통짜 인형 전용 안전 누끼.
 
     이전 remove_bg_legacy 는 '배경색 광선 위의 어두운 픽셀 = 바닥 그림자' 규칙(dist<110)으로
@@ -55,6 +55,11 @@ def remove_bg_character(im, t_bg=15.0, shadow_zone=0.84, lstd_max=2.5, dark_rati
     크림 반바지·조리복 넥타이)이 같은 색 광선 위에 있어 실루엣 가장자리가 빗살처럼 파였다.
     → 배경을 2차 곡면(스튜디오 비네트)으로 추정해 국소 배경색과의 거리(t_bg)로만 배경을 잇고,
       바닥 그림자는 '캐릭터 아래쪽(shadow_zone 이후) + 아주 매끈한(lstd 낮음) 픽셀'로 한정한다.
+
+    edge_barrier=(t_lo, t_hi) 를 주면 색 경사(하이스테리시스 에지)를 배경 플러드의 벽으로 삼는다.
+    흰 의사 가운(vet_coat)처럼 하이라이트가 크림 배경색과 사실상 같은(거리 < t_bg) 옷은
+    거리만으로는 배경과 구분되지 않아 소매·어깨가 파먹히므로, 윤곽선(에지)에서 플러드를 멈춘다.
+    기존 30종은 그대로 두도록 기본값(None)에서는 예전과 동일하게 동작한다.
     """
     rgb = im.convert("RGB")
     arr = np.asarray(rgb).astype(np.float32)
@@ -99,12 +104,31 @@ def remove_bg_character(im, t_bg=15.0, shadow_zone=0.84, lstd_max=2.5, dark_rati
         & (lstd < lstd_max) & (yy > zone_y)
     )
     passable = (dist < t_bg) | shadow
+    if edge_barrier is not None:
+        t_lo, t_hi = edge_barrier
+        sm = ndimage.gaussian_filter(arr, (1.0, 1.0, 0))
+        gm = np.sqrt((np.gradient(sm, axis=1) ** 2).sum(2) + (np.gradient(sm, axis=0) ** 2).sum(2))
+        lab_e, _ne = ndimage.label(gm > t_lo, structure=np.ones((3, 3)))
+        hit = set(np.unique(lab_e[gm > t_hi])) - {0}
+        barrier = np.isin(lab_e, list(hit))
+        passable = ((dist < t_bg) & ~barrier) | shadow
     labels, _n = ndimage.label(passable)
     border = set(np.unique(labels[0, :])) | set(np.unique(labels[-1, :])) | set(np.unique(labels[:, 0])) | set(np.unique(labels[:, -1]))
     border.discard(0)
     bg_mask = np.isin(labels, list(border))
     fg = ~bg_mask
     fg = ndimage.binary_opening(fg, iterations=1)
+    if edge_barrier is not None:
+        # 에지 장벽은 윤곽 안티앨리어싱 띠 바깥에서 멈추므로 크림 배경 테두리가 1~2px 더 남는다.
+        # 기존 30종과 같은 두께가 되게 2px 안쪽으로 다지고, 테두리에서 배경색에 가까운
+        # 크림 팀(2~3px)을 사방으로 몇 번 더 벱어 낸다(다크 배경에서도 크림 테두리 없이).
+        fg = ndimage.binary_erosion(fg, iterations=2)
+        for _ in range(4):
+            boundary = fg & ~ndimage.binary_erosion(fg)
+            peel = boundary & (dist < 28) & (sat < 0.20)
+            if not peel.any():
+                break
+            fg = fg & ~peel
     labels2, n2 = ndimage.label(fg)
     if n2 > 1:
         sizes = ndimage.sum(fg, labels2, range(1, n2 + 1))

@@ -273,10 +273,10 @@ async function runFlow(browser, cfg) {
   ok('탭 부제·썸네일 글씨 14px 이상', (await minFontSize(page, '.dress-tab-text small')) >= 13.5 && (await minFontSize(page, '.thumb-label')) >= 13.5, `sub=${await minFontSize(page, '.dress-tab-text small')} label=${await minFontSize(page, '.thumb-label')}`);
   await shot(page, '03-create-resident');
 
-  // 의상 탭: 그림 썸네일 6종(일반 4 + 제빵사 직업 의상 2) + 옷 색
+  // 의상 탭: 그림 썸네일 7종(일반 4 + 제빵사 직업 의상 2 + 의사 가운) + 옷 색
   await tap(page, '[data-testid=dress-tab-outfit]');
   await sleep(260);
-  ok('의상 탭: 그림 썸네일 6종(제빵사 직업 의상 포함)', (await page.locator('[data-testid=dress-body-outfit] .thumb-card').count()) === 6 && (await page.locator('[data-testid=outfit-baker_apron]').count()) === 1 && (await page.locator('[data-testid=outfit-baker_chef]').count()) === 1);
+  ok('의상 탭: 그림 썸네일 7종(제빵사 2종·의사 가운 포함)', (await page.locator('[data-testid=dress-body-outfit] .thumb-card').count()) === 7 && (await page.locator('[data-testid=outfit-baker_apron]').count()) === 1 && (await page.locator('[data-testid=outfit-baker_chef]').count()) === 1 && (await page.locator('[data-testid=outfit-vet_coat]').count()) === 1);
   await tap(page, '[data-testid=outfit-overalls]');
   await page.locator('.swatch[aria-label="옷 색 민트"]').click();
   await sleep(260);
@@ -286,7 +286,7 @@ async function runFlow(browser, cfg) {
   await sleep(150);
   await shot(page, '03b-create-resident-outfit');
 
-  // 소품 탭: 공용 5종(제빵사 모자·베레모·머리핀·안경·작은 가방) + 2단계 직업 소품 3종(꽃 화관·청진기·줄자) + 없음
+  // 소품 탭: 공용 5종(제빵사 모자·베레모·머리핀·안경·작은 가방) + 2단계 직업 소품 3종(꽃 화관·청진기·리본 브로치) + 없음
   await tap(page, '[data-testid=dress-tab-accessory]');
   await sleep(260);
   ok('소품 탭: 그림 썸네일 9종(없음 + 공용 5종 + 직업 소품 3종)', (await page.locator('[data-testid=dress-body-accessory] .thumb-card').count()) === 9);
@@ -294,10 +294,10 @@ async function runFlow(browser, cfg) {
     Array.from(document.querySelectorAll('[data-testid=dress-body-accessory] .thumb-img img')).map((im) => im.naturalWidth),
   );
   ok('소품 썸네일 이미지 실제 렌더', accThumbs.length === 9 && accThumbs.every((w) => w > 50), accThumbs.join(','));
-  ok('새 직업 소품 3종 썸네일 카드(꽃 화관·청진기·줄자)',
+  ok('새 직업 소품 3종 썸네일 카드(꽃 화관·청진기·리본 브로치)',
     (await page.locator('[data-testid=accessory-flower_crown]').count()) === 1 &&
     (await page.locator('[data-testid=accessory-stethoscope]').count()) === 1 &&
-    (await page.locator('[data-testid=accessory-tape_measure]').count()) === 1);
+    (await page.locator('[data-testid=accessory-ribbon_brooch]').count()) === 1);
   await tap(page, '[data-testid=accessory-glasses]');
   await sleep(250);
   ok('안경 선택', (await page.locator('[data-testid=accessory-glasses]').getAttribute('aria-pressed')) === 'true');
@@ -314,10 +314,10 @@ async function runFlow(browser, cfg) {
   await sleep(260);
   ok('청진기 선택', (await page.locator('[data-testid=accessory-stethoscope]').getAttribute('aria-pressed')) === 'true');
   await shot(page, '03e-create-resident-accessory-stethoscope');
-  await tap(page, '[data-testid=accessory-tape_measure]');
+  await tap(page, '[data-testid=accessory-ribbon_brooch]');
   await sleep(260);
-  ok('줄자 선택', (await page.locator('[data-testid=accessory-tape_measure]').getAttribute('aria-pressed')) === 'true');
-  await shot(page, '03f-create-resident-accessory-tape-measure');
+  ok('리본 브로치 선택', (await page.locator('[data-testid=accessory-ribbon_brooch]').getAttribute('aria-pressed')) === 'true');
+  await shot(page, '03f-create-resident-accessory-ribbon-brooch');
   await tap(page, '[data-testid=accessory-baker_hat]');
   await sleep(220);
   await tap(page, '[data-testid=dress-tab-outfit]');

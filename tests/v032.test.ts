@@ -15,7 +15,7 @@ import { residentImagePath } from '../src/render/resident';
 import type { ResidentAppearance } from '../src/domain/types';
 
 const HAIRS = ['bob', 'short', 'ponytail', 'bun', 'long'];
-const OUTFITS = ['dress', 'overalls', 'tee', 'hoodie', 'baker_apron', 'baker_chef'];
+const OUTFITS = ['dress', 'overalls', 'tee', 'hoodie', 'baker_apron', 'baker_chef', 'vet_coat'];
 
 const APP: ResidentAppearance = {
   skin: '#FBE3CE',
@@ -26,7 +26,7 @@ const APP: ResidentAppearance = {
 };
 
 describe('v0.3.2 통짜 v2 인형 메타 & 의자 4방향', () => {
-  it('선택지가 5헤어(긴 웨이브 포함) · 6의상(제빵사 2종 포함) · 표정 3종 · 소품 8종+없음 체계다', () => {
+  it('선택지가 5헤어(긴 웨이브 포함) · 7의상(제빵사 2종·의사 가운 포함) · 표정 3종 · 소품 8종+없음 체계다', () => {
     expect(HAIR_STYLE_OPTIONS.map((o) => o.id)).toEqual(HAIRS);
     expect(OUTFIT_STYLE_OPTIONS.map((o) => o.id)).toEqual(OUTFITS);
     expect(EXPRESSION_OPTIONS.map((o) => o.id)).toEqual(['smile', 'eyeSmile', 'bigSmile']);
@@ -39,18 +39,24 @@ describe('v0.3.2 통짜 v2 인형 메타 & 의자 4방향', () => {
       'bag',
       'flower_crown',
       'stethoscope',
-      'tape_measure',
+      'ribbon_brooch',
     ]);
     // 2단계 직업 소품 3종의 한국어 이름
     expect(ACCESSORY_OPTIONS.find((o) => o.id === 'flower_crown')?.name).toBe('꽃 화관');
     expect(ACCESSORY_OPTIONS.find((o) => o.id === 'stethoscope')?.name).toBe('청진기');
-    expect(ACCESSORY_OPTIONS.find((o) => o.id === 'tape_measure')?.name).toBe('줄자');
+    expect(ACCESSORY_OPTIONS.find((o) => o.id === 'ribbon_brooch')?.name).toBe('리본 브로치');
+    // 의사 가운은 수의사 직업 의상이고, 미리보기 태그도 직업별로 다르다
+    const coat = OUTFIT_STYLE_OPTIONS.find((o) => o.id === 'vet_coat');
+    expect(coat?.name).toBe('의사 가운');
+    expect(coat?.job).toBe(true);
+    expect(coat?.jobTag).toBe('수의사');
+    expect(OUTFIT_STYLE_OPTIONS.find((o) => o.id === 'baker_chef')?.jobTag).toBe('제빵사');
     // 옛 cap(베레모) 헤어는 헤어 목록에서 빠지고 소품 베레모로 옮겨졌다
     expect((HAIR_STYLE_OPTIONS as Array<{ id: string }>).some((o) => o.id === 'cap')).toBe(false);
   });
 
-  it('모든 통짜 인형(5헤어 × 6의상 = 30)에 얼굴 좌표(눈 2 · 입 1)가 있다', () => {
-    expect(Object.keys(CHAR_FACE_META)).toHaveLength(30);
+  it('모든 통짜 인형(5헤어 × 7의상 = 35)에 얼굴 좌표(눈 2 · 입 1)가 있다', () => {
+    expect(Object.keys(CHAR_FACE_META)).toHaveLength(35);
     for (const h of HAIRS) {
       for (const o of OUTFITS) {
         const m = CHAR_FACE_META[`${h}|${o}`];
@@ -93,8 +99,8 @@ describe('v0.3.2 통짜 v2 인형 메타 & 의자 4방향', () => {
 
   it('인형 에셋은 캐시 버스팅된 char-v032/ 경로만 쓴다 (옛 char/ 238×400 캐시 히트 차단)', () => {
     const charPaths = ASSET_PATHS.filter((p) => p.startsWith('char'));
-    // 통짜 인형 30×4(본체·마스크·눈패치·입패치) + 소품 8 + 표정 3 = 131
-    expect(charPaths).toHaveLength(131);
+    // 통짜 인형 35×4(본체·마스크·눈패치·입패치) + 소품 8 + 가방 끈 1 + 표정 3 = 152
+    expect(charPaths).toHaveLength(152);
     expect(charPaths.every((p) => p.startsWith('char-v032/'))).toBe(true);
     expect(ASSET_PATHS.some((p) => p.startsWith('char/'))).toBe(false);
     expect(residentImagePath(APP)).toBe('char-v032/char-bob-dress.png');
@@ -109,10 +115,13 @@ describe('v0.3.2 통짜 v2 인형 메타 & 의자 4방향', () => {
     expect(b.outfitStyle).toBe('baker_apron');
     expect(b.expression).toBe('eyeSmile');
     expect(b.accessory).toBe('glasses');
-    // 2단계 직업 소품 3종도 저장값 그대로 유지된다
-    for (const acc of ['flower_crown', 'stethoscope', 'tape_measure'] as const) {
+    // 2단계 직업 소품 3종과 의사 가운도 저장값 그대로 유지된다
+    for (const acc of ['flower_crown', 'stethoscope', 'ribbon_brooch'] as const) {
       expect(normalizeAppearance({ ...APP, accessory: acc }).accessory).toBe(acc);
     }
+    expect(normalizeAppearance({ ...APP, outfitStyle: 'vet_coat' }).outfitStyle).toBe('vet_coat');
+    // 옛 줄자(tape_measure) 저장값은 리본 브로치로 이어 준다
+    expect(normalizeAppearance({ ...APP, accessory: 'tape_measure' as never }).accessory).toBe('ribbon_brooch');
   });
 
   it('피부색은 밝은 2톤(크림·꿀빛)이고 예전 4톤 저장값은 가까운 톤으로 안전하게 보정된다', () => {

@@ -44,7 +44,9 @@ DOLL_TOP = 332 - DOLL_H  # 32
 SCALE = DOLL_H / 400.0   # 0.75 (논리 px / 원본 px)
 
 HAIRS = ["bob", "short", "ponytail", "bun", "long"]
-OUTFITS = ["dress", "overalls", "tee", "hoodie", "baker_apron", "baker_chef"]
+OUTFITS = ["dress", "overalls", "tee", "hoodie", "baker_apron", "baker_chef", "vet_coat"]
+# 흰 가운처럼 하이라이트가 크림 배경과 거의 같은(거리 < t_bg) 옷 — 누끼에 에지 장벽을 켠다
+PALE_OUTFITS = ("vet_coat",)
 
 
 # ── 색 공간 도우미 ───────────────────────────────────────────────────
@@ -96,15 +98,67 @@ def fill_small_holes(mask, max_area):
 
 
 # ── 원본 처리 ─────────────────────────────────────────────────────────
-def load_base(name):
+def load_base(name, outfit_kind=None):
     p = os.path.join(RAW, name + ".png")
     raw_im = Image.open(p).convert("RGBA")
     # 크림 옷(멜빵 흰 줄무늬·후드 바지·티셔츠 반바지·조리복 넥타이)을 파먹지 않는 안전 누끼.
     # (remove_bg_legacy 는 바닥 그림자 규칙이 크림 옷 실루엣 가장자리를 빗살처럼 지웠다)
-    im = pa.remove_bg_character(raw_im)
+    # 흰 의사 가운(vet_coat)은 하이라이트가 배경색과 사실상 같아 소매·어깨가 파먹히므로
+    # 윤곽 색 경사를 플러드 장벽으로 세운다.
+    barrier = (1.0, 3.0) if outfit_kind in PALE_OUTFITS else None
+    im = pa.remove_bg_character(raw_im, edge_barrier=barrier)
     im = pa.bbox_crop(im)
     im = pa.fit_resize(im, 400)
     return im  # RGBA 400px tall
+
+
+def vet_coat_outfit(fg, rgb, h, sv, v, rg):
+    """흰 의사 가운(vet_coat): 초록 옷이 없으므로 '흰 가운'을 의상(B) 가중치로 잡는다.
+
+    안에 입은 민트 셔츠·베이지 바지·갈색 신발·머리·피부는 원래 색을 유지하도록 제외한다.
+    가운 윤곽/하이라이트는 크림 배경과 거의 같은 색이지만 누끼 단계에서 에지 장벽으로
+    지켜졌으므로, 여기서는 가슴·어깨에서 시작하는 큰 가운 덩어리(앞판 좌·우)만 고른다.
+    (바지의 밝은 하이라이트 조각은 작고 아래쪽에 있어 걸러진다)
+    """
+    H, W = fg.shape
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    shirt = (h >= 80) & (h <= 170) & (sv >= 0.05) & (v >= 0.45)
+    tan = (sv >= 0.20) & (v <= 0.92) & (h >= 12) & (h <= 52) & (r - b >= 22)
+    warm = (h <= 48) | (h >= 342)
+    haircand = fg & warm & (v <= 0.66) & (((sv >= 0.22) & (sv <= 0.72)) | ((sv > 0.72) & (v <= 0.50)))
+    skinrough = fg & ((h <= 36) | (h >= 340)) & (rg >= 1.165) & (sv >= 0.16) & (sv <= 0.78) & (v >= 0.76)
+    cand = (
+        fg
+        & ~shirt
+        & ~tan
+        & ~haircand
+        & ~skinrough
+        & (v >= 0.50)
+        & (sv <= 0.20)
+        & ((r - b) <= 26)
+        & ((g - (r + b) / 2) <= 7)
+    )
+    outfit = np.zeros_like(cand)
+    # 얇은 윤곽선(머리카락·바지 가장자리의 밝은 안티앨리어싱 링)이 가운과 이어져 한 덩어리가
+    # 되지 않도록, 두꺼운 핵만 남긴 뒤(열기) 거기서부터 cand 안으로 다시 펀다.
+    core = ndimage.binary_opening(cand, structure=disk(2))
+    lab, n = ndimage.label(core, structure=np.ones((3, 3)))
+    seed = np.zeros_like(cand)
+    if n:
+        sizes = ndimage.sum(core, lab, range(1, n + 1))
+        for i, s in enumerate(sizes):
+            if s < 900:
+                continue
+            ys, _xs = np.where(lab == i + 1)
+            if ys.min() < 0.62 * H:  # 가슴·어깨에서 시작하는 가운 앞판 (바지·신발 조각 제외)
+                seed |= lab == i + 1
+    if seed.any():
+        # cand 전체로 번식(propagation)시키면 긴 머리카락 윤곽 링·바지 밝은 조각까지 이어진다.
+        # 핵 주변 3px 안의 cand만 다시 덮어 가운 테두리만 살린다.
+        outfit = ndimage.binary_dilation(seed, structure=disk(3)) & (cand | seed)
+    outfit = ndimage.binary_closing(outfit, structure=disk(3)) & fg & ~shirt & ~skinrough
+    outfit = ndimage.binary_fill_holes(outfit) & fg & ~shirt & ~skinrough
+    return outfit
 
 
 # ── 세그멘테이션 (머리 / 피부 / 의상) ────────────────────────────────
@@ -117,18 +171,22 @@ def segment(im, outfit_kind=None):
     h, sv, v = hsv_arrays(rgb)
     yy, xx = np.mgrid[0:H, 0:W]
     rg = rgb[..., 0] / np.maximum(rgb[..., 1], 1.0)
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
 
-    # 1) 의상: 세이지 그린 계열 (어두운 안감도 포함)
-    green = fg & (h >= 50) & (h <= 178) & (sv >= 0.05) & (v >= 0.12) & (v <= 0.96)
-    lab, n = ndimage.label(green)
-    outfit = np.zeros_like(green)
-    if n > 0:
-        sizes = ndimage.sum(green, lab, range(1, n + 1))
-        for i, s in enumerate(sizes):
-            if s >= 90:
-                outfit |= lab == (i + 1)
-    outfit = ndimage.binary_closing(outfit, structure=disk(2))
-    outfit = fill_small_holes(outfit, 0.004 * H * W) & fg
+    # 1) 의상: 세이지 그린 계열 (어두운 안감도 포함) — 흰 의사 가운은 전용 규칙
+    if outfit_kind == "vet_coat":
+        outfit = vet_coat_outfit(fg, rgb, h, sv, v, rg)
+    else:
+        green = fg & (h >= 50) & (h <= 178) & (sv >= 0.05) & (v >= 0.12) & (v <= 0.96)
+        lab, n = ndimage.label(green)
+        outfit = np.zeros_like(green)
+        if n > 0:
+            sizes = ndimage.sum(green, lab, range(1, n + 1))
+            for i, s in enumerate(sizes):
+                if s >= 90:
+                    outfit |= lab == (i + 1)
+        outfit = ndimage.binary_closing(outfit, structure=disk(2))
+        outfit = fill_small_holes(outfit, 0.004 * H * W) & fg
 
     # 2) 머리: 따뜻하고 어두운(체스트넛) 후보 중 머리 꼭대기와 연결된 덩어리
     warm = (h <= 48) | (h >= 342)
@@ -222,15 +280,22 @@ def segment(im, outfit_kind=None):
 
     # 5) 실루엣 가장자리(반투명·밝은 테두리)를 각자 영역으로 흡수
     hair = hair | (ndimage.binary_dilation(hair, structure=disk(2)) & fg & ~skin & ~outfit)
-    outfit = outfit | (
-        ndimage.binary_dilation(outfit, structure=disk(2))
-        & fg
-        & ~hair
-        & ~skin
-        & (h >= 44)
-        & (h <= 182)
-        & (sv >= 0.04)
-    )
+    if outfit_kind == "vet_coat":
+        # 가운의 밝은 윤곽 테두리까지 의상으로 — 단 민트 셔츠·베이지 바지 가장자리는 남긴다
+        edge = ndimage.binary_dilation(outfit, structure=disk(2)) & fg & ~hair & ~skin
+        edge &= ~((h >= 80) & (h <= 170) & (sv >= 0.05))
+        edge &= ~((sv >= 0.20) & (h >= 12) & (h <= 52) & ((r - b) >= 22))
+        outfit = outfit | edge
+    else:
+        outfit = outfit | (
+            ndimage.binary_dilation(outfit, structure=disk(2))
+            & fg
+            & ~hair
+            & ~skin
+            & (h >= 44)
+            & (h <= 182)
+            & (sv >= 0.04)
+        )
     # 후드 안쪽 같은 깊은 그늘(어두운 올리브빛)도 의상으로 흡수
     for _ in range(5):
         dark_add = (
@@ -824,7 +889,7 @@ def build_base(debug=False):
     for hair in HAIRS:
         for outfit in OUTFITS:
             name = f"char-{hair}-{outfit}"
-            im = load_base(name)
+            im = load_base(name, outfit)
             W, H = im.size
             wh0, ws0, wo0, seg = segment(im, outfit)
             face = detect_face(im, seg)
@@ -837,7 +902,8 @@ def build_base(debug=False):
             fg = al > 0.35
 
             # 마스크 기준값 (색 재칠 기준 HSL)
-            for key, wmask, sat_min in [("skin", ws, 0.0), ("hair", wh, 0.0), ("fabric", wo, 0.0)]:
+            # vet_coat(흰 가운)은 밝기·색 계열이 달라 기준에서 빼 기존 30종의 색 재칠 결과를 그대로 둔다.
+            for key, wmask, sat_min in ([] if outfit in PALE_OUTFITS else [("skin", ws, 0.0), ("hair", wh, 0.0), ("fabric", wo, 0.0)]):
                 m = (wmask > 0.66) & fg
                 if m.any():
                     px = rgb[m] / 255.0
@@ -1085,6 +1151,47 @@ def cutout_gradient(im, T=22.0, sigma=1.2, colored_t=26, erase=0, fill_holes_max
     return out, None
 
 
+def build_bag_strap(src_rgba):
+    """작은 가방 전용 끈 레이어(acc-bag-strap.png) — 원본 스프라이트의 짧은 끈 스텁 색·질감을
+    그대로 이어 어깨까지 길게 닿는 크로스백 끈 밴드를 만든다. (런타임이 회전·클리핑해 그린다)"""
+    arr = np.asarray(src_rgba.convert("RGBA")).astype(np.float32)
+    H, W = arr.shape[:2]
+    p0 = np.array([12.0, 12.0])
+    p1 = np.array([186.0, 330.0])
+    d = p1 - p0
+    u = d / float(np.linalg.norm(d))
+    perp = np.array([-u[1], u[0]])
+    OFF = 4.0   # 스텁 중심선의 수직 보정
+    half = 18.0
+    prof = []
+    for s in np.arange(-half, half + 0.01, 0.5):
+        cols = []
+        for t in np.linspace(0.15, 0.85, 28):
+            c = p0 + d * t + perp * (s + OFF)
+            x, y = int(round(c[0])), int(round(c[1]))
+            if 0 <= x < W and 0 <= y < H and arr[y, x, 3] > 200:
+                cols.append(arr[y, x, :3])
+        prof.append(np.median(np.array(cols), axis=0) if len(cols) > 3 else None)
+    BW, BH = 640, 44
+    band = np.zeros((BH, BW, 4), dtype=np.float32)
+    rng = np.random.default_rng(7)
+    noise = rng.normal(0.0, 1.6, (BH, BW)).astype(np.float32)
+    for yi in range(BH):
+        s = (yi - (BH - 1) / 2) / ((BH - 1) / 2) * half
+        idx = int(np.clip(round((s + half) / 0.5), 0, len(prof) - 1))
+        base = prof[idx]
+        if base is None:
+            base = np.array([160.0, 110.0, 78.0])
+        edge = float(np.clip((half - abs(s)) / 2.5, 0, 1))
+        for xi in range(BW):
+            shade = 1.0 + 0.035 * np.sin(xi / 23.0)
+            band[yi, xi, :3] = np.clip(base * shade + noise[yi, xi], 0, 255)
+            band[yi, xi, 3] = edge * 255
+    xs = np.arange(BW)
+    band[..., 3] *= np.clip(np.minimum(xs, BW - 1 - xs) / 6.0, 0, 1)[None, :]
+    return Image.fromarray(band.clip(0, 255).astype(np.uint8), "RGBA")
+
+
 def build_acc():
     # (추출 방식, 인자) — 배경색과 그림자 여파에 맞춰 자산별로 고른다
     RECIPES = {
@@ -1096,9 +1203,9 @@ def build_acc():
         # 2단계 직업 소품 3종 — 단색 스튜디오 배경(파우더 블루/세이지 그린)
         "flower_crown": (cutout_ramp, dict(t0=12, t1=26)),  # 파우더 블루 배경 · 꽃 화관
         "stethoscope": (cutout_ramp, dict(t0=6, t1=16)),    # 세이지 그린 배경 · 청진기
-        "tape_measure": (cutout_ramp, dict(t0=6, t1=16)),   # 세이지 그린 배경 · 줄자
+        "ribbon_brooch": (cutout_ramp, dict(t0=6, t1=16)),  # 세이지 그린 배경 · 리본 브로치 (패션디자이너 Lv.5)
     }
-    for aid in ["baker_hat", "beret", "hairpin", "glasses", "bag", "flower_crown", "stethoscope", "tape_measure"]:
+    for aid in ["baker_hat", "beret", "hairpin", "glasses", "bag", "flower_crown", "stethoscope", "ribbon_brooch"]:
         raw_name = f"cp-acc-{aid}"
         p = os.path.join(RAW, raw_name + ".png")
         src = Image.open(p).convert("RGBA")
@@ -1106,6 +1213,18 @@ def build_acc():
         out, lens = fn(src, **kw)
         out = _defringe_ex(out, skip=lens if lens is not None else None)
         out = _crop_alpha_box(out, pad=2)
+        if aid == "bag":
+            # 크로스백 끈은 런타임 레이어(acc-bag-strap.png)로 어깨까지 새로 그린다.
+            # 원본의 짧은 끈 스텁은 잘라내고 가방 본체만 남긴다.
+            strap = build_bag_strap(out)
+            strap.save(os.path.join(OUT, "acc-bag-strap.png"), "PNG", optimize=True)
+            print("acc bag strap", strap.size)
+            arr = np.array(out.convert("RGBA"))
+            hh, ww = arr.shape[:2]
+            yy, xx = np.mgrid[0:hh, 0:ww]
+            cut = (yy < int(0.513 * hh)) | (xx < int(0.336 * ww))
+            arr[..., 3][cut] = 0
+            out = _crop_alpha_box(Image.fromarray(arr, "RGBA"), pad=2)
         out.save(os.path.join(OUT, f"acc-{aid}.png"), "PNG", optimize=True)
         print("acc", aid, out.size)
     # 가방 주머니 중심의 스프라이트 내 상대 위치 (런타임 배치용)

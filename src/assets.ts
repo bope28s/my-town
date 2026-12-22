@@ -5,7 +5,7 @@
  */
 
 export const CHAR_HAIRS = ['bob', 'short', 'ponytail', 'bun', 'long'] as const;
-export const CHAR_OUTFITS = ['dress', 'overalls', 'tee', 'hoodie', 'baker_apron', 'baker_chef'] as const;
+export const CHAR_OUTFITS = ['dress', 'overalls', 'tee', 'hoodie', 'baker_apron', 'baker_chef', 'vet_coat'] as const;
 
 export const FURNITURE_IDS = [
   'oven', 'dough_table', 'display_case', 'mixer', 'counter', 'cake_stand',
@@ -41,10 +41,10 @@ export const BAKER_SHAPE_IDS = ['cookie', 'star', 'heart', 'toast'] as const;
 export const DISH_SHAPE_IDS = ['round', 'lace', 'wood', 'tray'] as const;
 export const TOPPING_IDS = ['strawberry', 'blueberry', 'candle', 'chocochip', 'star_candy', 'heart_candy'] as const;
 
-/** 통짜 v2 인형 베이스 30종 (char-v032/char-{hair}-{outfit}.png) + 마스크·표정 패치 — v0.2의 238×400 `char/` 캐시와 URL을 분리한다 */
+/** 통짜 v2 인형 베이스 35종 (char-v032/char-{hair}-{outfit}.png) + 마스크·표정 패치 — v0.2의 238×400 `char/` 캐시와 URL을 분리한다 */
 export const CHAR_BASE_IDS: string[] = CHAR_HAIRS.flatMap((h) => CHAR_OUTFITS.map((o) => `char-${h}-${o}`));
 /** 소품 8종 레이어 (공용 5종 + 2단계 직업 소품 3종) */
-export const CHAR_ACC_IDS = ['baker_hat', 'beret', 'hairpin', 'glasses', 'bag', 'flower_crown', 'stethoscope', 'tape_measure'] as const;
+export const CHAR_ACC_IDS = ['baker_hat', 'beret', 'hairpin', 'glasses', 'bag', 'flower_crown', 'stethoscope', 'ribbon_brooch'] as const;
 /** 표정 오버레이 스프라이트 */
 export const CHAR_EXPR_IDS = ['expr-eyes-happy', 'expr-mouth-cat'] as const;
 export const BIG_SMILE_ASSET = 'char-v032/expr-mouth-soft.svg';
@@ -88,6 +88,7 @@ export const ASSET_PATHS: string[] = [
   ...FASHION_DECO_IDS.map((id) => `fashion/deco-${id}.png`),
   ...CHAR_BASE_IDS.flatMap((b) => [`char-v032/${b}.png`, `char-v032/${b}.mask.png`, `char-v032/${b}.pe.png`, `char-v032/${b}.pm.png`]),
   ...CHAR_ACC_IDS.map((a) => `char-v032/acc-${a}.png`),
+  'char-v032/acc-bag-strap.png',
   ...CHAR_EXPR_IDS.map((e) => `char-v032/${e}.png`),
   BIG_SMILE_ASSET,
 ];

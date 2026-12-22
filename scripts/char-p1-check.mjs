@@ -1,10 +1,10 @@
 /**
  * P1 캐릭터 RGB 마스크 보정 · 소품 착용감 검수 시트 — 실제 앱 코드(src/render/resident.ts)로 렌더링.
- *   - p1-contact-dark.png / p1-contact-light.png : 30종 × 파랑 머리색 + 피부 2톤 + 의상 색 6종 (다크 #222 / 라이트 #FAF5EA)
- *   - p1-skins.png : 30종 얼굴 확대 × 피부 2톤(크림·꿀빛) + 파랑 머리색
+ *   - p1-contact-dark.png / p1-contact-light.png : 35종 × 파랑 머리색 + 피부 2톤 + 의상 색 6종 (다크 #222 / 라이트 #FAF5EA)
+ *   - p1-skins.png : 35종 얼굴 확대 × 피부 2톤(크림·꿀빛) + 파랑 머리색
  *   - p1-acc-dark.png / p1-acc-light.png : 소품 9종(acc-bag 포함) × 헤어 5종
  *   - p1-bag.png : 작은 가방 × 헤어 5종 × 의상 4종
- *   - p1-create-{912,844,desktop}-{flower_crown,stethoscope,tape_measure,bag}.png : 캐릭터 생성 화면 실제 캡처
+ *   - p1-create-{912,844,desktop}-{flower_crown,stethoscope,ribbon_brooch,bag}.png : 캐릭터 생성 화면 실제 캡처
  * 실행: LD_LIBRARY_PATH=/workspace/tmp-browser/libs/lib TMPDIR=/workspace/tmp-browser/run-tmp node scripts/char-p1-check.mjs
  */
 import { spawn } from 'node:child_process';
@@ -63,7 +63,7 @@ try {
     const R = await import('/src/render/resident.ts');
     const META = (await import('/src/render/charMeta.ts')).CHAR_FACE_META;
     const HAIRS = ['bob', 'short', 'ponytail', 'bun', 'long'];
-    const OUTFITS = ['dress', 'overalls', 'tee', 'hoodie', 'baker_apron', 'baker_chef'];
+    const OUTFITS = ['dress', 'overalls', 'tee', 'hoodie', 'baker_apron', 'baker_chef', 'vet_coat'];
     const SKINS = R.SKIN_OPTIONS.map((o) => o.id);
     const OUTFIT_COLORS = R.OUTFIT_COLOR_OPTIONS.map((o) => o.id);
     const BLUE = '#93AFC8';
@@ -102,7 +102,7 @@ try {
       ctx.restore();
     };
 
-    // 1) 30종 × 파랑 머리 + 피부 톤 + 의상 색 (다크 / 라이트)
+    // 1) 35종 × 파랑 머리 + 피부 톤 + 의상 색 (다크 / 라이트)
     for (const [key, bg, skin] of [
       ['p1-contact-dark', BG_DARK, SKINS[1]],
       ['p1-contact-light', BG_LIGHT, SKINS[0]],
@@ -128,7 +128,7 @@ try {
       out[key] = c.toDataURL('image/png');
     }
 
-    // 2) 30종 얼굴 × 피부 2톤 + 파랑 머리
+    // 2) 35종 얼굴 × 피부 2톤 + 파랑 머리
     {
       const cw = 200;
       const ch = 208;
@@ -160,7 +160,7 @@ try {
       ['p1-acc-dark', BG_DARK],
       ['p1-acc-light', BG_LIGHT],
     ]) {
-      const accs = ['none', 'baker_hat', 'beret', 'hairpin', 'glasses', 'bag', 'flower_crown', 'stethoscope', 'tape_measure'];
+      const accs = ['none', 'baker_hat', 'beret', 'hairpin', 'glasses', 'bag', 'flower_crown', 'stethoscope', 'ribbon_brooch'];
       const cw = 200;
       const ch = 283;
       const { c, ctx } = sheet(HAIRS.length, accs.length, cw, ch, bg);
@@ -253,7 +253,7 @@ try {
     await tap('[data-testid=hair-long]');
     await tap('[data-testid=dress-tab-accessory]');
     await sleep(250);
-    for (const acc of ['flower_crown', 'stethoscope', 'tape_measure', 'bag']) {
+    for (const acc of ['flower_crown', 'stethoscope', 'ribbon_brooch', 'bag']) {
       await tap(`[data-testid=accessory-${acc}]`);
       await sleep(380);
       await p.screenshot({ path: path.join(OUT, `p1-create-${vp.key}-${acc}.png`) });

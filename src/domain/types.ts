@@ -65,13 +65,13 @@ export type AccessoryId =
   | 'hairpin'
   | 'glasses'
   | 'bag'
-  // 2단계 직업 소품 3종 — 플로리스트 꽃 화관 · 수의사 청진기 · 패션디자이너 줄자
+  // 2단계 직업 소품 3종 — 플로리스트 꽃 화관 · 수의사 청진기 · 패션디자이너 리본 브로치
   | 'flower_crown'
   | 'stethoscope'
-  | 'tape_measure';
+  | 'ribbon_brooch';
 export type ExpressionId = 'smile' | 'eyeSmile' | 'bigSmile';
 export type HairStyleId = 'bob' | 'short' | 'ponytail' | 'bun' | 'long';
-export type OutfitStyleId = 'dress' | 'overalls' | 'tee' | 'hoodie' | 'baker_apron' | 'baker_chef';
+export type OutfitStyleId = 'dress' | 'overalls' | 'tee' | 'hoodie' | 'baker_apron' | 'baker_chef' | 'vet_coat';
 
 export interface ResidentAppearance {
   skin: string;

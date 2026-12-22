@@ -262,9 +262,9 @@ describe('v0.3.2 통짜 v2 인형 선택지 & 성장 목표', () => {
     expect(SKIN_OPTIONS.map((o) => o.id)).toEqual(['#FBE3CE', '#F1CCA9']);
     expect(HAIR_COLOR_OPTIONS).toHaveLength(6);
     expect(HAIR_STYLE_OPTIONS.map((o) => o.id)).toEqual(['bob', 'short', 'ponytail', 'bun', 'long']);
-    expect(OUTFIT_STYLE_OPTIONS).toHaveLength(6);
+    expect(OUTFIT_STYLE_OPTIONS).toHaveLength(7);
     expect(OUTFIT_STYLE_OPTIONS.filter((o) => !o.job)).toHaveLength(4);
-    expect(OUTFIT_STYLE_OPTIONS.filter((o) => o.job).map((o) => o.id)).toEqual(['baker_apron', 'baker_chef']);
+    expect(OUTFIT_STYLE_OPTIONS.filter((o) => o.job).map((o) => o.id)).toEqual(['baker_apron', 'baker_chef', 'vet_coat']);
     expect(OUTFIT_COLOR_OPTIONS).toHaveLength(6);
     expect(EXPRESSION_OPTIONS.map((o) => o.id)).toEqual(['smile', 'eyeSmile', 'bigSmile']);
     expect(ACCESSORY_OPTIONS.map((a) => a.id)).toEqual([
@@ -276,7 +276,7 @@ describe('v0.3.2 통짜 v2 인형 선택지 & 성장 목표', () => {
       'bag',
       'flower_crown',
       'stethoscope',
-      'tape_measure',
+      'ribbon_brooch',
     ]);
   });
 

@@ -23,8 +23,8 @@ type DressTab = 'face' | 'hair' | 'outfit' | 'accessory';
 const DRESS_TABS: Array<{ id: DressTab; label: string; icon: IconName; hint: string }> = [
   { id: 'face', label: '얼굴', icon: 'user', hint: '피부·머리색·표정' },
   { id: 'hair', label: '헤어', icon: 'stars', hint: '5종' },
-  { id: 'outfit', label: '의상', icon: 'hanger', hint: '6종 · 색 6종' },
-  { id: 'accessory', label: '소품', icon: 'gift', hint: '모자·화관·청진기·줄자' },
+  { id: 'outfit', label: '의상', icon: 'hanger', hint: '7종 · 색 6종' },
+  { id: 'accessory', label: '소품', icon: 'gift', hint: '모자·화관·청진기·브로치' },
 ];
 
 export default function CreateResidentScreen() {
@@ -323,7 +323,7 @@ export default function CreateResidentScreen() {
                         <img src={thumb('outfit', { outfitStyle: o.id })} alt="" draggable={false} />
                       </span>
                       <span className="thumb-label">{o.name}</span>
-                      {o.job && <span className="thumb-job-tag">제빵사</span>}
+                      {o.job && <span className="thumb-job-tag">{o.jobTag ?? '제빵사'}</span>}
                       {norm.outfitStyle === o.id && (
                         <span className="thumb-check" aria-hidden="true">
                           <Icon name="check" size={12} strokeWidth={2.4} />

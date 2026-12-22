@@ -38,7 +38,7 @@ export const JOB_GROWTH_REWARDS: Record<JobId, Record<number, JobGrowthReward>> 
     2: { level: 2, xpNeeded: 60, recipe: { name: '도트 티셔츠', thumb: 'fashion/base-tee.png' }, furniture: { name: '재봉 작업대', itemId: 'sewing_table' }, outfit: { name: '베레모', accessory: 'beret' } },
     3: { level: 3, xpNeeded: 160, recipe: { name: '리본 원피스', thumb: 'fashion/base-dress.png' }, furniture: { name: '의상 진열대', itemId: 'outfit_display' }, outfit: { name: '머리핀', accessory: 'hairpin' } },
     4: { level: 4, xpNeeded: 300, recipe: { name: '와펜 재킷', thumb: 'fashion/base-jacket.png' }, furniture: { name: '마네킹', itemId: 'mannequin' }, outfit: { name: '작은 가방', accessory: 'bag' } },
-    5: { level: 5, xpNeeded: 480, recipe: { name: '축제 의상', thumb: 'fashion/base-hat.png' }, furniture: { name: '벽 거울', itemId: 'wall_mirror' }, outfit: { name: '줄자', accessory: 'tape_measure' } },
+    5: { level: 5, xpNeeded: 480, recipe: { name: '축제 의상', thumb: 'fashion/base-hat.png' }, furniture: { name: '벽 거울', itemId: 'wall_mirror' }, outfit: { name: '리본 브로치', accessory: 'ribbon_brooch' } },
   },
   farmer: {},
   artist: {},
