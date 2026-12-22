@@ -160,7 +160,7 @@ async function runFlow(browser, cfg) {
   await sleep(1800);
   await shot('04-village-lively');
   const v1 = await page.evaluate(() => window.__MT_VILLAGE__.getSnapshot());
-  ok('마을 월드 · 빈 부지 9곳 · 배지 9곳', v1.view.vw > 0 && v1.plots.count === 9 && (v1.plots.badgesVisible ?? []).length === 9, `plots=${v1.plots.count} badges=${(v1.plots.badgesVisible ?? []).length}`);
+  ok('마을 월드 · 빈 부지 6곳 · 배지 6곳', v1.view.vw > 0 && v1.plots.count === 6 && (v1.plots.badgesVisible ?? []).length === 6, `plots=${v1.plots.count} badges=${(v1.plots.badgesVisible ?? []).length}`);
   ok('마을 간판 이름 노출(달콤 베이커리)', v1.bakerySignText === '달콤 베이커리', v1.bakerySignText ?? '');
   ok('건물·부지·주민 Y-sort 깊이 레이어', (v1.depthOrder ?? []).includes('bakery') && (v1.depthOrder ?? []).includes('actor-player'));
 

@@ -130,10 +130,11 @@ export function getCookieCanvas(shape: BakerShapeId, doughColor: string, bake: B
 // 작업대(BakerStage)·완성/결과(renderBakerCanvas)·진열/앨범(투명 캔버스) 모두 같은 값을 쓴다.
 // 하트·별처럼 각진 쿠키는 크림을 조금 작게·모양 중심에 맞춰 가장자리와 꼭짓점이 보이게 한다.
 export const CREAM_LAYOUT: Record<BakerShapeId, { w: number; dx: number; dy: number }> = {
-  cookie: { w: 0.92, dx: 0, dy: -0.02 },
-  toast: { w: 0.9, dx: 0, dy: -0.02 },
-  heart: { w: 0.82, dx: 0, dy: -0.045 },
-  star: { w: 0.74, dx: 0, dy: 0.0 },
+  // 크림 스월이 쿠키를 다 덮지 않도록 전 모양 15~20% 축소 — 하트는 특히 꼭짓점·위쪽 갈라진 홈이 보이게
+  cookie: { w: 0.76, dx: 0, dy: -0.02 },
+  toast: { w: 0.75, dx: 0, dy: -0.02 },
+  heart: { w: 0.68, dx: 0, dy: -0.03 },
+  star: { w: 0.62, dx: 0, dy: 0.0 },
 };
 
 /** 쿠키(중심 cookieCx, cookieCy · 너비 cookieW) 위에 크림을 놓을 위치·너비 */

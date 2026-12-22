@@ -161,8 +161,10 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
     depthLayer.sortableChildren = true;
     world.addChild(depthLayer);
     const plotLabelLayer = makeLayer('plot-labels');
+    // 주민 이름표는 부지 배지(2~4챕터 배지)보다 위 레이어에 그린다 — 토토가 4챕터 배지 앞을 지날 때 이름표가 배지 뒤로 숨지 않는다
+    const actorTagLayer = makeLayer('actor-tags');
     const bubbleLayer = makeLayer('bubbles');
-    world.addChild(plotLabelLayer, bubbleLayer);
+    world.addChild(plotLabelLayer, actorTagLayer, bubbleLayer);
     // 간판 오버레이 레이어: 이웃 가게(꽃집↔동물병원)가 겹쳐도 간판 글씨가 가리지 않도록 건물들 위에 한 번 더 그린다
     const signLayer = makeLayer('shop-signs');
     world.addChild(signLayer);
@@ -255,6 +257,12 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
         pulseRing = new Graphics();
         pulseRing.ellipse(def.x, def.y + 18, 152, 46).stroke({ width: 3, color: 0xe8b6b5, alpha: 0.9 });
         groundLayer.addChild(pulseRing);
+      } else {
+        // 2단계 외부 건물(꽃집·동물병원·부티크) 발밑에 넓고 옅은 접지 그림자 타원 (2겹으로 부드럽게)
+        const groundShadow = new Graphics();
+        groundShadow.ellipse(def.x, def.y + 14, 172, 46).fill({ color: 0x3a3528, alpha: 0.13 });
+        groundShadow.ellipse(def.x, def.y + 14, 126, 28).fill({ color: 0x3a3528, alpha: 0.13 });
+        groundLayer.addChild(groundShadow);
       }
     }
 
@@ -316,11 +324,11 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
       shadow.scale.set(0.385, 0.3125);
       shadow.alpha = 0.55;
       container.addChild(shadow, body);
-      // 이름표는 몸통과 분리해서 좌우 반전의 영향을 받지 않는다
+      // 이름표는 몸통과 분리해서 좌우 반전의 영향을 받지 않는다 (배지 위 레이어에 둔다)
       const tagSp = canvasSprite(makeNameTag(name, color), 2);
       tagSp.anchor.set(0.5, 0);
       tagSp.position.set(0, 2);
-      container.addChild(tagSp);
+      actorTagLayer.addChild(tagSp);
       depthLayer.addChild(container);
       return {
         key,
@@ -439,16 +447,21 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
     const syncView = () => {
       view.vw = app.screen.width;
       view.vh = app.screen.height;
-      // 전체 보기: 위쪽 가게 지붕이 HUD·화면 위쪽에 잘리지 않도록 월드 위 여유(OVERHANG)까지 포함해 맞춘다
+      // 전체 보기: 위쪽 가게 지붕이 HUD·화면 위쪽에 잘리지 않도록 월드 위 여유(OVERHANG)까지 포함해 맞추되,
+      // 최소 배율(minScale)은 2400px 맵 가로 폭이 뷰포트 폭을 항상 덮도록 제한한다 — 좌우 끝 빈·반전 띠가 생기지 않는다.
       const contentTop = -VILLAGE_TOP_OVERHANG;
       const contentH = VILLAGE_H - contentTop;
-      view.fitScale = Math.min(view.vw / VILLAGE_W, view.vh / contentH);
+      const widthCover = view.vw / VILLAGE_W;
+      view.fitScale = Math.max(Math.min(widthCover, view.vh / contentH), widthCover);
       view.focusScale = Math.min(1.3, Math.max(view.vw / FOCUS.w, view.vh / FOCUS.h));
       const zMin = view.fitScale / view.focusScale;
       if (view.whole) {
         view.z = zMin;
+        const S = scaleOf();
+        const halfH = view.vh / (2 * S);
         view.cx = VILLAGE_W / 2;
-        view.cy = (VILLAGE_H + contentTop) / 2;
+        if (VILLAGE_H * S <= view.vh + 0.5) view.cy = (VILLAGE_H + contentTop) / 2;
+        else view.cy = Math.min(VILLAGE_H - halfH, contentTop + halfH);
       } else {
         view.z = Math.max(zMin, Math.min(2.4, view.z));
         clampCenter();
@@ -845,7 +858,7 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
         a.shadow.scale.set(0.385 * s, 0.3125 * s);
         a.shadow.position.set(0, 2 + bob);
         a.shadow.alpha = 0.55 - bob * 0.02;
-        a.tag.position.set(0, 2 + a.tagOffset);
+        a.tag.position.set(a.x, a.y - bob + 2 + a.tagOffset);
         a.tag.scale.set(1, 1);
       }
 

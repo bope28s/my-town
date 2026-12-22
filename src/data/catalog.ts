@@ -231,3 +231,11 @@ export const JOB_DISPLAY_ITEM: Record<string, string> = {
   vet: 'exam_table',
   fashion: 'outfit_display',
 };
+
+/** 직업별 '설비' 탭 전용 설비 (가게 내부 설비 탭의 기본 필터) */
+export const JOB_EQUIPMENT_IDS: Record<string, string[]> = {
+  baker: ['oven', 'dough_table', 'display_case', 'mixer', 'counter', 'cake_stand'],
+  florist: ['florist_table', 'flower_display'],
+  vet: ['exam_table', 'medicine_shelf'],
+  fashion: ['sewing_table', 'outfit_display'],
+};

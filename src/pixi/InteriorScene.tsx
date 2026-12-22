@@ -9,6 +9,7 @@ import { getItemArtCanvas, wallpaperColors, floorColors } from '../render/items'
 import { renderWorkTransparentCanvas, workPayloadOf } from '../render/works';
 import type { Work } from '../domain/types';
 import { getImage, assetSize } from '../assets';
+import { getResidentSprite } from '../render/resident';
 import { sound } from '../audio/sound';
 
 /**
@@ -708,6 +709,43 @@ export default function InteriorScene({
 
         if (draggingId === p.placementId) cont.alpha = 0.25;
         built.push({ cont, z: m.rr.bottom, px: p.x });
+      }
+      // 내 캐릭터 — 가게 바닥의 가구와 겹치지 않는 자연스러운 자리에 서 있게 한다 (기존 캐릭터 합성 렌더러 재사용)
+      const playerResident = latest.current.data.residents.find((r) => !r.isGuide) ?? latest.current.data.residents[0];
+      if (playerResident) {
+        const occ = occupancy().floor;
+        // 방 가운데~뒤쪽의 트인 바닥 칸부터 골라 첫 자유 칸에 선다
+        const SPOT_PREF: Array<[number, number]> = [
+          [4, 1], [3, 1], [5, 1], [4, 2], [3, 2], [5, 2], [2, 1], [6, 1],
+          [4, 4], [3, 4], [5, 4], [2, 4], [6, 4], [1, 1], [7, 1], [2, 2], [6, 2],
+          [8, 1], [8, 2], [8, 4], [1, 4], [7, 4], [0, 3], [8, 3],
+        ];
+        let spot = SPOT_PREF.find(([c, r]) => c >= 0 && c < ROOM.COLS && r >= 0 && r < ROOM.ROWS && !occ.has(`${c},${r}`));
+        if (!spot) {
+          for (let r = 0; r < ROOM.ROWS && !spot; r++) {
+            for (let c = 0; c < ROOM.COLS && !spot; c++) if (!occ.has(`${c},${r}`)) spot = [c, r];
+          }
+        }
+        if (spot) {
+          const feet = isoPoint(spot[0] + 0.5, spot[1] + 0.5);
+          const cont = makeLayer('resident-player');
+          const pShadow = new Sprite(shadowTex);
+          pShadow.anchor.set(0.5, 0.5);
+          pShadow.width = 58;
+          pShadow.height = 29;
+          pShadow.position.set(feet.x, feet.y + 3);
+          pShadow.alpha = 0.8;
+          cont.addChild(pShadow);
+          const rs = getResidentSprite(playerResident.appearance, false);
+          const pSp = new Sprite(texFromCanvas(rs.canvas));
+          pSp.anchor.set(0.5, 1);
+          const ph = 128;
+          pSp.height = ph;
+          pSp.width = ph * (rs.canvas.width / Math.max(1, rs.canvas.height));
+          pSp.position.set(feet.x, feet.y + 5);
+          cont.addChild(pSp);
+          built.push({ cont, z: feet.y + 4, px: spot[0] + 0.5 });
+        }
       }
       built.sort((a, b) => a.z - b.z || a.px - b.px);
       for (const b of built) itemsLayer.addChild(b.cont);

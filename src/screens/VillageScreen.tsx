@@ -171,7 +171,7 @@ export default function VillageScreen() {
         </button>
 
         <div className="map-help" aria-hidden="true">
-          끌어서 둘러보기 · 휠/핀치로 확대 · 빵집을 눌러 들어가기
+          끌어서 둘러보기 · 휠/핀치로 확대 · 가게를 눌러 들어가기
         </div>      </div>
     </div>
   );

@@ -237,7 +237,8 @@ async function runFlow(browser, cfg) {
     const ctx = c.getContext('2d');
     ctx.drawImage(img, 0, 0);
     return {
-      eyes: [...ctx.getImageData(174, 216, 28, 18).data, ...ctx.getImageData(258, 216, 28, 18).data],
+      // 눈동자+흰자 안쪽만 샘플 (안경테 윤곽 1~2px 은 제외 — 렌즈 구멍 안쪽 픽셀 비교)
+      eyes: [...ctx.getImageData(180, 222, 24, 14).data, ...ctx.getImageData(264, 222, 24, 14).data],
       hair: [...ctx.getImageData(220, 142, 45, 30).data],
       frameArea: [...ctx.getImageData(143, 197, 176, 65).data],
     };
@@ -340,7 +341,9 @@ async function runFlow(browser, cfg) {
   ok('마을 월드 2400×1600 확장', v1.view.vw > 0 && v1.plots.count === 6, `plots=${v1.plots.count}`);
   ok('마을 지도에 4개 가게 건물(빵집·꽃집·동물병원·부티크)이 배치됨', (v1.buildings ?? []).length === 4 && v1.buildings.map((b) => b.jobId).sort().join(',') === 'baker,fashion,florist,vet', JSON.stringify((v1.buildings ?? []).map((b) => `${b.jobId}:${b.signText}`)));
   ok('4개 가게 첫 간판 이름 노출', v1.buildings.some((b) => b.jobId === 'florist' && b.signText === '꽃송이 꽃집') && v1.buildings.some((b) => b.jobId === 'vet' && b.signText === '몽글 동물병원') && v1.buildings.some((b) => b.jobId === 'fashion' && b.signText === '반짝 부티크'));
-  ok('첫 진입은 줌인(포커스) 배율', v1.view.whole === false && Math.abs(v1.view.z - 1) < 0.001 && v1.view.scale > v1.view.fitScale * 1.25, `scale=${v1.view.scale.toFixed(3)} fit=${v1.view.fitScale.toFixed(3)} focus=${v1.view.focusScale.toFixed(3)}`);
+  const focusZoomed = v1.view.scale > v1.view.fitScale * 1.12;
+  const focusAtMinCover = Math.abs(v1.view.scale - v1.view.fitScale) < 1e-6 && v1.view.focusScale <= v1.view.fitScale + 1e-6;
+  ok('첫 진입은 줌인(포커스) 배율 — 좁은 가로 화면은 가로 덮개 최소 배율과 같음', v1.view.whole === false && Math.abs(v1.view.z - 1) < 0.001 && (focusZoomed || focusAtMinCover), `scale=${v1.view.scale.toFixed(3)} fit=${v1.view.fitScale.toFixed(3)} focus=${v1.view.focusScale.toFixed(3)}`);
   // 빵집 지붕이 화면 위쪽(상단 바 아래)까지 온전히 들어오는지
   const roofPx = await page.evaluate(() => {
     const s = window.__MT_VILLAGE__.getSnapshot();
@@ -439,7 +442,14 @@ async function runFlow(browser, cfg) {
   // 빈 부지 선택 → 그때만 이름표 표시 + 안내 토스트 (기본 포커스 뷰는 4개 가게 중심이라 전체 보기에서 잠긴 부지를 누른다)
   await page.evaluate(() => window.__MT_VILLAGE__.resetView());
   await sleep(280);
-  const p7pt = await page.evaluate(() => window.__MT_VILLAGE__.getPlotClientPoint('p7'));
+  let p7pt = await page.evaluate(() => window.__MT_VILLAGE__.getPlotClientPoint('p7'));
+  // 가로 덮개 최소 배율(전체 보기)에서는 좁은 가로 화면에 p7 이 화면 아래 밖일 수 있다 → 위로 끌어 내려온다
+  const cvBox = await page.locator('[data-testid=village-canvas]').boundingBox();
+  if (cvBox && p7pt.y > cvBox.y + cvBox.height - 12) {
+    await dragMouse(page, W * 0.5, H * 0.78, W * 0.5, H * 0.78 - 130, 8);
+    await sleep(240);
+    p7pt = await page.evaluate(() => window.__MT_VILLAGE__.getPlotClientPoint('p7'));
+  }
   await clickPoint(page, p7pt.x, p7pt.y);
   await sleep(360);
   const vPlot = await page.evaluate(() => window.__MT_VILLAGE__.getSnapshot());

@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react';
 import type { Application, Sprite as SpriteType } from 'pixi.js';
 import { usePixiApp, addTickerFn, Graphics, makeLayer, texFromCanvas, texFromImage, Sprite } from './kit';
-import type { BakerWorkPayload, BakerToppingPlacement } from '../domain/types';
-import { TOPPING_BY_ID } from '../data/baker';
+import type { BakerWorkPayload, BakerToppingPlacement, BakeLevel } from '../domain/types';
+import { TOPPING_BY_ID, bakeLevelFromMeter } from '../data/baker';
 import { getCookieCanvas, getCreamCanvas, getToppingCanvas, getDishCanvas, creamPlacement } from '../render/pastry';
 import { getImage } from '../assets';
 import { normalizeDish } from '../data/baker';
@@ -207,8 +207,7 @@ export default function BakerStage({
 
     // 축하 반짝이
     const confettiLayer = makeLayer('confetti');
-    root.addChild(confettiLayer);
-    let confetti: Array<{ g: Graphics; vx: number; vy: number; rot: number; vr: number; x: number; y: number; life: number }> = [];
+    root.addChild(confettiLayer);    let confetti: Array<{ g: Graphics; vx: number; vy: number; rot: number; vr: number; x: number; y: number; life: number }> = [];
     let confettiOn = false;
 
     const syncView = () => {
@@ -397,7 +396,8 @@ export default function BakerStage({
       if (Math.abs(dx) > 0.5) {
         rollingPin.position.set(Math.max(PASTRY_CX - 120, Math.min(PASTRY_CX + 120, lx)), Math.max(PASTRY_CY - 60, Math.min(PASTRY_CY + 50, ly - 10)));
         rollingPin.rotation = Math.max(-0.18, Math.min(0.18, dx * 0.02));
-        latest.current.onRoll?.(dx * 0.0045);
+        // 3단계 진행: 한 번에 끝나지 않고 왕복하며 조금씩 넓어진다
+        latest.current.onRoll?.(dx * 0.0016);
       }
     };
     const endRoll = (e: PointerEvent) => {
@@ -476,6 +476,27 @@ export default function BakerStage({
     bindApiRef.current?.(api);
     (window as unknown as { __MT_BAKER_STAGE__?: BakerApi }).__MT_BAKER_STAGE__ = api;
 
+    // 굽기 완료 반짝임 — 쿠키 둘레에 네 갈래 별이 잠깐 반짝인다
+    const sparkleLayer = makeLayer('bake-sparkles');
+    root.addChild(sparkleLayer);
+    const bakeSparkles: Array<{ g: Graphics; ang: number; rad: number; phase: number }> = [];
+    for (let i = 0; i < 9; i++) {
+      const g = new Graphics();
+      g.moveTo(0, -10)
+        .quadraticCurveTo(1.8, -1.8, 10, 0)
+        .quadraticCurveTo(1.8, 1.8, 0, 10)
+        .quadraticCurveTo(-1.8, 1.8, -10, 0)
+        .quadraticCurveTo(-1.8, -1.8, 0, -10)
+        .closePath()
+        .fill({ color: 0xfff4c8 });
+      g.visible = false;
+      sparkleLayer.addChild(g);
+      bakeSparkles.push({ g, ang: (i / 9) * Math.PI * 2 + 0.35, rad: 122 + (i % 3) * 16, phase: i * 0.8 });
+    }
+    let bakeDoneT = 0;
+    let prevBakeLocked = latest.current.bakeLocked;
+    let lastLiveBake: BakeLevel | null = null;
+
     let elapsed = 0;
     const stopTick = addTickerFn(app, (dt) => {
       elapsed += dt;
@@ -511,17 +532,76 @@ export default function BakerStage({
         }
       }
 
-      // 반죽 펴기: 밀대를 좌우로 문지르면 반죽이 점점 넓고 납작해진다
+      // 반죽 펴기: 밀대를 좌우로 문지르면 3단계에 걸쳐 점점 넓고 납작해진다
       if (L.step === 'dough') {
-        const k = 1 + L.rollProgress * 0.1;
-        pastryLayer.scale.set(k, 1 + L.rollProgress * 0.04);
-        if (!rollDrag) {
+        const prog = Math.max(0, Math.min(1, L.rollProgress));
+        const st = Math.min(2.999, prog * 3);
+        const stage = Math.floor(st);
+        const sub = st - stage;
+        pastryLayer.scale.set(1 + stage * 0.062 + sub * 0.03, 1 + stage * 0.03 + sub * 0.012);
+        if (rollDrag) {
+          rollingPin.visible = true;
+          rollingPin.alpha = 1;
+          rollingPin.width = 200;
+          rollingPin.height = 68;
+        } else if (prog < 1) {
+          // 시작 시 보드 옆 밀대 힌트 — 가벼운 흔들림 애니메이션
+          rollingPin.visible = true;
+          rollingPin.alpha = 0.96;
+          rollingPin.width = 164;
+          rollingPin.height = 56;
+          const sway = calm ? 0 : Math.sin(elapsed * 2.6);
+          rollingPin.position.set(PASTRY_CX + 236, 118 + (calm ? 0 : sway * 5));
+          rollingPin.rotation = -0.45 + sway * 0.13;
+        } else {
           rollingPin.visible = false;
           rollingPin.rotation = 0;
         }
+      } else if (L.step === 'bake' && L.bakeLocked) {
+        // 완료: 살짝 커지며 반짝임
+        if (bakeDoneT > 0) {
+          bakeDoneT = Math.max(0, bakeDoneT - dt);
+          const t = Math.min(1, (1.5 - bakeDoneT) / 1.5);
+          const sc = 1 + 0.06 * easeOutBack(t);
+          pastryLayer.scale.set(sc, sc);
+        } else {
+          pastryLayer.scale.set(1.06, 1.06);
+        }
+        rollingPin.visible = false;
       } else {
         pastryLayer.scale.set(1, 1);
         rollingPin.visible = false;
+      }
+
+      // 굽기 중: 게이지 위치에 맞춰 쿠키 색이 실시간으로 변한다 (밝은 반죽 → 노릇노릇 → 진한 갈색)
+      if (L.step === 'bake') {
+        if (!L.bakeLocked) {
+          const live = bakeLevelFromMeter(L.ovenMeter);
+          if (live !== lastLiveBake) {
+            lastLiveBake = live;
+            cookieSprite.texture = texFromCanvas(getCookieCanvas(L.payload.shape, L.payload.doughColor, live));
+          }
+        } else {
+          lastLiveBake = null;
+        }
+        if (L.bakeLocked && !prevBakeLocked) bakeDoneT = calm ? 0 : 1.5;
+        prevBakeLocked = L.bakeLocked;
+      } else {
+        lastLiveBake = null;
+        prevBakeLocked = L.bakeLocked;
+      }
+      // 굽기 완료 반짝임
+      const sparkleOn = L.step === 'bake' && L.bakeLocked && bakeDoneT > 0 && !calm;
+      for (const s of bakeSparkles) {
+        s.g.visible = sparkleOn;
+        if (!sparkleOn) continue;
+        const p = (1.5 - bakeDoneT) / 1.5;
+        const tw = Math.max(0, Math.sin(p * Math.PI * 2.4 + s.phase));
+        const rr = s.rad + p * 24;
+        s.g.position.set(PASTRY_CX + Math.cos(s.ang) * rr, PASTRY_CY + Math.sin(s.ang) * rr * 0.72);
+        s.g.rotation = p * 1.4 + s.phase;
+        s.g.scale.set(0.45 + tw * 0.9, 0.45 + tw * 0.9);
+        s.g.alpha = tw * 0.95;
       }
       // 크림 짜기: 짤주머니가 살짝 흔들리며 크림을 짜 올린다
       if (creamAnimating) {

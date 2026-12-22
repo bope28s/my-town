@@ -2042,6 +2042,17 @@ button {
   color: var(--ink-soft);
   font-weight: 700;
 }
+.dock-filter {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 8px 4px;
+}
+.dock-filter .chip.sm {
+  padding: 2px 8px;
+  line-height: 1.15;
+}
 .dock-cards {
   flex: 1;
   min-height: 0;
@@ -4161,7 +4172,35 @@ button {
   white-space: nowrap;
 }
 
-/* 제빵 — 그릇 선택 바 · 밀대 안내 · 토핑 조절 */
+/* 제빵 — 상단 줄(그릇 바 + 상태 알약) · 밀대 안내 · 토핑 조절 */
+.baker-topbar {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 8px;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  pointer-events: none;
+}
+.baker-topbar > * {
+  pointer-events: auto;
+}
+.baker-topbar .dish-bar {
+  position: static;
+  max-width: 100%;
+  min-width: 0;
+}
+.baker-topbar .decorate-hint {
+  position: static;
+  transform: none;
+  margin-left: auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .dish-bar {
   position: absolute;
   left: 8px;
@@ -4543,6 +4582,15 @@ button {
   .growth-reward {
     padding: 2px 2px 3px;
   }
+  .baker-topbar {
+    top: 6px;
+    left: 6px;
+    right: 6px;
+    gap: 4px 6px;
+  }
+  .baker-topbar .dish-bar {
+    max-width: none;
+  }
   .dish-bar {
     top: 6px;
     left: 6px;
@@ -4808,21 +4856,28 @@ button {
 }
 .pick-card.wide .pick-thumb {
   width: 48px;
-  height: clamp(26px, 4.4vh, 34px);
+  height: clamp(28px, 6.2vh, 34px);
   margin: 0 auto;
 }
 .pick-thumb {
-  display: grid;
-  place-items: center;
+  position: relative;
+  display: block;
   width: 100%;
-  height: clamp(28px, 4.8vh, 38px);
+  height: clamp(30px, 8vh, 38px);
+  min-height: 0;
   overflow: hidden;
   flex: none;
 }
+/* height:100% 만료가 flex/grid 아이템에서 무시되어 이미지가 원본 비율 높이로 커진 뒤
+   위쪽만 잘리던 문제 → 절대 배치 + object-fit: contain 으로 썸네일 상자 안에 전체를 넣는다 */
 .pick-thumb img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
+  min-height: 0;
   object-fit: contain;
+  object-position: center;
   pointer-events: none;
 }
 .pick-card .shape-name {
@@ -5175,7 +5230,7 @@ button {
   gap: 5px;
 }
 .vet-tool-card .pick-thumb {
-  height: clamp(26px, 4.4vh, 36px);
+  height: clamp(28px, 7.6vh, 36px);
 }
 .vet-clue-guide {
   flex: 1 1 220px;
@@ -5413,7 +5468,10 @@ button {
     min-height: 48px;
   }
   .pick-thumb {
-    height: clamp(26px, 4.6vh, 34px);
+    height: clamp(28px, 7.4vh, 34px);
+  }
+  .vet-tool-card .pick-thumb {
+    height: clamp(28px, 7.2vh, 34px);
   }
   .activity-tools .tool-actions .btn-lg {
     padding-top: 6px;

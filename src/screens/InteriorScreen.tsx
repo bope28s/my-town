@@ -4,7 +4,7 @@ import InteriorScene, { type InteriorApi, type PreviewState } from '../pixi/Inte
 import { CoinPill, XpPill, TopBar, Modal } from '../components/common';
 import GrowthGoal from '../components/GrowthGoal';
 import { Icon, jobIcon, tabIcon } from '../components/Icon';
-import { DOCK_TABS, ITEM_BY_ID, itemsForTab, type DockTab } from '../data/catalog';
+import { DOCK_TABS, ITEM_BY_ID, JOB_EQUIPMENT_IDS, itemsForTab, type DockTab } from '../data/catalog';
 import { JOB_BY_ID } from '../data/jobs';
 import type { ItemDefinition } from '../domain/types';
 import { getShopName, displayedWorkIdsOf } from '../domain/logic';
@@ -74,6 +74,8 @@ export default function InteriorScreen() {
   const history = useGame((s) => s.history);
 
   const [tab, setTab] = useState<DockTab>('equipment');
+  // 설비 탭은 현재 가게 전용 설비를 기본 필터로 보여 주고, 토글로 전체 설비를 볼 수 있다
+  const [equipAll, setEquipAll] = useState(false);
   const [shopNameOpen, setShopNameOpen] = useState(false);
   const [shopNameDraft, setShopNameDraft] = useState('');
   const [pendingItemId, setPendingItemId] = useState<string | null>(null);
@@ -114,7 +116,13 @@ export default function InteriorScreen() {
   const selected = placements.find((p) => p.placementId === selectedPlacementId) ?? null;
   const selectedItem = selected?.itemId ? ITEM_BY_ID[selected.itemId] : null;
   const tabDef = DOCK_TABS.find((t) => t.id === tab)!;
-  const items = itemsForTab(tab);
+  const allTabItems = itemsForTab(tab);
+  const jobEquipIds = JOB_EQUIPMENT_IDS[building.jobId] ?? [];
+  const items = tab !== 'equipment'
+    ? allTabItems
+    : equipAll
+      ? [...allTabItems].sort((a, b) => Number(jobEquipIds.includes(b.id)) - Number(jobEquipIds.includes(a.id)))
+      : allTabItems.filter((i) => jobEquipIds.includes(i.id));
   const isTheme = (item: ItemDefinition) => item.category === 'wallpaper' || item.category === 'floor';
   const currentTheme = (item: ItemDefinition) =>
     (item.category === 'wallpaper' && building.interiorLayout.wallpaper === item.id) ||
@@ -456,6 +464,32 @@ export default function InteriorScreen() {
             </span>
             <span className="dock-count">{items.length}개</span>
           </div>
+          {tab === 'equipment' && (
+            <div className="dock-filter" role="group" aria-label="설비 보기 범위">
+              <button
+                className={`chip sm ${!equipAll ? 'on' : ''}`}
+                data-testid="equip-filter-own"
+                aria-pressed={!equipAll}
+                onClick={() => {
+                  sound.play('tap');
+                  setEquipAll(false);
+                }}
+              >
+                {jobDef?.name ?? '우리 가게'} 설비
+              </button>
+              <button
+                className={`chip sm ${equipAll ? 'on' : ''}`}
+                data-testid="equip-filter-all"
+                aria-pressed={equipAll}
+                onClick={() => {
+                  sound.play('tap');
+                  setEquipAll(true);
+                }}
+              >
+                전체 설비
+              </button>
+            </div>
+          )}
           <div className="dock-cards">
             {items.map((item) => {
               const unl = unlockedIds.has(item.id);

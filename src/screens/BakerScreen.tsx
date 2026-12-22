@@ -599,51 +599,58 @@ export default function BakerScreen() {
             }}
           />
 
-          {/* 단계별 도구 */}
+          {/* 상단 줄: 그릇 선택 바 + (꾸미기) 상태 알약 — flex 줄바꿈으로 겹치지 않게 */}
           {(step === 'dough' || step === 'decorate') && (
-            <div className="dish-bar" data-testid="dish-bar" role="group" aria-label="그릇 고르기">
-              <span className="dish-bar-label">그릇</span>
-              {DISH_SHAPES.map((d) => (
-                <button
-                  key={d.id}
-                  className={`dish-mini ${dishShape === d.id ? 'on' : ''}`}
-                  data-testid={`dish-shape-${d.id}`}
-                  aria-pressed={dishShape === d.id}
-                  aria-label={`그릇 모양 ${d.name}`}
-                  title={d.hint}
-                  onClick={() => {
-                    setDishShape(d.id);
-                    sound.play('snap');
-                  }}
-                >
-                  <img src={dishThumb(d.id, dishColor)} alt="" draggable={false} />
-                  <span>{d.name}</span>
-                </button>
-              ))}
-              <span className="dish-bar-sep" aria-hidden="true" />
-              {DISH_COLORS.map((c) => (
-                <button
-                  key={c.id}
-                  className={`dish-color ${dishColor === c.id ? 'on' : ''}`}
-                  data-testid={`dish-color-${c.id}`}
-                  style={{ background: `radial-gradient(circle at 35% 30%, ${c.light}, ${c.base} 60%, ${c.dark})` }}
-                  aria-label={`그릇 색 ${c.name}`}
-                  aria-pressed={dishColor === c.id}
-                  title={c.name}
-                  onClick={() => {
-                    setDishColor(c.id);
-                    sound.play('snap');
-                  }}
-                >
-                  {dishColor === c.id ? <Icon name="check" size={11} strokeWidth={2.4} /> : null}
-                </button>
-              ))}
+            <div className="baker-topbar">
+              <div className="dish-bar" data-testid="dish-bar" role="group" aria-label="그릇 고르기">
+                <span className="dish-bar-label">그릇</span>
+                {DISH_SHAPES.map((d) => (
+                  <button
+                    key={d.id}
+                    className={`dish-mini ${dishShape === d.id ? 'on' : ''}`}
+                    data-testid={`dish-shape-${d.id}`}
+                    aria-pressed={dishShape === d.id}
+                    aria-label={`그릇 모양 ${d.name}`}
+                    title={d.hint}
+                    onClick={() => {
+                      setDishShape(d.id);
+                      sound.play('snap');
+                    }}
+                  >
+                    <img src={dishThumb(d.id, dishColor)} alt="" draggable={false} />
+                    <span>{d.name}</span>
+                  </button>
+                ))}
+                <span className="dish-bar-sep" aria-hidden="true" />
+                {DISH_COLORS.map((c) => (
+                  <button
+                    key={c.id}
+                    className={`dish-color ${dishColor === c.id ? 'on' : ''}`}
+                    data-testid={`dish-color-${c.id}`}
+                    style={{ background: `radial-gradient(circle at 35% 30%, ${c.light}, ${c.base} 60%, ${c.dark})` }}
+                    aria-label={`그릇 색 ${c.name}`}
+                    aria-pressed={dishColor === c.id}
+                    title={c.name}
+                    onClick={() => {
+                      setDishColor(c.id);
+                      sound.play('snap');
+                    }}
+                  >
+                    {dishColor === c.id ? <Icon name="check" size={11} strokeWidth={2.4} /> : null}
+                  </button>
+                ))}
+              </div>
+              {step === 'decorate' && toppings.length > 0 && (
+                <div className="decorate-hint" data-testid="decorate-hint">
+                  쿠키 위 토핑을 누르면 뺄 수 있어요 · {toppings.length}개 올림
+                </div>
+              )}
             </div>
           )}
           {step === 'dough' && (
             <div className={`roll-hint ${rollProgress >= 1 ? 'done' : ''}`} data-testid="roll-meter">
               <Icon name={rollProgress >= 1 ? 'check' : 'rotate'} size={14} />
-              {rollProgress >= 1 ? '반죽이 쫙 펴졌어요!' : `밀대를 문질러 펴요 (${Math.round(rollProgress * 100)}%)`}
+              {rollProgress >= 1 ? '반죽이 쫙 펴졌어요!' : `밀대를 문질러 펴요 ${Math.min(3, Math.floor(rollProgress * 3) + 1)}/3 · ${Math.round(rollProgress * 100)}%`}
             </div>
           )}
           {step === 'dough' && (
@@ -831,12 +838,6 @@ export default function BakerScreen() {
                   {isFree ? '작품 완성!' : '쿠키 완성!'} <Icon name="sparkle" size={16} />
                 </button>
               </div>
-            </div>
-          )}
-
-          {step === 'decorate' && toppings.length > 0 && (
-            <div className="decorate-hint" data-testid="decorate-hint">
-              쿠키 위 토핑을 누르면 뺄 수 있어요 · {toppings.length}개 올림
             </div>
           )}
 

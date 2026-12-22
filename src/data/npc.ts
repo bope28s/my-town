@@ -15,8 +15,8 @@ export const VILLAGE_BG_TOP = 300;
 
 /** 중앙 광장(곡선 돌길이 모이는 큰 원형 광장) — 시각적 타원 */
 export const PLAZA = { cx: 700, cy: 780, rx: 380, ry: 190 };
-/** 광장 안쪽 산책 타원 (미나) */
-export const PLAZA_WALK = { cx: 700, cy: 760, rx: 170, ry: 62, speed: 0.24, startAngle: Math.PI * 1.1 };
+/** 광장 안쪽 산책 타원 (미나) — 빵집 입구 정면(700, 760)에서 살짝 오른쪽으로 비켜 돌게 한다 */
+export const PLAZA_WALK = { cx: 790, cy: 776, rx: 120, ry: 46, speed: 0.28, startAngle: Math.PI * 1.05 };
 
 export interface PlotDef {
   id: string;
@@ -44,7 +44,8 @@ export const PLAYER_HOME = { x: 600, y: 900 };
 
 /** 첫 화면(줌인 포커스 뷰)에 담기는 논리 영역 — 베이커리+광장+다리+인근 부지 3~4곳 */
 // 2단계: 기본 포커스 뷰에도 열려 있는 4개 가게(빵집·꽃집·동물병원·부티크)가 모두 보이도록 영역을 넓혔다
-export const FOCUS = { cx: 1160, cy: 340, w: 2400, h: 1180 };
+// cy 356: 태블릿(1024×768) 포커스 뷰에서 오른쪽 아래 4챕터(p10) 배지가 지도 버튼에 걸치지 않도록 살짝 아래로
+export const FOCUS = { cx: 1160, cy: 356, w: 2400, h: 1180 };
 
 /** 토토가 걷는 돌길·나무 다리 코스 (광장 → 다리 → 오른쪽 초원) */
 export const TOTO_PATH: Array<[number, number]> = [
