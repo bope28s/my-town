@@ -589,7 +589,8 @@ const ACC_DRAW: Record<string, AccCfg> = {
   baker_hat: { anchor: 'top', w: 1.12, dx: 0.0, bottom: 0.49 },
   beret: { anchor: 'top', w: 1.45, dx: 0.03, bottom: 0.517 },
   // 작은 가방은 이제 본체만(329×304) — 어깨까지 이어지는 긴 끈은 전용 레이어(acc-bag-strap.png)를 따로 그린다
-  bag: { anchor: 'eyes_pouch', w: 0.576, dx: 0.55, dy: 1.33, pouch: [0.494, 0.474] },
+  // 가슴·겨드랑이 높이(dy 1.33)가 아니라 허리·골반 옆선 높이에 앉히고, 끈은 반대쪽 어깨 꼭대기부터 ~42° 대각선으로 그린다
+  bag: { anchor: 'eyes_pouch', w: 0.576, dx: 0.45, dy: 1.76, pouch: [0.494, 0.474] },
   // 꽃 화관: 머리 위 허공의 고리(halo)처럼 뜨지 않고 앞 꽃이 이마 헤어라인·뒤 꽃띠가 정수리에 닿도록
   // 눈 중심 기준(head)으로 내렸다. w 1.50 → 머리 폭 안에 자연스럽게 앉는다
   flower_crown: { anchor: 'head', w: 1.5, dx: 0.0, headBottom: -0.44 },
@@ -705,12 +706,13 @@ function drawBagStrap(
   if (!strap) return;
   const S = meta.span;
   const mx = meta.eyeMid[0];
-  const mouthY = meta.mouth ? meta.mouth[1] : meta.eyeMid[1] + S * 0.42;
-  // 가방 왼쪽 위 고리(스프라이트 안 상대 위치)에서 화면 왼쪽 어깨 꼭대기까지
+  const my = meta.eyeMid[1];
+  // 가방 왼쪽 위 고리(스프라이트 안 상대 위치)에서 반대쪽(화면 왼쪽) 목 옆 어깨선 꼭대기까지
+  // — 눈 중심 기준 상대좌표라 인형마다 같은 각도(약 42°)의 크로스백 대각선이 된다
   const ax = bx + 0.070 * dw;
   const ay = by + 0.049 * dh;
-  const tx = (mx - 0.62 * S) * DPR;
-  const ty = (mouthY + 0.42 * S) * DPR;
+  const tx = (mx - 0.60 * S) * DPR;
+  const ty = (my + 0.80 * S) * DPR;
   const dx = tx - ax;
   const dy = ty - ay;
   const len = Math.hypot(dx, dy) || 1;
