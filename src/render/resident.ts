@@ -14,10 +14,11 @@ import { CHAR_FACE_META } from './charMeta';
  *  - `public/assets/char-v032/char-{hair}-{outfit}.png` (480×680 정규 프레임 투명 PNG):
  *    (경로를 v0.2의 238×400 `char/`와 분리해 브라우저·SW 캐시의 옛 이미지가 절대 히트하지 않게 한다)
  *    v2 소프트 3D 통짜 인형(3등신 피규어 톤) 5헤어 × 7의상(일반 4 + 제빵사 2 + 의사 가운) = 35종.
- *  - 피부색(2) · 머리색(6) · 옷 색(6) 재칠은 에셋 빌드 시 만든
+ *  - 피부색(2) · 머리색(6) · 옷 색(7, 하양·크림 화이트 포함) 재칠은 에셋 빌드 시 만든
  *    **분리 마스크**(`char-*.mask.png`: R=머리, G=피부, B=의상)**의 가중치로만** 적용해
  *    턱선·볼 경계가 머리카락으로 오인되는 번짐을 원천 차단한다.
- *  - 의사 가운(vet_coat)은 원본이 흰색이라 밝기 기준을 자기 원본에서 재고, 옷 색 6종을 항상 염색한다.
+ *  - 의사 가운(vet_coat)은 원본이 흰색이라 밝기 기준을 자기 원본에서 재고, 옷 색 7종(하양 포함)을 항상 염색한다.
+ *    하양(크림 화이트)은 가운의 원본 흰 톤을 살리고, 다른 의상에서도 같은 밝은 크림 톤으로 염색된다.
  *  - 표정 3종: 기본 미소(원본 그대로) / 눈웃음(눈 영역만 주변 피부로 인페인팅 후 호 눈) /
  *    활짝 웃음(입 영역 인페인팅 후 열린 입).
  *  - 소품 8종은 통짜 인형 위에 얹는 별도 3D 레이어(acc-*.png). 베레모는 옷 색을 따른다.
@@ -50,13 +51,20 @@ export const HAIR_COLOR_OPTIONS = [
   { id: '#93AFC8', name: '파랑' },
 ];
 
+/** 옷 색 기본값(분홍) — 의사 가운을 벗어날 때 자동으로만 바꿔 둔 하양은 이 값으로 돌아간다 */
+export const OUTFIT_DEFAULT_COLOR = '#E8B6B5';
+/** '하양(크림 화이트)' 옷 색 id — 의사 가운(vet_coat)을 고르면 이 색이 기본값이 된다 */
+export const OUTFIT_WHITE_COLOR = '#F8F4EC';
+
 export const OUTFIT_COLOR_OPTIONS = [
-  { id: '#E8B6B5', name: '분홍' },
+  { id: OUTFIT_DEFAULT_COLOR, name: '분홍' },
   { id: '#A8BCA1', name: '민트' },
   { id: '#9DBBD1', name: '하늘' },
   { id: '#E3CB97', name: '노랑' },
   { id: '#C2B1DA', name: '보라' },
   { id: '#E0B394', name: '살구' },
+  // 크림 화이트 — 의사 가운의 기본색이고 다른 의상도 고르면 크림 화이트로 염색된다
+  { id: OUTFIT_WHITE_COLOR, name: '하양' },
 ];
 
 export const HAIR_STYLE_OPTIONS: Array<{ id: HairStyleId; name: string }> = [
@@ -242,7 +250,7 @@ function targetsFor(app: NormalizedAppearance): Targets | null {
   const t: Targets = {};
   if (app.hairColor.toUpperCase() !== BASE_HAIR) t.hair = hexToHsl(app.hairColor, BASE_HAIR);
   if (app.skin.toUpperCase() !== BASE_SKIN) t.skin = hexToHsl(app.skin, BASE_SKIN);
-  // 의사 가운(vet_coat)은 원본이 흰색이라 '원본 그대로'에 해당하는 옷 색이 없다 — 옷 색 6종을 항상 염색한다
+  // 의사 가운(vet_coat)은 원본이 흰색이라 '원본 그대로'에 해당하는 옷 색이 없다 — 옷 색 7종(하양 포함)을 항상 염색한다
   if (app.outfitStyle === 'vet_coat' || app.outfitColor.toUpperCase() !== BASE_OUTFIT) {
     t.fabric = hexToHsl(app.outfitColor, BASE_OUTFIT);
   }
@@ -437,7 +445,10 @@ function getRecoloredLayer(path: string, baseName: string, app: NormalizedAppear
   } else {
     const mask = loadAssetCanvas(`char-v032/${baseName}.mask.png`);
     const meta = CHAR_FACE_META[`${app.hairStyle}|${app.outfitStyle}`];
-    res = mask ? recolorWithMask(src, mask, targets, false, meta?.eyes, app.outfitStyle === 'vet_coat') : src;
+    // 흰 가운(vet_coat)과 '하양' 염색은 원본 옷보다 훨씬 밝은 색이라 그 원본 옷의 기준 HSL을 직접 재서
+    // 밝기를 옮긴다(전역 세이지 기준을 쓰면 명암이 날아가 평평해진다)
+    const paleFabric = app.outfitStyle === 'vet_coat' || app.outfitColor.toUpperCase() === OUTFIT_WHITE_COLOR;
+    res = mask ? recolorWithMask(src, mask, targets, false, meta?.eyes, paleFabric) : src;
   }
   layerCache.set(key, res);
   return res;

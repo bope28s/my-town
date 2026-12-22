@@ -35,6 +35,8 @@ import {
   HAIR_COLOR_OPTIONS,
   OUTFIT_STYLE_OPTIONS,
   OUTFIT_COLOR_OPTIONS,
+  OUTFIT_WHITE_COLOR,
+  OUTFIT_DEFAULT_COLOR,
   EXPRESSION_OPTIONS,
   ACCESSORY_OPTIONS,
   normalizeAppearance,
@@ -265,7 +267,11 @@ describe('v0.3.2 통짜 v2 인형 선택지 & 성장 목표', () => {
     expect(OUTFIT_STYLE_OPTIONS).toHaveLength(7);
     expect(OUTFIT_STYLE_OPTIONS.filter((o) => !o.job)).toHaveLength(4);
     expect(OUTFIT_STYLE_OPTIONS.filter((o) => o.job).map((o) => o.id)).toEqual(['baker_apron', 'baker_chef', 'vet_coat']);
-    expect(OUTFIT_COLOR_OPTIONS).toHaveLength(6);
+    expect(OUTFIT_COLOR_OPTIONS).toHaveLength(7);
+    // 옷 색 7번째는 '하양(크림 화이트)' — 의사 가운을 고를 때의 기본색
+    expect(OUTFIT_COLOR_OPTIONS.map((o) => o.name)).toEqual(['분홍', '민트', '하늘', '노랑', '보라', '살구', '하양']);
+    expect(OUTFIT_COLOR_OPTIONS[6].id).toBe(OUTFIT_WHITE_COLOR);
+    expect(OUTFIT_COLOR_OPTIONS.some((o) => o.id === OUTFIT_DEFAULT_COLOR)).toBe(true);
     expect(EXPRESSION_OPTIONS.map((o) => o.id)).toEqual(['smile', 'eyeSmile', 'bigSmile']);
     expect(ACCESSORY_OPTIONS.map((a) => a.id)).toEqual([
       'none',

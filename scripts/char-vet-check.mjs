@@ -1,6 +1,6 @@
 /**
  * 의사 가운(vet_coat) · 청진기 목 뒤 마스킹 · 작은 가방 끈 · 리본 브로치 검수 시트 — 실제 앱 코드(src/render/resident.ts)로 렌더링.
- *   - vet-dye-6colors.png : 5헤어 × 의사 가운 옷 색 6종 (염색 테스트)
+ *   - vet-dye-7colors.png : 5헤어 × 의사 가운 옷 색 7종(하양·크림 화이트 포함, 염색 테스트)
  *   - vet-dye-dark.png    : 5헤어 × 의사 가운(분홍·민트) 다크 배경
  *   - vet-skin-hair.png   : 의사 가운 × 피부 2톤 × 머리색 6종
  *   - vet-acc-sheet.png   : 청진기·작은 가방·리본 브로치 × 헤어 5종 × 의상(의사 가운·원피스·제빵사 조리복)
@@ -100,7 +100,7 @@ try {
       ctx.restore();
     };
 
-    // 1) 5헤어 × 의사 가운 옷 색 6종 (염색)
+    // 1) 5헤어 × 의사 가운 옷 색 7종 (염색 — 마지막 행이 하양/크림 화이트)
     {
       const cw = 190;
       const ch = 270;
@@ -110,7 +110,7 @@ try {
           drawFull(ctx, { ...base, outfitStyle: 'vet_coat', outfitColor: col, hairStyle: h }, ci * cw, r * ch, cw, ch);
         });
       });
-      out['vet-dye-6colors'] = c.toDataURL('image/png');
+      out['vet-dye-7colors'] = c.toDataURL('image/png');
     }
     // 2) 다크 배경 · 분홍/민트
     {

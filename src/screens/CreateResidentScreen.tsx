@@ -4,6 +4,8 @@ import {
   SKIN_OPTIONS,
   HAIR_COLOR_OPTIONS,
   OUTFIT_COLOR_OPTIONS,
+  OUTFIT_WHITE_COLOR,
+  OUTFIT_DEFAULT_COLOR,
   HAIR_STYLE_OPTIONS,
   OUTFIT_STYLE_OPTIONS,
   EXPRESSION_OPTIONS,
@@ -15,7 +17,7 @@ import { RESIDENT_NAME_SUGGESTIONS, JOB_BY_ID, FIRST_JOBS, OPEN_JOB_IDS } from '
 import { AvatarImg } from '../components/common';
 import { Icon, jobIcon, type IconName } from '../components/Icon';
 import { StepDots } from './CreateVillageScreen';
-import type { ResidentAppearance } from '../domain/types';
+import type { OutfitStyleId, ResidentAppearance } from '../domain/types';
 import { sound } from '../audio/sound';
 
 type DressTab = 'face' | 'hair' | 'outfit' | 'accessory';
@@ -23,7 +25,7 @@ type DressTab = 'face' | 'hair' | 'outfit' | 'accessory';
 const DRESS_TABS: Array<{ id: DressTab; label: string; icon: IconName; hint: string }> = [
   { id: 'face', label: '얼굴', icon: 'user', hint: '피부·머리색·표정' },
   { id: 'hair', label: '헤어', icon: 'stars', hint: '5종' },
-  { id: 'outfit', label: '의상', icon: 'hanger', hint: '7종 · 색 6종' },
+  { id: 'outfit', label: '의상', icon: 'hanger', hint: '7종 · 색 7종' },
   { id: 'accessory', label: '소품', icon: 'gift', hint: '모자·화관·청진기·브로치' },
 ];
 
@@ -54,12 +56,14 @@ export default function CreateResidentScreen() {
 
   const randomize = () => {
     const pick = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
+    const outfitStyle = pick(OUTFIT_STYLE_OPTIONS).id;
     setApp({
       skin: pick(SKIN_OPTIONS).id,
       hairStyle: pick(HAIR_STYLE_OPTIONS).id,
       hairColor: pick(HAIR_COLOR_OPTIONS).id,
-      outfitStyle: pick(OUTFIT_STYLE_OPTIONS).id,
-      outfitColor: pick(OUTFIT_COLOR_OPTIONS).id,
+      outfitStyle,
+      // 의사 가운은 원본 흰 가운 톤인 하양(크림 화이트)으로 시작한다
+      outfitColor: outfitStyle === 'vet_coat' ? OUTFIT_WHITE_COLOR : pick(OUTFIT_COLOR_OPTIONS).id,
       expression: pick(EXPRESSION_OPTIONS).id,
       accessory: pick(ACCESSORY_OPTIONS).id,
     });
@@ -67,6 +71,19 @@ export default function CreateResidentScreen() {
     sound.play('pop');
     setHappy(true);
     setTimeout(() => setHappy(false), 900);
+  };
+
+  // 의사 가운을 고르면 기본색을 하양(크림 화이트)으로 맞춘다 — 다른 색 칩을 누르면 언제든 바꿀 수 있고,
+  // 의사 가운에서 다른 의상으로 넘어갈 때 자동으로 맞췄던 하양만 기본 분홍으로 되돌린다
+  const pickOutfit = (id: OutfitStyleId) => {
+    if (id === norm.outfitStyle) return;
+    if (id === 'vet_coat') {
+      setApp({ outfitStyle: id, outfitColor: OUTFIT_WHITE_COLOR });
+    } else if (norm.outfitStyle === 'vet_coat' && app.outfitColor.toUpperCase() === OUTFIT_WHITE_COLOR) {
+      setApp({ outfitStyle: id, outfitColor: OUTFIT_DEFAULT_COLOR });
+    } else {
+      setApp({ outfitStyle: id });
+    }
   };
 
   const enter = async () => {
@@ -310,27 +327,34 @@ export default function CreateResidentScreen() {
             {tab === 'outfit' && (
               <>
                 <div className="thumb-grid outfit-grid" role="group" aria-label="의상 고르기">
-                  {OUTFIT_STYLE_OPTIONS.map((o) => (
-                    <button
-                      key={o.id}
-                      className={`thumb-card ${o.job ? 'job-outfit' : ''} ${norm.outfitStyle === o.id ? 'on' : ''}`}
-                      data-testid={`outfit-${o.id}`}
-                      aria-pressed={norm.outfitStyle === o.id}
-                      aria-label={`의상 ${o.name}`}
-                      onClick={() => { sound.play('select'); setApp({ outfitStyle: o.id }); }}
-                    >
-                      <span className="thumb-img">
-                        <img src={thumb('outfit', { outfitStyle: o.id })} alt="" draggable={false} />
-                      </span>
-                      <span className="thumb-label">{o.name}</span>
-                      {o.job && <span className="thumb-job-tag">{o.jobTag ?? '제빵사'}</span>}
-                      {norm.outfitStyle === o.id && (
-                        <span className="thumb-check" aria-hidden="true">
-                          <Icon name="check" size={12} strokeWidth={2.4} />
+                  {OUTFIT_STYLE_OPTIONS.map((o) => {
+                    // 의사 가운 썸네일은 고르기 전에도 흰 가운 모습으로 미리 보여 준다
+                    const preview: Partial<ResidentAppearance> =
+                      o.id === 'vet_coat' && norm.outfitStyle !== 'vet_coat'
+                        ? { outfitStyle: o.id, outfitColor: OUTFIT_WHITE_COLOR }
+                        : { outfitStyle: o.id };
+                    return (
+                      <button
+                        key={o.id}
+                        className={`thumb-card ${o.job ? 'job-outfit' : ''} ${norm.outfitStyle === o.id ? 'on' : ''}`}
+                        data-testid={`outfit-${o.id}`}
+                        aria-pressed={norm.outfitStyle === o.id}
+                        aria-label={`의상 ${o.name}`}
+                        onClick={() => { sound.play('select'); pickOutfit(o.id); }}
+                      >
+                        <span className="thumb-img">
+                          <img src={thumb('outfit', preview)} alt="" draggable={false} />
                         </span>
-                      )}
-                    </button>
-                  ))}
+                        <span className="thumb-label">{o.name}</span>
+                        {o.job && <span className="thumb-job-tag">{o.jobTag ?? '제빵사'}</span>}
+                        {norm.outfitStyle === o.id && (
+                          <span className="thumb-check" aria-hidden="true">
+                            <Icon name="check" size={12} strokeWidth={2.4} />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
                 <div className="opt-block outfit-colors">
                   <span className="opt-label">
