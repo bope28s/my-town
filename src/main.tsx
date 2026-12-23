@@ -5,6 +5,11 @@ import { installAudioUnlock } from './audio/sound';
 import { installDebugHandle, useGame } from './store/gameStore';
 import { preloadAssets } from './assets';
 import { registerSW } from 'virtual:pwa-register';
+import {
+  installAutoReloadOnControllerChange,
+  scheduleAutoReloadFlagClear,
+  watchServiceWorkerUpdates,
+} from './pwa/autoUpdate';
 
 async function waitFonts(): Promise<void> {
   try {
@@ -20,21 +25,41 @@ async function waitFonts(): Promise<void> {
 }
 
 async function start(): Promise<void> {
-  // 소프트 3D 에셋(마을·방·가구·주민·제빵)을 먼저 모두 불러온다
-  await Promise.all([preloadAssets(), waitFonts()]);
-  installAudioUnlock();
-  installDebugHandle();
+  // 새 서비스워커가 배포되어 페이지를 넘겨받으면(controllerchange) 새 번들을 받도록
+  // 딱 한 번 자동 새로고침한다. 등록보다 먼저 리스너를 붙여 첫 설치의 clientsClaim 과
+  // 업데이트를 구분하고, immediate: true 로 에셋을 기다리지 않고 바로 등록·업데이트 확인한다.
   if (import.meta.env.PROD) {
     try {
-      registerSW({ immediate: false });
+      installAutoReloadOnControllerChange();
+      registerSW({
+        immediate: true,
+        onRegisteredSW(_swUrl, registration) {
+          watchServiceWorkerUpdates(registration);
+        },
+      });
     } catch {
       /* PWA 등록은 실패해도 게임은 동작 */
     }
   }
+
+  // 소프트 3D 에셋(마을·방·가구·주민·제빵)을 먼저 모두 불러온다
+  await Promise.all([preloadAssets(), waitFonts()]);
+  installAudioUnlock();
+  installDebugHandle();
   const el = document.getElementById('root');
   if (!el) return;
   createRoot(el).render(<App />);
   await useGame.getState().boot();
+
+  // 자동 새로고침으로 들어온 페이지가 안정적으로 뜬 뒤 가드 플래그를 풀어
+  // 다음 배포도 같은 세션에서 자동 반영되게 한다.
+  if (import.meta.env.PROD) {
+    try {
+      scheduleAutoReloadFlagClear();
+    } catch {
+      /* ignore */
+    }
+  }
 }
 
 void start();
