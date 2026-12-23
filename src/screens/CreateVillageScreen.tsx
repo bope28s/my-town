@@ -4,13 +4,31 @@ import { FIRST_JOBS, VILLAGE_NAME_SUGGESTIONS, ENGINE_INFO, JOB_BY_ID, OPEN_JOB_
 import { BackButton } from '../components/common';
 import { Icon, engineIcon, jobIcon } from '../components/Icon';
 import { jobAccent } from '../render/village';
-import { PLOT_LAYOUT, VILLAGE_W, VILLAGE_H, VILLAGE_BG_TOP } from '../data/npc';
+import { PLOT_LAYOUT } from '../data/npc';
 import { defaultAppearanceForJob } from '../domain/jobOutfit';
 import { sound } from '../audio/sound';
 
-/** 빈터 위치를 한눈에 보여 주는 작은 지도 — 실제 마을 배치도(PLOT_LAYOUT)를 그대로 축소해 찍는다 */
+/**
+ * 미니 지도 전용 핀 자리(가로 420px 기준 비율) — 실제 마을 배치(PLOT_LAYOUT)의 왼쪽→오른쪽·위→아래 흐름은 살리되,
+ * 56px 높이 압축 미니 지도(핀 지름 22px)에서도 10개 핀 박스가 하나도 겹치지 않도록 위·가운데·아래 세 줄로 나눠
+ * 가운데 줄 핀을 양옆 줄 사이에 엇갈려 놓았다. 줄 안 간격 ≥38px, 이웃 줄 가로 간격 ≥26px (420px 기준).
+ * 검증: scripts/qa-round4.mjs (740·844·912·1280 핀 겹침 0)
+ */
+const PLOT_MINI_POS: Record<string, { x: number; y: number }> = {
+  p2: { x: 0.2881, y: 0.06 },  // 위줄 왼쪽
+  p7: { x: 0.5619, y: 0.06 },  // 위줄 오른쪽
+  p1: { x: 0.125, y: 0.51 },   // 가운데줄 맨 왼쪽
+  p5: { x: 0.2167, y: 0.51 },  // 가운데줄 왼쪽 (p2·p8 사이에 겹치지 않게 살짝 왼쪽)
+  p4: { x: 0.4762, y: 0.51 },  // 가운데줄 가운데 (p7 아래·p10 위 피함)
+  p6: { x: 0.7119, y: 0.51 },  // 가운데줄 오른쪽
+  p3: { x: 0.8429, y: 0.51 },  // 가운데줄 맨 오른쪽
+  p8: { x: 0.3, y: 0.96 },     // 아래줄 왼쪽 (p5와 엇갈림)
+  p10: { x: 0.4126, y: 0.96 }, // 아래줄 가운데
+  p9: { x: 0.5919, y: 0.96 },  // 아래줄 오른쪽
+};
+
+/** 빈터 위치를 한눈에 보여 주는 작은 지도 — 10개 빈터를 겹치지 않는 미니 지도 전용 자리에 찍는다 */
 function PlotPicker({ value, onChange }: { value: string; onChange: (plotId: string) => void }) {
-  const totalH = VILLAGE_H + VILLAGE_BG_TOP;
   const numOf = (pid: string) => String((VILLAGE_PLOT_IDS as readonly string[]).indexOf(pid) + 1);
   const plotLabel = (pid: string) => `${numOf(pid)}번 빈터`;
   return (
@@ -26,12 +44,12 @@ function PlotPicker({ value, onChange }: { value: string; onChange: (plotId: str
       <div className="plot-mini-map" role="group" aria-label="빈터 10곳 중 첫 가게 자리 고르기">
         {VILLAGE_PLOT_IDS.map((pid) => {
           const def = PLOT_LAYOUT[pid];
-          if (!def) return null;
+          const pos = PLOT_MINI_POS[pid];
+          if (!def || !pos) return null;
           const on = value === pid;
-          const left = (def.x / VILLAGE_W) * 100;
-          const rawTop = (def.y - 60 + VILLAGE_BG_TOP) / totalH;
+          const left = pos.x * 100;
           // 핀(지름 22~30px)이 미니 지도 위·아래 가장자리에서 잘리지 않도록 안쪽 여백을 둔 비율 위치
-          const top = `calc(12px + (100% - 24px) * ${rawTop.toFixed(4)})`;
+          const top = `calc(12px + (100% - 24px) * ${pos.y.toFixed(4)})`;
           return (
             <button
               key={pid}

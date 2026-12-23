@@ -45,12 +45,19 @@ describe('v0.3.2 통짜 v2 인형 메타 & 의자 4방향', () => {
     expect(ACCESSORY_OPTIONS.find((o) => o.id === 'flower_crown')?.name).toBe('꽃 화관');
     expect(ACCESSORY_OPTIONS.find((o) => o.id === 'stethoscope')?.name).toBe('청진기');
     expect(ACCESSORY_OPTIONS.find((o) => o.id === 'ribbon_brooch')?.name).toBe('리본 브로치');
+    // 의상 이름에는 직업 이름을 넣지 않는다 (7종 모두 옷 이름만)
+    expect(OUTFIT_STYLE_OPTIONS.map((o) => o.name)).toEqual(['원피스', '멜빵', '티셔츠', '후드', '앞치마', '조리복', '의사 가운']);
+    for (const o of OUTFIT_STYLE_OPTIONS) {
+      expect(o.name, o.id).not.toMatch(/제빵사|수의사|플로리스트|패션디자이너/);
+    }
     // 의사 가운은 수의사 직업 의상이고, 미리보기 태그도 직업별로 다르다
     const coat = OUTFIT_STYLE_OPTIONS.find((o) => o.id === 'vet_coat');
     expect(coat?.name).toBe('의사 가운');
     expect(coat?.job).toBe(true);
     expect(coat?.jobTag).toBe('수의사');
     expect(OUTFIT_STYLE_OPTIONS.find((o) => o.id === 'baker_chef')?.jobTag).toBe('제빵사');
+    expect(OUTFIT_STYLE_OPTIONS.find((o) => o.id === 'baker_chef')?.name).toBe('조리복');
+    expect(OUTFIT_STYLE_OPTIONS.find((o) => o.id === 'baker_apron')?.name).toBe('앞치마');
     // 옛 cap(베레모) 헤어는 헤어 목록에서 빠지고 소품 베레모로 옮겨졌다
     expect((HAIR_STYLE_OPTIONS as Array<{ id: string }>).some((o) => o.id === 'cap')).toBe(false);
   });

@@ -80,8 +80,8 @@ export const OUTFIT_STYLE_OPTIONS: Array<{ id: OutfitStyleId; name: string; job?
   { id: 'overalls', name: '멜빵' },
   { id: 'tee', name: '티셔츠' },
   { id: 'hoodie', name: '후드' },
-  { id: 'baker_apron', name: '제빵사 앞치마', job: true, jobTag: '제빵사' },
-  { id: 'baker_chef', name: '제빵사 조리복', job: true, jobTag: '제빵사' },
+  { id: 'baker_apron', name: '앞치마', job: true, jobTag: '제빵사' },
+  { id: 'baker_chef', name: '조리복', job: true, jobTag: '제빵사' },
   { id: 'vet_coat', name: '의사 가운', job: true, jobTag: '수의사' },
 ];
 

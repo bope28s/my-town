@@ -167,14 +167,32 @@ async function run(browser, cfg) {
     const mr = rect(mini);
     const pins = [...document.querySelectorAll('.plot-pin')].map((el) => {
       const r = rect(el);
-      return { ...r, inMap: r.t >= mr.t - 1 && r.b <= mr.b + 1 && r.l >= mr.l - 1 && r.r <= mr.r + 1 };
+      return { ...r, id: el.getAttribute('data-testid'), text: el.textContent.trim(), inMap: r.t >= mr.t - 1 && r.b <= mr.b + 1 && r.l >= mr.l - 1 && r.r <= mr.r + 1 };
     });
+    // 핀 박스(사각형) 겹침 쌍과 가장 가까운 두 핀의 여백(px) — 음수/0 이면 겹침
+    const pinOverlaps = [];
+    let minPinGap = Infinity;
+    for (let i = 0; i < pins.length; i++) {
+      for (let j = i + 1; j < pins.length; j++) {
+        const a = pins[i];
+        const b = pins[j];
+        const ox = Math.min(a.r, b.r) - Math.max(a.l, b.l);
+        const oy = Math.min(a.b, b.b) - Math.max(a.t, b.t);
+        const gap = Math.max(-ox, -oy);
+        minPinGap = Math.min(minPinGap, gap);
+        if (ox > 0 && oy > 0) pinOverlaps.push(`${a.text}∩${b.text}`);
+      }
+    }
     const shopInput = document.querySelector('.shop-name-create');
     const sr = shopInput ? rect(shopInput) : null;
     return {
       cards,
       chips,
       pins,
+      pinOverlaps,
+      minPinGap: minPinGap === Infinity ? 0 : minPinGap,
+      mapW: mr.w,
+      mapH: mr.h,
       namePanelNoScroll: namePanel.scrollHeight <= namePanel.clientHeight + 2,
       jobPanelNoScroll: panel.scrollHeight <= panel.clientHeight + 2,
       shopInPanel: !!sr && sr.t >= nr.t - 1 && sr.b <= nr.b + 1,
@@ -195,7 +213,12 @@ async function run(browser, cfg) {
   ok(
     '첫 마을 만들기: 미니 지도 10개 핀이 지도 밖으로 잘리지 않는다',
     createInfo.pins.length === 10 && createInfo.pins.every((p) => p.inMap),
-    `${createInfo.pins.filter((p) => p.inMap).length}/10`,
+    `${createInfo.pins.filter((p) => p.inMap).length}/10 map=${Math.round(createInfo.mapW)}x${Math.round(createInfo.mapH)}`,
+  );
+  ok(
+    '첫 마을 만들기: 미니 지도 10개 핀 박스가 서로 하나도 겹치지 않는다 (1~10번 모두)',
+    createInfo.pins.length === 10 && createInfo.pinOverlaps.length === 0,
+    createInfo.pinOverlaps.length ? createInfo.pinOverlaps.join(', ') : `overlap 0, minGap=${createInfo.minPinGap.toFixed(1)}px`,
   );
   // 직업 카드 4개 모두 실제 클릭해 선택되는지
   const clicked = [];
@@ -225,17 +248,24 @@ async function run(browser, cfg) {
       count: cards.length,
       tags: document.querySelectorAll('.thumb-job-tag').length,
       texts: cards.map((c) => c.textContent.replace(/\s+/g, ' ').trim()),
+      names: cards.map((c) => (c.querySelector('.thumb-label')?.textContent ?? '').trim()),
       hasBadgeText: cards.some((c) => {
         const clone = c.cloneNode(true);
         clone.querySelectorAll('.thumb-label').forEach((x) => x.remove());
         return /제빵사|수의사|플로리스트|패션디자이너/.test(clone.textContent || '');
       }),
+      hasJobNameInLabel: cards.some((c) => /제빵사|수의사|플로리스트|패션디자이너/.test(c.querySelector('.thumb-label')?.textContent || '')),
     };
   });
   ok(
     '내 주민 만들기: 의상 카드에 직업 배지가 없고 옷 이름만 보인다',
     outfitInfo.count >= 6 && outfitInfo.tags === 0 && !outfitInfo.hasBadgeText,
     `cards=${outfitInfo.count} tags=${outfitInfo.tags} ${outfitInfo.texts.slice(0, 3).join(' / ')}`,
+  );
+  ok(
+    '내 주민 만들기: 의상 7종 이름에 직업 이름이 없다 (원피스·멜빵·티셔츠·후드·앞치마·조리복·의사 가운)',
+    JSON.stringify(outfitInfo.names) === JSON.stringify(['원피스', '멜빵', '티셔츠', '후드', '앞치마', '조리복', '의사 가운']) && !outfitInfo.hasJobNameInLabel,
+    outfitInfo.names.join(' / '),
   );
   await shot(page, '02-outfit-no-badges');
   await page.locator('[data-testid=resident-name-input]').fill('하늘이');

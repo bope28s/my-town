@@ -170,7 +170,7 @@ export const GROWTH_REWARDS: Record<number, GrowthRewardPreview> = {
     xpNeeded: 480,
     recipe: { name: '무지개 식빵', icon: 'toast' },
     furniture: { name: '별 조명', itemId: 'star_lamp' },
-    outfit: { name: '제빵사 조리복', accessory: 'baker_hat' },
+    outfit: { name: '조리복', accessory: 'baker_hat' },
   },
 };
 
