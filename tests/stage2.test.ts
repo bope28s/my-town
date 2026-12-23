@@ -121,10 +121,14 @@ describe('2단계: 처음부터 4개 직업 개방과 기본 방', () => {
       expect(DEFAULT_ITEM_IDS).toContain(id);
       expect(g.itemUnlocks.some((u) => u.itemId === id), id).toBe(true);
     }
-    // 상점 해금 전용 4종은 아직 해금되지 않는다
+    // 기본 방 배치(각 가게 인테리어)에 미리 놓인 상점 가구 4종 — 카탈로그의 상점 가격은 그대로 두되
+    // 라운드4부터 기본 제공으로 처음부터 열려 있다 (다른 상점 가구는 여전히 잠겨 있다)
     for (const id of ['watering_can', 'blossom_stand', 'cat_tree', 'mannequin']) {
       expect(DEFAULT_ITEM_IDS).not.toContain(id);
-      expect(g.itemUnlocks.some((u) => u.itemId === id)).toBe(false);
+      expect(g.itemUnlocks.some((u) => u.itemId === id), id).toBe(true);
+    }
+    for (const id of ['balloon', 'teddy', 'sofa', 'stool', 'star_lamp', 'cake_model']) {
+      expect(g.itemUnlocks.some((u) => u.itemId === id), id).toBe(false);
     }
   });
 });

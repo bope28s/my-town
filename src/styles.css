@@ -6603,3 +6603,210 @@ body,
   width: 100%;
   max-width: none !important;
 }
+
+/* ══════════════════════════════════════════════════════════════
+   라운드4 UX 수정: 첫 마을 만들기 화면 — 모바일 가로(≤480 높이)에서도
+   4개 직업 카드와 마을 이름 칩이 잘리지 않게 컴팩트 배치
+   ══════════════════════════════════════════════════════════════ */
+@media (max-height: 480px) {
+  .create-village .create-body {
+    gap: 8px;
+    padding: 6px 10px 2px;
+  }
+  .create-village .panel {
+    padding: 7px 10px;
+    gap: 3px;
+    border-radius: 16px;
+    overflow: hidden;
+  }
+  .create-village .panel-title {
+    font-size: 17px;
+    gap: 5px;
+  }
+  .create-village .panel-title .icon {
+    width: 17px;
+    height: 17px;
+  }
+  /* 설명 문구는 제목·카드 자리를 지키기 위해 짧은 화면에서는 숨긴다 */
+  .create-village .panel-sub {
+    display: none;
+  }
+  .create-village .name-panel {
+    flex: 0 0 clamp(206px, 30vw, 300px);
+  }
+  .create-village .text-input {
+    padding: 4px 10px;
+    min-height: 32px;
+    font-size: 15px;
+    border-radius: 10px;
+  }
+  .create-village .big-input {
+    font-family: var(--font-title);
+    font-size: 16px;
+  }
+  .create-village .name-panel .name-field .btn-round {
+    width: 32px;
+    height: 32px;
+    min-height: 32px;
+  }
+  .create-village .chip {
+    font-size: 14px;
+    padding: 2px 8px;
+  }
+  .create-village .name-preview {
+    padding: 3px 8px;
+    font-size: 14px;
+    border-radius: 10px;
+  }
+  .create-village .name-preview-ico .icon {
+    width: 15px;
+    height: 15px;
+  }
+  .create-village .shop-name-create {
+    margin-top: 1px;
+    gap: 2px;
+  }
+  .create-village .shop-name-create .opt-label {
+    font-size: 14px;
+    gap: 4px;
+  }
+  .create-village .shop-name-create .opt-label small {
+    display: none;
+  }
+  .create-village .plot-picker {
+    padding: 4px 8px 5px;
+    gap: 3px;
+    border-radius: 12px;
+  }
+  .create-village .plot-picker .opt-label,
+  .create-village .plot-picker-now {
+    font-size: 14px;
+  }
+  .create-village .plot-picker-now {
+    padding: 1px 8px;
+  }
+  .create-village .plot-mini-map {
+    height: 56px;
+    max-height: 56px;
+    border-radius: 10px;
+  }
+  .create-village .plot-pin {
+    width: 22px;
+    height: 22px;
+    font-size: 13px;
+    border-width: 1.5px;
+  }
+  .create-village .job-grid {
+    flex: 1 1 auto;
+    min-height: 0;
+    gap: 5px;
+    align-content: stretch;
+  }
+  .create-village .job-card {
+    padding: 4px 4px;
+    gap: 2px;
+    border-radius: 14px;
+  }
+  .create-village .job-emoji {
+    width: 38px;
+    height: 38px;
+  }
+  .create-village .job-emoji .icon {
+    width: 28px;
+    height: 28px;
+  }
+  .create-village .job-name {
+    font-size: 15px;
+  }
+  .create-village .job-tag {
+    font-size: 14px;
+    line-height: 1.2;
+  }
+  .create-village .job-check {
+    top: 5px;
+    right: 5px;
+    width: 19px;
+    height: 19px;
+  }
+  .create-village .create-foot {
+    padding: 2px 10px 5px;
+  }
+  .create-village .chosen-job {
+    padding: 4px 12px 4px 6px;
+    font-size: 14px;
+  }
+  .create-village .chosen-emoji {
+    width: 26px;
+    height: 26px;
+  }
+  .create-village .create-foot .btn-lg {
+    min-height: 40px;
+    padding: 7px 16px;
+    font-size: 16px;
+    border-radius: 13px;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   라운드4: 가게 내부 확대·축소(- / % / +) 버튼 — 왼쪽 아래 구석
+   ══════════════════════════════════════════════════════════════ */
+.interior-zoom {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px;
+  border-radius: 16px;
+  background: rgba(255, 253, 248, 0.9);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+}
+.interior-zoom .map-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  box-shadow: none;
+  background: var(--card);
+}
+.interior-zoom .map-btn:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+.interior-zoom .interior-zoom-level {
+  width: auto;
+  min-width: 50px;
+  padding: 0 8px;
+  font-family: var(--font-title);
+  font-size: 14px;
+  color: var(--ink);
+}
+/* 아래쪽 안내 배너·놓기 배너가 확대 버튼과 겹치지 않게 자리를 비워 둔다 */
+.interior-stage .interior-hint,
+.interior-stage .pending-banner {
+  max-width: calc(100% - 176px);
+}
+@media (max-height: 480px) {
+  .interior-zoom {
+    left: 8px;
+    bottom: 8px;
+    gap: 4px;
+    padding: 3px;
+    border-radius: 14px;
+  }
+  .interior-zoom .map-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+  }
+  .interior-zoom .interior-zoom-level {
+    min-width: 44px;
+    font-size: 14px;
+  }
+  .interior-stage .interior-hint,
+  .interior-stage .pending-banner {
+    max-width: calc(100% - 158px);
+  }
+}

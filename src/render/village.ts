@@ -33,11 +33,12 @@ export const BAKERY_SPRITE = SHOP_SPRITE;
  *  스프라이트 배율에 `SCALE / TEX_DPR`을 넣어야 월드 크기가 설계값과 같아진다.
  *   · 가게 554×620 × 0.5 = 277×310  (지붕 꼭대기 y−252, 바닥 y+12, 좌우 ±131)
  *   · 빈 부지 360×332 × 0.52 = 187×173, 배지 190×46 × 0.86 = 163×40, 이름표 176×40 × 0.8 = 141×32 */
-export const BAKERY_SCALE = 0.5;
+// 라운드4: 전체 보기·기본 보기에서 가게가 더 또렷하게 보이도록 0.5 → 0.56 (310×347 월드 px, 부지 겹침 없음)
+export const BAKERY_SCALE = 0.56;
 export const PLOT_SCALE = 0.52;
 export const TEX_DPR = 2;
 /** 가게 그림이 실제로 차지하는 월드 영역(발밑 기준점 대비): 좌우 ±HALF_W, 지붕 꼭대기 −ROOF_TOP, 바닥 +FOOT */
-export const SHOP_FOOTPRINT = { HALF_W: 131, ROOF_TOP: 252, FOOT: 12 } as const;
+export const SHOP_FOOTPRINT = { HALF_W: 144, ROOF_TOP: 282, FOOT: 14 } as const;
 /** 빈 부지 표시(그림 + 배지 + 이름표)의 최대 범위(발밑 기준점 대비): 좌우 ±HALF_W, 위 −TOP, 아래 +BOTTOM */
 export const PLOT_FOOTPRINT = { HALF_W: 82, TOP: 182, BOTTOM: 40 } as const;
 

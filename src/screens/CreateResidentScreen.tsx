@@ -346,7 +346,6 @@ export default function CreateResidentScreen() {
                           <img src={thumb('outfit', preview)} alt="" draggable={false} />
                         </span>
                         <span className="thumb-label">{o.name}</span>
-                        {o.job && <span className="thumb-job-tag">{o.jobTag ?? '제빵사'}</span>}
                         {norm.outfitStyle === o.id && (
                           <span className="thumb-check" aria-hidden="true">
                             <Icon name="check" size={12} strokeWidth={2.4} />

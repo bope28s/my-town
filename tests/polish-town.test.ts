@@ -40,11 +40,12 @@ describe('마을 부지 10곳 재배치', () => {
     expect(TEX_DPR).toBe(2);
     const shopW = SHOP_SPRITE.W * (BAKERY_SCALE / TEX_DPR) * TEX_DPR;
     const shopH = SHOP_SPRITE.H * (BAKERY_SCALE / TEX_DPR) * TEX_DPR;
-    expect(shopW).toBeCloseTo(277, 6);
-    expect(shopH).toBeCloseTo(310, 6);
-    // 기준점(발밑)에서 스프라이트 윗변(260 위)까지 — 그림 지붕 꼭대기는 252 위, 그림 바닥은 12 아래
-    expect(SHOP_SPRITE.GROUND_Y * BAKERY_SCALE).toBeCloseTo(260, 6);
-    expect(SHOP_FOOTPRINT.ROOF_TOP).toBeLessThan(260);
+    // 라운드4: 가게를 0.5 → 0.56 으로 키워 310×347 월드 px
+    expect(shopW).toBeCloseTo(310.24, 4);
+    expect(shopH).toBeCloseTo(347.2, 4);
+    // 기준점(발밑)에서 스프라이트 윗변(291 위)까지 — 그림 지붕 꼭대기는 282 위, 그림 바닥은 13 아래
+    expect(SHOP_SPRITE.GROUND_Y * BAKERY_SCALE).toBeCloseTo(291.2, 4);
+    expect(SHOP_FOOTPRINT.ROOF_TOP).toBeLessThan(SHOP_SPRITE.GROUND_Y * BAKERY_SCALE);
     expect(SHOP_FOOTPRINT.HALF_W * 2).toBeLessThan(shopW);
     // 빈 부지 187×173, 배지 163×40
     expect(PLOT_SPRITE.W * PLOT_SCALE).toBeCloseTo(187.2, 1);
@@ -67,11 +68,11 @@ describe('마을 부지 10곳 재배치', () => {
     }
   });
 
-  it('10개 부지가 서로 겹치지 않는다 (실제 표시 크기: 가게 277×310 기준 — |dx| ≥ 280 또는 |dy| ≥ 350)', () => {
+  it('10개 부지가 서로 겹치지 않는다 (실제 표시 크기: 가게 310×347 기준 — |dx| ≥ 292 또는 |dy| ≥ 360)', () => {
     const ids = [...VILLAGE_PLOT_IDS];
-    // 그림만 겹치지 않는 최소값은 |dx| ≥ 262(±131) · |dy| ≥ 264(−252~+12) — 빈 부지 배지(±82 · 위 182)와 여유까지 두고 280 / 350을 요구한다
-    const minDx = 280;
-    const minDy = 350;
+    // 그림만 겹치지 않는 최소값은 |dx| ≥ 288(±144) · |dy| ≥ 296(−282~+14) — 빈 부지 배지(±82 · 위 182)와 여유까지 두고 292 / 360을 요구한다
+    const minDx = 292;
+    const minDy = 360;
     for (let i = 0; i < ids.length; i++) {
       for (let j = i + 1; j < ids.length; j++) {
         const a = PLOT_LAYOUT[ids[i]];

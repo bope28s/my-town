@@ -84,6 +84,8 @@ export default function InteriorScreen() {
   const [unlockPromptId, setUnlockPromptId] = useState<string | null>(null);
   // 플레이어 캐릭터를 눌러 이동 대기 중인 상태(초록 바닥 칸 안내)
   const [playerSelected, setPlayerSelected] = useState(false);
+  // 실내 확대 배율 (1 = 방 전체 맞춤, 최대 2.5배)
+  const [zoom, setZoom] = useState(1);
   const apiRef = useRef<InteriorApi | null>(null);
   const dragRef = useRef<{ itemId: string; pointerId: number; startX: number; startY: number; moved: boolean } | null>(null);
   const suppressClickRef = useRef(false);
@@ -99,6 +101,12 @@ export default function InteriorScreen() {
   useEffect(() => {
     if (tutorialSeen) setShowTutorial(false);
   }, [tutorialSeen]);
+  // 다른 가게로 옮기면 캐릭터 선택·놓기 대기·확대를 모두 기본으로 되돌린다
+  useEffect(() => {
+    setPlayerSelected(false);
+    setPendingItemId(null);
+    setZoom(1);
+  }, [building?.id]);
 
   useEffect(() => {
     return () => {
@@ -354,6 +362,7 @@ export default function InteriorScreen() {
             onRequestAdd={(p) => void onRequestAdd(p)}
             onRequestPlayerPos={(col, row) => void onRequestPlayerPos(col, row)}
             onPlayerSelectChange={onPlayerSelectChange}
+            onZoomChange={setZoom}
             bindApi={(api) => {
               apiRef.current = api;
             }}
@@ -472,13 +481,58 @@ export default function InteriorScreen() {
             <div className="interior-hint" data-testid="interior-hint">
               <Icon name="tap" size={16} />
               <span>
-                <b>빈 바닥</b>을 누르면 캐릭터가 걸어가요! 가구를 방으로 <b>끌어다 놓거나</b> 가구를 누른 뒤 <b>초록 칸</b>을 눌러도 돼요.
+                <b>캐릭터를 먼저 누르고</b> <b>초록 칸</b>을 누르면 걸어가요! 가구를 방으로 <b>끌어다 놓거나</b> 가구를 누른 뒤 <b>초록 칸</b>을 눌러도 돼요.
               </span>
               <button className="hint-close" aria-label="안내 닫기" onClick={() => finishTutorial()}>
                 <Icon name="close" size={12} />
               </button>
             </div>
           )}
+
+          <div className="interior-zoom" role="group" aria-label="실내 확대·축소">
+            <button
+              type="button"
+              className="map-btn"
+              data-testid="interior-zoom-out"
+              aria-label="축소"
+              title="축소"
+              disabled={zoom <= 1.001}
+              onClick={() => {
+                sound.play('tap');
+                apiRef.current?.zoomBy(0.8);
+              }}
+            >
+              <Icon name="minus" size={18} />
+            </button>
+            <button
+              type="button"
+              className="map-btn interior-zoom-level"
+              data-testid="interior-zoom-level"
+              aria-label="확대 초기화"
+              title="누르면 원래 크기로"
+              disabled={zoom <= 1.001}
+              onClick={() => {
+                sound.play('tap');
+                apiRef.current?.resetView();
+              }}
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+            <button
+              type="button"
+              className="map-btn"
+              data-testid="interior-zoom-in"
+              aria-label="확대"
+              title="확대"
+              disabled={zoom >= 2.499}
+              onClick={() => {
+                sound.play('tap');
+                apiRef.current?.zoomBy(1.25);
+              }}
+            >
+              <Icon name="plus" size={18} />
+            </button>
+          </div>
         </div>
 
         <aside className="dock" data-testid="furniture-dock">

@@ -31,7 +31,7 @@ import {
   type Village,
   type Work,
 } from './types';
-import { ITEM_BY_ID, ITEM_CATALOG, DEFAULT_ITEM_IDS, defaultLayoutFor, DEFAULT_THEME_BY_JOB } from '../data/catalog';
+import { ITEM_BY_ID, ITEM_CATALOG, STARTER_UNLOCK_ITEM_IDS, defaultLayoutFor, DEFAULT_THEME_BY_JOB } from '../data/catalog';
 import { JOB_BY_ID, JOBS, VILLAGE_PLOT_IDS, OPEN_JOB_IDS, EMPTY_START_COINS, GROWTH_ORDER_BONUS, nextShopCost, remainingShopJobs } from '../data/jobs';
 import { ROOM_COLS, ROOM_ROWS, validateMissionConditions, evaluateBakerOrder, allConditionsMet, normalizeDish } from '../data/baker';
 import { FIRST_FLORIST_ORDER, validateFloristConditions, evaluateFloristOrder } from '../data/florist';
@@ -169,7 +169,8 @@ export function createInitialGame(
   const residents = [player, ...makeGuideResidents(villageId)];
   const jobProgress: JobProgress[] = OPEN_JOB_IDS.map((jid) => defaultJobProgress(slotId, villageId, jid));
 
-  const itemUnlocks: ItemUnlock[] = DEFAULT_ITEM_IDS.map((itemId) => ({
+  // 기본 해금 + 각 가게 기본 방 배치에 미리 놓인 가구(상점 해금 가구 포함)까지 처음부터 열어 둔다
+  const itemUnlocks: ItemUnlock[] = STARTER_UNLOCK_ITEM_IDS.map((itemId) => ({
     id: `u-s${slotId}-${itemId}`,
     villageId,
     itemId,
@@ -386,7 +387,7 @@ export function migrateGameData(data: GameData, now = Date.now()): GameData {
   const plotAssignments = syncPlotAssignments(buildings);
   if (!samePlotAssignments(plotAssignments, data.village.plotAssignments)) changed = true;
   let itemUnlocks = data.itemUnlocks;
-  const missingItems = DEFAULT_ITEM_IDS.filter((id) => !itemUnlocks.some((u) => u.itemId === id));
+  const missingItems = STARTER_UNLOCK_ITEM_IDS.filter((id) => !itemUnlocks.some((u) => u.itemId === id));
   if (missingItems.length > 0) {
     itemUnlocks = [
       ...itemUnlocks,
@@ -1716,8 +1717,8 @@ export function importBackupToData(backup: BackupFile, targetSlotId: SlotId, now
     .filter((u) => ITEM_BY_ID[u.itemId])
     .map((u) => ({ ...u, id: `u-${prefix}${u.itemId}`, villageId: newVillageId }));
 
-  // 기본 해금은 항상 보장
-  for (const id of DEFAULT_ITEM_IDS) {
+  // 기본 해금(및 기본 방 배치 가구)은 항상 보장
+  for (const id of STARTER_UNLOCK_ITEM_IDS) {
     if (!itemUnlocks.some((u) => u.itemId === id)) {
       itemUnlocks.push({ id: `u-${prefix}${id}`, villageId: newVillageId, itemId: id, unlockedAt: now, source: 'default' });
     }

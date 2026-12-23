@@ -29,13 +29,15 @@ function PlotPicker({ value, onChange }: { value: string; onChange: (plotId: str
           if (!def) return null;
           const on = value === pid;
           const left = (def.x / VILLAGE_W) * 100;
-          const top = ((def.y - 60 + VILLAGE_BG_TOP) / totalH) * 100;
+          const rawTop = (def.y - 60 + VILLAGE_BG_TOP) / totalH;
+          // 핀(지름 22~30px)이 미니 지도 위·아래 가장자리에서 잘리지 않도록 안쪽 여백을 둔 비율 위치
+          const top = `calc(12px + (100% - 24px) * ${rawTop.toFixed(4)})`;
           return (
             <button
               key={pid}
               type="button"
               className={`plot-pin ${on ? 'on' : ''}`}
-              style={{ left: `${left}%`, top: `${top}%` }}
+              style={{ left: `${left}%`, top }}
               data-testid={`plot-pick-${pid}`}
               aria-pressed={on}
               aria-label={`${plotLabel(pid)}에 첫 가게 짓기`}

@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { Application, Container } from 'pixi.js';
 import { usePixiApp, addTickerFn, canvasSprite, Graphics, makeLayer, texFromCanvas, texFromImage, Sprite } from './kit';
 import type { Building, GameData, ItemDefinition, Placement, Rotation, SurfaceId } from '../domain/types';
-import { ITEM_BY_ID, JOB_DISPLAY_ITEM } from '../data/catalog';
+import { ITEM_BY_ID, JOB_DISPLAY_ITEM, DEFAULT_THEME_BY_JOB, roomShellPath } from '../data/catalog';
 import { ROOM_COLS, ROOM_ROWS } from '../data/baker';
 import { canPlace, footprintOf } from '../domain/logic';
 import { getItemArtCanvas, wallpaperColors, floorColors } from '../render/items';
@@ -11,6 +11,8 @@ import type { Work } from '../domain/types';
 import { getImage, assetSize } from '../assets';
 import { getResidentSprite } from '../render/resident';
 import { sound } from '../audio/sound';
+
+const clampNum = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 /**
  * 넓고 깨끗한 2:1 아이소메트릭 빵집 내부 (room-shell.jpg 1005×655 좌표계)
@@ -35,6 +37,9 @@ export const ROOM = {
 
 /** 벽면(오른쪽 뒤 벽) 기울기 — 2:1 아이소메트릭 */
 export const WALL_SKEW = Math.atan(ROOM.U_Y / ROOM.U_X);
+
+/** 실내 확대 상한 배율 (기본 맞춤 배율 대비) */
+export const INTERIOR_MAX_ZOOM = 2.5;
 
 export interface CellRect {
   x: number;
@@ -163,7 +168,11 @@ export interface InteriorApi {
   playerCellToClient(col: number, row: number): { x: number; y: number };
   /** 바닥 칸(col,row)에 가구가 없어 캐릭터가 설 수 있는지 */
   isCellFree(col: number, row: number): boolean;
-  getView(): { scale: number; ox: number; oy: number; vw: number; vh: number };
+  /** 실내 확대·축소 (기본 1 ~ 최대 INTERIOR_MAX_ZOOM). clientX/Y 를 주면 그 지점을 중심으로 확대한다 */
+  zoomBy(factor: number, clientX?: number, clientY?: number): void;
+  /** 확대·이동을 기본(맞춤 100%)으로 되돌린다 */
+  resetView(): void;
+  getView(): { scale: number; ox: number; oy: number; vw: number; vh: number; zoom: number; baseScale: number; cx: number; cy: number };
   getGuideState(): GuideState;
   getSnapshot(): {
     placements: Array<{ placementId: string; itemId: string | null; x: number; y: number; rotation: Rotation; surfaceId: SurfaceId }>;
@@ -188,6 +197,8 @@ interface Props {
   onRequestPlayerPos: (col: number, row: number) => void;
   /** 플레이어 캐릭터 선택 상태 변경 */
   onPlayerSelectChange: (selected: boolean) => void;
+  /** 실내 확대 배율(1 = 맞춤)이 바뀔 때 알림 */
+  onZoomChange?: (zoom: number) => void;
   bindApi?: (api: InteriorApi | null) => void;
 }
 
@@ -433,12 +444,15 @@ export default function InteriorScene({
   onRequestAdd,
   onRequestPlayerPos,
   onPlayerSelectChange,
+  onZoomChange,
   bindApi,
 }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const latest = useRef({ data, building, placements, selectedPlacementId, pendingItemId, dragGhost, reducedMotion, playerSelected, onSelect, onRequestMove, onRequestAdd, onRequestPlayerPos, onPlayerSelectChange });
-  latest.current = { data, building, placements, selectedPlacementId, pendingItemId, dragGhost, reducedMotion, playerSelected, onSelect, onRequestMove, onRequestAdd, onRequestPlayerPos, onPlayerSelectChange };
+  const latest = useRef({ data, building, placements, selectedPlacementId, pendingItemId, dragGhost, reducedMotion, playerSelected, onSelect, onRequestMove, onRequestAdd, onRequestPlayerPos, onPlayerSelectChange, onZoomChange });
+  latest.current = { data, building, placements, selectedPlacementId, pendingItemId, dragGhost, reducedMotion, playerSelected, onSelect, onRequestMove, onRequestAdd, onRequestPlayerPos, onPlayerSelectChange, onZoomChange };
   const rerenderRef = useRef<(() => void) | null>(null);
+  const roomSyncRef = useRef<(() => void) | null>(null);
+  const resetViewRef = useRef<(() => void) | null>(null);
   const ghostDockRef = useRef<((g: Props['dragGhost']) => void) | null>(null);
   const guideSyncRef = useRef<(() => void) | null>(null);
   const playerSyncRef = useRef<(() => void) | null>(null);
@@ -453,9 +467,18 @@ export default function InteriorScene({
     })
     .join('|');
   const playerPosKey = `${building.playerPos?.col ?? ''},${building.playerPos?.row ?? ''}`;
+  const roomKey = `${building.jobId}:${building.interiorLayout.wallpaper}:${building.interiorLayout.floor}`;
   useEffect(() => {
     rerenderRef.current?.();
   }, [key, displayKey, selectedPlacementId, building.interiorLayout.wallpaper, building.interiorLayout.floor, pendingItemId, playerPosKey]);
+  // 가게(직업)·벽지·바닥이 바뀌면 방 셸·테마 덮개를 다시 고른다
+  useEffect(() => {
+    roomSyncRef.current?.();
+  }, [roomKey]);
+  // 다른 가게로 옮기면 확대·이동을 기본으로 되돌린다
+  useEffect(() => {
+    resetViewRef.current?.();
+  }, [building.id]);
   useEffect(() => {
     guideSyncRef.current?.();
   }, [pendingItemId]);
@@ -472,35 +495,55 @@ export default function InteriorScene({
 
   usePixiApp(hostRef, (app: Application, host: HTMLDivElement) => {
     let hostRect = host.getBoundingClientRect();
-    const view = { vw: app.screen.width, vh: app.screen.height, scale: 1, ox: 0, oy: 0 };
+    let zoomNotifyLast = -1;
+    const view = { vw: app.screen.width, vh: app.screen.height, scale: 1, baseScale: 1, zoom: 1, cx: ROOM.W / 2, cy: ROOM.H / 2, ox: 0, oy: 0 };
 
     const stageRoot = makeLayer('room-root');
     app.stage.addChild(stageRoot);
 
-    // ── 방 배경(깨끗한 2:1 아이소메트릭 빈 방 셸) ──
-    if (assetSize('room/room-shell.jpg').w > 1) {
-      const roomSprite = new Sprite(texFromImage(getImage('room/room-shell.jpg') as HTMLImageElement));
-      roomSprite.width = ROOM.W;
-      roomSprite.height = ROOM.H;
-      stageRoot.addChild(roomSprite);
-    }
+    // ── 방 배경(직업별 2:1 아이소메트릭 빈 방 셸) — 네 가게 모두 같은 1005×655 좌표계/원근 ──
+    const roomLayer = makeLayer('room-shell');
+    stageRoot.addChild(roomLayer);
+    let roomSprite: Sprite | null = null;
+    let currentRoomPath = '';
 
     const themeLayer = makeLayer('theme-overlay');
     stageRoot.addChild(themeLayer);
     let themeSprite: Sprite | null = null;
     let currentWall = '';
     let currentFloor = '';
+    let currentRoomJob = '';
     const refreshTheme = () => {
       const b = latest.current.building;
-      if (b.interiorLayout.wallpaper === currentWall && b.interiorLayout.floor === currentFloor) return;
+      const shellPath = roomShellPath(b.jobId);
+      if (shellPath !== currentRoomPath) {
+        currentRoomPath = shellPath;
+        if (roomSprite) {
+          roomLayer.removeChild(roomSprite);
+          roomSprite.destroy();
+          roomSprite = null;
+        }
+        if (assetSize(shellPath).w > 1) {
+          roomSprite = new Sprite(texFromImage(getImage(shellPath) as HTMLImageElement));
+          roomSprite.width = ROOM.W;
+          roomSprite.height = ROOM.H;
+          roomLayer.addChild(roomSprite);
+        }
+      }
+      if (b.interiorLayout.wallpaper === currentWall && b.interiorLayout.floor === currentFloor && b.jobId === currentRoomJob) return;
       currentWall = b.interiorLayout.wallpaper;
       currentFloor = b.interiorLayout.floor;
+      currentRoomJob = b.jobId;
       if (themeSprite) {
         themeLayer.removeChild(themeSprite);
         themeSprite.destroy();
         themeSprite = null;
       }
-      const overlay = getThemeOverlay(currentWall, currentFloor);
+      // 각 가게의 기본 벽지·바닥은 새 방 셸 자체가 그 분위기를 담당하므로 덮개를 덧칠하지 않는다.
+      // 다른 벽지·바닥을 고른 경우에만 테마 덮개를 그린다.
+      const defTheme = DEFAULT_THEME_BY_JOB[b.jobId];
+      const usesRoomDefault = !!defTheme && defTheme.wallpaper === currentWall && defTheme.floor === currentFloor;
+      const overlay = usesRoomDefault ? null : getThemeOverlay(currentWall, currentFloor);
       if (overlay) {
         themeSprite = new Sprite(texFromCanvas(overlay));
         themeSprite.width = ROOM.W;
@@ -509,6 +552,7 @@ export default function InteriorScene({
       }
     };
     refreshTheme();
+    roomSyncRef.current = refreshTheme;
 
     const itemsLayer = makeLayer('items');
     const guideLayer = makeLayer('placement-guide');
@@ -542,16 +586,51 @@ export default function InteriorScene({
     const guideGfx = new Graphics();
     guideLayer.addChild(guideGfx);
 
+    // 확대·이동 상태: zoom 1 = 방 전체 맞춤, cx·cy = 화면 가운데에 온 방 논리 좌표
+    const clampViewCenter = () => {
+      const S = view.scale;
+      const halfW = view.vw / (2 * S);
+      const halfH = view.vh / (2 * S);
+      view.cx = halfW * 2 >= ROOM.W ? ROOM.W / 2 : clampNum(view.cx, halfW, ROOM.W - halfW);
+      view.cy = halfH * 2 >= ROOM.H ? ROOM.H / 2 : clampNum(view.cy, halfH, ROOM.H - halfH);
+    };
+    const notifyZoom = () => {
+      const z = Math.round(view.zoom * 100) / 100;
+      if (z === zoomNotifyLast) return;
+      zoomNotifyLast = z;
+      latest.current.onZoomChange?.(z);
+    };
     const syncView = () => {
       view.vw = app.screen.width;
       view.vh = app.screen.height;
-      view.scale = Math.min(view.vw / (ROOM.W + 16), view.vh / (ROOM.H + 6));
-      view.ox = (view.vw - ROOM.W * view.scale) / 2;
-      view.oy = (view.vh - ROOM.H * view.scale) / 2;
+      view.baseScale = Math.min(view.vw / (ROOM.W + 16), view.vh / (ROOM.H + 6));
+      view.zoom = clampNum(view.zoom, 1, INTERIOR_MAX_ZOOM);
+      view.scale = view.baseScale * view.zoom;
+      clampViewCenter();
+      view.ox = view.vw / 2 - view.cx * view.scale;
+      view.oy = view.vh / 2 - view.cy * view.scale;
       stageRoot.scale.set(view.scale);
       stageRoot.position.set(view.ox, view.oy);
+      notifyZoom();
     };
     syncView();
+
+    /** 화면 좌표를 기준으로(기본은 화면 가운데) 배율을 바꾼다 — 기준점 아래의 방 위치는 그대로 */
+    const applyZoom = (factor: number, clientX?: number, clientY?: number) => {
+      const next = clampNum(view.zoom * factor, 1, INTERIOR_MAX_ZOOM);
+      if (Math.abs(next - view.zoom) < 0.001) return;
+      hostRect = host.getBoundingClientRect();
+      const px = clientX !== undefined ? clientX - hostRect.left : view.vw / 2;
+      const py = clientY !== undefined ? clientY - hostRect.top : view.vh / 2;
+      // 기준점 아래의 방 좌표(배율 바꾸기 전)
+      const wx = view.cx + (px - view.vw / 2) / view.scale;
+      const wy = view.cy + (py - view.vh / 2) / view.scale;
+      view.zoom = next;
+      view.scale = view.baseScale * view.zoom;
+      view.cx = wx - (px - view.vw / 2) / view.scale;
+      view.cy = wy - (py - view.vh / 2) / view.scale;
+      syncView();
+    };
 
     const logicalFromClient = (clientX: number, clientY: number) => {
       hostRect = host.getBoundingClientRect();
@@ -1150,10 +1229,13 @@ export default function InteriorScene({
     let dragState: DragState | null = null;
     let pendingDrag: Omit<DragState, 'preview' | 'lastSnapKey'> | null = null;
     let tapStart: { x: number; y: number; moved: boolean; pointerId: number } | null = null;
-    let floorTap: { col: number; row: number; pointerId: number } | null = null;
     let playerPending: { x: number; y: number; pointerId: number } | null = null;
     let playerDrag: { pointerId: number; lastKey: string } | null = null;
     let playerCellTap: { col: number; row: number; surface: 'floor' | 'wall' | 'outside'; pointerId: number } | null = null;
+    // 확대 상태에서 빈 배경을 끌면 화면 이동(팬)
+    let panPending: { pointerId: number; startX: number; startY: number; cx: number; cy: number; moved: boolean } | null = null;
+    const pointers = new Map<number, { x: number; y: number }>();
+    let pinchState: { dist: number; zoom: number; cx: number; cy: number; midX: number; midY: number; scale: number } | null = null;
 
     const playerHitAt = (lx: number, ly: number): boolean => {
       if (!playerAnim || !playerView) return false;
@@ -1166,55 +1248,110 @@ export default function InteriorScene({
         .filter((p) => p.itemId && ITEM_BY_ID[p.itemId])
         .map((p) => ({ p, z: bottomOf(p) }))
         .sort((a, b) => b.z - a.z);
-      // 1차: 바닥 칸(발밑 영역)을 정확히 눌렀으면 그 가구를 먼저 고른다 (러그는 맨 뒤)
-      for (const pass of [0, 1]) {
-        for (const { p } of withZ) {
-          const item = ITEM_BY_ID[p.itemId!];
-          const isGround = p.surfaceId !== 'wall' && item.layer === 'ground';
-          if ((pass === 0 && isGround) || (pass === 1 && !isGround)) continue;
-          if (p.surfaceId === 'wall') {
-            const wr = wallRect(p.x, item.size.w);
-            if (lx >= wr.x - 4 && lx <= wr.x + wr.w + 4 && ly >= wr.y - 4 && ly <= wr.y + wr.h + 4) return p;
-          } else {
-            const fp = footprintOf(item, p.x, p.y, p.rotation);
-            const cell = cellAtLogical(lx, ly);
-            if (cell.surface === 'floor' && cell.col >= p.x && cell.col < p.x + fp.w && cell.row >= p.y && cell.row < p.y + fp.h) return p;
+      const cell = cellAtLogical(lx, ly);
+      // 바닥 가구: (a) 발밑 칸이 정확히 맞거나 (b) 입체 그림 영역 안이면 후보
+      // — 작은 가구(의자 등)도 손가락으로 잘 잡히게 여유를 두고, 후보 중 앞쪽(가까운) 가구를 고른다.
+      const nonGround: Array<{ p: Placement; z: number }> = [];
+      for (const { p, z } of withZ) {
+        const item = ITEM_BY_ID[p.itemId!];
+        const isGround = p.surfaceId !== 'wall' && item.layer === 'ground';
+        if (isGround) continue;
+        let hitIt = false;
+        if (p.surfaceId === 'wall') {
+          const wr = wallRect(p.x, item.size.w);
+          hitIt = lx >= wr.x - 6 && lx <= wr.x + wr.w + 6 && ly >= wr.y - 6 && ly <= wr.y + wr.h + 6;
+        } else {
+          const fp = footprintOf(item, p.x, p.y, p.rotation);
+          if (cell.surface === 'floor' && cell.col >= p.x && cell.col < p.x + fp.w && cell.row >= p.y && cell.row < p.y + fp.h) hitIt = true;
+          if (!hitIt) {
+            const canvas = getItemArtCanvas(p.itemId!, p.rotation);
+            if (canvas) {
+              const m = itemMetrics(p, item, canvas);
+              // 작고 낮은 가구(의자·스툴·스탠드 등)만 넉넉하게 잡히도록 판정을 넓힌다
+              // — 2칸짜리 작업대·진열장은 그림 윗부분을 키운 탓에 윗줄 빈 칸을 덮지 않는다.
+              const small = m.w < 100 || m.h < 110;
+              const padX = small ? 10 : 5;
+              const top = m.bottom - m.h + (small ? 4 : 10);
+              const bottom = m.bottom + 10;
+              hitIt = lx >= m.cx - m.w / 2 - padX && lx <= m.cx + m.w / 2 + padX && ly >= top && ly <= bottom;
+            }
           }
         }
+        if (hitIt) nonGround.push({ p, z });
       }
-      // 2차: 입체 스프라이트 영역
+      if (nonGround.length > 0) {
+        nonGround.sort((a, b) => b.z - a.z);
+        return nonGround[0].p;
+      }
+      // 바닥 러그(ground 레이어)는 다른 가구가 없을 때만 고른다
       for (const { p } of withZ) {
-        const item = ITEM_BY_ID[p.itemId!];
         if (p.surfaceId === 'wall') continue;
+        const item = ITEM_BY_ID[p.itemId!];
+        if (item.layer !== 'ground') continue;
         const canvas = getItemArtCanvas(p.itemId!, p.rotation);
-        if (!canvas) continue;
-        const m = itemMetrics(p, item, canvas);
-        if (item.layer === 'ground') {
+        if (canvas) {
+          const m = itemMetrics(p, item, canvas);
           if (lx >= m.rr.x && lx <= m.rr.x + m.rr.w && ly >= m.rr.y && ly <= m.rr.y + m.rr.h) return p;
-        } else {
-          const top = m.bottom - m.h + 10;
-          const bottom = m.bottom + 8;
-          if (lx >= m.cx - m.w / 2 - 4 && lx <= m.cx + m.w / 2 + 4 && ly >= top && ly <= bottom) return p;
         }
+        const fp = footprintOf(item, p.x, p.y, p.rotation);
+        if (cell.surface === 'floor' && cell.col >= p.x && cell.col < p.x + fp.w && cell.row >= p.y && cell.row < p.y + fp.h) return p;
       }
       return null;
+    };
+
+    const cancelGestureForPinch = () => {
+      if (dragState || pendingDrag) {
+        renderGhost(null);
+        const pending = latest.current.pendingItemId;
+        drawGuide(null, pending);
+      }
+      if (playerDrag || playerPending) {
+        playerDragTarget = null;
+        drawPlayerGuide(null);
+      }
+      dragState = null;
+      pendingDrag = null;
+      playerDrag = null;
+      playerPending = null;
+      playerCellTap = null;
+      panPending = null;
     };
 
     const onPointerDown = (e: PointerEvent) => {
       if (e.button !== undefined && e.button !== 0) return;
       hostRect = host.getBoundingClientRect();
-      const { lx, ly } = logicalFromClient(e.clientX, e.clientY);
-      tapStart = { x: e.clientX, y: e.clientY, moved: false, pointerId: e.pointerId };
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       try {
         host.setPointerCapture(e.pointerId);
       } catch {
         /* noop */
       }
+      if (pointers.size === 2) {
+        // 두 번째 손가락 → 핀치 확대·축소. 진행 중이던 끌기·탭은 취소한다
+        cancelGestureForPinch();
+        const pts = [...pointers.values()];
+        pinchState = {
+          dist: Math.max(1, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)),
+          zoom: view.zoom,
+          cx: view.cx,
+          cy: view.cy,
+          midX: (pts[0].x + pts[1].x) / 2,
+          midY: (pts[0].y + pts[1].y) / 2,
+          scale: view.scale,
+        };
+        tapStart = null;
+        return;
+      }
+      if (pointers.size > 2) return;
+      const { lx, ly } = logicalFromClient(e.clientX, e.clientY);
+      tapStart = { x: e.clientX, y: e.clientY, moved: false, pointerId: e.pointerId };
       const pendingItem = !!latest.current.pendingItemId;
       const hit = findPlacementAt(lx, ly);
       // 플레이어 캐릭터 누르기 — 캐릭터보다 앞에 가구가 없으면 가구보다 캐릭터를 먼저 고른다
       const playerZ = playerAnim ? playerAnim.y + 4 : -Infinity;
-      const hitInFront = hit ? bottomOf(hit) > playerZ : false;
+      // 바로 옆 가구(화분 잎 등)의 그림 상자가 캐릭터를 살짝 덮는 경우까지 가구로 빼앗지 않는다 —
+      // 캐릭터를 확실히 선택할 수 있도록 "한참 앞"(깊이 차 20 초과)에 있는 가구만 캐릭터보다 우선한다
+      const hitInFront = hit ? bottomOf(hit) > playerZ + 20 : false;
       if (!pendingItem && playerHitAt(lx, ly) && !hitInFront) {
         playerPending = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
         if (latest.current.selectedPlacementId !== null) latest.current.onSelect(null);
@@ -1228,37 +1365,21 @@ export default function InteriorScene({
         if (latest.current.selectedPlacementId !== null) latest.current.onSelect(null);
         return;
       }
-      {
-        const cell0 = cellAtLogical(lx, ly);
-        const occ0 = occupancy().floor;
-        const floorEmpty = cell0.surface === 'floor' && !occ0.has(`${cell0.col},${cell0.row}`);
-        // 이 칸에 깔린 러그(ground 레이어)가 있으면 러그 선택으로 넘긴다
-        const groundHere =
-          floorEmpty &&
-          latest.current.placements.some((p) => {
-            if (!p.itemId || p.surfaceId === 'wall') return false;
-            const it = ITEM_BY_ID[p.itemId];
-            if (!it || it.layer !== 'ground') return false;
-            const fp = footprintOf(it, p.x, p.y, p.rotation);
-            return cell0.col >= p.x && cell0.col < p.x + fp.w && cell0.row >= p.y && cell0.row < p.y + fp.h;
-          });
-        // 빈 바닥 직접 탭 이동 — 캐릭터를 먼저 선택하지 않아도 빈 바닥 칸을 누르면 걸어간다
-        // (가구 그림자·스프라이트가 옆 빈 칸을 덮어도 바닥 칸이 비어 있으면 가구를 대신 고르지 않는다)
-        if (floorEmpty && !groundHere) {
-          floorTap = { col: cell0.col, row: cell0.row, pointerId: e.pointerId };
-          if (latest.current.selectedPlacementId !== null) latest.current.onSelect(null);
-          if (latest.current.playerSelected) latest.current.onPlayerSelectChange(false);
-          return;
-        }
-      }
-      // 플레이어가 선택된 상태 — 벽/밖을 누르면 선택 해제, 가구가 있는 칸은 그 가구 선택으로 넘긴다
+      // 플레이어가 선택된 상태 — 빈 바닥 칸(러그 위 포함)을 누르면 그때만 걸어간다 (벽·방 밖은 선택 해제).
+      // 가구가 있는 칸은 아래 가구 선택으로 넘긴다.
       if (latest.current.playerSelected) {
         const cell = cellAtLogical(lx, ly);
         if (cell.surface !== 'floor') {
           playerCellTap = { col: cell.col, row: cell.row, surface: cell.surface, pointerId: e.pointerId };
           return;
         }
+        const occ = occupancy().floor;
+        if (!occ.has(`${cell.col},${cell.row}`)) {
+          playerCellTap = { col: cell.col, row: cell.row, surface: 'floor', pointerId: e.pointerId };
+          return;
+        }
       }
+      // 가구 누르기 — 가구의 칸 또는 입체 그림 위를 정확히 고른다
       if (hit && hit.itemId) {
         const cell = cellAtLogical(lx, ly);
         let grabOffsetX = 0;
@@ -1285,15 +1406,52 @@ export default function InteriorScene({
         }
         return;
       }
-      if (latest.current.selectedPlacementId !== null) {
-        latest.current.onSelect(null);
+      if (latest.current.playerSelected) {
+        // 가구가 있는 칸인데 그림 판정을 빗나간 경우 — 잘못된 이동을 막는다
+        sound.play('softError');
+        return;
+      }
+      // 빈 배경 — 확대 상태면 끌어서 화면 이동(팬), 그냥 누르면(pointerup) 선택 해제
+      if (view.zoom > 1.001) {
+        panPending = { pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, cx: view.cx, cy: view.cy, moved: false };
       }
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinchState && pointers.size >= 2) {
+        const pts = [...pointers.values()];
+        const dist = Math.max(1, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y));
+        const midX = (pts[0].x + pts[1].x) / 2;
+        const midY = (pts[0].y + pts[1].y) / 2;
+        hostRect = host.getBoundingClientRect();
+        const nextZoom = clampNum(pinchState.zoom * (dist / pinchState.dist), 1, INTERIOR_MAX_ZOOM);
+        // 핀치 시작 때 중앙 아래에 있던 방 좌표가 지금의 두 손가락 중앙 아래에 오도록
+        const wx = pinchState.cx + (pinchState.midX - hostRect.left - view.vw / 2) / pinchState.scale;
+        const wy = pinchState.cy + (pinchState.midY - hostRect.top - view.vh / 2) / pinchState.scale;
+        view.zoom = nextZoom;
+        view.scale = view.baseScale * view.zoom;
+        view.cx = wx - (midX - hostRect.left - view.vw / 2) / view.scale;
+        view.cy = wy - (midY - hostRect.top - view.vh / 2) / view.scale;
+        syncView();
+        return;
+      }
       if (!tapStart || tapStart.pointerId !== e.pointerId) return;
       const dx = e.clientX - tapStart.x;
       const dy = e.clientY - tapStart.y;
+      if (panPending && panPending.pointerId === e.pointerId) {
+        if (!panPending.moved && Math.hypot(dx, dy) > 4) {
+          panPending.moved = true;
+          tapStart.moved = true;
+        }
+        if (panPending.moved) {
+          view.cx = panPending.cx - dx / view.scale;
+          view.cy = panPending.cy - dy / view.scale;
+          syncView();
+          return;
+        }
+      }
       if (!tapStart.moved && Math.hypot(dx, dy) > 6) tapStart.moved = true;
       if (!tapStart.moved) return;
 
@@ -1361,26 +1519,36 @@ export default function InteriorScene({
       } catch {
         /* noop */
       }
+      pointers.delete(e.pointerId);
+      if (pinchState) {
+        if (pointers.size < 2) {
+          pinchState = null;
+          // 남은 손가락으로는 탭하지 않도록 진행 중이던 제스처를 모두 비운다
+          tapStart = null;
+          panPending = null;
+          dragState = null;
+          pendingDrag = null;
+          playerDrag = null;
+          playerPending = null;
+          playerCellTap = null;
+        }
+        return;
+      }
       if (!tapStart || tapStart.pointerId !== e.pointerId) return;
       const wasMoved = tapStart.moved;
       const ds = dragState;
+      const pdr = pendingDrag;
       const pd = playerDrag;
       const pp = playerPending;
       const pct = playerCellTap;
-      const ft = floorTap;
+      const pan = panPending;
       dragState = null;
       pendingDrag = null;
       playerDrag = null;
       playerPending = null;
       playerCellTap = null;
-      floorTap = null;
+      panPending = null;
       tapStart = null;
-
-      // ── 빈 바닥 직접 탭 → 캐릭터가 가구를 피해 걸어간다 ──
-      if (ft && !wasMoved) {
-        startPlayerMove(ft.col, ft.row);
-        return;
-      }
 
       // ── 플레이어 캐릭터 끌어다 놓기 ──
       if (pd) {
@@ -1411,7 +1579,12 @@ export default function InteriorScene({
           return;
         }
         // 벽·방 바깥을 누르면 플레이어 선택 해제
+        drawPlayerGuide(null);
         latest.current.onPlayerSelectChange(false);
+        return;
+      }
+      // 화면 이동(팬)으로 끝났으면 선택 해제 같은 탭 동작을 하지 않는다
+      if (pan && pan.moved) {
         return;
       }
 
@@ -1430,7 +1603,7 @@ export default function InteriorScene({
         return;
       }
 
-      if (!wasMoved && !ds) {
+      if (!wasMoved && !ds && !pdr) {
         if (pending) {
           hostRect = host.getBoundingClientRect();
           const { lx, ly } = logicalFromClient(e.clientX, e.clientY);
@@ -1439,14 +1612,23 @@ export default function InteriorScene({
             const preview = computePreviewAt(pending, lx, ly, 0);
             latest.current.onRequestAdd(preview);
           }
+        } else if (latest.current.selectedPlacementId !== null) {
+          // 빈 배경을 그냥 누르면 선택 해제 (캐릭터는 움직이지 않는다)
+          latest.current.onSelect(null);
         }
       }
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      applyZoom(e.deltaY > 0 ? 0.88 : 1.14, e.clientX, e.clientY);
     };
 
     host.addEventListener('pointerdown', onPointerDown);
     host.addEventListener('pointermove', onPointerMove);
     host.addEventListener('pointerup', onPointerUp);
     host.addEventListener('pointercancel', onPointerUp);
+    host.addEventListener('wheel', onWheel, { passive: false });
 
     // 도크에서 끌어오는 고스트
     ghostDockRef.current = (g) => {
@@ -1520,6 +1702,15 @@ export default function InteriorScene({
         if (!Number.isInteger(col) || !Number.isInteger(row) || col < 0 || row < 0 || col >= ROOM.COLS || row >= ROOM.ROWS) return false;
         return !occupancy().floor.has(`${col},${row}`);
       },
+      zoomBy(factor: number, clientX?: number, clientY?: number) {
+        applyZoom(factor, clientX, clientY);
+      },
+      resetView() {
+        view.zoom = 1;
+        view.cx = ROOM.W / 2;
+        view.cy = ROOM.H / 2;
+        syncView();
+      },
       getView() {
         return { ...view };
       },
@@ -1543,6 +1734,12 @@ export default function InteriorScene({
             : null,
         };
       },
+    };
+    resetViewRef.current = () => {
+      view.zoom = 1;
+      view.cx = ROOM.W / 2;
+      view.cy = ROOM.H / 2;
+      syncView();
     };
     bindApiRef.current?.(api);
     (window as unknown as { __MT_INTERIOR__?: InteriorApi }).__MT_INTERIOR__ = api;
@@ -1650,6 +1847,7 @@ export default function InteriorScene({
       host.removeEventListener('pointermove', onPointerMove);
       host.removeEventListener('pointerup', onPointerUp);
       host.removeEventListener('pointercancel', onPointerUp);
+      host.removeEventListener('wheel', onWheel);
       bindApiRef.current?.(null);
       if ((window as unknown as { __MT_INTERIOR__?: InteriorApi }).__MT_INTERIOR__ === api) {
         delete (window as unknown as { __MT_INTERIOR__?: InteriorApi }).__MT_INTERIOR__;
