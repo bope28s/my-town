@@ -83,20 +83,23 @@ export interface ShopSpriteDef {
 /** 직업별 가게 건물 그림과 처마 간판면 (554×560 논리 좌표) */
 export const SHOP_SPRITES: Record<string, ShopSpriteDef> = {
   baker: { img: 'img/bakery.png', signQuad: BAKERY_SIGN_QUAD, defaultName: '달콤 베이커리' },
+  // 2026-12-23: 세 건물을 서로 다른 형태(유리 온실 · 아치 클리닉 · 2층 망사르드 살롱)로 새로 그렸고,
+  // 각 건물의 빈 나무 명판 위치를 실측해 간판면을 다시 잡았다. 명판이 거의 정사각형이라
+  // 기존 제빵사 간판(57×39, 가로세로 1.46)처럼 글씨가 뚜렷하게 읽히도록 
+  // 명판 중심에 맞춰 가로로 넓은(80×48 안팎) 간판면을 얹는다.
   florist: {
     img: 'img/shop-florist.png',
-    signQuad: [[93, 264], [145, 262], [148, 297], [92, 299]],
+    signQuad: [[284.6, 289.3], [364.6, 289.3], [364.6, 337.3], [284.6, 337.3]],
     defaultName: '꽃송이 꽃집',
   },
   vet: {
     img: 'img/shop-vet.png',
-    // 철제 괄호에 매달린 나무 명판 실측 (shop-vet.png 560×487 → 554×560 스프라이트 좌표)
-    signQuad: [[100, 227], [173, 225], [173, 281], [100, 283]],
+    signQuad: [[36.7, 281.8], [116.7, 281.8], [116.7, 329.8], [36.7, 329.8]],
     defaultName: '몽글 동물병원',
   },
   fashion: {
     img: 'img/shop-fashion.png',
-    signQuad: [[96, 275], [153, 269], [153, 305], [96, 310]],
+    signQuad: [[35.5, 201], [111.5, 201], [111.5, 247], [35.5, 247]],
     defaultName: '반짝 부티크',
   },
 };
@@ -524,6 +527,118 @@ export function getPlotLabelSprite(job: JobDefinition): HTMLCanvasElement {
   ctx.textBaseline = 'middle';
   ctx.fillText(job.name, PLOT_LABEL.W / 2, py + ph / 2 + 1);
   plotLabelCache.set(job.id, canvas);
+  return canvas;
+}
+
+// ── 빈터(주인 없는 부지) 표식 · 건물 옮기기 라벨 ──────────────────
+const emptyBadgeCache = new Map<string, HTMLCanvasElement>();
+
+/** 채워지지 않은 빈 부지의 작은 표식 — 「빈터」 (초록색 점선 집 아이콘) */
+export function getEmptyPlotBadgeSprite(): HTMLCanvasElement {
+  const hit = emptyBadgeCache.get('badge');
+  if (hit) return hit;
+  const { canvas, ctx } = makeSurface(PLOT_BADGE.W, PLOT_BADGE.H, 2);
+  const accent = '#A8BCA1';
+  ctx.font = `18px ${UI_FONT}`;
+  const label = '빈터';
+  const tw = ctx.measureText(label).width;
+  const pw = Math.min(PLOT_BADGE.W - 4, 44 + tw + 24);
+  const ph = 34;
+  const px = (PLOT_BADGE.W - pw) / 2;
+  const py = 5;
+  withShadow(ctx, 6, 2.5, 'rgba(85,75,69,0.22)', () => {
+    rrPath(ctx, px, py, pw, ph, ph / 2);
+    ctx.fillStyle = 'rgba(255, 253, 248, 0.96)';
+    ctx.fill();
+  });
+  rrPath(ctx, px, py, pw, ph, ph / 2);
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+  const ix = px + 20;
+  const iy = py + ph / 2;
+  ctx.beginPath();
+  ctx.arc(ix, iy, 12, 0, Math.PI * 2);
+  ctx.fillStyle = accent;
+  ctx.globalAlpha = 0.24;
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.save();
+  ctx.translate(ix - 8.4, iy - 8.4);
+  ctx.scale(0.7, 0.7);
+  ctx.strokeStyle = '#554B45';
+  ctx.lineWidth = 2.6;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.stroke(new Path2D('M4 11.5L12 4.5l8 7 M6 10v9.5h12V10 M10 19.5v-5h4v5'));
+  ctx.restore();
+  ctx.fillStyle = '#554B45';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, px + 37, py + ph / 2 + 1);
+  emptyBadgeCache.set('badge', canvas);
+  return canvas;
+}
+
+/** 빈 부지를 눌렀을 때 보여 주는 이름표 */
+export function getEmptyPlotLabelSprite(): HTMLCanvasElement {
+  const hit = emptyBadgeCache.get('label');
+  if (hit) return hit;
+  const { canvas, ctx } = makeSurface(PLOT_LABEL.W, PLOT_LABEL.H, 2);
+  const accent = '#A8BCA1';
+  ctx.font = `20px ${UI_FONT}`;
+  const tw = ctx.measureText('빈터').width;
+  const pw = Math.min(PLOT_LABEL.W - 4, tw + 30);
+  const ph = 29;
+  const px = (PLOT_LABEL.W - pw) / 2;
+  const py = 4;
+  withShadow(ctx, 6, 2, 'rgba(85,75,69,0.18)', () => {
+    rrPath(ctx, px, py, pw, ph, ph / 2);
+    ctx.fillStyle = 'rgba(255, 253, 248, 0.98)';
+    ctx.fill();
+  });
+  rrPath(ctx, px, py, pw, ph, ph / 2);
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = '#554B45';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('빈터', PLOT_LABEL.W / 2, py + ph / 2 + 1);
+  emptyBadgeCache.set('label', canvas);
+  return canvas;
+}
+
+/** 건물 옮기기 모드에서 빈 부지 위에 띄우는 「여기로 옮기기」 초록 라벨 */
+export const LAYOUT_PILL = { W: 208, H: 46 };
+const layoutPillCache = new Map<string, HTMLCanvasElement>();
+export function getLayoutPillSprite(kind: 'target' | 'selected'): HTMLCanvasElement {
+  const hit = layoutPillCache.get(kind);
+  if (hit) return hit;
+  const { canvas, ctx } = makeSurface(LAYOUT_PILL.W, LAYOUT_PILL.H, 2);
+  const text = kind === 'target' ? '여기로 옮기기' : '옮길 가게';
+  const accent = kind === 'target' ? '#6f9d67' : '#D9A07F';
+  const fill = kind === 'target' ? 'rgba(243, 250, 238, 0.98)' : 'rgba(255, 249, 240, 0.98)';
+  ctx.font = `21px ${UI_FONT}`;
+  const tw = ctx.measureText(text).width;
+  const pw = Math.min(LAYOUT_PILL.W - 4, tw + 40);
+  const ph = 36;
+  const px = (LAYOUT_PILL.W - pw) / 2;
+  const py = 4;
+  withShadow(ctx, 7, 2.5, 'rgba(40,50,35,0.24)', () => {
+    rrPath(ctx, px, py, pw, ph, ph / 2);
+    ctx.fillStyle = fill;
+    ctx.fill();
+  });
+  rrPath(ctx, px, py, pw, ph, ph / 2);
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2.6;
+  ctx.stroke();
+  ctx.fillStyle = kind === 'target' ? '#33502f' : '#5e3f22';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, LAYOUT_PILL.W / 2, py + ph / 2 + 1);
+  layoutPillCache.set(kind, canvas);
   return canvas;
 }
 

@@ -1708,6 +1708,63 @@ button {
   border-color: var(--wood);
   background: #ffffff;
 }
+.map-btn.map-btn-wide.on,
+.map-btn.map-btn-wide.on:hover {
+  border-color: #6f9d67;
+  background: #e9f3e3;
+  color: #2f4d2b;
+}
+/* 건물 옮기기 모드 안내 배너 — 지도 컨트롤 왼쪽에 뜨는 초록 포인트 막대 */
+.layout-banner {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(243, 250, 238, 0.97);
+  border: 2px solid #6f9d67;
+  border-radius: 999px;
+  padding: 6px 8px 6px 10px;
+  box-shadow: var(--shadow-md);
+  z-index: 6;
+  max-width: calc(100% - 400px);
+  pointer-events: auto;
+}
+.layout-banner-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #dcebd3;
+  color: #2f4d2b;
+  flex: none;
+}
+.layout-banner-text {
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: clamp(13px, 1.7vh, 15px);
+  color: #2f4d2b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.layout-banner .btn {
+  flex: none;
+}
+@media (max-width: 1099px) {
+  .layout-banner {
+    left: 10px;
+    right: 344px;
+    transform: none;
+    max-width: calc(100% - 354px);
+    width: fit-content;
+    margin-inline: auto;
+  }
+}
 .map-controls {
   align-items: flex-end;
 }
@@ -1847,18 +1904,31 @@ button {
 .village-hint.urgent {
   animation: hint-bounce 2s ease-in-out infinite;
 }
-/* 좁은 가로 화면: 우측 지도 확대 버튼 자리(약 206px)를 비워 두고 그 왼쪽에만 안내 배너를 둔다 */
-@media (max-width: 899px) {
+/* 좁은·보통 가로 화면: 안내 배너를 위쪽 빈 하늘 자리로 올려 광장 발밀이와 주민을 가리지 않게 한다.
+   양옆으로 좌상단 주민 칩(≈170px)·우상단 성장 배지(≈300px)를 피해 그 사이에 둔다 */
+@media (max-width: 1099px) {
   .village-hint-wrap {
-    left: 10px;
-    right: 216px;
+    left: 180px;
+    right: 300px;
+    top: 8px;
+    bottom: auto;
     transform: none;
     margin-inline: auto;
     width: fit-content;
-    max-width: calc(100% - 226px);
+    max-width: calc(100% - 480px);
   }
   .map-help {
     display: none;
+  }
+}
+/* 좁은 가로 화면(≤899): 짧은 안내 문구를 위쪽 가운데에 */
+@media (max-width: 899px) {
+  .village-hint-wrap {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: auto;
+    max-width: calc(100% - 360px);
   }
 }
 .map-help {
@@ -1988,6 +2058,30 @@ button {
 }
 .pending-name {
   color: var(--info-deep);
+}
+/* 캐릭터 옮기기 모드 안내 배너 — 초록 포인트 */
+.player-move-banner {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: #eef6e7;
+  border: 2px solid #6f9d67;
+  border-radius: 999px;
+  padding: 6px 10px 6px 14px;
+  font-weight: 700;
+  font-size: clamp(14px, 1.65vh, 16px);
+  color: #2f4d2b;
+  box-shadow: var(--shadow-sm);
+  z-index: 6;
+  white-space: nowrap;
+  max-width: calc(100% - 20px);
+}
+.player-move-banner .pending-name {
+  color: #4e7a44;
 }
 .interior-hint {
   position: absolute;

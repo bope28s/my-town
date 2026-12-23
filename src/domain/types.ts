@@ -159,6 +159,8 @@ export interface Building {
   displayedWorkIds?: string[];
   interiorLayout: { wallpaper: string; floor: string; roomW: number; roomH: number };
   savedPresets: Array<{ name: string; placements: Placement[] }>;
+  /** 가게 안에서 아이가 직접 옮긴 플레이어 캐릭터의 바닥 칸 (없으면 기본 빈 칸 사용) */
+  playerPos?: { col: number; row: number };
 }
 
 export interface Placement {

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { Application, Container } from 'pixi.js';
-import { usePixiApp, addTickerFn, Graphics, makeLayer, texFromCanvas, texFromImage, Sprite } from './kit';
+import { usePixiApp, addTickerFn, canvasSprite, Graphics, makeLayer, texFromCanvas, texFromImage, Sprite } from './kit';
 import type { Building, GameData, ItemDefinition, Placement, Rotation, SurfaceId } from '../domain/types';
 import { ITEM_BY_ID, JOB_DISPLAY_ITEM } from '../data/catalog';
 import { ROOM_COLS, ROOM_ROWS } from '../data/baker';
@@ -143,7 +143,7 @@ export interface PreviewState {
 
 export interface GuideState {
   active: boolean;
-  mode: 'idle' | 'grid' | 'target';
+  mode: 'idle' | 'grid' | 'target' | 'player';
   placing: boolean;
   targetValid: boolean | null;
   green: number;
@@ -157,9 +157,18 @@ export interface InteriorApi {
   cellToClient(x: number, y: number, w: number, h: number, surface: SurfaceId): { x: number; y: number } | null;
   placementToClient(placementId: string): { x: number; y: number } | null;
   logicalToClient(lx: number, ly: number): { x: number; y: number } | null;
+  /** 플레이어 캐릭터의 현재 화면 좌표(가슴 높이) — 누르기·드래그 검증용 */
+  getPlayerClientPoint(): { x: number; y: number } | null;
+  /** 가구 바닥 칸(col,row)의 화면 중심 좌표 */
+  playerCellToClient(col: number, row: number): { x: number; y: number };
+  /** 바닥 칸(col,row)에 가구가 없어 캐릭터가 설 수 있는지 */
+  isCellFree(col: number, row: number): boolean;
   getView(): { scale: number; ox: number; oy: number; vw: number; vh: number };
   getGuideState(): GuideState;
-  getSnapshot(): { placements: Array<{ placementId: string; itemId: string | null; x: number; y: number; rotation: Rotation; surfaceId: SurfaceId }> };
+  getSnapshot(): {
+    placements: Array<{ placementId: string; itemId: string | null; x: number; y: number; rotation: Rotation; surfaceId: SurfaceId }>;
+    player: { col: number; row: number; x: number; y: number; moving: boolean; selected: boolean; bob: number; reaction: boolean } | null;
+  };
 }
 
 interface Props {
@@ -170,10 +179,69 @@ interface Props {
   pendingItemId: string | null;
   dragGhost: { itemId: string; clientX: number; clientY: number } | null;
   reducedMotion: boolean;
+  /** 플레이어 캐릭터가 지금 선택(이동 대기) 상태인지 */
+  playerSelected: boolean;
   onSelect: (placementId: string | null) => void;
   onRequestMove: (placementId: string, x: number, y: number) => void;
   onRequestAdd: (preview: PreviewState) => void;
+  /** 플레이어 캐릭터를 바닥 칸으로 옮긴 결과를 저장소에 전달 */
+  onRequestPlayerPos: (col: number, row: number) => void;
+  /** 플레이어 캐릭터 선택 상태 변경 */
+  onPlayerSelectChange: (selected: boolean) => void;
   bindApi?: (api: InteriorApi | null) => void;
+}
+
+// ── 가구 옆 반응 말풍선(하트/음표/반짝) 캔버스 — 작고 옅게 ──────────
+const reactionCache: HTMLCanvasElement[] = [];
+function getReactionCanvas(kind: number): HTMLCanvasElement {
+  if (reactionCache[kind]) return reactionCache[kind];
+  const c = document.createElement('canvas');
+  c.width = 88;
+  c.height = 96;
+  const ctx = c.getContext('2d') as CanvasRenderingContext2D;
+  ctx.scale(2, 2);
+  const w = 44;
+  const h = 48;
+  const rr = (x: number, y: number, ww: number, hh: number, r: number) => {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + ww, y, x + ww, y + hh, r);
+    ctx.arcTo(x + ww, y + hh, x, y + hh, r);
+    ctx.arcTo(x, y + hh, x, y, r);
+    ctx.arcTo(x, y, x + ww, y, r);
+    ctx.closePath();
+  };
+  ctx.save();
+  ctx.shadowColor = 'rgba(85,75,69,0.22)';
+  ctx.shadowBlur = 5;
+  ctx.shadowOffsetY = 2;
+  rr(4, 3, w - 8, h - 16, 13);
+  ctx.fillStyle = 'rgba(255, 253, 248, 0.96)';
+  ctx.fill();
+  ctx.restore();
+  ctx.beginPath();
+  ctx.moveTo(w / 2 - 5, h - 14);
+  ctx.lineTo(w / 2, h - 4);
+  ctx.lineTo(w / 2 + 5, h - 14);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(255, 253, 248, 0.96)';
+  ctx.fill();
+  const conf = [
+    { g: '♥', col: '#e38888' },
+    { g: '♪', col: '#6c9bb3' },
+    { g: '✦', col: '#cfa452' },
+  ][kind % 3];
+  rr(4, 3, w - 8, h - 16, 13);
+  ctx.strokeStyle = conf.col;
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+  ctx.font = '22px "Jua", "Noto Sans KR", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = conf.col;
+  ctx.fillText(conf.g, w / 2, (h - 12) / 2 + 2);
+  reactionCache[kind] = c;
+  return c;
 }
 
 // ── 테마 덧칠 오버레이 캔버스 ──────────────────────────────
@@ -359,17 +427,21 @@ export default function InteriorScene({
   pendingItemId,
   dragGhost,
   reducedMotion,
+  playerSelected,
   onSelect,
   onRequestMove,
   onRequestAdd,
+  onRequestPlayerPos,
+  onPlayerSelectChange,
   bindApi,
 }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const latest = useRef({ data, building, placements, selectedPlacementId, pendingItemId, dragGhost, reducedMotion, onSelect, onRequestMove, onRequestAdd });
-  latest.current = { data, building, placements, selectedPlacementId, pendingItemId, dragGhost, reducedMotion, onSelect, onRequestMove, onRequestAdd };
+  const latest = useRef({ data, building, placements, selectedPlacementId, pendingItemId, dragGhost, reducedMotion, playerSelected, onSelect, onRequestMove, onRequestAdd, onRequestPlayerPos, onPlayerSelectChange });
+  latest.current = { data, building, placements, selectedPlacementId, pendingItemId, dragGhost, reducedMotion, playerSelected, onSelect, onRequestMove, onRequestAdd, onRequestPlayerPos, onPlayerSelectChange };
   const rerenderRef = useRef<(() => void) | null>(null);
   const ghostDockRef = useRef<((g: Props['dragGhost']) => void) | null>(null);
   const guideSyncRef = useRef<(() => void) | null>(null);
+  const playerSyncRef = useRef<(() => void) | null>(null);
   const bindApiRef = useRef(bindApi);
   bindApiRef.current = bindApi;
 
@@ -380,12 +452,16 @@ export default function InteriorScene({
       return `${id}:${w ? `${w.jobId}:${w.updatedAt ?? 0}` : 'missing'}`;
     })
     .join('|');
+  const playerPosKey = `${building.playerPos?.col ?? ''},${building.playerPos?.row ?? ''}`;
   useEffect(() => {
     rerenderRef.current?.();
-  }, [key, displayKey, selectedPlacementId, building.interiorLayout.wallpaper, building.interiorLayout.floor, pendingItemId]);
+  }, [key, displayKey, selectedPlacementId, building.interiorLayout.wallpaper, building.interiorLayout.floor, pendingItemId, playerPosKey]);
   useEffect(() => {
     guideSyncRef.current?.();
   }, [pendingItemId]);
+  useEffect(() => {
+    playerSyncRef.current?.();
+  }, [playerSelected]);
   useEffect(() => {
     ghostDockRef.current?.(dragGhost);
   }, [dragGhost]);
@@ -438,6 +514,27 @@ export default function InteriorScene({
     const guideLayer = makeLayer('placement-guide');
     const ghostLayer = makeLayer('ghost');
     stageRoot.addChild(itemsLayer, guideLayer, ghostLayer);
+
+    // ── 플레이어 캐릭터 상태 (직접 옮기기·호흡·걸어가기·가구 옆 반응) ──
+    interface PlayerAnim {
+      x: number;
+      y: number;
+      col: number;
+      row: number;
+      moving: boolean;
+      fromX: number;
+      fromY: number;
+      toX: number;
+      toY: number;
+      t: number;
+      dur: number;
+      facing: 1 | -1;
+    }
+    let playerAnim: PlayerAnim | null = null;
+    let playerView: { cont: Container; body: Container; sprite: Sprite; shadow: Sprite; col: number; row: number } | null = null;
+    let playerDragTarget: { col: number; row: number; valid: boolean; surface: 'floor' | 'wall' | 'outside' } | null = null;
+    let playerBubble: { sprite: Sprite; life: number; dur: number; x: number; y: number } | null = null;
+    let playerReactTimer = 5 + Math.random() * 4;
 
     // 격자 하이라이트 그래픽
     const guideGfx = new Graphics();
@@ -576,6 +673,91 @@ export default function InteriorScene({
       guideState = { active: true, mode, placing, targetValid: preview ? preview.valid : null, green, red, targetGreen, targetRed };
     };
 
+    // ── 플레이어 캐릭터 직접 옮기기 안내(초록/빨강 바닥 칸) ──
+    const drawPlayerGuide = (target: { col: number; row: number; valid: boolean; surface: 'floor' | 'wall' | 'outside' } | null) => {
+      guideGfx.clear();
+      const occ = occupancy().floor;
+      let green = 0;
+      let red = 0;
+      let targetGreen = 0;
+      let targetRed = 0;
+      for (let r = 0; r < ROOM.ROWS; r++) {
+        for (let c = 0; c < ROOM.COLS; c++) {
+          const blocked = occ.has(`${c},${r}`);
+          const isTarget = !!target && target.surface === 'floor' && target.col === c && target.row === r;
+          if (isTarget) {
+            const isRed = !target!.valid || blocked;
+            tracePolyGfx(guideGfx, cellPoly(c, r), isRed ? RED : GREEN, 0.5);
+            guideGfx.stroke({ width: 3, color: isRed ? RED : GREEN });
+            if (isRed) targetRed += 1;
+            else targetGreen += 1;
+          } else {
+            const col = blocked ? RED : GREEN;
+            tracePolyGfx(guideGfx, cellPoly(c, r), col, blocked ? 0.22 : 0.16);
+            guideGfx.stroke({ width: 1.5, color: col, alpha: 0.55 });
+            if (blocked) red += 1;
+            else green += 1;
+          }
+        }
+      }
+      guideState = { active: true, mode: 'player', placing: false, targetValid: target ? target.valid : null, green, red, targetGreen, targetRed };
+    };
+
+    const isNextToFurniture = (col: number, row: number): boolean => {
+      const occ = occupancy().floor;
+      return [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ].some(([dx, dy]) => occ.has(`${col + dx},${row + dy}`));
+    };
+
+    /** 가구 옆에 섰을 때 엄지 손톱만한 하트/음표/반짝 말풍선을 살짝 띄운다 */
+    const triggerPlayerReaction = () => {
+      if (!playerAnim) return;
+      if (playerBubble) {
+        if (playerBubble.sprite.parent) playerBubble.sprite.parent.removeChild(playerBubble.sprite);
+        playerBubble.sprite.destroy();
+        playerBubble = null;
+      }
+      const kind = Math.floor(Math.random() * 3);
+      const sp = canvasSprite(getReactionCanvas(kind), 2);
+      sp.label = 'player-reaction';
+      sp.anchor.set(0.5, 1);
+      sp.position.set(playerAnim.x, playerAnim.y - 128);
+      sp.alpha = 0;
+      itemsLayer.addChild(sp);
+      playerBubble = { sprite: sp, life: 1.5, dur: 1.5, x: playerAnim.x, y: playerAnim.y };
+    };
+
+    /** 바닥 칸(col,row)까지 통통 튀며 걸어가고, 도착하면 저장소에 위치를 기록한다 */
+    const startPlayerMove = (col: number, row: number) => {
+      if (!playerAnim) return;
+      if (playerAnim.col === col && playerAnim.row === row && !playerAnim.moving) {
+        latest.current.onPlayerSelectChange(false);
+        return;
+      }
+      const occ = occupancy().floor;
+      if (col < 0 || col >= ROOM.COLS || row < 0 || row >= ROOM.ROWS || occ.has(`${col},${row}`)) {
+        sound.play('softError');
+        return;
+      }
+      const target = isoPoint(col + 0.5, row + 0.5);
+      playerAnim.moving = true;
+      playerAnim.fromX = playerAnim.x;
+      playerAnim.fromY = playerAnim.y;
+      playerAnim.toX = target.x;
+      playerAnim.toY = target.y;
+      playerAnim.t = 0;
+      playerAnim.dur = 0.35;
+      playerAnim.col = col;
+      playerAnim.row = row;
+      playerAnim.facing = target.x >= playerAnim.x ? 1 : -1;
+      latest.current.onPlayerSelectChange(false);
+      latest.current.onRequestPlayerPos(col, row);
+    };
+
     // ── 배치된 아이템 그리기 ──
     const bottomOf = (p: Placement): number => {
       const item = p.itemId ? ITEM_BY_ID[p.itemId] : null;
@@ -590,6 +772,7 @@ export default function InteriorScene({
     const renderItems = () => {
       refreshTheme();
       itemsLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
+      playerBubble = null;
       const list = latest.current.placements;
       const selectedId = latest.current.selectedPlacementId;
       const draggingId = dragState?.placementId ?? null;
@@ -710,8 +893,9 @@ export default function InteriorScene({
         if (draggingId === p.placementId) cont.alpha = 0.25;
         built.push({ cont, z: m.rr.bottom, px: p.x });
       }
-      // 내 캐릭터 — 가게 바닥의 가구와 겹치지 않는 자연스러운 자리에 서 있게 한다 (기존 캐릭터 합성 렌더러 재사용)
+      // 내 캐릭터 — 저장된 바닥 칸(building.playerPos)이 비어 있으면 그곳에, 없으면 기본 빈 칸에 선다 (기존 캐릭터 합성 렌더러 재사용)
       const playerResident = latest.current.data.residents.find((r) => !r.isGuide) ?? latest.current.data.residents[0];
+      playerView = null;
       if (playerResident) {
         const occ = occupancy().floor;
         // 방 가운데~뒤쪽의 트인 바닥 칸부터 골라 첫 자유 칸에 선다
@@ -720,7 +904,16 @@ export default function InteriorScene({
           [4, 4], [3, 4], [5, 4], [2, 4], [6, 4], [1, 1], [7, 1], [2, 2], [6, 2],
           [8, 1], [8, 2], [8, 4], [1, 4], [7, 4], [0, 3], [8, 3],
         ];
-        let spot = SPOT_PREF.find(([c, r]) => c >= 0 && c < ROOM.COLS && r >= 0 && r < ROOM.ROWS && !occ.has(`${c},${r}`));
+        let spot: [number, number] | undefined;
+        const savedPos = latest.current.building.playerPos;
+        if (
+          savedPos &&
+          savedPos.col >= 0 && savedPos.col < ROOM.COLS && savedPos.row >= 0 && savedPos.row < ROOM.ROWS &&
+          !occ.has(`${savedPos.col},${savedPos.row}`)
+        ) {
+          spot = [savedPos.col, savedPos.row];
+        }
+        if (!spot) spot = SPOT_PREF.find(([c, r]) => c >= 0 && c < ROOM.COLS && r >= 0 && r < ROOM.ROWS && !occ.has(`${c},${r}`));
         if (!spot) {
           for (let r = 0; r < ROOM.ROWS && !spot; r++) {
             for (let c = 0; c < ROOM.COLS && !spot; c++) if (!occ.has(`${c},${r}`)) spot = [c, r];
@@ -728,23 +921,49 @@ export default function InteriorScene({
         }
         if (spot) {
           const feet = isoPoint(spot[0] + 0.5, spot[1] + 0.5);
+          const sameCell = !!playerAnim && playerAnim.col === spot[0] && playerAnim.row === spot[1];
+          if (!playerAnim || !sameCell) {
+            playerAnim = {
+              x: feet.x,
+              y: feet.y,
+              col: spot[0],
+              row: spot[1],
+              moving: false,
+              fromX: feet.x,
+              fromY: feet.y,
+              toX: feet.x,
+              toY: feet.y,
+              t: 0,
+              dur: 0.35,
+              facing: playerAnim?.facing ?? 1,
+            };
+          } else if (!playerAnim.moving) {
+            // 같은 칸이면 정확한 발밑 좌표로 다시 맞춘다
+            playerAnim.x = feet.x;
+            playerAnim.y = feet.y;
+          }
           const cont = makeLayer('resident-player');
+          cont.position.set(playerAnim.x, playerAnim.y);
           const pShadow = new Sprite(shadowTex);
           pShadow.anchor.set(0.5, 0.5);
           pShadow.width = 58;
           pShadow.height = 29;
-          pShadow.position.set(feet.x, feet.y + 3);
+          pShadow.position.set(0, 3);
           pShadow.alpha = 0.8;
           cont.addChild(pShadow);
+          const body = makeLayer('resident-body');
+          body.scale.x = playerAnim.facing;
           const rs = getResidentSprite(playerResident.appearance, false);
           const pSp = new Sprite(texFromCanvas(rs.canvas));
           pSp.anchor.set(0.5, 1);
           const ph = 128;
           pSp.height = ph;
           pSp.width = ph * (rs.canvas.width / Math.max(1, rs.canvas.height));
-          pSp.position.set(feet.x, feet.y + 5);
-          cont.addChild(pSp);
+          pSp.position.set(0, 5);
+          body.addChild(pSp);
+          cont.addChild(body);
           built.push({ cont, z: feet.y + 4, px: spot[0] + 0.5 });
+          playerView = { cont, body, sprite: pSp, shadow: pShadow, col: spot[0], row: spot[1] };
         }
       }
       built.sort((a, b) => a.z - b.z || a.px - b.px);
@@ -849,11 +1068,19 @@ export default function InteriorScene({
         drawGuide(currentPreview, pending);
       } else if (pending) {
         drawGuide(null, pending);
+      } else if (latest.current.playerSelected) {
+        drawPlayerGuide(playerDragTarget);
       } else {
         drawGuide(null, null);
       }
     };
     guideSyncRef.current = syncGuideForState;
+    // 플레이어 선택 상태가 바뀌면 초록 칸 안내를 켜고 끈다
+    playerSyncRef.current = () => {
+      const pending = latest.current.pendingItemId;
+      if (latest.current.playerSelected && !pending) drawPlayerGuide(playerDragTarget);
+      else if (!latest.current.playerSelected && guideState.mode === 'player') drawGuide(null, pending);
+    };
 
     // ── 끌어 옮기기 ──
     interface DragState {
@@ -871,6 +1098,14 @@ export default function InteriorScene({
     let dragState: DragState | null = null;
     let pendingDrag: Omit<DragState, 'preview' | 'lastSnapKey'> | null = null;
     let tapStart: { x: number; y: number; moved: boolean; pointerId: number } | null = null;
+    let playerPending: { x: number; y: number; pointerId: number } | null = null;
+    let playerDrag: { pointerId: number; lastKey: string } | null = null;
+    let playerCellTap: { col: number; row: number; surface: 'floor' | 'wall' | 'outside'; pointerId: number } | null = null;
+
+    const playerHitAt = (lx: number, ly: number): boolean => {
+      if (!playerAnim || !playerView) return false;
+      return Math.abs(lx - playerAnim.x) < 26 && ly > playerAnim.y - 112 && ly < playerAnim.y + 6;
+    };
 
     const findPlacementAt = (lx: number, ly: number): Placement | null => {
       const list = latest.current.placements;
@@ -922,7 +1157,33 @@ export default function InteriorScene({
       } catch {
         /* noop */
       }
+      const pendingItem = !!latest.current.pendingItemId;
       const hit = findPlacementAt(lx, ly);
+      // 플레이어 캐릭터 누르기 — 캐릭터보다 앞에 가구가 없으면 가구보다 캐릭터를 먼저 고른다
+      const playerZ = playerAnim ? playerAnim.y + 4 : -Infinity;
+      const hitInFront = hit ? bottomOf(hit) > playerZ : false;
+      if (!pendingItem && playerHitAt(lx, ly) && !hitInFront) {
+        playerPending = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
+        if (latest.current.selectedPlacementId !== null) latest.current.onSelect(null);
+        if (!latest.current.playerSelected) latest.current.onPlayerSelectChange(true);
+        sound.play('tap');
+        drawPlayerGuide(null);
+        return;
+      }
+      if (pendingItem) {
+        // 가구 놓기 모드에서는 빈 칸 섭이기(기존 동작)
+        if (latest.current.selectedPlacementId !== null) latest.current.onSelect(null);
+        return;
+      }
+      // 플레이어가 선택된 상태 — 빈 바닥 칸·벽/밖은 칸 탭으로 처리하고, 가구가 있는 칸은 그 가구 선택으로 넘긴다
+      if (latest.current.playerSelected) {
+        const cell = cellAtLogical(lx, ly);
+        const occ = occupancy().floor;
+        if (cell.surface !== 'floor' || !occ.has(`${cell.col},${cell.row}`)) {
+          playerCellTap = { col: cell.col, row: cell.row, surface: cell.surface, pointerId: e.pointerId };
+          return;
+        }
+      }
       if (hit && hit.itemId) {
         const cell = cellAtLogical(lx, ly);
         let grabOffsetX = 0;
@@ -947,7 +1208,9 @@ export default function InteriorScene({
           latest.current.onSelect(hit.placementId);
           sound.play('tap');
         }
-      } else if (latest.current.selectedPlacementId !== null) {
+        return;
+      }
+      if (latest.current.selectedPlacementId !== null) {
         latest.current.onSelect(null);
       }
     };
@@ -958,6 +1221,27 @@ export default function InteriorScene({
       const dy = e.clientY - tapStart.y;
       if (!tapStart.moved && Math.hypot(dx, dy) > 6) tapStart.moved = true;
       if (!tapStart.moved) return;
+
+      // 플레이어 캐릭터 끌어서 옮기기 — 바닥 칸 하이라이트를 따라다닌다
+      if (playerPending && !playerDrag && playerPending.pointerId === e.pointerId) {
+        playerDrag = { pointerId: e.pointerId, lastKey: '' };
+        playerPending = null;
+      }
+      if (playerDrag) {
+        hostRect = host.getBoundingClientRect();
+        const { lx, ly } = logicalFromClient(e.clientX, e.clientY);
+        const cell = cellAtLogical(lx, ly);
+        const occ = occupancy().floor;
+        const valid = cell.surface === 'floor' && !occ.has(`${cell.col},${cell.row}`);
+        playerDragTarget = { col: cell.col, row: cell.row, valid, surface: cell.surface };
+        drawPlayerGuide(playerDragTarget);
+        const key = `${cell.col},${cell.row},${valid}`;
+        if (key !== playerDrag.lastKey) {
+          playerDrag.lastKey = key;
+          sound.play(valid ? 'snap' : 'softError');
+        }
+        return;
+      }
 
       if (pendingDrag && !dragState) {
         dragState = { ...pendingDrag, preview: null, lastSnapKey: '' };
@@ -1005,9 +1289,49 @@ export default function InteriorScene({
       if (!tapStart || tapStart.pointerId !== e.pointerId) return;
       const wasMoved = tapStart.moved;
       const ds = dragState;
+      const pd = playerDrag;
+      const pp = playerPending;
+      const pct = playerCellTap;
       dragState = null;
       pendingDrag = null;
+      playerDrag = null;
+      playerPending = null;
+      playerCellTap = null;
       tapStart = null;
+
+      // ── 플레이어 캐릭터 끌어다 놓기 ──
+      if (pd) {
+        if (playerDragTarget && playerDragTarget.surface === 'floor' && playerDragTarget.valid) {
+          startPlayerMove(playerDragTarget.col, playerDragTarget.row);
+        } else {
+          sound.play('softError');
+          if (latest.current.playerSelected) drawPlayerGuide(null);
+        }
+        playerDragTarget = null;
+        renderGhost(null);
+        return;
+      }
+      // 플레이어를 탭해서 선택한 경우 — 초록 칸 안내가 이미 떠 있다
+      if (pp) {
+        return;
+      }
+      // 플레이어가 선택된 상태에서 바닥 칸을 탭한 경우
+      if (pct) {
+        if (pct.surface === 'floor') {
+          const occ = occupancy().floor;
+          if (!occ.has(`${pct.col},${pct.row}`)) {
+            startPlayerMove(pct.col, pct.row);
+            return;
+          }
+          sound.play('softError');
+          drawPlayerGuide(null);
+          return;
+        }
+        // 벽·방 바깥을 누르면 플레이어 선택 해제
+        latest.current.onPlayerSelectChange(false);
+        return;
+      }
+
       renderGhost(null);
       const pending = latest.current.pendingItemId;
       drawGuide(null, pending);
@@ -1099,6 +1423,20 @@ export default function InteriorScene({
         hostRect = host.getBoundingClientRect();
         return { x: hostRect.left + view.ox + lx * view.scale, y: hostRect.top + view.oy + ly * view.scale };
       },
+      getPlayerClientPoint() {
+        if (!playerAnim) return null;
+        hostRect = host.getBoundingClientRect();
+        return { x: hostRect.left + view.ox + playerAnim.x * view.scale, y: hostRect.top + view.oy + (playerAnim.y - 58) * view.scale };
+      },
+      playerCellToClient(col: number, row: number) {
+        hostRect = host.getBoundingClientRect();
+        const c = isoPoint(col + 0.5, row + 0.5);
+        return { x: hostRect.left + view.ox + c.x * view.scale, y: hostRect.top + view.oy + c.y * view.scale };
+      },
+      isCellFree(col: number, row: number) {
+        if (!Number.isInteger(col) || !Number.isInteger(row) || col < 0 || row < 0 || col >= ROOM.COLS || row >= ROOM.ROWS) return false;
+        return !occupancy().floor.has(`${col},${row}`);
+      },
       getView() {
         return { ...view };
       },
@@ -1108,6 +1446,18 @@ export default function InteriorScene({
       getSnapshot() {
         return {
           placements: latest.current.placements.map((p) => ({ placementId: p.placementId, itemId: p.itemId, x: p.x, y: p.y, rotation: p.rotation, surfaceId: p.surfaceId })),
+          player: playerAnim
+            ? {
+                col: playerAnim.col,
+                row: playerAnim.row,
+                x: playerAnim.x,
+                y: playerAnim.y,
+                moving: playerAnim.moving,
+                selected: !!latest.current.playerSelected,
+                bob: playerView ? Math.round((playerView.cont.y - playerAnim.y) * 100) / 100 : 0,
+                reaction: !!playerBubble,
+              }
+            : null,
         };
       },
     };
@@ -1117,8 +1467,77 @@ export default function InteriorScene({
     renderItems();
     syncGuideForState();
 
-    const stopTick = addTickerFn(app, () => {
+    let elapsed = 0;
+    const stopTick = addTickerFn(app, (dt) => {
       syncView();
+      elapsed += dt;
+      const t = elapsed;
+      const calm = latest.current.reducedMotion;
+      if (!playerView || !playerAnim) return;
+      const pv = playerView;
+      if (playerAnim.moving) {
+        // 바닥 칸으로 짧은 포물선을 그리며 통통 튀어 걸어간다 (약 0.35초)
+        playerAnim.t += dt;
+        const k = Math.min(1, playerAnim.t / playerAnim.dur);
+        const nx = playerAnim.fromX + (playerAnim.toX - playerAnim.fromX) * k;
+        const ny = playerAnim.fromY + (playerAnim.toY - playerAnim.fromY) * k;
+        const hop = Math.sin(Math.PI * k) * 15;
+        playerAnim.x = nx;
+        playerAnim.y = ny;
+        pv.cont.position.set(nx, ny - hop);
+        pv.body.scale.set(playerAnim.facing, 1 + Math.sin(Math.PI * k) * 0.05);
+        pv.body.rotation = Math.sin(playerAnim.t * 26) * 0.045 * playerAnim.facing;
+        pv.shadow.position.set(0, 3 + hop);
+        pv.shadow.scale.set(1 - hop * 0.012);
+        pv.shadow.alpha = 0.8 - hop * 0.015;
+        if (k >= 1) {
+          playerAnim.moving = false;
+          pv.cont.position.set(nx, ny);
+          pv.body.scale.set(playerAnim.facing, 1);
+          pv.body.rotation = 0;
+          pv.shadow.position.set(0, 3);
+          pv.shadow.scale.set(1);
+          pv.shadow.alpha = 0.8;
+          if (!calm && isNextToFurniture(playerAnim.col, playerAnim.row)) triggerPlayerReaction();
+          playerReactTimer = 7 + Math.random() * 4;
+        }
+      } else if (!calm) {
+        // 잔잔한 대기 호흡 — 1~2px 둥실 + 그림자 미세 연동
+        const breathe = Math.sin(t * 2.2 + 0.6);
+        pv.body.scale.set(playerAnim.facing, 1 + breathe * 0.014);
+        pv.cont.position.set(playerAnim.x, playerAnim.y - 1.1 - breathe * 1.1);
+        pv.body.rotation = 0;
+        pv.shadow.position.set(0, 3 + 1.1 + breathe * 1.1);
+        pv.shadow.scale.set(1 - breathe * 0.006);
+        pv.shadow.alpha = 0.8 - breathe * 0.02;
+        playerReactTimer -= dt;
+        if (playerReactTimer <= 0) {
+          if (isNextToFurniture(playerAnim.col, playerAnim.row)) triggerPlayerReaction();
+          playerReactTimer = 8 + Math.random() * 5;
+        }
+      } else {
+        pv.cont.position.set(playerAnim.x, playerAnim.y);
+        pv.body.scale.set(playerAnim.facing, 1);
+        pv.body.rotation = 0;
+        pv.shadow.position.set(0, 3);
+        pv.shadow.scale.set(1);
+        pv.shadow.alpha = 0.8;
+      }
+      // 가구 옆 반응 말풍선 — 잊시 떠올랐다가 끝부분에 사라짐
+      if (playerBubble) {
+        playerBubble.life -= dt;
+        const k = 1 - playerBubble.life / playerBubble.dur;
+        playerBubble.sprite.position.set(playerBubble.x, playerBubble.y - 128 - k * 16);
+        const fade = k < 0.72 ? 1 : Math.max(0, 1 - (k - 0.72) / 0.28);
+        playerBubble.sprite.alpha = Math.min(1, k * 7) * fade * 0.95;
+        const sc = 0.86 + Math.sin(Math.min(1, k * 3) * Math.PI * 0.5) * 0.14;
+        playerBubble.sprite.scale.set(sc * 0.5, sc * 0.5);
+        if (playerBubble.life <= 0) {
+          if (playerBubble.sprite.parent) playerBubble.sprite.parent.removeChild(playerBubble.sprite);
+          playerBubble.sprite.destroy();
+          playerBubble = null;
+        }
+      }
     });
 
     const onResize = () => {

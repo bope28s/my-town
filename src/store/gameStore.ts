@@ -30,6 +30,8 @@ import {
   displayWorkInCase as domDisplayWork,
   removeDisplayedWork as domRemoveDisplayedWork,
   giftWorkToResident as domGiftWork,
+  moveBuildingToPlot,
+  canPlayerStandAt,
   setCheckpoint,
   checkInvariants,
   type GiftResult,
@@ -159,6 +161,10 @@ export interface GameStore {
   renameWork: (workId: string, title: string) => Promise<void>;
   deleteWork: (workId: string) => Promise<void>;
   renameShop: (name: string) => Promise<string>;
+  /** 열린 가게를 빈 부지로 옮기거나(다른 가게가 있는 부지면 자리 바꾸기) — plotAssignments·buildings 모두 갱신해 저장 */
+  moveBuilding: (jobId: JobId, plotId: string) => Promise<{ ok: boolean; reason?: string; swappedWith?: JobId }>;
+  /** 가게 안 플레이어 캐릭터를 바닥 칸 (col,row) 로 옮겨 저장 */
+  setPlayerPos: (col: number, row: number) => Promise<boolean>;
   displayWork: (workId: string) => Promise<{ ok: boolean; reason?: string; count: number }>;
   removeDisplayedWork: (workId: string) => Promise<void>;
   giftWork: (workId: string, residentId: string) => Promise<GiftResult>;
@@ -808,6 +814,32 @@ export const useGame = create<GameStore>()((set, get) => {
       set({ data: next });
       queuePersist(next);
       return saved;
+    },
+
+    async moveBuilding(jobId, plotId) {
+      const cur = get().data;
+      if (!cur) return { ok: false, reason: 'no_data' };
+      const res = moveBuildingToPlot(cur, jobId, plotId);
+      if (res.ok) {
+        set({ data: res.data });
+        queuePersist(res.data);
+      }
+      return { ok: res.ok, reason: res.reason, swappedWith: res.swappedWith };
+    },
+
+    async setPlayerPos(col, row) {
+      const cur = get().data;
+      if (!cur) return false;
+      const buildingId = activeBuildingIdOf(cur, get().activeJobId);
+      if (!buildingId) return false;
+      if (!canPlayerStandAt(cur, buildingId, col, row)) return false;
+      const next: GameData = {
+        ...cur,
+        buildings: cur.buildings.map((b) => (b.id === buildingId ? { ...b, playerPos: { col, row } } : b)),
+      };
+      set({ data: next });
+      queuePersist(next);
+      return true;
     },
 
     async displayWork(workId) {

@@ -28,27 +28,70 @@ export interface PlotDef {
   heading: 'down' | 'up' | 'left' | 'right';
 }
 
-/** 10개 구역 마스터 배치도 (y는 스프라이트 발밑 기준점, 간격 370px 이상) */
+/**
+ * 10개 구역 마스터 배치도 (y는 스프라이트 발밑 기준점)
+ * 2026-12-23 재배치: 배경(village-bg.jpg) 위 나무·시냇물·다리를 덮지 않고 실제 풀밭·광장 가장자리·길가 땅에
+ * 앉도록 실측(스프라이트 합성 검수) 좌표로 다시 잡았다. 건물 스프라이트(약 277×280)와 빈 부지 표지판(약 187×172)이
+ * 서로 겹치지 않게 간격을 두었고, 기본 4개 가게(p1~p4)는 광장·잔디밭 쪽에 모아 첫 화면이 마을 중심으로 줌인된다.
+ */
 export const PLOT_LAYOUT: Record<string, PlotDef> = {
   p1: { id: 'p1', x: 700, y: 690, heading: 'down' }, // 달콤 베이커리 — 광장 위쪽
-  p2: { id: 'p2', x: 640, y: 225, heading: 'down' }, // 위쪽 왼편 울타리 빈터
-  p3: { id: 'p3', x: 1110, y: 200, heading: 'down' }, // 위쪽 가운데 나무 그늘 옆 (p2 꽃집과 겹쳐 간판이 가리지 않게 오른쪽으로 이동)
-  p4: { id: 'p4', x: 1700, y: 290, heading: 'down' }, // 시냇가 위쪽 데이지 들판
-  p5: { id: 'p5', x: 1950, y: 720, heading: 'left' }, // 오른쪽 울타리 초원 (텃밭 위)
-  p6: { id: 'p6', x: 190, y: 560, heading: 'right' }, // 왼쪽 작은 초원
-  p7: { id: 'p7', x: 335, y: 975, heading: 'right' }, // 왼쪽 아래 큰 나무 옆
-  p8: { id: 'p8', x: 620, y: 1280, heading: 'up' }, // 아래쪽 큰 초원 왼편
-  p9: { id: 'p9', x: 990, y: 1290, heading: 'up' }, // 아래쪽 큰 초원 오른편
-  p10: { id: 'p10', x: 1670, y: 985, heading: 'up' }, // 시냇가 아래 들꽃 초원
+  p2: { id: 'p2', x: 665, y: 300, heading: 'down' }, // 위쪽 울타리 잔디밭 (꽃송이 꽃집)
+  p3: { id: 'p3', x: 450, y: 810, heading: 'right' }, // 광장 왼쪽 가장자리 (몽글 동물병원)
+  p4: { id: 'p4', x: 990, y: 800, heading: 'left' }, // 광장 오른쪽 가장자리 (반짝 부티크)
+  p5: { id: 'p5', x: 150, y: 640, heading: 'right' }, // 왼쪽 울타리 잔디밭 (2챕터 농부 자리)
+  p6: { id: 'p6', x: 2030, y: 815, heading: 'left' }, // 오른쪽 울타리 잔디밭 (2챕터 예술가 자리)
+  p7: { id: 'p7', x: 1710, y: 880, heading: 'left' }, // 나무다리 건너편 잔디밭 (3챕터 작곡가 자리)
+  p8: { id: 'p8', x: 620, y: 1360, heading: 'up' }, // 아래쪽 큰 초원 왼편 (3챕터 소방관 자리)
+  p9: { id: 'p9', x: 920, y: 1470, heading: 'up' }, // 아래쪽 큰 초원 오른편 (3챕터 교사 자리)
+  p10: { id: 'p10', x: 1050, y: 1110, heading: 'up' }, // 광장 아래 길가 잔디밭 (4챕터 호텔리어 자리)
 };
 
 export const BAKERY_DOOR = { x: 700, y: 760 };
 export const PLAYER_HOME = { x: 600, y: 900 };
 
-/** 첫 화면(줌인 포커스 뷰)에 담기는 논리 영역 — 베이커리+광장+다리+인근 부지 3~4곳 */
-// 2단계: 기본 포커스 뷰에도 열려 있는 4개 가게(빵집·꽃집·동물병원·부티크)가 모두 보이도록 영역을 넓혔다
-// cy 356: 태블릿(1024×768) 포커스 뷰에서 오른쪽 아래 4챕터(p10) 배지가 지도 버튼에 걸치지 않도록 살짝 아래로
-export const FOCUS = { cx: 1160, cy: 356, w: 2400, h: 1180 };
+/** 포커스 뷰가 담아야 할 여백 — 건물 지붕은 발밑에서 약 500 위까지(554×620 아틀라스, GROUND_Y 520 → 지붕 꼭대기 ≈ 505), 가로는 ±139, 아래는 발밑+120 */
+export const FOCUS_PAD = { side: 330, top: 545, bottom: 120, minW: 1400, minH: 1050 } as const;
+
+export interface FocusRect {
+  cx: number;
+  cy: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * 현재 가게들이 놓인 부지들(동적 plotAssignments)을 모두 담는 포커스 영역.
+ * 건물이 빈 부지로 옮겨지면 기본 줌인 화면도그 자리를 따라 함께 움직인다.
+ */
+export function focusRectForPlots(plotIds: Array<string | null | undefined>): FocusRect {
+  const defs = plotIds.map((id) => (id ? PLOT_LAYOUT[id] : undefined)).filter((d): d is PlotDef => !!d);
+  if (defs.length === 0) return { ...FOCUS };
+  const minX = Math.min(...defs.map((d) => d.x));
+  const maxX = Math.max(...defs.map((d) => d.x));
+  const minY = Math.min(...defs.map((d) => d.y));
+  const maxY = Math.max(...defs.map((d) => d.y));
+  const left = Math.max(0, minX - FOCUS_PAD.side);
+  const right = Math.min(VILLAGE_W, maxX + FOCUS_PAD.side);
+  const top = Math.max(-VILLAGE_BG_TOP, minY - FOCUS_PAD.top);
+  const bottom = Math.min(VILLAGE_H, maxY + FOCUS_PAD.bottom);
+  let w = right - left;
+  let h = bottom - top;
+  let cx = (left + right) / 2;
+  let cy = (top + bottom) / 2;
+  if (w < FOCUS_PAD.minW) {
+    w = Math.min(VILLAGE_W, FOCUS_PAD.minW);
+    cx = Math.max(w / 2, Math.min(VILLAGE_W - w / 2, cx));
+  }
+  if (h < FOCUS_PAD.minH) {
+    h = Math.min(VILLAGE_H + VILLAGE_BG_TOP, FOCUS_PAD.minH);
+    cy = Math.max(-VILLAGE_BG_TOP + h / 2, Math.min(VILLAGE_H - h / 2, cy));
+  }
+  return { cx, cy, w, h };
+}
+
+/** 첫 화면(줌인 포커스 뷰) 기본 영역 — 기본 4개 가게(p1~p4) 배치 기준. 실제 뷰는 현재 부지 배정으로 매 프레임 다시 계산한다 */
+export const FOCUS: FocusRect = focusRectForPlots(['p1', 'p2', 'p3', 'p4']);
 
 /** 토토가 걷는 돌길·나무 다리 코스 (광장 → 다리 → 오른쪽 초원) */
 export const TOTO_PATH: Array<[number, number]> = [

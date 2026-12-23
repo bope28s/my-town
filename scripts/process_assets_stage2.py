@@ -133,10 +133,85 @@ def cut_sheet(key, cols, rows, ids, subdir, prefix, max_dim, t_main=28, t_shadow
         save_png(cell, os.path.join(OUT, subdir, f"{prefix}{item_id}.png"), max_dim)
 
 
+def remove_bg_building(im, t_sure=8.0, t_cand=17.0, t_edge=1.9, lstd_max=2.2):
+    """건물 v2 원본 전용 누끼 — 비네트 있는 크림 스튜디오 배경을 3차 곡면으로 추정해 배경·바닥 그림자만 지운다.
+
+    기본 remove_bg(그림자 모델 포함)는 크림/흰 벽면을 그림자로 착각해 벽을 파먹었고(온실 유리틀·크림 벽),
+    단순 거리 임계 플러드필은 반대로 크림 벽의 밝은 하이라이트를 배경과 함께 남겼다.
+    - 테두리 링 픽셀로 배경색을 채널별 3차 곡면으로 맞춰 비네트까지 흡수(dist).
+    - 배경 후보: dist < t_sure 는 항상, dist < t_cand 는 색 경사가 약할 때(gm <= t_edge)만.
+    - 바닥의 부드러운 그림자(smooth_shadow)는 색이 배경의 어두운 쪽 광선 위(proj<1.02, resid<22)면서
+      질감이 거의 없는(lstd < lstd_max) 픽셀만 통과시킨다. 벽·유리틀·돌밑판은 질감이 있어 보호된다.
+    """
+    rgb = im.convert('RGB')
+    arr = np.asarray(rgb).astype(np.float32)
+    H, W = arr.shape[:2]
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    xn = (xx - W / 2) / (W / 2)
+    yn = (yy - H / 2) / (H / 2)
+    ring = np.zeros((H, W), bool)
+    ring[:8] = True
+    ring[-8:] = True
+    ring[:, :8] = True
+    ring[:, -8:] = True
+    med = np.median(arr[ring], axis=0)
+    sel = ring & (np.sqrt(((arr - med) ** 2).sum(2)) < 30)
+    terms = [np.ones_like(xn), xn, yn, xn ** 2, xn * yn, yn ** 2, xn ** 3, xn ** 2 * yn, xn * yn ** 2, yn ** 3]
+    A = np.stack([t[sel] for t in terms], axis=1)
+    bg_model = np.zeros_like(arr)
+    for c in range(3):
+        coef = np.linalg.lstsq(A, arr[sel][:, c], rcond=None)[0]
+        bg_model[:, :, c] = sum(coef[i] * terms[i] for i in range(len(terms)))
+    dist = np.sqrt(((arr - bg_model) ** 2).sum(2))
+    sm = ndimage.gaussian_filter(arr, (1.1, 1.1, 0))
+    gm = np.sqrt((np.gradient(sm, axis=1) ** 2).sum(2) + (np.gradient(sm, axis=0) ** 2).sum(2))
+    lum = arr @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
+    hp = lum - ndimage.gaussian_filter(lum, 3.0)
+    lstd = np.sqrt(np.maximum(0.0, ndimage.uniform_filter(hp * hp, 5) - ndimage.uniform_filter(hp, 5) ** 2))
+    proj = (arr * bg_model).sum(2) / np.maximum(1.0, (bg_model ** 2).sum(2))
+    resid = np.sqrt(np.maximum(0.0, (arr ** 2).sum(2) - proj ** 2 * (bg_model ** 2).sum(2)))
+    mx = arr.max(2)
+    mn = arr.min(2)
+    sat = (mx - mn) / np.maximum(1, mx)
+    shadowlike = (proj > 0.68) & (proj < 1.02) & (resid < 22) & (sat < 0.27) & (dist < 130)
+    barrier = gm > t_edge
+    smooth_shadow = shadowlike & (lstd < lstd_max)
+    passable = (dist < t_sure) | ((dist < t_cand) & ~barrier) | smooth_shadow
+    labels, _n = ndimage.label(passable)
+    border = (
+        set(np.unique(labels[0, :]))
+        | set(np.unique(labels[-1, :]))
+        | set(np.unique(labels[:, 0]))
+        | set(np.unique(labels[:, -1]))
+    )
+    border.discard(0)
+    bg_mask = np.isin(labels, list(border))
+    fg = ~bg_mask
+    fg = ndimage.binary_opening(fg, iterations=1)
+    labels2, n2 = ndimage.label(fg)
+    if n2 > 1:
+        sizes = ndimage.sum(fg, labels2, range(1, n2 + 1))
+        keep = {i + 1 for i, s in enumerate(sizes) if s >= max(60, sizes.max() * 0.01)}
+        fg = np.isin(labels2, list(keep))
+    alpha = (fg * 255).astype(np.float32)
+    alpha_img = Image.fromarray(alpha.astype(np.uint8), mode='L')
+    eroded = alpha_img.filter(ImageFilter.MinFilter(3))
+    alpha_img = Image.blend(eroded, alpha_img, 0.55)
+    alpha_img = alpha_img.filter(ImageFilter.GaussianBlur(0.8))
+    alpha_img = alpha_img.point(lambda v: 0 if v < 12 else (255 if v > 243 else int(v)))
+    out = rgb.convert('RGBA')
+    out.putalpha(alpha_img)
+    return out
+
+
 def build_buildings():
-    for key, name in [("building-florist", "shop-florist"), ("building-vet", "shop-vet"), ("building-fashion", "shop-fashion")]:
-        if raw_exists(key):
-            save_png(remove_bg(src(key)), os.path.join(OUT, "img", f"{name}.png"), 560)
+    # v2(2026-12-23): 꽃집=유리 온실 · 동물병원=아치 클리닉 · 부티크=2층 망사르드 살롱 — 형태가 서로 다른 건물 3종.
+    # 원본은 building-*-v2.png 우선, 없으면 예전 building-*.png 로 떨어진다.
+    for legacy, name in [("building-florist", "shop-florist"), ("building-vet", "shop-vet"), ("building-fashion", "shop-fashion")]:
+        if raw_exists(legacy + "-v2"):
+            save_png(remove_bg_building(src(legacy + "-v2")), os.path.join(OUT, "img", f"{name}.png"), 560)
+        elif raw_exists(legacy):
+            save_png(remove_bg(src(legacy)), os.path.join(OUT, "img", f"{name}.png"), 560)
 
 
 def build_furniture():

@@ -71,6 +71,7 @@ export default function InteriorScreen() {
   const setToast = useGame((s) => s.setToast);
   const markTutorial = useGame((s) => s.markTutorial);
   const renameShop = useGame((s) => s.renameShop);
+  const setPlayerPos = useGame((s) => s.setPlayerPos);
   const history = useGame((s) => s.history);
 
   const [tab, setTab] = useState<DockTab>('equipment');
@@ -81,6 +82,8 @@ export default function InteriorScreen() {
   const [pendingItemId, setPendingItemId] = useState<string | null>(null);
   const [dragGhost, setDragGhost] = useState<{ itemId: string; clientX: number; clientY: number } | null>(null);
   const [unlockPromptId, setUnlockPromptId] = useState<string | null>(null);
+  // 플레이어 캐릭터를 눌러 이동 대기 중인 상태(초록 바닥 칸 안내)
+  const [playerSelected, setPlayerSelected] = useState(false);
   const apiRef = useRef<InteriorApi | null>(null);
   const dragRef = useRef<{ itemId: string; pointerId: number; startX: number; startY: number; moved: boolean } | null>(null);
   const suppressClickRef = useRef(false);
@@ -156,6 +159,23 @@ export default function InteriorScreen() {
     finishTutorial();
   };
 
+  // 플레이어 캐릭터 선택/이동
+  const onPlayerSelectChange = (sel: boolean) => {
+    setPlayerSelected(sel);
+    if (sel) {
+      selectPlacement(null);
+      setPendingItemId(null);
+    }
+  };
+  const onRequestPlayerPos = async (col: number, row: number) => {
+    await setPlayerPos(col, row);
+    finishTutorial();
+  };
+  const handleSelectPlacement = (id: string | null) => {
+    if (id) setPlayerSelected(false);
+    selectPlacement(id);
+  };
+
   function onWindowMove(e: PointerEvent) {
     const d = dragRef.current;
     if (!d || d.pointerId !== e.pointerId) return;
@@ -223,6 +243,7 @@ export default function InteriorScreen() {
       return;
     }
     sound.play('select');
+    setPlayerSelected(false);
     setPendingItemId((cur) => (cur === item.id ? null : item.id));
   };
 
@@ -251,7 +272,7 @@ export default function InteriorScreen() {
   };
 
   return (
-    <div className="screen interior-screen" data-testid="interior-screen" data-pending={pendingItemId ?? ''} data-selected={selectedPlacementId ?? ''}>
+    <div className="screen interior-screen" data-testid="interior-screen" data-pending={pendingItemId ?? ''} data-selected={selectedPlacementId ?? ''} data-player-selected={playerSelected ? 'true' : 'false'}>
       <TopBar
         left={
           <>
@@ -327,9 +348,12 @@ export default function InteriorScreen() {
             pendingItemId={pendingItemId}
             dragGhost={dragGhost}
             reducedMotion={data.settings.reducedMotion}
-            onSelect={selectPlacement}
+            playerSelected={playerSelected}
+            onSelect={handleSelectPlacement}
             onRequestMove={(id, x, y) => void onRequestMove(id, x, y)}
             onRequestAdd={(p) => void onRequestAdd(p)}
+            onRequestPlayerPos={(col, row) => void onRequestPlayerPos(col, row)}
+            onPlayerSelectChange={onPlayerSelectChange}
             bindApi={(api) => {
               apiRef.current = api;
             }}
@@ -434,7 +458,17 @@ export default function InteriorScreen() {
             </div>
           )}
 
-          {showTutorial && !pendingItemId && !dragGhost && (
+          {playerSelected && !pendingItemId && !dragGhost && (
+            <div className="player-move-banner" data-testid="player-move-banner">
+              <Icon name="tap" size={16} /> 캐릭터를 옮길 <b>초록 칸</b>을 눌러 주세요!{' '}
+              <span className="pending-name">{data.residents.find((r) => !r.isGuide)?.name ?? '나'}</span>
+              <button className="btn btn-ghost btn-xs" data-testid="player-move-cancel" onClick={() => setPlayerSelected(false)}>
+                취소
+              </button>
+            </div>
+          )}
+
+          {showTutorial && !pendingItemId && !dragGhost && !playerSelected && (
             <div className="interior-hint" data-testid="interior-hint">
               <Icon name="tap" size={16} />
               <span>

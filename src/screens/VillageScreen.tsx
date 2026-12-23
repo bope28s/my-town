@@ -5,8 +5,9 @@ import { CoinPill, XpPill, TopBar } from '../components/common';
 import GrowthGoal from '../components/GrowthGoal';
 import { Icon, jobIcon, type IconName } from '../components/Icon';
 import { JOB_BY_ID, type JobDefinition } from '../data/jobs';
+import type { JobId } from '../domain/types';
 import { getShopName } from '../domain/logic';
-import { withJosa } from '../domain/josa';
+import { withJosa, josa } from '../domain/josa';
 import { playerJobIdOf, isFirstOrderDone } from '../domain/firstJob';
 import { sound } from '../audio/sound';
 
@@ -17,8 +18,11 @@ export default function VillageScreen() {
   const openAlbum = useGame((s) => s.openAlbum);
   const backToTitle = useGame((s) => s.backToTitle);
   const setToast = useGame((s) => s.setToast);
+  const moveBuilding = useGame((s) => s.moveBuilding);
   const apiRef = useRef<VillageApi | null>(null);
   const [hintClosed, setHintClosed] = useState(false);
+  // 건물 옮기기(마을 꾸미기) 모드 — 빈터로 가게를 옮기거나 서로 자리를 바꿀 수 있다
+  const [layoutMode, setLayoutMode] = useState(false);
 
   const activeJobId = useGame((s) => s.activeJobId);
   const activeJob = data?.jobProgress.find((p) => p.jobId === activeJobId) ?? data?.jobProgress[0];
@@ -54,6 +58,32 @@ export default function VillageScreen() {
   const onPlotTap = (job: JobDefinition) => {
     sound.play('tap');
     setToast(`${job.name} 자리예요. ${job.unlockDetail}`, 'info', 'info');
+  };
+
+  const onEmptyPlotTap = () => {
+    sound.play('tap');
+    if (layoutMode) {
+      setToast('옮길 가게를 먼저 눌러 주세요!', 'tap', 'info');
+    } else {
+      setToast('여기는 빈터예요. 「건물 옮기기」로 가게를 옮겨 볼 수 있어요!', 'tap', 'info');
+    }
+  };
+
+  const onMoveBuilding = async (jobId: JobId, plotId: string) => {
+    if (!data) return;
+    const moving = data.buildings.find((b) => b.jobId === jobId);
+    const swapped = data.buildings.find((b) => b.plotId === plotId && b.jobId !== jobId);
+    const res = await moveBuilding(jobId, plotId);
+    if (!res.ok || !moving) {
+      sound.play('softError');
+      return;
+    }
+    if (res.swappedWith && swapped) {
+      setToast(`「${getShopName(moving)}」와 「${getShopName(swapped)}」가 자리를 바꿨어요!`, 'refresh', 'good');
+    } else {
+      const nm = getShopName(moving);
+      setToast(`「${nm}」${josa(nm, '을/를')} 새 부지로 옮겼어요!`, 'home', 'good');
+    }
   };
 
   return (
@@ -111,9 +141,12 @@ export default function VillageScreen() {
         <VillageScene
           data={data}
           reducedMotion={reduced}
+          layoutMode={layoutMode}
           onEnterBuilding={(jobId) => enterInterior(jobId)}
           onPlotTap={onPlotTap}
           onNpcTalk={() => undefined}
+          onMoveBuilding={(jobId, plotId) => void onMoveBuilding(jobId, plotId)}
+          onEmptyPlotTap={onEmptyPlotTap}
           bindApi={(api) => {
             apiRef.current = api;
           }}
@@ -161,9 +194,23 @@ export default function VillageScreen() {
           >
             <Icon name="map" size={17} /> <span>전체 보기</span>
           </button>
+          <button
+            className={`map-btn map-btn-wide layout-mode-btn ${layoutMode ? 'on' : ''}`}
+            aria-label={layoutMode ? '건물 배치 완료' : '건물 옮기기'}
+            aria-pressed={layoutMode}
+            data-testid="layout-mode-btn"
+            onClick={() => {
+              sound.play(layoutMode ? 'pop' : 'tap');
+              apiRef.current?.setLayoutSelection(null);
+              if (!layoutMode) apiRef.current?.selectPlot(null);
+              setLayoutMode((v) => !v);
+            }}
+          >
+            <Icon name={layoutMode ? 'check' : 'move'} size={17} /> <span>{layoutMode ? '배치 완료' : '건물 옮기기'}</span>
+          </button>
         </div>
 
-        {!hintClosed && (
+        {!hintClosed && !layoutMode && (
           <div className={`village-hint-wrap ${!firstDone ? 'urgent' : ''}`} data-testid="village-hint-wrap">
             <button
               className={`village-hint ${!firstDone ? 'urgent' : ''}`}
@@ -198,9 +245,33 @@ export default function VillageScreen() {
           </div>
         )}
 
-        <div className="map-help" aria-hidden="true">
-          끌어서 둘러보기 · 휠/핀치로 확대 · 가게를 눌러 들어가기
-        </div>      </div>
+        {layoutMode && (
+          <div className="layout-banner" data-testid="layout-banner">
+            <span className="layout-banner-ico" aria-hidden="true">
+              <Icon name="move" size={18} />
+            </span>
+            <span className="layout-banner-text">
+              옮길 <b>가게</b>를 누른 뒤 <b>초록색 빈터</b>를 누르면 옮겨져요! 다른 가게를 누르면 서로 <b>자리를 바꿔요</b>.
+            </span>
+            <button
+              className="btn btn-ghost btn-xs"
+              data-testid="layout-done-btn"
+              onClick={() => {
+                sound.play('pop');
+                apiRef.current?.setLayoutSelection(null);
+                setLayoutMode(false);
+              }}
+            >
+              완료
+            </button>
+          </div>
+        )}
+
+        {!layoutMode && (
+          <div className="map-help" aria-hidden="true">
+            끌어서 둘러보기 · 휠/핀치로 확대 · 가게를 눌러 들어가기
+          </div>
+        )}      </div>
     </div>
   );
 }

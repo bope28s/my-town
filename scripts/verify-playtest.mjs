@@ -226,6 +226,80 @@ async function run(browser, cfg) {
   await shot('04-today');
   await tap('[data-testid=modal-close]');
   await sleep(200);
+
+  // ── 건물 옮기기(마을 꾸미기) 모드: 빈터로 이동 · 다른 가게와 자리 바꾸기 · 원래대로 ──
+  await tap('[data-testid=layout-mode-btn]');
+  await sleep(260);
+  const layoutOn = await page.evaluate(() => ({
+    banner: !!document.querySelector('[data-testid=layout-banner]'),
+    btnText: document.querySelector('[data-testid=layout-mode-btn]')?.textContent ?? '',
+    snap: window.__MT_VILLAGE__.getSnapshot(),
+  }));
+  ok(
+    '건물 옮기기 모드를 켜면 안내 배너·완료 버튼과 이동 가능한 빈터 6곳이 준비된다',
+    layoutOn.banner && layoutOn.btnText.includes('배치 완료') && layoutOn.snap.layout?.active === true && (layoutOn.snap.layout?.movablePlotIds ?? []).length === 6,
+    JSON.stringify({ banner: layoutOn.banner, btn: layoutOn.btnText, layout: layoutOn.snap.layout }),
+  );
+  const clickLogical = async (pt) => {
+    await page.mouse.click(pt.x, pt.y);
+    await sleep(280);
+  };
+  // 1) 빵집 선택 → p5 빈터로 옮기기
+  await clickLogical(await page.evaluate(() => window.__MT_VILLAGE__.getBuildingClientPoint('baker')));
+  const selBaker = await page.evaluate(() => window.__MT_VILLAGE__.getSnapshot().layout);
+  ok('옮길 가게(빵집)를 누르면 선택 표시된다', selBaker?.selectedJobId === 'baker', JSON.stringify(selBaker));
+  await clickLogical(await page.evaluate(() => window.__MT_VILLAGE__.getPlotClientPoint('p5')));
+  await sleep(420);
+  const moved1 = await page.evaluate(() => ({
+    data: window.__MY_TOWN__.getData(),
+    snap: window.__MT_VILLAGE__.getSnapshot(),
+  }));
+  const moved1BakerPos = moved1.snap.buildings.find((b) => b.jobId === 'baker');
+  ok(
+    '빈터(p5)를 누르면 빵집이 그 부지로 옮겨지고 plotAssignments·간판·건물 위치가 따라온다',
+    moved1.data.buildings.find((b) => b.jobId === 'baker')?.plotId === 'p5' &&
+      moved1.data.village.plotAssignments.p5 === 'baker' && moved1.data.village.plotAssignments.p1 === null &&
+      moved1BakerPos?.plotId === 'p5' && moved1BakerPos.x === 150 && moved1BakerPos.y === 640 &&
+      moved1.snap.plots.count === 6 && moved1.snap.layout.selectedJobId === null &&
+      moved1.snap.depthOrder?.includes('bakery'),
+    JSON.stringify({ baker: moved1.data.buildings.find((b) => b.jobId === 'baker')?.plotId, pos: moved1BakerPos, plots: moved1.snap.plots.count }),
+  );
+  await shot('04b-layout-moved');
+  // 2) 꽃집 선택 → 부티크를 누르면 서로 자리 바꾸기
+  await clickLogical(await page.evaluate(() => window.__MT_VILLAGE__.getBuildingClientPoint('florist')));
+  await clickLogical(await page.evaluate(() => window.__MT_VILLAGE__.getBuildingClientPoint('fashion')));
+  await sleep(420);
+  const swapped = await page.evaluate(() => window.__MY_TOWN__.getData());
+  ok(
+    '다른 가게를 누르면 서로 자리를 바꾼다 (꽃집 ↔ 부티크)',
+    swapped.buildings.find((b) => b.jobId === 'florist')?.plotId === 'p4' && swapped.buildings.find((b) => b.jobId === 'fashion')?.plotId === 'p2' &&
+      swapped.village.plotAssignments.p4 === 'florist' && swapped.village.plotAssignments.p2 === 'fashion',
+    JSON.stringify(swapped.buildings.map((b) => `${b.jobId}:${b.plotId}`)),
+  );
+  // 3) 원래 자리로 되돌리기 (부티크↔꽃집, 빵집 p5→p1)
+  await clickLogical(await page.evaluate(() => window.__MT_VILLAGE__.getBuildingClientPoint('florist')));
+  await clickLogical(await page.evaluate(() => window.__MT_VILLAGE__.getBuildingClientPoint('fashion')));
+  await sleep(420);
+  await clickLogical(await page.evaluate(() => window.__MT_VILLAGE__.getBuildingClientPoint('baker')));
+  await clickLogical(await page.evaluate(() => window.__MT_VILLAGE__.getPlotClientPoint('p1')));
+  await sleep(420);
+  const restoredPlots = await page.evaluate(() => window.__MY_TOWN__.getData());
+  ok(
+    '되돌리면 처음 부지 배정(p1 baker·p2 florist·p3 vet·p4 fashion)으로 돌아온다',
+    ['baker:p1', 'florist:p2', 'vet:p3', 'fashion:p4'].every((kv) => {
+      const [j, p] = kv.split(':');
+      return restoredPlots.buildings.find((b) => b.jobId === j)?.plotId === p && restoredPlots.village.plotAssignments[p] === j;
+    }) && restoredPlots.village.plotAssignments.p5 === null,
+    JSON.stringify(restoredPlots.buildings.map((b) => `${b.jobId}:${b.plotId}`)),
+  );
+  await tap('[data-testid=layout-done-btn]');
+  await sleep(260);
+  const layoutOff = await page.evaluate(() => ({
+    banner: !!document.querySelector('[data-testid=layout-banner]'),
+    active: window.__MT_VILLAGE__.getSnapshot().layout?.active,
+  }));
+  ok('배치 완료를 누르면 건물 옮기기 모드가 꺼진다', !layoutOff.banner && layoutOff.active === false, JSON.stringify(layoutOff));
+
   // 안내 배너를 누르면 선택한 직업 가게로 들어간다
   await tap('[data-testid=village-hint]');
   await page.waitForSelector('[data-testid=interior-screen]');
@@ -233,6 +307,117 @@ async function run(browser, cfg) {
   const hintEnter = await page.evaluate(() => ({ screen: window.__MY_TOWN__.getState().screen, job: window.__MY_TOWN__.getState().activeJobId }));
   const shopLabel = await page.locator('[data-testid=shop-name-label]').innerText();
   ok('P1#6 첫 안내 배너를 누르면 선택한 직업(플로리스트) 가게로 들어감', hintEnter.screen === 'interior' && hintEnter.job === 'florist' && shopLabel === '꽃송이 꽃집', `${JSON.stringify(hintEnter)} ${shopLabel}`);
+
+  // ── 가게 안 캐릭터 직접 이동: 탭·드래그·저장·호흡 모션 ──
+  await sleep(500);
+  const pInit = await page.evaluate(() => window.__MT_INTERIOR__.getSnapshot().player);
+  // 대기 호흡 모션(둥실) — bob 값이 미세하게 오르내린다
+  let bobMin = 0;
+  let bobMax = 0;
+  for (let i = 0; i < 9; i++) {
+    const b = await page.evaluate(() => window.__MT_INTERIOR__.getSnapshot().player?.bob ?? 0);
+    bobMin = Math.min(bobMin, b);
+    bobMax = Math.max(bobMax, b);
+    await sleep(110);
+  }
+  ok('캐릭터 대기 호흡 모션(1~2px 둥실)', bobMax - bobMin > 0.4 && Math.abs(bobMin) <= 3.5 && Math.abs(bobMax) <= 3.5, `bob ${bobMin}~${bobMax}`);
+  const pPt = await page.evaluate(() => window.__MT_INTERIOR__.getPlayerClientPoint());
+  await page.mouse.click(pPt.x, pPt.y);
+  await sleep(300);
+  const pSel = await page.evaluate(() => ({
+    player: window.__MT_INTERIOR__.getSnapshot().player,
+    guide: window.__MT_INTERIOR__.getGuideState(),
+    banner: !!document.querySelector('[data-testid=player-move-banner]'),
+    attr: document.querySelector('[data-testid=interior-screen]')?.getAttribute('data-player-selected'),
+  }));
+  ok(
+    '캐릭터를 누르면 이동 대기 — 초록(가능)·빨강(가구) 바닥 칸 안내와 배너가 뜬다',
+    !!pInit && pSel.player?.selected === true && pSel.guide.mode === 'player' && pSel.guide.active === true && pSel.guide.green > 0 && pSel.guide.red > 0 && pSel.banner && pSel.attr === 'true',
+    JSON.stringify({ guide: pSel.guide, banner: pSel.banner }),
+  );
+  // 가구가 있는 칸을 누르면 이동하지 않고 그 가구가 선택된다
+  const occCell = await page.evaluate(() => {
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 9; c++) if (!window.__MT_INTERIOR__.isCellFree(c, r)) return { c, r };
+    return null;
+  });
+  if (occCell) {
+    const occPt = await page.evaluate(([c, r]) => window.__MT_INTERIOR__.playerCellToClient(c, r), [occCell.c, occCell.r]);
+    await page.mouse.click(occPt.x, occPt.y);
+    await sleep(320);
+    const pAfterOcc = await page.evaluate(() => window.__MT_INTERIOR__.getSnapshot().player);
+    ok('가구가 있는 칸으로는 캐릭터가 옮겨지지 않는다', pAfterOcc.col === pInit.col && pAfterOcc.row === pInit.row, `cell ${occCell.c},${occCell.r} → col,row ${pAfterOcc.col},${pAfterOcc.row}`);
+  }
+  // 다시 캐릭터를 누르고 빈 칸을 눌러 옮기기
+  let target1 = null;
+  await page.evaluate(() => window.__MT_INTERIOR__.getPlayerClientPoint());
+  const pPt2 = await page.evaluate(() => window.__MT_INTERIOR__.getPlayerClientPoint());
+  await page.mouse.click(pPt2.x, pPt2.y);
+  await sleep(280);
+  target1 = await page.evaluate(([col, row]) => {
+    const api = window.__MT_INTERIOR__;
+    const cur = api.getSnapshot().player;
+    const cands = [[4, 2], [3, 2], [5, 2], [4, 3], [2, 2], [6, 2], [3, 3], [5, 3], [4, 1], [2, 3], [6, 3]];
+    for (const [c, r] of cands) if (api.isCellFree(c, r) && !(c === cur.col && r === cur.row)) return { c, r };
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 9; c++) if (api.isCellFree(c, r) && !(c === cur.col && r === cur.row)) return { c, r };
+    return null;
+  }, [pInit.col, pInit.row]);
+  const t1pt = await page.evaluate(([c, r]) => window.__MT_INTERIOR__.playerCellToClient(c, r), [target1.c, target1.r]);
+  await page.mouse.click(t1pt.x, t1pt.y);
+  await sleep(160);
+  const pMid = await page.evaluate(() => window.__MT_INTERIOR__.getSnapshot().player);
+  await sleep(620);
+  const pDone = await page.evaluate(() => ({
+    player: window.__MT_INTERIOR__.getSnapshot().player,
+    data: window.__MY_TOWN__.getData(),
+  }));
+  const florBuilding = pDone.data.buildings.find((b) => b.jobId === 'florist');
+  ok(
+    '빈 바닥 칸을 누르면 캐릭터가 통통 튀며 걸어가 도착하고 위치가 저장된다',
+    pDone.player.col === target1.c && pDone.player.row === target1.r && pDone.player.moving === false &&
+      florBuilding.playerPos?.col === target1.c && florBuilding.playerPos?.row === target1.r && pMid.moving === true,
+    JSON.stringify({ target: target1, mid: pMid, done: pDone.player, saved: florBuilding.playerPos }),
+  );
+  await shot('04c-player-moved');
+  // 도착 후 테이블·가구 옆에 서면 가벼운 반응 말풍선이 잠시 뜤다
+  let reactSeen = pDone.player.reaction === true;
+  for (let i = 0; i < 12 && !reactSeen; i++) {
+    await sleep(120);
+    reactSeen = await page.evaluate(() => window.__MT_INTERIOR__.getSnapshot().player?.reaction === true);
+  }
+  ok('가구 옆에 서면 작은 반응 말풍선(♥/♪/✦)이 잠시 뜨다', reactSeen, `reaction=${reactSeen}`);
+  // 끌어서 옮기기: 캐릭터를 잡고 다른 빈 칸으로 드래그
+  const target2 = await page.evaluate(() => {
+    const api = window.__MT_INTERIOR__;
+    const cur = api.getSnapshot().player;
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 9; c++) if (api.isCellFree(c, r) && !(c === cur.col && r === cur.row) && Math.abs(c - cur.col) + Math.abs(r - cur.row) >= 2) return { c, r };
+    return null;
+  });
+  // 앞줄 가구와 겹치지 않는 머리 위쪽(논리 좌표 y-104)을 잡는다 — 화면 배율과 무관하게 같은 부위
+  const dFrom = await page.evaluate(() => {
+    const pl = window.__MT_INTERIOR__.getSnapshot().player;
+    return window.__MT_INTERIOR__.logicalToClient(pl.x, pl.y - 104);
+  });
+  const dTo = await page.evaluate(([c, r]) => window.__MT_INTERIOR__.playerCellToClient(c, r), [target2.c, target2.r]);
+  await page.mouse.move(dFrom.x, dFrom.y);
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i++) {
+    await page.mouse.move(dFrom.x + ((dTo.x - dFrom.x) * i) / 8, dFrom.y + ((dTo.y - dFrom.y) * i) / 8);
+    await sleep(22);
+  }
+  await sleep(120);
+  const dragGuide = await page.evaluate(() => window.__MT_INTERIOR__.getGuideState());
+  await page.mouse.up();
+  await sleep(760);
+  const pDrag = await page.evaluate(() => window.__MT_INTERIOR__.getSnapshot().player);
+  ok(
+    '캐릭터를 끌어다 다른 빈 칸에 놓아도 이동한다 (드래그 중 초록 타깃 안내)',
+    !!dragGuide && dragGuide.mode === 'player' && dragGuide.targetValid === true && dragGuide.targetGreen >= 1 && pDrag.col === target2.c && pDrag.row === target2.r && pDrag.moving === false,
+    JSON.stringify({ guide: dragGuide, target: target2, done: pDrag }),
+  );
+  await tap('[data-testid=interior-back-btn]');
+  await sleep(320);
+  await page.waitForSelector('[data-testid=village-screen]');
+  await sleep(520);
 
   // ── P0 #1: 꽃집 첫 주문(플로리스트) 완료 → 오늘의 마을 완료 수 합산 확인 ──
   await page.evaluate(() => window.__MY_TOWN__.getState().openBaker('order', null, 'florist'));

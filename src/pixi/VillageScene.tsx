@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react';
 import type { Application, Container, Texture } from 'pixi.js';
 import { usePixiApp, canvasSprite, addTickerFn, Graphics, makeLayer, texFromCanvas, texFromImage, Sprite } from './kit';
-import type { GameData, JobId } from '../domain/types';
-import { JOB_BY_ID, JOBS, OPEN_JOBS, type JobDefinition } from '../data/jobs';
+import type { Building, GameData, JobId } from '../domain/types';
+import { JOB_BY_ID, JOBS, OPEN_JOBS, VILLAGE_PLOT_IDS, type JobDefinition } from '../data/jobs';
 import {
   VILLAGE_W,
   VILLAGE_H,
@@ -12,8 +12,10 @@ import {
   TOTO_PATH,
   PLAYER_HOME,
   FOCUS,
+  focusRectForPlots,
   buildGuideLines,
   makeGuideResidents,
+  type PlotDef,
 } from '../data/npc';
 import {
   getShopSprite,
@@ -21,6 +23,9 @@ import {
   getPlotSprite,
   getPlotLabelSprite,
   getPlotBadgeSprite,
+  getEmptyPlotBadgeSprite,
+  getEmptyPlotLabelSprite,
+  getLayoutPillSprite,
   getBubbleSprite,
   jobAccent,
   SHOP_SPRITE,
@@ -31,6 +36,7 @@ import { getResidentGroundShadow, getResidentSprite } from '../render/resident';
 import { playerJobIdOf, isFirstOrderDone } from '../domain/firstJob';
 import { makeSurface, rrPath } from '../render/canvas';
 import { getImage, assetSize } from '../assets';
+import { sound } from '../audio/sound';
 
 /** 부지/건물 표준 크기 — 달콤 베이커리(0.5)와 빈 부지(0.52)의 비율을 통일 */
 export const BAKERY_SCALE = 0.5;
@@ -59,6 +65,8 @@ export interface VillageApi {
   focusBuilding(jobId: string): void;
   getPlotClientPoint(plotId: string): { x: number; y: number } | null;
   selectPlot(plotId: string | null): void;
+  /** 건물 옮기기 모드에서 고른 가게(없으면 null) — 하이라이트·스냅삿에 즉시 반영 */
+  setLayoutSelection(jobId: JobId | null): void;
   showNpcBubble(who: 'mina' | 'toto' | 'player', text?: string): void;
   getSnapshot(): {
     view: {
@@ -79,11 +87,13 @@ export interface VillageApi {
     bakerySignText?: string;
     buildings?: Array<{ jobId: JobId; plotId: string; x: number; y: number; signText: string }>;
     depthOrder?: string[];
+    layout?: { active: boolean; selectedJobId: JobId | null; movablePlotIds: string[] };
     plots: {
       selected: string | null;
       labelsVisible: string[];
       badgesVisible?: string[];
       badgePoints?: Array<{ plotId: string; x: number; y: number }>;
+      points?: Array<{ plotId: string; x: number; y: number }>;
       count: number;
     };
   };
@@ -92,9 +102,13 @@ export interface VillageApi {
 interface Props {
   data: GameData;
   reducedMotion: boolean;
+  /** 건물 옮기기(마을 꾸미기) 모드 — 누르는 방식으로 가게를 빈 부지로 옮기거나 자리를 바꾼다 */
+  layoutMode?: boolean;
   onEnterBuilding: (jobId: JobId) => void;
   onPlotTap: (job: JobDefinition) => void;
   onNpcTalk: (name: string, text: string) => void;
+  onMoveBuilding?: (jobId: JobId, plotId: string) => void;
+  onEmptyPlotTap?: (plotId: string) => void;
   bindApi?: (api: VillageApi | null) => void;
 }
 
@@ -122,19 +136,31 @@ function makeNameTag(name: string, color: string): HTMLCanvasElement {
   return canvas;
 }
 
-export default function VillageScene({ data, reducedMotion, onEnterBuilding, onPlotTap, onNpcTalk, bindApi }: Props) {
+export default function VillageScene({ data, reducedMotion, layoutMode = false, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, bindApi }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const latest = useRef({ data, reducedMotion, onEnterBuilding, onPlotTap, onNpcTalk });
-  latest.current = { data, reducedMotion, onEnterBuilding, onPlotTap, onNpcTalk };
+  const latest = useRef({ data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap });
+  latest.current = { data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap };
   const bindApiRef = useRef(bindApi);
   bindApiRef.current = bindApi;
   const signSyncRef = useRef<(() => void) | null>(null);
+  const rebuildRef = useRef<(() => void) | null>(null);
+  const selectionSyncRef = useRef<(() => void) | null>(null);
   const signKey = data.buildings.map((b) => `${b.id}:${b.customName ?? ''}:${b.facade.signText}`).join('|');
+  // 가게가 다른 부지로 옮겨지면(동적 plotAssignments) 월드 그림을 부지 배치대로 다시 만든다
+  const plotsKey = data.buildings.map((b) => `${b.id}:${b.plotId}`).join('|');
 
   // 가게 이름이 바뀌면 마을 간판·이름표를 즉시 다시 그린다
   useEffect(() => {
     signSyncRef.current?.();
   }, [signKey]);
+
+  useEffect(() => {
+    rebuildRef.current?.();
+  }, [plotsKey]);
+
+  useEffect(() => {
+    selectionSyncRef.current?.();
+  }, [layoutMode]);
 
   useEffect(() => {
     return () => bindApiRef.current?.(null);
@@ -170,104 +196,208 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
     const signLayer = makeLayer('shop-signs');
     world.addChild(signLayer);
 
-    interface PlotObj {
-      job: JobDefinition;
-      def: { x: number; y: number };
-      sign: Sprite;
+    // ── 동적 부지·건물 뷰 (plotAssignments 를 그대로 따라그린다) ──────────
+    interface PlotView {
+      plotId: string;
+      def: PlotDef;
+      futureJob: JobDefinition | null;
+      sprite: Sprite;
       badge: Sprite;
       label: Sprite;
       ring: Graphics;
+      targetRing: Graphics;
+      targetPill: Sprite;
     }
-    const plotObjs: PlotObj[] = [];
-    const openPlotIds = new Set(d0.buildings.map((b) => b.plotId));
+    interface BuildingView {
+      building: Building;
+      def: PlotDef;
+      jobId: JobId;
+      sprite: Sprite;
+      sign: Sprite;
+      baseY: number;
+      phase: number;
+      layoutRing: Graphics;
+      layoutPill: Sprite;
+    }
+    // 2~4챕터 미오픈 직업의 기본 부지(고정) — 그 부지가 비어 있을 때만 "곧 열릴 자리" 표식을 띄운다
+    const FUTURE_JOB_BY_PLOT: Record<string, JobDefinition> = {};
     for (const job of JOBS) {
       if (OPEN_JOBS.some((j) => j.id === job.id)) continue;
-      if (openPlotIds.has(job.plotId)) continue;
-      const def = PLOT_LAYOUT[job.plotId];
-      if (!def) continue;
-      // plot.png 의 마름모 밑판은 스프라이트 기준점(앞 모서리, GROUND_Y) 위 50px 지점이 중심이다 → 링을 밑판 중심에 맞춘다
-      const ring = new Graphics();
-      ring.ellipse(def.x, def.y - PLOT_RING_OFFSET_Y, PLOT_RING_RX, PLOT_RING_RY).fill({ color: jobAccent(job.id), alpha: 0.16 });
-      ring.ellipse(def.x, def.y - PLOT_RING_OFFSET_Y, PLOT_RING_RX, PLOT_RING_RY).stroke({ width: 3, color: jobAccent(job.id), alpha: 0.9 });
-      ring.visible = false;
-      groundLayer.addChild(ring);
-
-      const sp = canvasSprite(getPlotSprite(job), 2);
-      sp.anchor.set(0.5, PLOT_SPRITE.GROUND_Y / PLOT_SPRITE.H);
-      sp.scale.set(PLOT_SCALE);
-      sp.position.set(def.x, def.y);
-      sp.zIndex = def.y;
-      sp.label = `plot-${job.plotId}`;
-      depthLayer.addChild(sp);
-
-      // 항상 보이는 작은 직업 상징 + 해금 조건 배지 (v0.3)
-      const badge = canvasSprite(getPlotBadgeSprite(job), 2);
-      badge.anchor.set(0.5, 0.5);
-      badge.scale.set(0.86);
-      badge.position.set(def.x, def.y - PLOT_BADGE_OFFSET_Y);
-      plotLabelLayer.addChild(badge);
-
-      const label = canvasSprite(getPlotLabelSprite(job), 2);
-      label.anchor.set(0.5, 0);
-      label.scale.set(0.8);
-      label.position.set(def.x, def.y + PLOT_LABEL_OFFSET_Y);
-      label.visible = false;
-      plotLabelLayer.addChild(label);
-
-      plotObjs.push({ job, def, sign: sp, badge, label, ring });
+      FUTURE_JOB_BY_PLOT[job.plotId] = job;
     }
+
+    let plotViews: PlotView[] = [];
+    let buildingViews: BuildingView[] = [];
+    let dynSprites: Container[] = [];
+    // 첫 안내 링은 플레이어가 처음 고른 직업의 가게에 띄운다 (제빵사 고정 X)
+    const pulseRingJobId: JobId = playerJobIdOf(d0);
+    let pulseRing: Graphics | null = null;
+    let bakeryPos: { x: number; y: number } | null = null;
+    const buildingById = new Map<string, Sprite>();
+    const signOverlayById = new Map<string, Sprite>();
     let selectedPlot: string | null = null;
-    const syncPlotSelection = () => {
-      for (const p of plotObjs) {
-        const on = p.job.plotId === selectedPlot;
-        p.label.visible = on;
-        p.ring.visible = on;
+    let selectedShopJobId: JobId | null = null;
+
+    /** 건물 옮기기 모드·부지 선택 상태를 화면에 반영한다 */
+    const syncSelectionVisuals = () => {
+      const active = !!latest.current.layoutMode;
+      if (!active) selectedShopJobId = null;
+      for (const v of plotViews) {
+        const sel = !active && v.plotId === selectedPlot;
+        v.label.visible = sel;
+        v.ring.visible = sel;
+        const canTarget = active && !!selectedShopJobId;
+        v.targetRing.visible = canTarget;
+        v.targetPill.visible = canTarget;
+        v.badge.visible = !active;
+      }
+      for (const b of buildingViews) {
+        b.layoutRing.visible = active;
+        b.layoutRing.alpha = active ? (b.jobId === selectedShopJobId ? 1 : 0.42) : 0;
+        b.layoutPill.visible = active && b.jobId === selectedShopJobId;
       }
     };
 
-    // ── 열려 있는 가게 건물 4곳 (제빵사·플로리스트·수의사·패션디자이너) ──
-    let pulseRing: Graphics | null = null;
-    // 첫 안내 링은 플레이어가 처음 고른 직업의 가게에 띄운다 (제빵사 고정 X)
-    const pulseRingJobId: JobId = playerJobIdOf(d0);
-    let bakeryPos: { x: number; y: number } | null = null;
-    const buildingSprites: Array<{ sprite: Sprite; sign: Sprite | null; baseY: number; phase: number; jobId: JobId }> = [];
-    const buildingPos: Partial<Record<JobId, { x: number; y: number }>> = {};
-    const buildingById = new Map<string, Sprite>();
-    const signOverlayById = new Map<string, Sprite>();
-
-    for (const b of d0.buildings) {
-      const def = PLOT_LAYOUT[b.plotId];
-      if (!def) continue;
-      const sp = canvasSprite(getShopSprite(b.jobId, { roofColor: b.facade.roofColor, signText: b.facade.signText, awningColor: b.facade.awningColor }), 2);
-      sp.anchor.set(0.5, SHOP_SPRITE.GROUND_Y / SHOP_SPRITE.H);
-      sp.scale.set(BAKERY_SCALE);
-      sp.position.set(def.x, def.y);
-      sp.zIndex = def.y;
-      sp.label = b.jobId === 'baker' ? 'bakery' : `building-${b.jobId}`;
-      depthLayer.addChild(sp);
-      const signSp = canvasSprite(getShopSignOverlay(b.jobId, b.facade.signText), 2);
-      signSp.anchor.set(0.5, SHOP_SPRITE.GROUND_Y / SHOP_SPRITE.H);
-      signSp.scale.set(BAKERY_SCALE);
-      signSp.position.set(def.x, def.y);
-      signSp.label = `sign-${b.jobId}`;
-      signLayer.addChild(signSp);
-      signOverlayById.set(b.id, signSp);
-      buildingSprites.push({ sprite: sp, sign: signSp, baseY: def.y, phase: 0.4 + buildingSprites.length * 0.7, jobId: b.jobId });
-      buildingPos[b.jobId] = { x: def.x, y: def.y };
-      buildingById.set(b.id, sp);
-      if (b.jobId === 'baker') bakeryPos = { x: def.x, y: def.y };
-      if (b.jobId === pulseRingJobId) {
-        pulseRing = new Graphics();
-        pulseRing.ellipse(def.x, def.y + 18, 152, 46).stroke({ width: 3, color: 0xe8b6b5, alpha: 0.9 });
-        groundLayer.addChild(pulseRing);
-      } else {
-        // 가게 발밑에 넓고 옅은 접지 그림자 타원 (2겹으로 부드럽게)
-        const groundShadow = new Graphics();
-        groundShadow.ellipse(def.x, def.y + 14, 172, 46).fill({ color: 0x3a3528, alpha: 0.13 });
-        groundShadow.ellipse(def.x, def.y + 14, 126, 28).fill({ color: 0x3a3528, alpha: 0.13 });
-        groundLayer.addChild(groundShadow);
+    /** 현재 buildings 의 plotId 대로 빈 부지 표지판·배지·건물·간판·그림자·하이라이트를 모두 다시 만든다 */
+    const rebuildWorldObjects = () => {
+      for (const c of dynSprites) {
+        if (c.parent) c.parent.removeChild(c);
+        c.destroy({ children: true });
       }
-    }
+      dynSprites = [];
+      plotViews = [];
+      buildingViews = [];
+      buildingById.clear();
+      signOverlayById.clear();
+      pulseRing = null;
+      bakeryPos = null;
+
+      const data = latest.current.data;
+      const buildingByPlot = new Map<string, Building>();
+      for (const b of data.buildings) buildingByPlot.set(b.plotId, b);
+
+      // 1) 빈 부지(건물이 없는 부지) — 표지판 + 배지/이름표 + 옮기기 대상 하이라이트
+      for (const pid of VILLAGE_PLOT_IDS) {
+        const def = PLOT_LAYOUT[pid];
+        if (!def) continue;
+        if (buildingByPlot.has(pid)) continue;
+        const futureJob = FUTURE_JOB_BY_PLOT[pid] ?? null;
+        const accent = futureJob ? jobAccent(futureJob.id) : '#A8BCA1';
+        // plot.png 의 마름모 밑판은 스프라이트 기준점(앞 모서리, GROUND_Y) 위 50px 지점이 중심이다 → 링을 밑판 중심에 맞춘다
+        const ring = new Graphics();
+        ring.ellipse(def.x, def.y - PLOT_RING_OFFSET_Y, PLOT_RING_RX, PLOT_RING_RY).fill({ color: accent, alpha: 0.16 });
+        ring.ellipse(def.x, def.y - PLOT_RING_OFFSET_Y, PLOT_RING_RX, PLOT_RING_RY).stroke({ width: 3, color: accent, alpha: 0.9 });
+        ring.visible = false;
+        groundLayer.addChild(ring);
+
+        const sp = canvasSprite(getPlotSprite(futureJob ?? undefined), 2);
+        sp.anchor.set(0.5, PLOT_SPRITE.GROUND_Y / PLOT_SPRITE.H);
+        sp.scale.set(PLOT_SCALE);
+        sp.position.set(def.x, def.y);
+        sp.zIndex = def.y;
+        sp.label = `plot-${pid}`;
+        depthLayer.addChild(sp);
+
+        // 항상 보이는 작은 직업 상징 + 해금 조건 배지 (2~4챕터 예정 부지) / 일반 빈터는 「빈터」 표식
+        const badge = canvasSprite(futureJob ? getPlotBadgeSprite(futureJob) : getEmptyPlotBadgeSprite(), 2);
+        badge.anchor.set(0.5, 0.5);
+        badge.scale.set(0.86);
+        badge.position.set(def.x, def.y - PLOT_BADGE_OFFSET_Y);
+        plotLabelLayer.addChild(badge);
+
+        const label = canvasSprite(futureJob ? getPlotLabelSprite(futureJob) : getEmptyPlotLabelSprite(), 2);
+        label.anchor.set(0.5, 0);
+        label.scale.set(0.8);
+        label.position.set(def.x, def.y + PLOT_LABEL_OFFSET_Y);
+        label.visible = false;
+        plotLabelLayer.addChild(label);
+
+        // 건물 옮기기 대상 하이라이트(초록 링) + 「여기로 옮기기」 라벨 — 링은 중심 기준 상대 그리기(맥박 스케일용)
+        const targetRing = new Graphics();
+        targetRing.position.set(def.x, def.y - PLOT_RING_OFFSET_Y);
+        targetRing.ellipse(0, 0, PLOT_RING_RX + 26, PLOT_RING_RY + 13).fill({ color: 0x6f9d67, alpha: 0.18 });
+        targetRing.ellipse(0, 0, PLOT_RING_RX + 26, PLOT_RING_RY + 13).stroke({ width: 5, color: 0x6f9d67, alpha: 0.95 });
+        targetRing.visible = false;
+        groundLayer.addChild(targetRing);
+        const targetPill = canvasSprite(getLayoutPillSprite('target'), 2);
+        targetPill.anchor.set(0.5, 0);
+        targetPill.scale.set(0.78);
+        targetPill.position.set(def.x, def.y + PLOT_LABEL_OFFSET_Y);
+        targetPill.visible = false;
+        plotLabelLayer.addChild(targetPill);
+
+        plotViews.push({ plotId: pid, def, futureJob, sprite: sp, badge, label, ring, targetRing, targetPill });
+        dynSprites.push(ring, sp, badge, label, targetRing, targetPill);
+      }
+
+      // 2) 열려 있는 가게 건물 4곳 (buildings[].plotId 를 그대로 따른다)
+      for (const b of data.buildings) {
+        const def = PLOT_LAYOUT[b.plotId];
+        if (!def) continue;
+        const sp = canvasSprite(getShopSprite(b.jobId, { roofColor: b.facade.roofColor, signText: b.facade.signText, awningColor: b.facade.awningColor }), 2);
+        sp.anchor.set(0.5, SHOP_SPRITE.GROUND_Y / SHOP_SPRITE.H);
+        sp.scale.set(BAKERY_SCALE);
+        sp.position.set(def.x, def.y);
+        sp.zIndex = def.y;
+        sp.label = b.jobId === 'baker' ? 'bakery' : `building-${b.jobId}`;
+        depthLayer.addChild(sp);
+        const signSp = canvasSprite(getShopSignOverlay(b.jobId, b.facade.signText), 2);
+        signSp.anchor.set(0.5, SHOP_SPRITE.GROUND_Y / SHOP_SPRITE.H);
+        signSp.scale.set(BAKERY_SCALE);
+        signSp.position.set(def.x, def.y);
+        signSp.label = `sign-${b.jobId}`;
+        signLayer.addChild(signSp);
+        signOverlayById.set(b.id, signSp);
+        buildingById.set(b.id, sp);
+        if (b.jobId === 'baker') bakeryPos = { x: def.x, y: def.y };
+
+        let shadow: Graphics | null = null;
+        if (b.jobId === pulseRingJobId) {
+          pulseRing = new Graphics();
+          pulseRing.position.set(def.x, def.y + 18);
+          pulseRing.ellipse(0, 0, 152, 46).stroke({ width: 3, color: 0xe8b6b5, alpha: 0.9 });
+          groundLayer.addChild(pulseRing);
+          dynSprites.push(pulseRing);
+        } else {
+          // 가게 발밑에 넓고 옅은 접지 그림자 타원 (2겹으로 부드럽게)
+          shadow = new Graphics();
+          shadow.ellipse(def.x, def.y + 14, 172, 46).fill({ color: 0x3a3528, alpha: 0.13 });
+          shadow.ellipse(def.x, def.y + 14, 126, 28).fill({ color: 0x3a3528, alpha: 0.13 });
+          groundLayer.addChild(shadow);
+        }
+
+        // 건물 옮기기 모드 하이라이트 링(중심 기준 상대 그리기) + 선택된 가게 표식
+        const layoutRing = new Graphics();
+        layoutRing.position.set(def.x, def.y + 8);
+        layoutRing.ellipse(0, 0, 162, 46).stroke({ width: 5, color: 0x6f9d67, alpha: 0.95 });
+        layoutRing.visible = false;
+        groundLayer.addChild(layoutRing);
+        const layoutPill = canvasSprite(getLayoutPillSprite('selected'), 2);
+        layoutPill.anchor.set(0.5, 0);
+        layoutPill.scale.set(0.78);
+        layoutPill.position.set(def.x, def.y + 22);
+        layoutPill.visible = false;
+        plotLabelLayer.addChild(layoutPill);
+
+        buildingViews.push({
+          building: b,
+          def,
+          jobId: b.jobId,
+          sprite: sp,
+          sign: signSp,
+          baseY: def.y,
+          phase: 0.4 + buildingViews.length * 0.7,
+          layoutRing,
+          layoutPill,
+        });
+        dynSprites.push(sp, signSp, layoutRing, layoutPill);
+        if (shadow) dynSprites.push(shadow);
+      }
+      syncSelectionVisuals();
+    };
+    rebuildWorldObjects();
+    rebuildRef.current = rebuildWorldObjects;
+    selectionSyncRef.current = syncSelectionVisuals;
 
     // 가게 이름이 바뀌면 그 가게 간판만 즉시 다시 그린다
     const syncBakerySign = () => {
@@ -435,6 +565,9 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
 
     const scaleOf = () => view.focusScale * view.z;
 
+    /** 현재 가게들이 놓인 부지(동적 plotAssignments)를 모두 담는 포커스 영역 */
+    const currentFocusRect = () => focusRectForPlots(latest.current.data.buildings.map((b) => b.plotId));
+
     const clampCenter = () => {
       const S = scaleOf();
       const hw = view.vw / (2 * S);
@@ -456,7 +589,11 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
       const contentH = VILLAGE_H - contentTop;
       const widthCover = view.vw / VILLAGE_W;
       view.fitScale = Math.max(Math.min(widthCover, view.vh / contentH), widthCover);
-      view.focusScale = Math.min(1.3, Math.max(view.vw / FOCUS.w, view.vh / FOCUS.h));
+      // 기본 줌인 화면도 현재 가게 위치를 따라간다 — 가게들을 모두 담을 수 있게(contain) 영역을 맞추되,
+      // 줄인 배율이 전체보기(fit)와 12% 이상 차이나지 않으면 좁은 화면에서는 처음부터 마을 전체를 보여 준다
+      const fr = currentFocusRect();
+      const rawFocus = Math.min(1.3, Math.max(0.05, Math.min(view.vw / fr.w, view.vh / fr.h)));
+      view.focusScale = rawFocus < view.fitScale * 1.12 ? view.fitScale : rawFocus;
       const zMin = view.fitScale / view.focusScale;
       if (view.whole) {
         view.z = zMin;
@@ -468,6 +605,16 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
       } else {
         view.z = Math.max(zMin, Math.min(2.4, view.z));
         clampCenter();
+        // 좁은 화면에서 전체 배율로 맞춘 경우(포커스 배율 == fit): 지붕·광장·주민(발밑~900)이 함께 보이도록
+        // 세로 중심을 광장 아래쪽(~925)까지 내리 맞춘다 (z=1일 때만, 더 내리는 팬은 그대로 허용)
+        if (view.focusScale <= view.fitScale + 1e-9 && view.z <= 1.0001) {
+          const halfH = view.vh / (2 * scaleOf());
+          const wantCy = Math.min(VILLAGE_H - halfH, Math.max(view.cy, 925 - halfH));
+          if (wantCy !== view.cy) {
+            view.cy = wantCy;
+            clampCenter();
+          }
+        }
       }
       const S = scaleOf();
       const ox = view.vw / 2 - view.cx * S;
@@ -513,6 +660,52 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
 
     const handleTap = (clientX: number, clientY: number) => {
       const { lx, ly } = viewToLogical(clientX, clientY);
+      const data = latest.current.data;
+
+      // ── 건물 옮기기 모드: 가게 선택 → 빈터로 이동 / 다른 가게를 누르면 자리 바꾸기 ──
+      if (latest.current.layoutMode) {
+        for (const b of data.buildings) {
+          const p = PLOT_LAYOUT[b.plotId];
+          if (!p) continue;
+          if (Math.abs(lx - p.x) < 132 && ly > p.y - 272 && ly < p.y + 54) {
+            if (!selectedShopJobId) {
+              selectedShopJobId = b.jobId;
+              sound.play('tap');
+            } else if (selectedShopJobId === b.jobId) {
+              selectedShopJobId = null;
+              sound.play('softError');
+            } else {
+              const from = selectedShopJobId;
+              selectedShopJobId = null;
+              sound.play('place');
+              latest.current.onMoveBuilding?.(from, b.plotId);
+            }
+            syncSelectionVisuals();
+            return;
+          }
+        }
+        for (const v of plotViews) {
+          if (Math.abs(lx - v.def.x) < 98 && ly > v.def.y - 132 && ly < v.def.y + 36) {
+            if (selectedShopJobId) {
+              const from = selectedShopJobId;
+              selectedShopJobId = null;
+              sound.play('place');
+              latest.current.onMoveBuilding?.(from, v.plotId);
+            } else {
+              sound.play('tap');
+              latest.current.onEmptyPlotTap?.(v.plotId);
+            }
+            syncSelectionVisuals();
+            return;
+          }
+        }
+        if (selectedShopJobId) {
+          selectedShopJobId = null;
+          syncSelectionVisuals();
+        }
+        return;
+      }
+
       const actor = hitActor(lx, ly);
       if (actor) {
         if (actor.key === 'player') {
@@ -522,32 +715,30 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
         return;
       }
       // 열려 있는 가게 건물 누르기 → 그 가게 내부로
-      for (const b of latest.current.data.buildings) {
+      for (const b of data.buildings) {
         const p = PLOT_LAYOUT[b.plotId];
         if (!p) continue;
         if (Math.abs(lx - p.x) < 132 && ly > p.y - 272 && ly < p.y + 54) {
           selectedPlot = null;
-          syncPlotSelection();
+          syncSelectionVisuals();
           latest.current.onEnterBuilding(b.jobId);
           return;
         }
       }
-      // 아직 잠긴 빈 부지 (2~4챕터 예정)
-      for (const job of JOBS) {
-        if (OPEN_JOBS.some((j) => j.id === job.id)) continue;
-        const def = PLOT_LAYOUT[job.plotId];
-        if (!def) continue;
-        if (Math.abs(lx - def.x) < 88 && ly > def.y - 122 && ly < def.y + 30) {
-          selectedPlot = job.plotId;
-          syncPlotSelection();
-          latest.current.onPlotTap(job);
+      // 빈 부지 누르기 — 2~4챕터 예정 부지는 직업 안내, 일반 빈터는 빈터 안내
+      for (const v of plotViews) {
+        if (Math.abs(lx - v.def.x) < 88 && ly > v.def.y - 122 && ly < v.def.y + 30) {
+          selectedPlot = v.plotId;
+          syncSelectionVisuals();
+          if (v.futureJob) latest.current.onPlotTap(v.futureJob);
+          else latest.current.onEmptyPlotTap?.(v.plotId);
           return;
         }
       }
       // 빈 땅을 누르면 선택 해제
       if (selectedPlot) {
         selectedPlot = null;
-        syncPlotSelection();
+        syncSelectionVisuals();
       }
     };
 
@@ -645,8 +836,9 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
       focusView() {
         view.whole = false;
         view.z = 1;
-        view.cx = FOCUS.cx;
-        view.cy = FOCUS.cy;
+        const fr = currentFocusRect();
+        view.cx = fr.cx;
+        view.cy = fr.cy;
         clampCenter();
       },
       focusBuilding(jobId: string) {
@@ -663,8 +855,9 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
         return logicalToClient(lx, ly);
       },
       getBakeryClientPoint() {
-        const p1 = PLOT_LAYOUT.p1;
-        return logicalToClient(p1.x, p1.y - 90);
+        const b = latest.current.data.buildings.find((x) => x.jobId === 'baker');
+        const def = b ? PLOT_LAYOUT[b.plotId] : PLOT_LAYOUT.p1;
+        return logicalToClient(def.x, def.y - 90);
       },
       getBuildingClientPoint(jobId: string) {
         const b = latest.current.data.buildings.find((x) => x.jobId === jobId);
@@ -679,7 +872,11 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
       },
       selectPlot(plotId: string | null) {
         selectedPlot = plotId;
-        syncPlotSelection();
+        syncSelectionVisuals();
+      },
+      setLayoutSelection(jobId: JobId | null) {
+        selectedShopJobId = jobId;
+        syncSelectionVisuals();
       },
       showNpcBubble(who, text) {
         const a = actors.find((x) => x.key === who);
@@ -724,12 +921,18 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
             .slice()
             .sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0))
             .map((c) => String(c.label ?? '')),
+          layout: {
+            active: !!latest.current.layoutMode,
+            selectedJobId: selectedShopJobId,
+            movablePlotIds: plotViews.map((p) => p.plotId),
+          },
           plots: {
             selected: selectedPlot,
-            labelsVisible: plotObjs.filter((p) => p.label.visible).map((p) => p.job.plotId),
-            badgesVisible: plotObjs.filter((p) => p.badge.visible).map((p) => p.job.plotId),
-            badgePoints: plotObjs.map((p) => ({ plotId: p.job.plotId, x: p.badge.x, y: p.badge.y })),
-            count: plotObjs.length,
+            labelsVisible: plotViews.filter((p) => p.label.visible).map((p) => p.plotId),
+            badgesVisible: plotViews.filter((p) => p.badge.visible).map((p) => p.plotId),
+            badgePoints: plotViews.map((p) => ({ plotId: p.plotId, x: p.badge.x, y: p.badge.y })),
+            points: plotViews.map((p) => ({ plotId: p.plotId, x: p.def.x, y: p.def.y })),
+            count: plotViews.length,
           },
         };
       },
@@ -745,11 +948,26 @@ export default function VillageScene({ data, reducedMotion, onEnterBuilding, onP
       const calm = latest.current.reducedMotion;
       const t = elapsed;
 
-      // 건물 숨쉬기 + 빵집 안내 링
-      for (const b of buildingSprites) {
+      // 건물 숨쉬기 + 첫 직업 안내 링 + 건물 옮기기 하이라이트
+      for (const b of buildingViews) {
         const by = calm ? b.baseY : b.baseY + Math.sin(t * 1.4 + b.phase) * 1.4;
         b.sprite.y = by;
         if (b.sign) b.sign.y = by;
+        if (b.layoutRing.visible) {
+          const sel = b.jobId === selectedShopJobId;
+          const k = calm ? 1 : 1 + Math.sin(t * (sel ? 3.6 : 2.2) + b.phase) * (sel ? 0.045 : 0.018);
+          b.layoutRing.scale.set(k);
+          b.layoutRing.alpha = sel ? (calm ? 1 : 0.8 + Math.sin(t * 3.6) * 0.2) : 0.42;
+          b.layoutPill.y = b.def.y + 22 + (sel && !calm ? Math.sin(t * 3.4) * 2.4 : 0);
+        }
+      }
+      for (const v of plotViews) {
+        if (v.targetRing.visible) {
+          const k = calm ? 1 : 1 + Math.sin(t * 4 + (v.def.x + v.def.y) * 0.008) * 0.04;
+          v.targetRing.scale.set(k);
+          v.targetRing.alpha = calm ? 0.9 : 0.72 + Math.sin(t * 4) * 0.2;
+          v.targetPill.y = v.def.y + PLOT_LABEL_OFFSET_Y + (calm ? 0 : Math.sin(t * 3) * 2.2);
+        }
       }
       const firstDone = isFirstOrderDone(latest.current.data, pulseRingJobId);
       if (pulseRing) {

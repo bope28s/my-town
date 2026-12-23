@@ -196,6 +196,25 @@ export function createInitialGame(
   return { slot, village, residents, jobProgress, itemUnlocks, buildings, placements, works: [], missions, settings };
 }
 
+/** 건물 목록에서 10개 부지 배정표를 다시 만든다 — 건물이 실제로 서 있는 부지가 항상 기준이다 */
+export function syncPlotAssignments(buildings: Building[]): Record<string, JobId | null> {
+  const out: Record<string, JobId | null> = {};
+  for (const pid of VILLAGE_PLOT_IDS) out[pid] = null;
+  const used = new Set<string>();
+  for (const b of buildings) {
+    const valid = VILLAGE_PLOT_IDS.includes(b.plotId as never);
+    if (valid && !used.has(b.plotId)) {
+      used.add(b.plotId);
+      out[b.plotId] = b.jobId;
+    }
+  }
+  return out;
+}
+
+function samePlotAssignments(a: Record<string, JobId | null>, b: Record<string, JobId | null>): boolean {
+  return VILLAGE_PLOT_IDS.every((pid) => (a[pid] ?? null) === (b[pid] ?? null));
+}
+
 /** 예전 저장(제빵사 1개만 열린 마을)에 4개 직업 건물·성장 정보·기본 가구를 조용히 채운다 */
 export function migrateGameData(data: GameData, now = Date.now()): GameData {
   let changed = false;
@@ -205,14 +224,6 @@ export function migrateGameData(data: GameData, now = Date.now()): GameData {
   for (const jid of OPEN_JOB_IDS) {
     if (!unlockedJobs.includes(jid)) {
       unlockedJobs.push(jid);
-      changed = true;
-    }
-  }
-  const plotAssignments = { ...data.village.plotAssignments };
-  for (const jid of OPEN_JOB_IDS) {
-    const pid = JOB_BY_ID[jid].plotId;
-    if (!plotAssignments[pid]) {
-      plotAssignments[pid] = jid;
       changed = true;
     }
   }
@@ -227,7 +238,11 @@ export function migrateGameData(data: GameData, now = Date.now()): GameData {
   const addedBuildings: Building[] = [];
   for (const jid of OPEN_JOB_IDS) {
     if (!buildings.some((b) => b.jobId === jid)) {
-      addedBuildings.push(makeBuildingFor(slotId, villageId, jid, undefined, now));
+      // 기본 부지가 이미 다른 건물에 차 있으면(옮긴 저장) 비어 있는 첫 부지에 앉힌다
+      const taken = new Set([...buildings.map((b) => b.plotId), ...addedBuildings.map((b) => b.plotId)]);
+      const preferred = JOB_BY_ID[jid].plotId;
+      const plotId = !taken.has(preferred) ? preferred : VILLAGE_PLOT_IDS.find((p) => !taken.has(p)) ?? preferred;
+      addedBuildings.push({ ...makeBuildingFor(slotId, villageId, jid, undefined, now), plotId });
     }
   }
   if (addedBuildings.length > 0) {
@@ -235,6 +250,9 @@ export function migrateGameData(data: GameData, now = Date.now()): GameData {
     placements = [...placements, ...addedBuildings.flatMap((b) => makeDefaultPlacementsFor(slotId, villageId, b, now))];
     changed = true;
   }
+  // 부지 배정표는 항상 건물 위치 기준으로 맞춘다 — 옮긴 부지가 예전 기본값으로 되돌아가지 않는다
+  const plotAssignments = syncPlotAssignments(buildings);
+  if (!samePlotAssignments(plotAssignments, data.village.plotAssignments)) changed = true;
   let itemUnlocks = data.itemUnlocks;
   const missingItems = DEFAULT_ITEM_IDS.filter((id) => !itemUnlocks.some((u) => u.itemId === id));
   if (missingItems.length > 0) {
@@ -885,6 +903,46 @@ export function canPlace(
     return { ok: false, surface, reason: 'occupied' };
   }
   return { ok: true, surface };
+}
+
+export type MoveBuildingReason = 'no_building' | 'bad_plot' | 'same_plot';
+
+/**
+ * 열린 가게를 빈 부지로 옮기거나, 다른 가게가 있는 부지를 고르면 두 가게가 자리를 서로 바꾼다.
+ * buildings[].plotId 와 village.plotAssignments 를 함께 갱신해 저장소에 그대로 영속된다.
+ */
+export function moveBuildingToPlot(
+  data: GameData,
+  jobId: JobId,
+  targetPlotId: string,
+  now = Date.now(),
+): { data: GameData; ok: boolean; reason?: MoveBuildingReason; swappedWith?: JobId } {
+  const moving = data.buildings.find((b) => b.jobId === jobId);
+  if (!moving) return { data, ok: false, reason: 'no_building' };
+  if (!VILLAGE_PLOT_IDS.includes(targetPlotId as never)) return { data, ok: false, reason: 'bad_plot' };
+  if (moving.plotId === targetPlotId) return { data, ok: false, reason: 'same_plot' };
+  const other = data.buildings.find((b) => b.plotId === targetPlotId) ?? null;
+  const buildings = data.buildings.map((b) => {
+    if (b.jobId === moving.jobId) return { ...b, plotId: targetPlotId };
+    if (other && b.jobId === other.jobId) return { ...b, plotId: moving.plotId };
+    return b;
+  });
+  const plotAssignments = syncPlotAssignments(buildings);
+  const next = touch({ ...data, buildings, village: { ...data.village, plotAssignments } }, now);
+  return { data: next, ok: true, swappedWith: other?.jobId };
+}
+
+/** 플레이어 캐릭터가 가게 안 바닥 (col,row) 칸에 설 수 있는지 — 방 안이고 가구가 막고 있지 않은 칸 */
+export function canPlayerStandAt(data: GameData, buildingId: string, col: number, row: number): boolean {
+  if (!Number.isInteger(col) || !Number.isInteger(row) || col < 0 || row < 0 || col >= ROOM_COLS || row >= ROOM_ROWS) return false;
+  for (const p of data.placements) {
+    if (p.buildingId !== buildingId || p.surfaceId !== 'floor' || !p.itemId) continue;
+    const item = ITEM_BY_ID[p.itemId];
+    if (!item || !item.blocks) continue;
+    const fp = footprintOf(item, p.x, p.y, p.rotation);
+    if (col >= fp.x && col < fp.x + fp.w && row >= fp.y && row < fp.y + fp.h) return false;
+  }
+  return true;
 }
 
 export function addPlacement(
@@ -1588,6 +1646,16 @@ export function checkInvariants(data: GameData): string[] {
       if (!workIds.has(wid)) issues.push('진열장이 없는 작품을 가리켜요');
     }
     if (b.customName !== undefined && (typeof b.customName !== 'string' || b.customName.length < 1 || b.customName.length > 24)) issues.push('가게 이름이 잘못됐어요');
+    if (b.playerPos && (!Number.isInteger(b.playerPos.col) || !Number.isInteger(b.playerPos.row))) issues.push('캐릭터 위치가 잘못됐어요');
+  }
+  // 부지: 건물이 서 있는 부지가 겹치면 안 되고, plotAssignments 는 건물 위치와 같아야 한다
+  const seenPlots = new Set<string>();
+  for (const b of data.buildings) {
+    if (seenPlots.has(b.plotId)) issues.push(`부지가 겹쳐요 (${b.plotId})`);
+    seenPlots.add(b.plotId);
+  }
+  if (!samePlotAssignments(syncPlotAssignments(data.buildings), data.village.plotAssignments)) {
+    issues.push('부지 배정표가 건물 위치와 달라요');
   }
   for (const w of data.works) {
     if (w.giftedTo && !data.residents.some((r) => r.id === w.giftedTo)) issues.push('선물한 주민이 없어요');

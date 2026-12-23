@@ -91,7 +91,7 @@ async function run(browser, cfg) {
     const host = document.querySelector('.village-canvas').getBoundingClientRect();
     const tops = snap.buildings.map((b) => {
       // 가게 스프라이트 지붕 그림 꼭대기 — 직업별 실측 오프셋(아틀라스 554×620, GROUND_Y 520)
-      const artTop = { baker: 504, florist: 488, vet: 426, fashion: 483 }[b.jobId] ?? 520;
+      const artTop = { baker: 504, florist: 500, vet: 493, fashion: 504 }[b.jobId] ?? 520;
       const p = api.logicalToClient(b.x, b.y - artTop);
       return { jobId: b.jobId, y: Math.round(p.y), x: Math.round(p.x) };
     });
@@ -115,9 +115,17 @@ async function run(browser, cfg) {
   await shot('02-village-p5');
   const p5 = await page.evaluate(() => {
     const s = window.__MT_VILLAGE__.getSnapshot();
-    return { selected: s.plots.selected, badge: (s.plots.badgePoints ?? []).find((b) => b.plotId === 'p5') };
+    return {
+      selected: s.plots.selected,
+      badge: (s.plots.badgePoints ?? []).find((b) => b.plotId === 'p5'),
+      point: (s.plots.points ?? []).find((p) => p.plotId === 'p5'),
+    };
   });
-  ok('Lv.5 농부 부지 선택 시 이름표 표시 · 배지가 밭 위쪽에 배치', p5.selected === 'p5' && p5.badge && p5.badge.y === 720 - 162, JSON.stringify(p5.badge));
+  ok(
+    'Lv.5 농부 부지 선택 시 이름표 표시 · 배지가 부지 위쪽(162px)에 배치',
+    p5.selected === 'p5' && p5.badge && p5.point && p5.badge.x === p5.point.x && p5.badge.y === p5.point.y - 162,
+    JSON.stringify({ badge: p5.badge, point: p5.point }),
+  );
 
   // 미나가 빵집 문 앞에 있을 때 탭 → NPC 대화 우선
   await page.evaluate(() => window.__MT_VILLAGE__.focusView());
