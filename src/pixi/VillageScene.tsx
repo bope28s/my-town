@@ -31,6 +31,9 @@ import {
   SHOP_SPRITE,
   PLOT_SPRITE,
   BODY_FONT,
+  BAKERY_SCALE,
+  PLOT_SCALE,
+  TEX_DPR,
 } from '../render/village';
 import { getResidentGroundShadow, getResidentSprite } from '../render/resident';
 import { playerJobIdOf, isFirstOrderDone } from '../domain/firstJob';
@@ -38,9 +41,6 @@ import { makeSurface, rrPath } from '../render/canvas';
 import { getImage, assetSize } from '../assets';
 import { sound } from '../audio/sound';
 
-/** 부지/건물 표준 크기 — 달콤 베이커리(0.5)와 빈 부지(0.52)의 비율을 통일 */
-export const BAKERY_SCALE = 0.5;
-export const PLOT_SCALE = 0.52;
 /** 빈 부지 밑판(마름모) 중심은 스프라이트 기준점(def.y)보다 50px 위 — 선택 링·배지·이름표 오프셋 */
 export const PLOT_RING_OFFSET_Y = 50;
 export const PLOT_RING_RX = 82;
@@ -292,7 +292,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
 
         const sp = canvasSprite(getPlotSprite(futureJob ?? undefined), 2);
         sp.anchor.set(0.5, PLOT_SPRITE.GROUND_Y / PLOT_SPRITE.H);
-        sp.scale.set(PLOT_SCALE);
+        sp.scale.set(PLOT_SCALE / TEX_DPR);
         sp.position.set(def.x, def.y);
         sp.zIndex = def.y;
         sp.label = `plot-${pid}`;
@@ -301,13 +301,13 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         // 항상 보이는 작은 직업 상징 + 해금 조건 배지 (2~4챕터 예정 부지) / 일반 빈터는 「빈터」 표식
         const badge = canvasSprite(futureJob ? getPlotBadgeSprite(futureJob) : getEmptyPlotBadgeSprite(), 2);
         badge.anchor.set(0.5, 0.5);
-        badge.scale.set(0.86);
+        badge.scale.set(0.86 / TEX_DPR);
         badge.position.set(def.x, def.y - PLOT_BADGE_OFFSET_Y);
         plotLabelLayer.addChild(badge);
 
         const label = canvasSprite(futureJob ? getPlotLabelSprite(futureJob) : getEmptyPlotLabelSprite(), 2);
         label.anchor.set(0.5, 0);
-        label.scale.set(0.8);
+        label.scale.set(0.8 / TEX_DPR);
         label.position.set(def.x, def.y + PLOT_LABEL_OFFSET_Y);
         label.visible = false;
         plotLabelLayer.addChild(label);
@@ -321,7 +321,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         groundLayer.addChild(targetRing);
         const targetPill = canvasSprite(getLayoutPillSprite('target'), 2);
         targetPill.anchor.set(0.5, 0);
-        targetPill.scale.set(0.78);
+        targetPill.scale.set(0.78 / TEX_DPR);
         targetPill.position.set(def.x, def.y + PLOT_LABEL_OFFSET_Y);
         targetPill.visible = false;
         plotLabelLayer.addChild(targetPill);
@@ -336,14 +336,14 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         if (!def) continue;
         const sp = canvasSprite(getShopSprite(b.jobId, { roofColor: b.facade.roofColor, signText: b.facade.signText, awningColor: b.facade.awningColor }), 2);
         sp.anchor.set(0.5, SHOP_SPRITE.GROUND_Y / SHOP_SPRITE.H);
-        sp.scale.set(BAKERY_SCALE);
+        sp.scale.set(BAKERY_SCALE / TEX_DPR);
         sp.position.set(def.x, def.y);
         sp.zIndex = def.y;
         sp.label = b.jobId === 'baker' ? 'bakery' : `building-${b.jobId}`;
         depthLayer.addChild(sp);
         const signSp = canvasSprite(getShopSignOverlay(b.jobId, b.facade.signText), 2);
         signSp.anchor.set(0.5, SHOP_SPRITE.GROUND_Y / SHOP_SPRITE.H);
-        signSp.scale.set(BAKERY_SCALE);
+        signSp.scale.set(BAKERY_SCALE / TEX_DPR);
         signSp.position.set(def.x, def.y);
         signSp.label = `sign-${b.jobId}`;
         signLayer.addChild(signSp);
@@ -374,7 +374,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         groundLayer.addChild(layoutRing);
         const layoutPill = canvasSprite(getLayoutPillSprite('selected'), 2);
         layoutPill.anchor.set(0.5, 0);
-        layoutPill.scale.set(0.78);
+        layoutPill.scale.set(0.78 / TEX_DPR);
         layoutPill.position.set(def.x, def.y + 22);
         layoutPill.visible = false;
         plotLabelLayer.addChild(layoutPill);
@@ -406,7 +406,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         const sp = buildingById.get(b.id);
         if (!sp) continue;
         sp.texture = texFromCanvas(getShopSprite(b.jobId, { roofColor: b.facade.roofColor, signText: b.facade.signText, awningColor: b.facade.awningColor }));
-        sp.scale.set(BAKERY_SCALE);
+        sp.scale.set(BAKERY_SCALE / TEX_DPR);
         const so = signOverlayById.get(b.id);
         if (so) so.texture = texFromCanvas(getShopSignOverlay(b.jobId, b.facade.signText));
       }

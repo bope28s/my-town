@@ -28,6 +28,19 @@ const shopCache = new Map<string, HTMLCanvasElement>();
 export const SHOP_SPRITE = { W: 554, H: 620, GROUND_Y: 520 };
 export const BAKERY_SPRITE = SHOP_SPRITE;
 
+/** 부지/건물 표준 크기 — 달콤 베이커리(0.5)와 빈 부지(0.52)의 비율을 통일.
+ *  여기 캔버스들은 makeSurface(..., 2)로 그린 DPR 2 해상도(2배 픽셀)라 Pixi 텍스처도 2배 픽셀로 읽힌다 →
+ *  스프라이트 배율에 `SCALE / TEX_DPR`을 넣어야 월드 크기가 설계값과 같아진다.
+ *   · 가게 554×620 × 0.5 = 277×310  (지붕 꼭대기 y−252, 바닥 y+12, 좌우 ±131)
+ *   · 빈 부지 360×332 × 0.52 = 187×173, 배지 190×46 × 0.86 = 163×40, 이름표 176×40 × 0.8 = 141×32 */
+export const BAKERY_SCALE = 0.5;
+export const PLOT_SCALE = 0.52;
+export const TEX_DPR = 2;
+/** 가게 그림이 실제로 차지하는 월드 영역(발밑 기준점 대비): 좌우 ±HALF_W, 지붕 꼭대기 −ROOF_TOP, 바닥 +FOOT */
+export const SHOP_FOOTPRINT = { HALF_W: 131, ROOF_TOP: 252, FOOT: 12 } as const;
+/** 빈 부지 표시(그림 + 배지 + 이름표)의 최대 범위(발밑 기준점 대비): 좌우 ±HALF_W, 위 −TOP, 아래 +BOTTOM */
+export const PLOT_FOOTPRINT = { HALF_W: 82, TOP: 182, BOTTOM: 40 } as const;
+
 /** 간판 글씨를 보드 폭에 맞게 1~2줄로 나눈다 (띄어쓰기 우선, 한 단어가 길면 글자 수로 고르게 분할) */
 function layoutSignLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines = 2): string[] {
   const clean = text.replace(/\s+/g, ' ').trim();

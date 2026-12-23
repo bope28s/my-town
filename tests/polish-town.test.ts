@@ -7,9 +7,19 @@ import {
   moveBuildingToPlot,
   syncPlotAssignments,
 } from '../src/domain/logic';
-import { FOCUS, PLOT_LAYOUT, VILLAGE_BG_TOP, VILLAGE_H, VILLAGE_W, focusRectForPlots } from '../src/data/npc';
+import { FOCUS, PLOT_LAYOUT, PLAZA, PLAZA_WALK, TOTO_PATH, VILLAGE_BG_TOP, VILLAGE_H, VILLAGE_W, focusRectForPlots } from '../src/data/npc';
 import { JOBS, OPEN_JOB_IDS, VILLAGE_PLOT_IDS } from '../src/data/jobs';
-import { SHOP_SPRITES } from '../src/render/village';
+import {
+  BAKERY_SCALE,
+  PLOT_BADGE,
+  PLOT_FOOTPRINT,
+  PLOT_SCALE,
+  PLOT_SPRITE,
+  SHOP_FOOTPRINT,
+  SHOP_SPRITE,
+  SHOP_SPRITES,
+  TEX_DPR,
+} from '../src/render/village';
 import type { ResidentAppearance } from '../src/domain/types';
 
 const APP: ResidentAppearance = {
@@ -25,41 +35,123 @@ function baseGame() {
 }
 
 describe('마을 부지 10곳 재배치', () => {
-  it('p1~p10 모두 정의되어 있고 지도(월드 + 위 여유) 안의 실제 땅 좌표다', () => {
+  it('건물·부지의 실제 월드 표시 크기가 설계값과 같다 (DPR 2 캔버스 배율 보정 포함)', () => {
+    // village.ts 캔버스는 makeSurface(..., 2)로 그린 2배 픽셀(Dpr 2) → 스프라이트 배율은 SCALE / TEX_DPR
+    expect(TEX_DPR).toBe(2);
+    const shopW = SHOP_SPRITE.W * (BAKERY_SCALE / TEX_DPR) * TEX_DPR;
+    const shopH = SHOP_SPRITE.H * (BAKERY_SCALE / TEX_DPR) * TEX_DPR;
+    expect(shopW).toBeCloseTo(277, 6);
+    expect(shopH).toBeCloseTo(310, 6);
+    // 기준점(발밑)에서 스프라이트 윗변(260 위)까지 — 그림 지붕 꼭대기는 252 위, 그림 바닥은 12 아래
+    expect(SHOP_SPRITE.GROUND_Y * BAKERY_SCALE).toBeCloseTo(260, 6);
+    expect(SHOP_FOOTPRINT.ROOF_TOP).toBeLessThan(260);
+    expect(SHOP_FOOTPRINT.HALF_W * 2).toBeLessThan(shopW);
+    // 빈 부지 187×173, 배지 163×40
+    expect(PLOT_SPRITE.W * PLOT_SCALE).toBeCloseTo(187.2, 1);
+    expect(PLOT_SPRITE.H * PLOT_SCALE).toBeCloseTo(172.6, 1);
+    expect(PLOT_SPRITE.GROUND_Y * PLOT_SCALE).toBeCloseTo(143.5, 1);
+    expect(PLOT_BADGE.W * 0.86).toBeCloseTo(163.4, 1);
+    expect(PLOT_BADGE.H * 0.86).toBeCloseTo(39.6, 1);
+    expect(PLOT_FOOTPRINT.HALF_W).toBe(82);
+    expect(PLOT_FOOTPRINT.TOP).toBe(182);
+  });
+
+  it('p1~p10 모두 정의되어 있고 그림·지붕까지 지도(월드 + 위 여유) 안에 들어온다', () => {
     expect(Object.keys(PLOT_LAYOUT).sort()).toEqual([...VILLAGE_PLOT_IDS].sort());
     for (const pid of VILLAGE_PLOT_IDS) {
       const d = PLOT_LAYOUT[pid];
-      expect(d.x).toBeGreaterThanOrEqual(140);
-      expect(d.x).toBeLessThanOrEqual(VILLAGE_W - 140);
-      expect(d.y).toBeGreaterThanOrEqual(200);
-      expect(d.y).toBeLessThanOrEqual(VILLAGE_H - 80);
+      expect(d.x - SHOP_FOOTPRINT.HALF_W).toBeGreaterThanOrEqual(0);
+      expect(d.x + SHOP_FOOTPRINT.HALF_W).toBeLessThanOrEqual(VILLAGE_W);
+      expect(d.y - SHOP_FOOTPRINT.ROOF_TOP).toBeGreaterThanOrEqual(-VILLAGE_BG_TOP);
+      expect(d.y + SHOP_FOOTPRINT.FOOT).toBeLessThanOrEqual(VILLAGE_H);
     }
   });
 
-  it('10개 부지가 서로 겹치지 않는다 (건물 스프라이트 폭 277 · 높이 280 기준)', () => {
+  it('10개 부지가 서로 겹치지 않는다 (실제 표시 크기: 가게 277×310 기준 — |dx| ≥ 280 또는 |dy| ≥ 350)', () => {
     const ids = [...VILLAGE_PLOT_IDS];
+    // 그림만 겹치지 않는 최소값은 |dx| ≥ 262(±131) · |dy| ≥ 264(−252~+12) — 빈 부지 배지(±82 · 위 182)와 여유까지 두고 280 / 350을 요구한다
+    const minDx = 280;
+    const minDy = 350;
     for (let i = 0; i < ids.length; i++) {
       for (let j = i + 1; j < ids.length; j++) {
         const a = PLOT_LAYOUT[ids[i]];
         const b = PLOT_LAYOUT[ids[j]];
-        const overlapping = Math.abs(a.x - b.x) < 250 && Math.abs(a.y - b.y) < 280;
+        const overlapping = Math.abs(a.x - b.x) < minDx && Math.abs(a.y - b.y) < minDy;
         expect(overlapping, `${ids[i]} ↔ ${ids[j]} (${a.x},${a.y}) vs (${b.x},${b.y})`).toBe(false);
       }
     }
   });
 
-  it('나무·시냇물·다리 위에 뜨던 예전 p2·p3·p6·p7·p10 좌표를 버렸다', () => {
-    // 예전 좌표(나무·시냇가 위)와 모두 달라야 한다
-    const old: Record<string, [number, number]> = {
-      p2: [640, 225],
-      p3: [1110, 200],
-      p4: [1700, 290],
-      p6: [190, 560],
-      p7: [335, 975],
-      p10: [1670, 985],
+  it('기본 4개 가게(p1~p4)는 서로 멀리 떨어진 네 구역에 분산돼 있다', () => {
+    const P = ['p1', 'p2', 'p3', 'p4'].map((id) => PLOT_LAYOUT[id]);
+    for (let i = 0; i < P.length; i++) {
+      for (let j = i + 1; j < P.length; j++) {
+        const gap = Math.max(Math.abs(P[i].x - P[j].x), Math.abs(P[i].y - P[j].y));
+        expect(gap, `p${i + 1} ↔ p${j + 1}`).toBeGreaterThanOrEqual(350);
+      }
+    }
+    const xs = P.map((p) => p.x);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThanOrEqual(1500);
+  });
+
+  it('미나의 산책 타원(광장 안)과 말풍선 범위가 어떤 부지의 그림·배지도 가리지 않는다', () => {
+    for (const [tx, ty] of [
+      [PLAZA_WALK.cx - PLAZA_WALK.rx, PLAZA_WALK.cy - PLAZA_WALK.ry],
+      [PLAZA_WALK.cx + PLAZA_WALK.rx, PLAZA_WALK.cy + PLAZA_WALK.ry],
+    ] as Array<[number, number]>) {
+      const e = ((tx - PLAZA.cx) / PLAZA.rx) ** 2 + ((ty - PLAZA.cy) / PLAZA.ry) ** 2;
+      expect(e).toBeLessThan(1);
+    }
+    // 말풍선은 가로 ±135 · 발밑에서 148~240 위 (getBubbleSprite 최대 폭·높이)
+    const A = {
+      x0: PLAZA_WALK.cx - PLAZA_WALK.rx - 135,
+      x1: PLAZA_WALK.cx + PLAZA_WALK.rx + 135,
+      y0: PLAZA_WALK.cy - PLAZA_WALK.ry - 240,
+      y1: PLAZA_WALK.cy + PLAZA_WALK.ry - 148,
     };
-    for (const [pid, [ox, oy]] of Object.entries(old)) {
-      expect(PLOT_LAYOUT[pid].x === ox && PLOT_LAYOUT[pid].y === oy, `${pid} 가 예전 좌표 그대로`).toBe(false);
+    const overlap = (r: { x0: number; x1: number; y0: number; y1: number }) => !(r.x1 <= A.x0 || r.x0 >= A.x1 || r.y1 <= A.y0 || r.y0 >= A.y1);
+    for (const pid of VILLAGE_PLOT_IDS) {
+      const d = PLOT_LAYOUT[pid];
+      const isShop = ['p1', 'p2', 'p3', 'p4'].includes(pid);
+      const r = isShop
+        ? { x0: d.x - SHOP_FOOTPRINT.HALF_W, x1: d.x + SHOP_FOOTPRINT.HALF_W, y0: d.y - SHOP_FOOTPRINT.ROOF_TOP, y1: d.y + SHOP_FOOTPRINT.FOOT }
+        : { x0: d.x - PLOT_FOOTPRINT.HALF_W, x1: d.x + PLOT_FOOTPRINT.HALF_W, y0: d.y - PLOT_FOOTPRINT.TOP, y1: d.y + PLOT_FOOTPRINT.BOTTOM };
+      expect(overlap(r), `${pid} 가 미나 말풍선 범위와 겹침`).toBe(false);
+    }
+  });
+
+  it('토토의 산책길은 가게·부지 그림을 지나지 않는다', () => {
+    for (const [x, y] of TOTO_PATH) {
+      for (const pid of VILLAGE_PLOT_IDS) {
+        const d = PLOT_LAYOUT[pid];
+        const isShop = ['p1', 'p2', 'p3', 'p4'].includes(pid);
+        const halfW = isShop ? SHOP_FOOTPRINT.HALF_W : PLOT_FOOTPRINT.HALF_W;
+        const top = isShop ? SHOP_FOOTPRINT.ROOF_TOP : PLOT_FOOTPRINT.TOP;
+        const bottom = isShop ? SHOP_FOOTPRINT.FOOT : PLOT_FOOTPRINT.BOTTOM;
+        const inside = Math.abs(x - d.x) < halfW - 20 && y > d.y - top + 20 && y < d.y + bottom;
+        expect(inside, `토토 (${x},${y}) 가 ${pid} 그림 위`).toBe(false);
+      }
+    }
+  });
+
+  it('나무·시냇물·다리·광장 한가운데에 몰려 있던 예전 좌표를 버렸다', () => {
+    // 1차 재배치 이전(나무·시냇가 위) + 직전(광장에 몰려 4채가 겹치던) 좌표
+    const old: Record<string, Array<[number, number]>> = {
+      p1: [[700, 690]],
+      p2: [[640, 225], [665, 300]],
+      p3: [[1110, 200], [450, 810]],
+      p4: [[1700, 290], [990, 800]],
+      p5: [[1950, 720], [150, 640]],
+      p6: [[190, 560], [2030, 815]],
+      p7: [[335, 975], [1710, 880]],
+      p8: [[620, 1280], [620, 1360]],
+      p9: [[990, 1290], [920, 1470]],
+      p10: [[1670, 985], [1050, 1110]],
+    };
+    for (const [pid, list] of Object.entries(old)) {
+      for (const [ox, oy] of list) {
+        expect(PLOT_LAYOUT[pid].x === ox && PLOT_LAYOUT[pid].y === oy, `${pid} 가 예전 좌표 (${ox},${oy}) 그대로`).toBe(false);
+      }
     }
   });
 
@@ -81,15 +173,15 @@ describe('마을 부지 10곳 재배치', () => {
     expect(fr).toEqual(FOCUS);
     for (const pid of ['p1', 'p2', 'p3', 'p4']) {
       const d = PLOT_LAYOUT[pid];
-      // 건물 지붕 꼭대기(발밑에서 약 505 위)와 발밑(y+20)까지 여유 있게 영역 안에 들어온다
-      expect(d.x - 139).toBeGreaterThanOrEqual(fr.cx - fr.w / 2);
-      expect(d.x + 139).toBeLessThanOrEqual(fr.cx + fr.w / 2);
-      expect(d.y - 510).toBeGreaterThanOrEqual(fr.cy - fr.h / 2);
-      expect(d.y + 20).toBeLessThanOrEqual(fr.cy + fr.h / 2);
+      // 가게 그림(좌우 ±131 · 지붕 꼭대기 y−252 · 바닥 y+12)이 여유 있게 영역 안에 들어온다
+      expect(d.x - SHOP_FOOTPRINT.HALF_W).toBeGreaterThanOrEqual(fr.cx - fr.w / 2);
+      expect(d.x + SHOP_FOOTPRINT.HALF_W).toBeLessThanOrEqual(fr.cx + fr.w / 2);
+      expect(d.y - SHOP_FOOTPRINT.ROOF_TOP).toBeGreaterThanOrEqual(fr.cy - fr.h / 2);
+      expect(d.y + SHOP_FOOTPRINT.FOOT).toBeLessThanOrEqual(fr.cy + fr.h / 2);
     }
-    // 가게들을 멀리 옮기면 포커스 영역도 넓어진다
+    // 가게들을 남쪽 부지로 옮기면 포커스 영역도 그쪽으로 따라 내려간다
     const far = focusRectForPlots(['p5', 'p6', 'p8', 'p9']);
-    expect(far.w).toBeGreaterThan(fr.w);
+    expect(far.cy).toBeGreaterThan(fr.cy);
     // 영역은 항상 지도 범위 안 + 위 여유 안
     expect(far.cx - far.w / 2).toBeGreaterThanOrEqual(0);
     expect(far.cy - far.h / 2).toBeGreaterThanOrEqual(-VILLAGE_BG_TOP);

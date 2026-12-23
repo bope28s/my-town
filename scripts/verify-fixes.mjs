@@ -90,8 +90,8 @@ async function run(browser, cfg) {
     const snap = api.getSnapshot();
     const host = document.querySelector('.village-canvas').getBoundingClientRect();
     const tops = snap.buildings.map((b) => {
-      // 가게 스프라이트 지붕 그림 꼭대기 — 직업별 실측 오프셋(아틀라스 554×620, GROUND_Y 520)
-      const artTop = { baker: 504, florist: 500, vet: 493, fashion: 504 }[b.jobId] ?? 520;
+      // 가게 스프라이트 지붕 그림 꼭대기 — 직업별 실측 오프셋(554×620 아틀라스 × 월드 배율 0.5 = 277×310)
+      const artTop = { baker: 252, florist: 250, vet: 247, fashion: 252 }[b.jobId] ?? 260;
       const p = api.logicalToClient(b.x, b.y - artTop);
       return { jobId: b.jobId, y: Math.round(p.y), x: Math.round(p.x) };
     });
@@ -127,18 +127,21 @@ async function run(browser, cfg) {
     JSON.stringify({ badge: p5.badge, point: p5.point }),
   );
 
-  // 미나가 빵집 문 앞에 있을 때 탭 → NPC 대화 우선
+  // 광장을 걷는 미나를 탭 → NPC 대화 우선(토토가 바로 곁에 있을 때는 한 번 걸러 고른다)
   await page.evaluate(() => window.__MT_VILLAGE__.focusView());
   await sleep(500);
   let minaTapped = null;
   for (let i = 0; i < 120; i++) {
-    const g = await page.evaluate(() => window.__MT_VILLAGE__?.getSnapshot?.().guides.mina ?? null);
-    if (!g) break;
-    if (g.x > 600 && g.x < 800 && g.y > 705) {
+    const guides = await page.evaluate(() => window.__MT_VILLAGE__?.getSnapshot?.().guides ?? null);
+    if (!guides) break;
+    const g = guides.mina;
+    const t = guides.toto;
+    // 토토가 미나 바로 곁을 지나면 탭이 토토로 잡힐 수 있어 조금 떨어졌을 때만 누른다
+    if (g.x > 600 && g.x < 800 && g.y > 705 && Math.hypot(g.x - t.x, g.y - t.y) > 140) {
       const probe = await page.evaluate(([x, y]) => {
         const host = document.querySelector('.village-canvas').getBoundingClientRect().top;
-        // 하단 안내 배너에 가리지 않는 지점(머리 위→가슴→아래) 중 캔버스가 보이는 곳을 고른다
-        for (const dy of [150, 140, 130, 120, 110, 100, 90, 80, 70, 60, 50, 40, 30]) {
+        // 하단 안내 배너에 가리지 않는 지점(가슴 쪽부터) 중 캔버스가 보이는 곳을 고른다
+        for (const dy of [80, 70, 90, 60, 100, 50, 110, 120, 130, 140, 150, 40, 30]) {
           const pt = window.__MT_VILLAGE__.logicalToClient(x, y - dy);
           const el = document.elementFromPoint(pt.x, pt.y);
           if (el && el.tagName === 'CANVAS' && pt.y > host + 4) {
@@ -156,16 +159,19 @@ async function run(browser, cfg) {
           screen: window.__MY_TOWN__.getState().screen,
           g: window.__MT_VILLAGE__?.getSnapshot?.().guides.mina ?? null,
         }));
-        minaTapped = { g, after, bubbleBefore };
-        break;
+        // 다른 안내 친구(토토)가 대신 말했다면 실패로 치지 않고 다음 프레임에 다시 시도한다
+        if (after.g && after.g.bubble && after.g.bubble !== bubbleBefore) {
+          minaTapped = { g, after, bubbleBefore };
+          break;
+        }
       }
     }
     await sleep(180);
   }
   ok(
-    '빵집 문 앞의 미나를 누르면 건물이 아니라 NPC 대화가 열림',
+    '광장을 걷는 미나를 누르면 NPC 대화가 열림',
     !!minaTapped && minaTapped.after.screen === 'village' && !!minaTapped.after.g && !!minaTapped.after.g.bubble && minaTapped.after.g.bubble !== minaTapped.bubbleBefore,
-    minaTapped ? `mina(${minaTapped.g.x.toFixed(0)},${minaTapped.g.y.toFixed(0)}) screen=${minaTapped.after.screen} bubble=${minaTapped.after.g?.bubble ?? 'null'}` : '미나를 문 앞에서 못 잡음',
+    minaTapped ? `mina(${minaTapped.g.x.toFixed(0)},${minaTapped.g.y.toFixed(0)}) screen=${minaTapped.after.screen} bubble=${minaTapped.after.g?.bubble ?? 'null'}` : '미나를 광장에서 못 잡음',
   );
   if (minaTapped && minaTapped.after.screen !== 'village') {
     // 대화 대신 건물로 들어갔다면 마을로 되돌아가 다음 검사를 이어 간다

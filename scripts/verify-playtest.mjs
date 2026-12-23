@@ -244,11 +244,47 @@ async function run(browser, cfg) {
     await page.mouse.click(pt.x, pt.y);
     await sleep(280);
   };
+  // 작은 화면(740×360 등)에서는 부지·가게가 화면 아래나 하단 버튼에 가려 있을 수 있다 →
+  // 마을을 세로로 끌어 목표 지점이 안전한 영역에 들어오면 누른다(이미 있으면 바로 누름)
+  const revealAndClick = async (method, args = []) => {
+    for (let k = 0; k < 4; k++) {
+      const info = await page.evaluate(({ m, a }) => {
+        const pt = window.__MT_VILLAGE__[m](...a);
+        const cv = document.querySelector('[data-testid=village-canvas]').getBoundingClientRect();
+        const ctl = document.querySelector('.map-controls').getBoundingClientRect();
+        return { pt, cvT: cv.top, cvB: cv.bottom, cvL: cv.left, cvR: cv.right, cvH: cv.height, ctlT: ctl.top, ctlL: ctl.left, ctlR: ctl.right };
+      }, { m: method, a: args });
+      if (!info.pt) return null;
+      const safeTop = info.cvT + 56;
+      const safeBottom = Math.min(info.ctlT - 10, info.cvB - 10);
+      const inCtl = info.pt.x >= info.ctlL - 6 && info.pt.x <= info.ctlR + 6 && info.pt.y >= info.ctlT - 6;
+      let dy = 0;
+      if (info.pt.y > safeBottom || inCtl) dy = -(info.pt.y - (safeBottom - 14));
+      else if (info.pt.y < safeTop) dy = safeTop + 14 - info.pt.y;
+      if (Math.abs(dy) < 3) {
+        await clickLogical(info.pt);
+        return info.pt;
+      }
+      const maxDrag = info.cvH * 0.42;
+      const d = Math.max(-maxDrag, Math.min(maxDrag, dy));
+      const sx = (info.cvL + info.cvR) / 2;
+      const sy = info.cvT + info.cvH * 0.5;
+      await page.mouse.move(sx, sy);
+      await page.mouse.down();
+      for (let i = 1; i <= 6; i++) {
+        await page.mouse.move(sx, sy + (d * i) / 6);
+        await sleep(14);
+      }
+      await page.mouse.up();
+      await sleep(260);
+    }
+    return null;
+  };
   // 1) 빵집 선택 → p5 빈터로 옮기기
-  await clickLogical(await page.evaluate(() => window.__MT_VILLAGE__.getBuildingClientPoint('baker')));
+  await revealAndClick('getBuildingClientPoint', ['baker']);
   const selBaker = await page.evaluate(() => window.__MT_VILLAGE__.getSnapshot().layout);
   ok('옮길 가게(빵집)를 누르면 선택 표시된다', selBaker?.selectedJobId === 'baker', JSON.stringify(selBaker));
-  await clickLogical(await page.evaluate(() => window.__MT_VILLAGE__.getPlotClientPoint('p5')));
+  await revealAndClick('getPlotClientPoint', ['p5']);
   await sleep(420);
   const moved1 = await page.evaluate(() => ({
     data: window.__MY_TOWN__.getData(),
@@ -259,15 +295,15 @@ async function run(browser, cfg) {
     '빈터(p5)를 누르면 빵집이 그 부지로 옮겨지고 plotAssignments·간판·건물 위치가 따라온다',
     moved1.data.buildings.find((b) => b.jobId === 'baker')?.plotId === 'p5' &&
       moved1.data.village.plotAssignments.p5 === 'baker' && moved1.data.village.plotAssignments.p1 === null &&
-      moved1BakerPos?.plotId === 'p5' && moved1BakerPos.x === 150 && moved1BakerPos.y === 640 &&
+      moved1BakerPos?.plotId === 'p5' && moved1BakerPos.x === 600 && moved1BakerPos.y === 1090 &&
       moved1.snap.plots.count === 6 && moved1.snap.layout.selectedJobId === null &&
       moved1.snap.depthOrder?.includes('bakery'),
     JSON.stringify({ baker: moved1.data.buildings.find((b) => b.jobId === 'baker')?.plotId, pos: moved1BakerPos, plots: moved1.snap.plots.count }),
   );
   await shot('04b-layout-moved');
   // 2) 꽃집 선택 → 부티크를 누르면 서로 자리 바꾸기
-  await clickLogical(await page.evaluate(() => window.__MT_VILLAGE__.getBuildingClientPoint('florist')));
-  await clickLogical(await page.evaluate(() => window.__MT_VILLAGE__.getBuildingClientPoint('fashion')));
+  await revealAndClick('getBuildingClientPoint', ['florist']);
+  await revealAndClick('getBuildingClientPoint', ['fashion']);
   await sleep(420);
   const swapped = await page.evaluate(() => window.__MY_TOWN__.getData());
   ok(
@@ -277,11 +313,11 @@ async function run(browser, cfg) {
     JSON.stringify(swapped.buildings.map((b) => `${b.jobId}:${b.plotId}`)),
   );
   // 3) 원래 자리로 되돌리기 (부티크↔꽃집, 빵집 p5→p1)
-  await clickLogical(await page.evaluate(() => window.__MT_VILLAGE__.getBuildingClientPoint('florist')));
-  await clickLogical(await page.evaluate(() => window.__MT_VILLAGE__.getBuildingClientPoint('fashion')));
+  await revealAndClick('getBuildingClientPoint', ['florist']);
+  await revealAndClick('getBuildingClientPoint', ['fashion']);
   await sleep(420);
-  await clickLogical(await page.evaluate(() => window.__MT_VILLAGE__.getBuildingClientPoint('baker')));
-  await clickLogical(await page.evaluate(() => window.__MT_VILLAGE__.getPlotClientPoint('p1')));
+  await revealAndClick('getBuildingClientPoint', ['baker']);
+  await revealAndClick('getPlotClientPoint', ['p1']);
   await sleep(420);
   const restoredPlots = await page.evaluate(() => window.__MY_TOWN__.getData());
   ok(
