@@ -274,7 +274,7 @@ export const FIRST_FASHION_ORDER: FashionOrderTemplate = {
   fromName: '토토',
   type: 'normal',
   conditions: [
-    { key: 'base', label: '티셔츠', icon: '👕', value: 'tee', hint: '의상 본에서 티셔츠를 골라요' },
+    { key: 'base', label: '티셔츠', icon: '👕', value: 'tee', hint: '옷 모양에서 티셔츠를 골라요' },
     { key: 'color:blue', label: '파란색 그리기', icon: '🖌️', value: true, hint: '파랑 팔레트로 옷 위에 그려요' },
   ],
   reward: { coins: 35, xp: 20 },
@@ -288,7 +288,7 @@ export const FASHION_ORDER_POOL: FashionOrderTemplate[] = [
     fromName: '미나',
     type: 'normal',
     conditions: [
-      { key: 'base', label: '원피스', icon: '👗', value: 'dress', hint: '의상 본에서 원피스를 골라요' },
+      { key: 'base', label: '원피스', icon: '👗', value: 'dress', hint: '옷 모양에서 원피스를 골라요' },
       { key: 'color:pink', label: '분홍색 그리기', icon: '🖌️', value: true, hint: '분홍 팔레트로 옷 위에 그려요' },
     ],
     reward: { coins: 30, xp: 15 },
@@ -300,7 +300,7 @@ export const FASHION_ORDER_POOL: FashionOrderTemplate[] = [
     fromName: '토토',
     type: 'normal',
     conditions: [
-      { key: 'base', label: '재킷', icon: '🧥', value: 'jacket', hint: '의상 본에서 재킷을 골라요' },
+      { key: 'base', label: '재킷', icon: '🧥', value: 'jacket', hint: '옷 모양에서 재킷을 골라요' },
       { key: 'deco:star', label: '별 와펜 달기', icon: '⭐', value: true, hint: '장식에서 별 와펜을 골라 옷에 올려요' },
     ],
     reward: { coins: 32, xp: 16 },
@@ -312,7 +312,7 @@ export const FASHION_ORDER_POOL: FashionOrderTemplate[] = [
     fromName: '미나',
     type: 'normal',
     conditions: [
-      { key: 'base', label: '모자', icon: '👒', value: 'hat', hint: '의상 본에서 모자를 골라요' },
+      { key: 'base', label: '모자', icon: '👒', value: 'hat', hint: '옷 모양에서 모자를 골라요' },
       { key: 'deco:flower', label: '꽃 와펜 달기', icon: '🌸', value: true, hint: '장식에서 꽃 와펜을 골라 모자에 올려요' },
     ],
     reward: { coins: 30, xp: 15 },
@@ -324,7 +324,7 @@ export const FASHION_ORDER_POOL: FashionOrderTemplate[] = [
     fromName: '토토',
     type: 'normal',
     conditions: [
-      { key: 'base', label: '티셔츠', icon: '👕', value: 'tee', hint: '의상 본에서 티셔츠를 골라요' },
+      { key: 'base', label: '티셔츠', icon: '👕', value: 'tee', hint: '옷 모양에서 티셔츠를 골라요' },
       { key: 'deco:ribbon', label: '리본 장식 달기', icon: '🎀', value: true, hint: '장식에서 리본을 골라 옷에 올려요' },
     ],
     reward: { coins: 30, xp: 15 },
@@ -336,7 +336,7 @@ export const FASHION_ORDER_POOL: FashionOrderTemplate[] = [
     fromName: '미나',
     type: 'normal',
     conditions: [
-      { key: 'base', label: '재킷', icon: '🧥', value: 'jacket', hint: '의상 본에서 재킷을 골라요' },
+      { key: 'base', label: '재킷', icon: '🧥', value: 'jacket', hint: '옷 모양에서 재킷을 골라요' },
       { key: 'deco:heart', label: '하트 와펜 달기', icon: '💗', value: true, hint: '장식에서 하트 와펜을 골라 옷에 올려요' },
     ],
     reward: { coins: 30, xp: 15 },
@@ -348,7 +348,7 @@ export const FASHION_ORDER_POOL: FashionOrderTemplate[] = [
     fromName: '토토',
     type: 'normal',
     conditions: [
-      { key: 'base', label: '원피스', icon: '👗', value: 'dress', hint: '의상 본에서 원피스를 골라요' },
+      { key: 'base', label: '원피스', icon: '👗', value: 'dress', hint: '옷 모양에서 원피스를 골라요' },
       { key: 'color:yellow', label: '노란색 그리기', icon: '🖌️', value: true, hint: '노랑 팔레트로 옷 위에 그려요' },
     ],
     reward: { coins: 28, xp: 14 },

@@ -99,9 +99,11 @@ async function run(browser, cfg) {
     const bgTop = api.logicalToClient(0, -300); // 지도 배경(img/village-bg.jpg) 상단 가장자리(y=-300)
     return { view: snap.view, hostTop: host.top, hostBottom: host.bottom, hostLeft: host.left, hostRight: host.right, tops, worldTop, bgTopY: bgTop.y };
   });
+  // 새 전체 보기: HUD·버튼 자리를 뺀 가용 화면에 10개 부지 + 건물 지붕을 맞추므로
+  // 화면 비율에 따라 지도 위쪽 세계 좌표를 잘라낼 수 있다(배경은 외곽 확장으로 이어져 흰 여백 없음).
+  // 확인할 것은 ① 모든 지붕이 상단 HUD 아래·캔버스 안에 ② 지붕이 지도 배경 상단(−300)보다 아래에 있다는 것.
   const roofsOk =
     whole.tops.every((t) => t.y >= whole.hostTop - 0.5 && t.y <= whole.hostBottom) &&
-    whole.worldTop <= -299 &&
     whole.tops.every((t) => t.y >= whole.bgTopY + 4);
   ok(
     '마을 전체 보기: 상단 HUD 아래에서 4개 가게 지붕까지 보이고, 모든 지붕이 지도 배경 안쪽에 들어옴',

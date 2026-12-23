@@ -152,23 +152,38 @@ async function run(browser, cfg) {
   await tap('[data-testid=slot-1]');
   await page.waitForSelector('[data-testid=create-village-screen]');
   await page.locator('.name-panel .chip').first().click();
+  // ── 빈 마을 시작: 빈터(plot) 선택 → 가게(직업) 선택 → 캐릭터 꾸미기 순서 ──
+  await page.locator('[data-testid=plot-pick-p2]').click();
+  await sleep(120);
   await tap('[data-testid=job-card-florist]');
   await page.locator('[data-testid=shop-name-create-input]').fill('테스트 꽃집');
   await sleep(150);
+  // 같은 직업 카드를 다시 눌러도 입력해 둔 가게 이름·외모는 유지된다
+  await tap('[data-testid=job-card-florist]');
+  const sameJob = await page.evaluate(() => window.__MY_TOWN__.getState().draft);
+  ok('P2 같은 직업 카드 재클릭 시 입력해 둔 가게 이름·고른 빈터 유지', sameJob.jobId === 'florist' && sameJob.shopName === '테스트 꽃집' && sameJob.plotId === 'p2', JSON.stringify({ job: sameJob.jobId, shop: sameJob.shopName, plot: sameJob.plotId }));
+  // 직업을 바꾸면 가게 이름은 초기화되고, 그 가게의 기본 옷(빵집=제빵사 앞치마)으로 채워진다
+  await tap('[data-testid=job-card-baker]');
+  const otherJob = await page.evaluate(() => window.__MY_TOWN__.getState().draft);
+  await tap('[data-testid=job-card-vet]');
+  const vetJob = await page.evaluate(() => window.__MY_TOWN__.getState().draft);
+  await tap('[data-testid=job-card-florist]');
+  const backJob = await page.evaluate(() => window.__MY_TOWN__.getState().draft);
+  ok(
+    'P2 직업이 바뀔 때만 가게 이름을 초기화하고 그 가게 기본 옷으로 채운다 (빵집=앞치마 · 동물병원=하얀 가운 · 꽃집=분홍 원피스)',
+    otherJob.jobId === 'baker' && otherJob.shopName === '' && otherJob.appearance.outfitStyle === 'baker_apron' &&
+      vetJob.appearance.outfitStyle === 'vet_coat' && vetJob.appearance.outfitColor === '#F8F4EC' &&
+      backJob.jobId === 'florist' && backJob.shopName === '' && backJob.appearance.outfitStyle === 'dress' && backJob.plotId === 'p2',
+    JSON.stringify({ other: otherJob.appearance.outfitStyle, vet: vetJob.appearance, back: backJob.appearance.outfitStyle }),
+  );
+  await page.locator('[data-testid=shop-name-create-input]').fill('테스트 꽃집');
+  await sleep(120);
   await tap('[data-testid=to-resident-btn]');
   await page.waitForSelector('[data-testid=create-resident-screen]');
   await sleep(220);
+  const fixedJob = await page.evaluate(() => ({ bar: document.querySelector('[data-testid=dress-jobbar]')?.getAttribute('data-job'), chips: document.querySelectorAll('[data-testid=dress-jobbar] .chip').length, text: document.querySelector('[data-testid=dress-job-fixed]')?.textContent ?? '' }));
+  ok('P2 꾸미기 화면은 앞에서 고른 가게(꽃집)로 고정되고 직업 선택 칩과 충돌하지 않는다', fixedJob.bar === 'florist' && fixedJob.chips === 0 && fixedJob.text.includes('꽃송이 꽃집'), JSON.stringify(fixedJob));
   await page.locator('[data-testid=resident-name-input]').fill('하늘이');
-
-  // P2: 같은 직업 탭 재클릭 → 입력해 둔 가게 이름 유지 / 실제 직업 변경 시에만 초기화
-  await tap('[data-testid=dress-job-florist]');
-  const sameJob = await page.evaluate(() => window.__MY_TOWN__.getState().draft);
-  ok('P2 같은 직업 탭 재클릭 시 입력해 둔 가게 이름 유지', sameJob.jobId === 'florist' && sameJob.shopName === '테스트 꽃집', JSON.stringify({ job: sameJob.jobId, shop: sameJob.shopName }));
-  await tap('[data-testid=dress-job-baker]');
-  const otherJob = await page.evaluate(() => window.__MY_TOWN__.getState().draft);
-  await tap('[data-testid=dress-job-florist]');
-  const backJob = await page.evaluate(() => window.__MY_TOWN__.getState().draft);
-  ok('P2 실제 직업이 바뀔 때만 가게 이름을 새로 입력하도록 초기화', otherJob.jobId === 'baker' && otherJob.shopName === '' && backJob.jobId === 'florist' && backJob.shopName === '', JSON.stringify({ other: otherJob.shopName, back: backJob.shopName }));
 
   // P2: 의사 가운 자동 하양 vs 사용자가 직접 고른 하양 구분
   await tap('[data-testid=dress-tab-outfit]');
@@ -192,6 +207,30 @@ async function run(browser, cfg) {
   await page.waitForSelector('[data-testid=village-screen]', { timeout: 30000 });
   await sleep(1300);
 
+  // 이 스크립트의 기존 QA는 '4개 가게가 모두 있는 마을' 기준이다 — 빈 마을 시작 흐름은 verify-empty-village.mjs 에서 따로 검증한다.
+  // 여기서는 실제 빌드 흐름(openBuildShop → beginBuildShop → confirmBuildShop)으로 나머지 3개 가게를 코인으로 지어 4개 가게 마을을 만든다.
+  await page.evaluate(async () => {
+    const st = window.__MY_TOWN__.getState();
+    const plan = { baker: 'p1', florist: 'p2', vet: 'p3', fashion: 'p4' };
+    for (const [job, plot] of Object.entries(plan)) {
+      const cur = window.__MY_TOWN__.getData();
+      const existing = cur.buildings.find((b) => b.jobId === job);
+      if (existing) {
+        if (existing.plotId !== plot) await st.moveBuilding(job, plot);
+        continue;
+      }
+      await st._saveNow({ ...cur, village: { ...cur.village, coins: Math.max(cur.village.coins, 500) } });
+      st.openBuildShop(plot);
+      st.beginBuildShop(job, '');
+      await st.confirmBuildShop();
+    }
+    const cur = window.__MY_TOWN__.getData();
+    await st._saveNow({ ...cur, village: { ...cur.village, coins: 40 } });
+  });
+  await sleep(500);
+  await page.evaluate(() => window.__MT_VILLAGE__?.focusView?.());
+  await sleep(500);
+
   // ── P1 #5 + #6: 마을 첫 안내(플로리스트 시작) ──
   await shot('03-village');
   const hintRect = await rectOf('.village-hint-wrap');
@@ -206,7 +245,7 @@ async function run(browser, cfg) {
   const snap0 = await page.evaluate(() => window.__MT_VILLAGE__.getSnapshot());
   ok(
     'P1#6 선택한 첫 직업(플로리스트)의 가게에 첫 안내 문구·강조 링이 맞춰짐',
-    hintText.includes('꽃송이 꽃집') && !hintText.includes('달콤') && snap0.pulse?.jobId === 'florist' && snap0.pulse?.visible === true,
+    hintText.includes('테스트 꽃집') && !hintText.includes('달콤') && snap0.pulse?.jobId === 'florist' && snap0.pulse?.visible === true,
     `hint="${hintText}" pulse=${JSON.stringify(snap0.pulse)}`,
   );
   await tap('[data-testid=open-today]');
@@ -342,7 +381,7 @@ async function run(browser, cfg) {
   await sleep(500);
   const hintEnter = await page.evaluate(() => ({ screen: window.__MY_TOWN__.getState().screen, job: window.__MY_TOWN__.getState().activeJobId }));
   const shopLabel = await page.locator('[data-testid=shop-name-label]').innerText();
-  ok('P1#6 첫 안내 배너를 누르면 선택한 직업(플로리스트) 가게로 들어감', hintEnter.screen === 'interior' && hintEnter.job === 'florist' && shopLabel === '꽃송이 꽃집', `${JSON.stringify(hintEnter)} ${shopLabel}`);
+  ok('P1#6 첫 안내 배너를 누르면 선택한 직업(플로리스트) 가게로 들어감', hintEnter.screen === 'interior' && hintEnter.job === 'florist' && shopLabel === '테스트 꽃집', `${JSON.stringify(hintEnter)} ${shopLabel}`);
 
   // ── 가게 안 캐릭터 직접 이동: 탭·드래그·저장·호흡 모션 ──
   await sleep(500);
@@ -459,7 +498,7 @@ async function run(browser, cfg) {
   await page.evaluate(() => window.__MY_TOWN__.getState().openBaker('order', null, 'florist'));
   await sleep(700);
   const florBackText = await page.locator('[data-testid=florist-back-btn]').innerText();
-  ok('P2 조사: 꽃집 뒤로 가기 버튼 "꽃송이 꽃집으로"', florBackText.trim() === '꽃송이 꽃집으로', florBackText);
+  ok('P2 조사: 꽃집 뒤로 가기 버튼 "테스트 꽃집으로"', florBackText.trim() === '테스트 꽃집으로', florBackText);
   await checkThumbs('꽃집 꽃 고르기');
   await tap('[data-testid=florist-quick-btn]');
   await sleep(500);
@@ -533,24 +572,16 @@ async function run(browser, cfg) {
   await sleep(200);
   const failedWater = await page.evaluate(() => window.__MT_FLORIST__.getState());
   ok('P0#1 물주기 실패(게이지 낮음) 상태 재현', failedWater.watered === true && failedWater.waterLevel === 'thirsty', JSON.stringify({ meter: Number(failedWater.meter.toFixed(2)), level: failedWater.waterLevel }));
-  // 단계 탭으로 꾸미기 이동 (물주기 미완료여도 이동 가능)
+  // 물주기 완료 전에는 단계 탭으로 꾸미기(3단계)를 건너뛸 수 없다 (우회 경로 차단)
   await tap('[data-testid=florist-step-decorate]');
   await sleep(250);
   const afterTab = await page.evaluate(() => window.__MT_FLORIST__.getState());
-  ok('P0#1 단계 탭으로 돌보기 실패 상태에서도 꾸미기 단계로 이동(고른 꽃 유지)', afterTab.step === 'decorate' && afterTab.flower === 'tulip', JSON.stringify({ step: afterTab.step, flower: afterTab.flower }));
-  await shot('06-florist-decorate-water-fail');
-  await tap('[data-testid=florist-complete-btn]');
-  await sleep(250);
-  const missingInfo = await page.evaluate(() => ({
-    visible: !!document.querySelector('[data-testid=missing-card]'),
-    text: document.querySelector('[data-testid=missing-card]')?.textContent ?? '',
-  }));
-  ok('P0#1 조건 미충족 안내에 "물 다시 주기" 버튼이 나타남', missingInfo.visible && (await page.locator('[data-testid=missing-water-retry-btn]').count()) === 1 && missingInfo.text.includes('촉촉'), missingInfo.text.replace(/\s+/g, ' ').slice(0, 90));
-  await shot('07-florist-missing-water');
-  await tap('[data-testid=missing-water-retry-btn]');
-  await sleep(250);
-  const backCare = await page.evaluate(() => window.__MT_FLORIST__.getState());
-  ok('P0#1 "물 다시 주기" → 돌보기 단계로 돌아가 게이지가 0에서 다시 시작', backCare.step === 'care' && backCare.watered === false && backCare.meter === 0, JSON.stringify({ step: backCare.step, meter: backCare.meter }));
+  ok('돌보기: 물주기 완료 전에는 3 꾸미기 탭을 눌러도 건너뛰어지지 않는다(고른 꽃 유지)', afterTab.step === 'care' && afterTab.flower === 'tulip' && afterTab.watered === true && afterTab.waterLevel === 'thirsty', JSON.stringify({ step: afterTab.step, flower: afterTab.flower, level: afterTab.waterLevel }));
+  await shot('06-florist-water-fail-blocked');
+  await tap('[data-testid=water-retry-btn]');
+  await sleep(220);
+  const retried = await page.evaluate(() => window.__MT_FLORIST__.getState());
+  ok('"다시 물 주기"를 누르면 게이지가 0에서 다시 시작', retried.step === 'care' && retried.watered === false && retried.meter === 0, JSON.stringify({ step: retried.step, meter: retried.meter }));
 
   // P2: 물주기 게이지 deltaTime 기준 (60Hz vs 120Hz 같은 시간 → 같은 양)
   const simPour = async (hz, ms) =>
@@ -737,6 +768,11 @@ async function run(browser, cfg) {
     JSON.stringify({ strokes: outside.st.strokes, blueRatio: outside.st.coverage?.blue, met: outside.met }),
   );
   await tap('[data-testid=fashion-clear-btn]');
+  await page.waitForSelector('[data-testid=fashion-clear-confirm]');
+  const clearConfirmShown = await page.evaluate(() => !!document.querySelector('[data-testid=fashion-clear-confirm]'));
+  ok('부티크 전체 지우기는 확인 창을 거친다', clearConfirmShown);
+  await tap('[data-testid=fashion-clear-confirm-btn]');
+  await sleep(200);
   await sleep(180);
   await dragOn('[data-testid=fashion-canvas]', 0.4, 0.52, 0.6, 0.52, 10);
   const inside = await page.evaluate(() => ({ st: window.__MT_FASHION__.getState(), met: document.querySelector('[data-testid="cond-color:blue"]')?.getAttribute('data-met') }));

@@ -133,7 +133,8 @@ export const CREAM_LAYOUT: Record<BakerShapeId, { w: number; dx: number; dy: num
   // 크림 스월이 쿠키를 다 덮지 않도록 전 모양 15~20% 축소 — 하트는 특히 꼭짓점·위쪽 갈라진 홈이 보이게
   cookie: { w: 0.76, dx: 0, dy: -0.02 },
   toast: { w: 0.75, dx: 0, dy: -0.02 },
-  heart: { w: 0.68, dx: 0, dy: -0.03 },
+  // 하트는 크림을 살짝 오른쪽으로 옮기고 키워, 아래쪽 끝(뾰족한 꼭짓점)까지 자연스럽게 닿게 한다
+  heart: { w: 0.72, dx: 0.032, dy: 0.028 },
   star: { w: 0.62, dx: 0, dy: 0.0 },
 };
 

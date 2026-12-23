@@ -2061,10 +2061,14 @@ button {
 }
 /* 캐릭터 옮기기 모드 안내 배너 — 초록 포인트 */
 .player-move-banner {
+  /* 방 아래쪽 바닥 칸을 가리지 않도록 위쪽(벽·여백) 자리로 옮긴다. 문구는 통과시키고 취소 버튼만 눌린다 */
   position: absolute;
-  left: 50%;
-  bottom: 12px;
-  transform: translateX(-50%);
+  top: 50px;
+  right: 8px;
+  left: auto;
+  bottom: auto;
+  transform: none;
+  pointer-events: none;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -5069,17 +5073,22 @@ button {
   100% { transform: translateY(24px); opacity: 0; }
 }
 .water-result-badge {
+  /* 꽃다발·시든 잎을 가리지 않도록 무대 오른쪽 빈 공간에 띄운다 */
   position: absolute;
-  left: 50%;
-  bottom: 4px;
-  transform: translateX(-50%);
+  right: 8px;
+  bottom: 5px;
+  left: auto;
+  transform: none;
+  max-width: calc(50% - 68px);
+  min-width: 120px;
   background: rgba(255, 253, 248, 0.94);
   border: 2px solid var(--sage);
   border-radius: 14px;
-  padding: 3px 12px;
+  padding: 3px 10px;
   text-align: center;
   line-height: 1.18;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: keep-all;
   box-shadow: 0 3px 8px rgba(85, 75, 69, 0.16);
   z-index: 3;
 }
@@ -5177,21 +5186,27 @@ button {
   position: absolute;
   inset: 0;
   z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: clamp(8px, 2vw, 20px);
-  padding: 6px clamp(8px, 1.5vw, 16px);
+  /* 질문 말풍선(1행) · 동물(왼쪽) · 증상 단서 3개(오른쪽)가 서로 겹치지 않게 독립 칸으로 나눈다 */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(132px, 0.92fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 4px clamp(8px, 1.6vw, 16px);
+  align-items: stretch;
+  justify-items: center;
+  padding: 4px clamp(8px, 1.5vw, 16px) 5px;
 }
 .vet-animal {
   position: relative;
+  grid-column: 1;
+  grid-row: 2;
+  width: 100%;
   height: 100%;
+  min-height: 0;
   max-height: 100%;
   display: flex;
   align-items: flex-end;
   justify-content: center;
   flex: 0 1 auto;
-  padding-top: clamp(38px, 13vh, 54px);
   box-sizing: border-box;
 }
 .vet-animal img {
@@ -5209,12 +5224,11 @@ button {
   50% { transform: translateY(-4px) rotate(1deg); }
 }
 .vet-speech {
-  /* 동물 얼굴을 가리지 않도록 무대 오른쪽 위(단서 카드 위 여백)에 가로로 넓게 띄운다 */
-  position: absolute;
-  top: 5px;
-  right: 10px;
-  left: auto;
-  transform: none;
+  /* 질문 말풍선은 맨 윗줄을 혼자 차지해 동물·단서와 겹치지 않는다 */
+  position: static;
+  grid-column: 1 / -1;
+  grid-row: 1;
+  justify-self: center;
   background: rgba(255, 253, 248, 0.95);
   border: 2px solid var(--sage);
   border-radius: 12px;
@@ -5223,18 +5237,27 @@ button {
   color: var(--ink);
   line-height: 1.22;
   width: max-content;
-  max-width: min(46%, 260px);
+  max-width: 100%;
   text-align: center;
   z-index: 3;
   box-shadow: 0 2px 6px rgba(85, 75, 69, 0.14);
+  white-space: normal;
+  word-break: keep-all;
 }
 .vet-clue-row {
+  grid-column: 2;
+  grid-row: 2;
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 4px;
   flex: 0 1 auto;
+  width: 100%;
+  max-width: 240px;
   max-height: 100%;
+  min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
 }
 .vet-clue-card {
   position: relative;
@@ -5280,6 +5303,7 @@ button {
   font-size: clamp(14px, 1.5vh, 16px);
   font-weight: 700;
   line-height: 1.15;
+  white-space: nowrap;
 }
 .vet-clue-check {
   margin-left: auto;
@@ -5293,12 +5317,15 @@ button {
   flex: none;
 }
 .vet-recovered-wrap {
+  grid-column: 1 / -1;
+  grid-row: 1 / -1;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: clamp(10px, 2vw, 24px);
   width: 100%;
   height: 100%;
+  min-height: 0;
   padding: 4px 8px;
 }
 .vet-recovered {
@@ -5379,17 +5406,46 @@ button {
   line-height: 1.25;
 }
 .vet-wrong-hint {
-  flex: 1 1 100%;
+  /* 도구 목록과 분리된 가로 영역 — 높이를 늘 고정해 두어 오답이 떠도 레이아웃이 흔들리지 않는다 */
+  flex: 1 1 150px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 30px;
   display: flex;
   align-items: center;
   gap: 5px;
   font-size: 14px;
-  color: #8a5a3c;
-  background: #fbf0e4;
-  border: 1px solid #e3c19c;
+  color: var(--ink-soft);
+  background: #f8f2e8;
+  border: 1px solid var(--line);
   border-radius: 10px;
   padding: 3px 8px;
   line-height: 1.2;
+  word-break: keep-all;
+  overflow: hidden;
+}
+.vet-wrong-hint span {
+  min-width: 0;
+  word-break: keep-all;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vet-wrong-hint.show {
+  color: #8a5a3c;
+  background: #fbf0e4;
+  border-color: #e3c19c;
+}
+.vet-wrong-hint.show span {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.vet-wrong-placeholder {
+  opacity: 0.75;
 }
 
 /* ── 패션디자이너: 실시간 드로잉 캔버스 ── */
@@ -5916,4 +5972,634 @@ button {
   .step-tabs .step-tab {
     flex: 1 1 100%;
   }
+}
+
+/* ── 한글 줄바꿈: 단어 중간에서 끊기지 않게 (저학년 가독성) ───────── */
+body,
+.screen,
+.modal-card {
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+/* ── 빈 마을 시작: 빈터 고르기 미니 지도 ─────────────────────────── */
+.plot-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--cream);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 6px 9px 8px;
+}
+.plot-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.plot-picker-now {
+  font-size: clamp(14px, 1.5vh, 16px);
+  font-weight: 700;
+  color: #46563e;
+  background: var(--sage-soft);
+  border: 1px solid var(--sage);
+  border-radius: 999px;
+  padding: 2px 10px;
+  white-space: nowrap;
+}
+.plot-mini-map {
+  position: relative;
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto;
+  aspect-ratio: 2400 / 1150;
+  max-height: clamp(84px, 17vh, 150px);
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background:
+    radial-gradient(circle at 30% 60%, rgba(168, 188, 161, 0.45), transparent 45%),
+    radial-gradient(circle at 80% 75%, rgba(157, 187, 209, 0.4), transparent 40%),
+    #eef3e4;
+  overflow: hidden;
+}
+.plot-pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: clamp(24px, 4.2vh, 30px);
+  height: clamp(24px, 4.2vh, 30px);
+  border-radius: 50%;
+  border: 2px solid var(--card);
+  background: var(--sage-deep);
+  color: #fff;
+  font-family: var(--font-title);
+  font-size: 15px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+  box-shadow: 0 1px 4px rgba(85, 75, 69, 0.28);
+  line-height: 1;
+}
+.plot-pin.on {
+  background: var(--rose-deep);
+  border-color: #fff;
+  transform: translate(-50%, -50%) scale(1.18);
+  box-shadow: 0 0 0 3px rgba(232, 182, 181, 0.55);
+  z-index: 2;
+}
+
+/* ── 빈터에 새 가게 짓기 모달 ──────────────────────────────────────── */
+.build-card {
+  width: min(640px, 96vw);
+}
+.build-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.build-cost {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 700;
+  font-size: clamp(14px, 1.7vh, 16px);
+  color: var(--ink);
+  background: var(--wood-soft);
+  border: 1px solid var(--wood-deep);
+  border-radius: 999px;
+  padding: 4px 12px;
+}
+.build-lack {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--rose-soft);
+  border: 1px solid var(--rose);
+  border-radius: 14px;
+  padding: 10px 12px;
+  font-size: clamp(14px, 1.8vh, 16px);
+  color: var(--ink);
+  line-height: 1.4;
+  margin-top: 8px;
+}
+.build-sub {
+  margin: 6px 0 0;
+  font-family: var(--font-title);
+  font-size: clamp(15px, 1.9vh, 18px);
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.build-sub small {
+  font-family: var(--font-body);
+  font-size: 14px;
+  color: var(--ink-soft);
+  font-weight: 700;
+}
+.build-job-row {
+  display: flex;
+  gap: 7px;
+  margin-top: 6px;
+}
+.build-job-card {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 5px 7px;
+  border-radius: 16px;
+  border: 2px solid var(--line);
+  background: var(--card);
+  cursor: pointer;
+  color: var(--ink);
+  transition: border-color 0.12s, background 0.12s, transform 0.12s;
+}
+.build-job-card:hover {
+  border-color: var(--job-color, var(--wood));
+}
+.build-job-card.on {
+  border-color: var(--job-color, var(--sage-deep));
+  background: var(--job-soft, var(--sage-soft));
+  transform: translateY(-2px);
+}
+.build-job-ico {
+  color: var(--ink);
+  display: inline-flex;
+}
+.build-job-name {
+  font-family: var(--font-title);
+  font-size: clamp(14px, 1.8vh, 17px);
+  white-space: nowrap;
+}
+.build-job-tag {
+  font-size: clamp(13px, 1.3vh, 14px);
+  color: var(--ink-soft);
+  text-align: center;
+  line-height: 1.2;
+  display: none;
+}
+@media (min-height: 520px) {
+  .build-job-tag {
+    display: block;
+  }
+}
+.build-job-check {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--job-color, var(--sage-deep));
+  color: #fff;
+  display: grid;
+  place-items: center;
+}
+.build-name-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 8px;
+}
+.build-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.build-next-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: clamp(14px, 1.5vh, 16px);
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+/* ── 꾸미기 화면: 앞에서 고른 가게 표시 (직업 칩 대신 고정 표시) ────── */
+.dress-jobbar.locked {
+  align-items: center;
+}
+.dress-job-fixed {
+  font-size: clamp(14px, 1.5vh, 16px);
+  font-weight: 700;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── 플로리스트: 주문 조건(스크롤) / 단계 탭(고정) 분리 ─────────────── */
+.order-panel.florist-order {
+  overflow: hidden;
+}
+.order-panel-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(5px, 1vh, 9px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 2px;
+}
+.order-panel-foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--line);
+}
+.order-panel-foot .baker-steps {
+  margin-top: 0;
+}
+/* 활동 도구판이 좁은 화면(740×360 등)에서도 버튼까지 다 보이게 높이 여유를 준다 */
+.activity-tools {
+  max-height: 58%;
+}
+@media (max-height: 480px) {
+  .activity-tools {
+    max-height: 62%;
+    padding-top: 4px;
+    padding-bottom: 5px;
+  }
+  .activity-tools .tool-label {
+    font-size: 14px;
+  }
+}
+
+/* ── 부티크: 옷 모양 / 그리기 도구 / 색깔 줄 분리 + 가로 스크롤 단서 ── */
+.fashion-tool-scroll {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap !important;
+  align-items: stretch;
+  gap: 4px;
+  overflow-x: hidden !important;
+  overflow-y: auto;
+  min-height: 0;
+}
+.fashion-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+}
+.fashion-sub-label {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  flex: none;
+}
+.h-scroll-wrap {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+}
+.h-scroll {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  padding: 1px 2px;
+  scroll-behavior: smooth;
+}
+.h-scroll::-webkit-scrollbar {
+  display: none;
+}
+.h-scroll-wrap.more-right .h-scroll {
+  padding-right: 26px;
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 22px), transparent 100%);
+}
+.h-scroll-wrap.more-left .h-scroll {
+  padding-left: 26px;
+  -webkit-mask-image: linear-gradient(to left, #000 0, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to left, #000 0, #000 calc(100% - 22px), transparent 100%);
+}
+.h-scroll-wrap.more-left.more-right .h-scroll {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
+}
+.h-scroll-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  z-index: 2;
+}
+.h-scroll-arrow.left {
+  left: 0;
+}
+.h-scroll-arrow.right {
+  right: 0;
+}
+.fashion-base-row .shape-row,
+.fashion-tool-row {
+  flex-wrap: nowrap;
+  overflow: visible !important;
+}
+.fashion-base-row {
+  display: block;
+}
+.fashion-palette {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  overflow: visible;
+  padding: 1px 2px;
+}
+.fashion-palette .fashion-sep {
+  height: 20px;
+}
+.fashion-color {
+  width: clamp(28px, 4.2vh, 34px) !important;
+  height: clamp(28px, 4.2vh, 34px) !important;
+  min-width: 28px;
+  border: 2px solid var(--card);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.fashion-color.on {
+  box-shadow: 0 0 0 3px var(--ink), 0 0 0 5px var(--card);
+  transform: scale(1.06);
+}
+.tool-chip {
+  min-height: 34px;
+  padding: 0 10px;
+  gap: 4px;
+  border-width: 1.5px;
+}
+.tool-chip.on {
+  border-color: var(--sage-deep);
+  background: var(--sage-soft);
+  color: #35492f;
+  box-shadow: 0 0 0 2px rgba(111, 157, 103, 0.28);
+}
+.tool-chip:disabled {
+  opacity: 0.45;
+}
+.size-chip {
+  min-width: 36px;
+  justify-content: center;
+}
+.fashion-tools .thumb-check {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+}
+.fashion-tools .pick-card {
+  position: relative;
+}
+.fashion-tools .deco-card .thumb-check {
+  top: 50%;
+  right: 3px;
+  transform: translateY(-50%);
+}
+.fashion-tools .deco-card.on {
+  padding-right: 18px;
+}
+.fashion-tools {
+  max-height: 60%;
+}
+@media (max-height: 480px) {
+  .fashion-tools {
+    max-height: 62%;
+  }
+  .fashion-tool-scroll {
+    flex-direction: column !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+  }
+  .fashion-row {
+    flex: none;
+    width: 100%;
+  }
+}
+.fashion-big-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  max-width: calc(100% - 16px);
+  padding: 4px 8px;
+  background: rgba(255, 253, 248, 0.95);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: var(--shadow-md);
+  z-index: 7;
+  pointer-events: auto;
+}
+.fashion-big-bar .fashion-sep {
+  height: 20px;
+}
+.fashion-screen.fashion-big .fashion-tool-badge {
+  display: none;
+}
+
+/* ── 제빵: 무대(쿠키·접시)와 도구판을 위아래로 분리 — 도구판이 접시 아랫부분을 가리지 않는다 ── */
+.baker-screen[data-tools] .baker-stage-wrap {
+  display: flex;
+  flex-direction: column;
+}
+.baker-stage-area {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.baker-screen[data-tools] .baker-stage-wrap > .baker-tools {
+  position: static;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  flex: none;
+  margin: 6px 10px 8px;
+  max-height: 48%;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.baker-tools-toggle {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 7;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 253, 248, 0.94);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 14px;
+  padding: 4px 10px;
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.baker-tools-toggle[aria-pressed='true'] {
+  background: var(--sage-soft);
+  border-color: var(--sage-deep);
+}
+.baker-screen[data-tools='closed'] .baker-stage-area {
+  border-radius: 18px;
+}
+@media (max-height: 480px) {
+  .baker-screen[data-tools] .baker-stage-wrap > .baker-tools {
+    margin: 4px 8px 6px;
+    padding-top: 4px;
+    padding-bottom: 5px;
+  }
+}
+
+.player-move-banner .btn {
+  pointer-events: auto;
+}
+
+/* 부티크 도구판 컴팩트화 — 740×360 에서도 옷 모양·도구·색깔이 스크롤 없이 한눈에 */
+.fashion-row {
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+}
+.fashion-row > .tool-label {
+  flex: none;
+  font-size: 13px;
+  line-height: 1.1;
+  white-space: nowrap;
+  color: var(--ink-soft);
+}
+.fashion-row > .tool-label small {
+  font-size: 12px;
+  font-weight: 600;
+}
+.fashion-row > .h-scroll-wrap,
+.fashion-palette {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.fashion-tool-scroll {
+  gap: 2px;
+}
+.fashion-tools {
+  padding: 4px 8px;
+}
+.fashion-tools .pick-card {
+  min-height: 40px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+.fashion-base-card .pick-thumb {
+  height: clamp(20px, 3.4vh, 28px);
+}
+.fashion-tools .shape-name {
+  font-size: 13px;
+  line-height: 1.05;
+}
+.fashion-tools .tool-chip {
+  min-height: 32px;
+  padding: 0 8px;
+  font-size: 13px;
+}
+.fashion-tools .fashion-color {
+  width: clamp(26px, 4vh, 32px) !important;
+  height: clamp(26px, 4vh, 32px) !important;
+  min-width: 26px;
+}
+.fashion-palette {
+  gap: 4px;
+}
+.fashion-palette .size-chip {
+  min-width: 32px;
+  padding: 0 4px;
+}
+.fashion-palette .fashion-sub-label {
+  font-size: 12px;
+}
+@media (max-height: 480px) {
+  .fashion-tools {
+    max-height: 64%;
+  }
+}
+
+/* 부티크 도구판은 도구 3줄 + 액션 줄이 들어갈 높이를 보장한다 */
+.baker-stage-wrap > .baker-tools.fashion-tools {
+  max-height: 64%;
+  overflow: hidden;
+}
+.fashion-tools .activity-tool-scroll {
+  overflow-y: auto;
+}
+@media (max-height: 480px) {
+  .baker-stage-wrap > .baker-tools.fashion-tools {
+    max-height: 66%;
+  }
+  .fashion-actions .btn-lg {
+    padding-top: 5px;
+    padding-bottom: 5px;
+  }
+}
+
+/* 가로 스크롤 줄은 실제 스크롤 컨테이너로 동작해야 한다(위 규칙의 overflow visible 덮어쓰기 방지) */
+.h-scroll.fashion-tool-row,
+.h-scroll.fashion-base-row {
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+}
+.fashion-base-row.h-scroll {
+  display: flex;
+}
+
+/* 동물병원: 오답 안내는 높이 고정 — 오답이 떠도 무대(동물 이미지) 크기가 흔들리지 않는다 */
+.vet-wrong-hint {
+  height: 38px;
+  min-height: 38px;
+  max-height: 38px;
+  flex: none;
+  width: min(100%, 520px);
+}
+.vet-wrong-hint.show span,
+.vet-wrong-hint span {
+  line-height: 1.15;
+  max-height: 32px;
+}
+.vet-wrong-hint {
+  flex: 1 1 100% !important;
+  width: 100%;
+  max-width: none !important;
 }

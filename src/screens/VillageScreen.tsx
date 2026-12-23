@@ -6,7 +6,7 @@ import GrowthGoal from '../components/GrowthGoal';
 import { Icon, jobIcon, type IconName } from '../components/Icon';
 import { JOB_BY_ID, type JobDefinition } from '../data/jobs';
 import type { JobId } from '../domain/types';
-import { getShopName } from '../domain/logic';
+import { getShopName, shopGrowthInfo } from '../domain/logic';
 import { withJosa, josa } from '../domain/josa';
 import { playerJobIdOf, isFirstOrderDone } from '../domain/firstJob';
 import { sound } from '../audio/sound';
@@ -19,6 +19,7 @@ export default function VillageScreen() {
   const backToTitle = useGame((s) => s.backToTitle);
   const setToast = useGame((s) => s.setToast);
   const moveBuilding = useGame((s) => s.moveBuilding);
+  const openBuildShop = useGame((s) => s.openBuildShop);
   const apiRef = useRef<VillageApi | null>(null);
   const [hintClosed, setHintClosed] = useState(false);
   // 건물 옮기기(마을 꾸미기) 모드 — 빈터로 가게를 옮기거나 서로 자리를 바꿀 수 있다
@@ -40,34 +41,68 @@ export default function VillageScreen() {
   // 좁은 가로 화면(740·800 등)에서는 안내 문구를 짧게 줄여 지도 확대 버튼과 절대 겹치지 않게 한다
   const narrowHint = typeof window !== 'undefined' && window.innerWidth <= 899;
 
-  const hint: { text: string; icon: IconName; action: 'job' | 'shop' | 'none'; jobId?: typeof playerJobId } = !firstDone
+  const growth = shopGrowthInfo(data);
+  const growthJobNames = growth.remainingJobs.map((id) => JOB_BY_ID[id].name).join('·');
+  const hint: { text: string; icon: IconName; action: 'job' | 'shop' | 'build' | 'none'; jobId?: typeof playerJobId } = !firstDone
     ? {
         text: narrowHint
           ? `${homeShopName}에 들어가 볼까?`
-          : `${withJosa(homeShopName)} 눌러 ${shopJob?.name ?? '가게'}에 들어가 봐! 다른 가게도 열려 있어!`,
+          : growth.canGrow
+            ? `${withJosa(homeShopName)} 눌러 첫 주문을 해 봐!`
+            : `${withJosa(homeShopName)} 눌러 ${shopJob?.name ?? '가게'}에 들어가 봐! 다른 가게도 열려 있어!`,
         icon: jobIcon(playerJobId),
         action: 'job',
         jobId: playerJobId,
       }
-    : !bought
-      ? { text: '상점에서 새 가구를 열어 방을 꾸며 봐!', icon: 'shop', action: 'shop' }
-      : workCount < 2
-        ? { text: '열려 있는 4개 가게에서 마음껏 만들어 볼까?', icon: 'flower', action: 'none' }
-        : { text: '광장을 산책하거나 가게를 눌러 들어가 봐!', icon: 'flower', action: 'none' };
+    : growth.canGrow
+      ? growth.affordable
+        ? {
+            text: narrowHint
+              ? `코인이 모였어! 빈터를 눌러 새 가게를 지어!`
+              : `코인이 모였어! 빈터를 눌러 새 가게(${growthJobNames} 중 하나)를 지어 봐!`,
+            icon: 'sprout',
+            action: 'build',
+          }
+        : {
+            text: narrowHint
+              ? `미니게임으로 코인을 모아 봐! (${data.village.coins}/${growth.cost}코인)`
+              : `가게에서 미니게임을 하고 코인을 모아 봐! 다음 가게 ${growth.cost}코인 (${data.village.coins}/${growth.cost})`,
+            icon: 'coin',
+            action: 'none',
+          }
+      : !bought
+        ? { text: '상점에서 새 가구를 열어 방을 꾸며 봐!', icon: 'shop', action: 'shop' }
+        : workCount < 2
+          ? { text: '열려 있는 4개 가게에서 마음껏 만들어 볼까?', icon: 'flower', action: 'none' }
+          : { text: '광장을 산책하거나 가게를 눌러 들어가 봐!', icon: 'flower', action: 'none' };
 
   const onPlotTap = (job: JobDefinition) => {
     sound.play('tap');
     setToast(`${job.name} 자리예요. ${job.unlockDetail}`, 'info', 'info');
   };
 
-  const onEmptyPlotTap = () => {
+  const onEmptyPlotTap = (plotId: string, futureJob?: JobDefinition) => {
     sound.play('tap');
     if (layoutMode) {
       setToast('옮길 가게를 먼저 눌러 주세요!', 'tap', 'info');
-    } else {
-      setToast('여기는 빈터예요. 「건물 옮기기」로 가게를 옮겨 볼 수 있어요!', 'tap', 'info');
+      return;
     }
-  };
+    if (futureJob) {
+      // 예전(4개 가게 가득 찬) 마을의 2~4챕터 자리 안내
+      onPlotTap(futureJob);
+      return;
+    }
+    if (growth.canGrow) {
+      if (growth.affordable) {
+        openBuildShop(plotId);
+      } else {
+        const short = Math.max(0, (growth.cost ?? 0) - data.village.coins);
+        setToast(`새 가게를 지으려면 코인이 ${short}개 더 필요해요! (비용 ${growth.cost}코인) 미니게임으로 모아 봐요.`, 'coin', 'info');
+      }
+      return;
+    }
+    setToast('여기는 빈터예요. 「건물 옮기기」로 가게를 옮겨 볼 수 있어요!', 'tap', 'info');
+  }; 
 
   const onMoveBuilding = async (jobId: JobId, plotId: string) => {
     if (!data) return;
@@ -221,6 +256,10 @@ export default function VillageScreen() {
                   enterInterior(hint.jobId ?? playerJobId);
                 } else if (hint.action === 'shop') {
                   openModal('shop');
+                } else if (hint.action === 'build') {
+                  sound.play('select');
+                  const firstEmpty = (['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10'] as string[]).find((pid) => !data.buildings.some((b) => b.plotId === pid)) ?? 'p2';
+                  openBuildShop(firstEmpty);
                 }
               }}
             >
@@ -251,7 +290,7 @@ export default function VillageScreen() {
               <Icon name="move" size={18} />
             </span>
             <span className="layout-banner-text">
-              옮길 <b>가게</b>를 누른 뒤 <b>초록색 빈터</b>를 누르면 옮겨져요! 다른 가게를 누르면 서로 <b>자리를 바꿔요</b>.
+              가게를 고르고 <b>초록색 빈터</b>를 눌러 봐!
             </span>
             <button
               className="btn btn-ghost btn-xs"

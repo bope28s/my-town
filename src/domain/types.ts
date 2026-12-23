@@ -49,6 +49,9 @@ export interface Village {
   plotAssignments: Record<string, JobId | null>;
   facilities: string[];
   completedEvents: string[];
+  /** 'empty' = 빈 마을(빈터 10곳)에서 첫 가게 하나로 시작해 코인을 모아 가게를 늘리는 성장 마을.
+   *  없거나 'full' 이면 예전 저장(처음부터 4개 가게)과 같은 방식이다. */
+  startMode?: 'empty' | 'full';
   createdAt: number;
   updatedAt: number;
 }

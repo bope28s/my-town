@@ -55,6 +55,52 @@ function clamp01(n: number): number {
   return Math.max(0, Math.min(1, n));
 }
 
+/** 가로 스크롤 줄 — 내용이 넘칠 때만 양끝 화살표(스크롤 단서)를 보여 준다 */
+function HScroll({ className = '', testId, children }: { className?: string; testId: string; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [ov, setOv] = useState({ left: false, right: false });
+  const update = () => {
+    const el = ref.current;
+    if (!el) return;
+    const max = el.scrollWidth - el.clientWidth;
+    const left = el.scrollLeft > 2;
+    const right = max > 2 && el.scrollLeft < max - 2;
+    setOv((cur) => (cur.left === left && cur.right === right ? cur : { left, right }));
+  };
+  useEffect(() => {
+    update();
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [children]);
+  const nudge = (dir: -1 | 1) => {
+    const el = ref.current;
+    if (!el) return;
+    const step = Math.max(110, el.clientWidth - 8);
+    el.scrollLeft = Math.max(0, Math.min(el.scrollWidth - el.clientWidth, el.scrollLeft + dir * step));
+    update();
+  };
+  return (
+    <div className={`h-scroll-wrap ${ov.left ? 'more-left' : ''} ${ov.right ? 'more-right' : ''}`}>
+      {ov.left && (
+        <button type="button" className="h-scroll-arrow left" data-testid={`${testId}-left`} aria-label="왼쪽으로 더 보기" onClick={() => nudge(-1)}>
+          <Icon name="arrowLeft" size={14} />
+        </button>
+      )}
+      <div className={`h-scroll ${className}`} ref={ref} onScroll={update} data-testid={testId}>
+        {children}
+      </div>
+      {ov.right && (
+        <button type="button" className="h-scroll-arrow right" data-testid={`${testId}-right`} aria-label="오른쪽으로 더 보기" onClick={() => nudge(1)}>
+          <Icon name="arrowRight" size={14} />
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function FashionScreen() {
   const data = useGame((s) => s.data);
   const session = useGame((s) => s.baker);
@@ -111,6 +157,7 @@ export default function FashionScreen() {
   const [big, setBig] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
   const [limitTried, setLimitTried] = useState(false);
+  const [clearConfirm, setClearConfirm] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const liveRef = useRef<{ active: boolean; pointerId: number; stroke: FashionStroke | null; lastSound: number }>({
@@ -162,7 +209,7 @@ export default function FashionScreen() {
     };
   }, []);
 
-  // ── 캔버스 다시 그리기 (의상 본 → 마스킹된 드로잉 레이어 → 3D 장식) ──
+  // ── 캔버스 다시 그리기 (의상 본 → 마스킹된 드로잉 레이어 → 입체 장식) ──
   const paint = () => {
     const cv = canvasRef.current;
     if (!cv) return;
@@ -335,12 +382,18 @@ export default function FashionScreen() {
 
   const clearAll = () => {
     if (strokes.length === 0 && patterns.length === 0 && decos.length === 0) return;
+    // 실수로 다 지우지 않도록 확인 창을 거친다 (그만두면 그대로 유지)
+    sound.play('tap');
+    setClearConfirm(true);
+  };
+  const doClearAll = () => {
+    setClearConfirm(false);
     commitStrokes([]);
     commitPatterns([]);
     commitDecos([]);
     setOps([]);
     sound.play('remove');
-    setToast('그림과 장식을 모두 지웠어요! 다시 멋지게 꾸며 봐요.', 'info', 'info');
+    setToast('그림과 장식을 모두 지웠어요! 되돌리기로 하나씩 되살릴 수도 있어요.', 'info', 'info');
   };
 
   const onComplete = () => {
@@ -550,7 +603,7 @@ export default function FashionScreen() {
               <Icon name="palette" size={20} />
               <span>
                 무엇이든 <b>마음대로!</b>
-                <small>의상 본에 직접 그리고 장식도 올려요.</small>
+                <small>옷 모양에 직접 그리고 장식도 올려요.</small>
               </span>
             </div>
           )}
@@ -609,55 +662,20 @@ export default function FashionScreen() {
             <div className="fashion-summary" data-testid="fashion-summary">
               {BASE_BY_ID[base]?.name} · 붓질 {strokes.length} · 도장 {patterns.length} · 장식 {decos.length}
             </div>
-          </div>
-
-          <div className="baker-tools activity-tools fashion-tools" data-testid="fashion-tools">
-            <div className="activity-tool-scroll">
-            <div className="tool-group scroll-x">
-              <span className="tool-label">의상 본</span>
-              <div className="shape-row">
-                {FASHION_BASES.map((b) => (
-                  <button
-                    key={b.id}
-                    className={`shape-card pick-card fashion-base-card ${base === b.id ? 'on' : ''}`}
-                    data-testid={`fashion-base-${b.id}`}
-                    aria-pressed={base === b.id}
-                    title={b.hint}
-                    onClick={() => {
-                      setBase(b.id);
-                      sound.play('snap');
-                    }}
-                  >
-                    <span className="pick-thumb">
-                      <img src={assetUrl(`fashion/base-${b.id}.png`)} alt="" draggable={false} />
-                    </span>
-                    <span className="shape-name">{b.name}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="tool-group scroll-x">
-              <span className="tool-label">그리기 도구</span>
-              <div className="fashion-tool-row">
-                <button className={`tool-chip ${tool === 'brush' ? 'on' : ''}`} data-testid="fashion-tool-brush" aria-pressed={tool === 'brush'} onClick={() => { setTool('brush'); sound.play('select'); }}>
-                  <Icon name="palette" size={15} /> 붓
+            {big && (
+              <div className="fashion-big-bar" data-testid="fashion-big-bar" role="toolbar" aria-label="크게 그리기 간소화 도구">
+                <button className={`tool-chip ${tool === 'brush' ? 'on' : ''}`} data-testid="fashion-big-brush" aria-pressed={tool === 'brush'} onClick={() => { setTool('brush'); sound.play('select'); }}>
+                  <Icon name="palette" size={14} /> 붓
                 </button>
-                <button className={`tool-chip ${tool === 'eraser' ? 'on' : ''}`} data-testid="fashion-tool-eraser" aria-pressed={tool === 'eraser'} onClick={() => { setTool('eraser'); sound.play('select'); }}>
-                  <Icon name="refresh" size={15} /> 지우개
-                </button>
-                <button className={`tool-chip ${tool === 'pattern' ? 'on' : ''}`} data-testid="fashion-tool-pattern" aria-pressed={tool === 'pattern'} onClick={() => { setTool('pattern'); sound.play('select'); }}>
-                  <Icon name="stars" size={15} /> 패턴 도장
-                </button>
-                <button className={`tool-chip ${tool === 'deco' ? 'on' : ''}`} data-testid="fashion-tool-deco" aria-pressed={tool === 'deco'} onClick={() => { setTool('deco'); sound.play('select'); }}>
-                  <Icon name="gift" size={15} /> 3D 장식
+                <button className={`tool-chip ${tool === 'eraser' ? 'on' : ''}`} data-testid="fashion-big-eraser" aria-pressed={tool === 'eraser'} onClick={() => { setTool('eraser'); sound.play('select'); }}>
+                  <Icon name="refresh" size={14} /> 지우개
                 </button>
                 <span className="fashion-sep" aria-hidden="true" />
                 {FASHION_COLORS.map((c) => (
                   <button
                     key={c.id}
                     className={`color-dot fashion-color ${color === c.id && tool !== 'eraser' ? 'on' : ''}`}
-                    data-testid={`fashion-color-${c.id}`}
+                    data-testid={`fashion-big-color-${c.id}`}
                     aria-label={`색 ${c.name}`}
                     aria-pressed={color === c.id}
                     title={c.name}
@@ -668,72 +686,170 @@ export default function FashionScreen() {
                       sound.play('snap');
                     }}
                   >
-                    {color === c.id && tool !== 'eraser' ? <Icon name="check" size={12} strokeWidth={2.4} /> : null}
+                    {color === c.id && tool !== 'eraser' ? <Icon name="check" size={12} strokeWidth={2.6} /> : null}
                   </button>
                 ))}
                 <span className="fashion-sep" aria-hidden="true" />
-                {tool !== 'deco' && FASHION_BRUSHES.map((b) => (
-                  <button
-                    key={b.id}
-                    className={`tool-chip size-chip ${brushId === b.id && tool !== 'eraser' ? 'on' : ''}`}
-                    data-testid={`fashion-size-${b.id}`}
-                    aria-label={`${b.name}`}
-                    aria-pressed={brushId === b.id}
-                    title={b.name}
-                    onClick={() => {
-                      setBrushId(b.id);
-                      if (tool === 'pattern') setTool('brush');
-                      sound.play('snap');
-                    }}
-                  >
-                    <span className="size-dot" style={{ width: 6 + b.size * 120, height: 6 + b.size * 120 }} />
-                  </button>
-                ))}
-                {tool === 'pattern' && (
-                  <>
-                    <span className="fashion-sep" aria-hidden="true" />
-                    {FASHION_PATTERNS.map((p) => (
+                <button className="tool-chip" data-testid="fashion-big-undo" disabled={ops.length === 0} onClick={undo}>
+                  <Icon name="undo" size={14} /> 되돌리기
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="baker-tools activity-tools fashion-tools" data-testid="fashion-tools">
+            <div className="activity-tool-scroll fashion-tool-scroll">
+              <div className="tool-group fashion-row">
+                <span className="tool-label">옷 모양</span>
+                <HScroll className="fashion-base-row" testId="fashion-base-row">
+                  <div className="shape-row">
+                    {FASHION_BASES.map((b) => (
                       <button
-                        key={p.id}
-                        className={`tool-chip ${patternId === p.id ? 'on' : ''}`}
-                        data-testid={`fashion-pattern-${p.id}`}
-                        aria-pressed={patternId === p.id}
-                        title={p.hint}
+                        key={b.id}
+                        className={`shape-card pick-card fashion-base-card ${base === b.id ? 'on' : ''}`}
+                        data-testid={`fashion-base-${b.id}`}
+                        aria-pressed={base === b.id}
+                        title={b.hint}
                         onClick={() => {
-                          setPatternId(p.id);
-                          sound.play('select');
-                        }}
-                      >
-                        {p.name}
-                      </button>
-                    ))}
-                  </>
-                )}
-                {tool === 'deco' && (
-                  <>
-                    <span className="fashion-sep" aria-hidden="true" />
-                    {FASHION_DECOS.map((d) => (
-                      <button
-                        key={d.id}
-                        className={`shape-card pick-card deco-card ${decoId === d.id ? 'on' : ''}`}
-                        data-testid={`fashion-deco-${d.id}`}
-                        aria-pressed={decoId === d.id}
-                        title={d.hint}
-                        onClick={() => {
-                          setDecoId(d.id);
-                          sound.play('select');
+                          setBase(b.id);
+                          sound.play('snap');
                         }}
                       >
                         <span className="pick-thumb">
-                          <img src={assetUrl(`fashion/deco-${d.id}.png`)} alt="" draggable={false} />
+                          <img src={assetUrl(`fashion/base-${b.id}.png`)} alt="" draggable={false} />
                         </span>
-                        <span className="shape-name">{d.name}</span>
+                        <span className="shape-name">{b.name}</span>
+                        {base === b.id && (
+                          <span className="thumb-check" aria-hidden="true">
+                            <Icon name="check" size={11} strokeWidth={2.4} />
+                          </span>
+                        )}
                       </button>
                     ))}
-                  </>
-                )}
+                  </div>
+                </HScroll>
               </div>
-            </div>
+
+              <div className="tool-group fashion-row">
+                <span className="tool-label">그리기 도구</span>
+                <HScroll className="fashion-tool-row" testId="fashion-tool-row">
+                  <button className={`tool-chip ${tool === 'brush' ? 'on' : ''}`} data-testid="fashion-tool-brush" aria-pressed={tool === 'brush'} onClick={() => { setTool('brush'); sound.play('select'); }}>
+                    {tool === 'brush' && <Icon name="check" size={13} strokeWidth={2.4} />}
+                    <Icon name="palette" size={15} /> 붓
+                  </button>
+                  <button className={`tool-chip ${tool === 'eraser' ? 'on' : ''}`} data-testid="fashion-tool-eraser" aria-pressed={tool === 'eraser'} onClick={() => { setTool('eraser'); sound.play('select'); }}>
+                    {tool === 'eraser' && <Icon name="check" size={13} strokeWidth={2.4} />}
+                    <Icon name="refresh" size={15} /> 지우개
+                  </button>
+                  <button className={`tool-chip ${tool === 'pattern' ? 'on' : ''}`} data-testid="fashion-tool-pattern" aria-pressed={tool === 'pattern'} onClick={() => { setTool('pattern'); sound.play('select'); }}>
+                    {tool === 'pattern' && <Icon name="check" size={13} strokeWidth={2.4} />}
+                    <Icon name="stars" size={15} /> 패턴 도장
+                  </button>
+                  <button className={`tool-chip ${tool === 'deco' ? 'on' : ''}`} data-testid="fashion-tool-deco" aria-pressed={tool === 'deco'} onClick={() => { setTool('deco'); sound.play('select'); }}>
+                    {tool === 'deco' && <Icon name="check" size={13} strokeWidth={2.4} />}
+                    <Icon name="gift" size={15} /> 입체 장식
+                  </button>
+                  {tool === 'pattern' && (
+                    <>
+                      <span className="fashion-sep" aria-hidden="true" />
+                      <span className="fashion-sub-label">무늬</span>
+                      {FASHION_PATTERNS.map((p) => (
+                        <button
+                          key={p.id}
+                          className={`tool-chip ${patternId === p.id ? 'on' : ''}`}
+                          data-testid={`fashion-pattern-${p.id}`}
+                          aria-pressed={patternId === p.id}
+                          title={p.hint}
+                          onClick={() => {
+                            setPatternId(p.id);
+                            sound.play('select');
+                          }}
+                        >
+                          {patternId === p.id && <Icon name="check" size={13} strokeWidth={2.4} />}
+                          {p.name}
+                        </button>
+                      ))}
+                    </>
+                  )}
+                  {tool === 'deco' && (
+                    <>
+                      <span className="fashion-sep" aria-hidden="true" />
+                      <span className="fashion-sub-label">장식</span>
+                      {FASHION_DECOS.map((d) => (
+                        <button
+                          key={d.id}
+                          className={`shape-card pick-card deco-card ${decoId === d.id ? 'on' : ''}`}
+                          data-testid={`fashion-deco-${d.id}`}
+                          aria-pressed={decoId === d.id}
+                          title={d.hint}
+                          onClick={() => {
+                            setDecoId(d.id);
+                            sound.play('select');
+                          }}
+                        >
+                          <span className="pick-thumb">
+                            <img src={assetUrl(`fashion/deco-${d.id}.png`)} alt="" draggable={false} />
+                          </span>
+                          <span className="shape-name">{d.name}</span>
+                          {decoId === d.id && (
+                            <span className="thumb-check" aria-hidden="true">
+                              <Icon name="check" size={11} strokeWidth={2.4} />
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </>
+                  )}
+                </HScroll>
+              </div>
+
+              {/* 색깔 · 붓 굵기 — 좁은 화면에서도 스크롤 없이 한눈에 보이게 별도 줄로 분리 */}
+              {tool !== 'deco' && (
+                <div className="tool-group fashion-row fashion-color-group">
+                  <span className="tool-label">
+                    색깔 {tool === 'eraser' ? <small>· 지우개는 색 없이</small> : <small>· {FASHION_COLORS.find((c) => c.id === color)?.name ?? ''}</small>}
+                  </span>
+                  <div className="fashion-palette" data-testid="fashion-palette">
+                    {FASHION_COLORS.map((c) => (
+                      <button
+                        key={c.id}
+                        className={`color-dot fashion-color ${color === c.id && tool !== 'eraser' ? 'on' : ''}`}
+                        data-testid={`fashion-color-${c.id}`}
+                        aria-label={`색 ${c.name}`}
+                        aria-pressed={color === c.id}
+                        title={c.name}
+                        style={{ background: `radial-gradient(circle at 35% 30%, #ffffff88, ${c.hex} 58%, #00000022)` }}
+                        onClick={() => {
+                          setColor(c.id);
+                          if (tool === 'eraser') setTool('brush');
+                          sound.play('snap');
+                        }}
+                      >
+                        {color === c.id && tool !== 'eraser' ? <Icon name="check" size={13} strokeWidth={2.6} /> : null}
+                      </button>
+                    ))}
+                    <span className="fashion-sep" aria-hidden="true" />
+                    <span className="fashion-sub-label">굵기</span>
+                    {FASHION_BRUSHES.map((b) => (
+                      <button
+                        key={b.id}
+                        className={`tool-chip size-chip ${brushId === b.id && tool !== 'eraser' ? 'on' : ''}`}
+                        data-testid={`fashion-size-${b.id}`}
+                        aria-label={`${b.name}`}
+                        aria-pressed={brushId === b.id}
+                        title={b.name}
+                        onClick={() => {
+                          setBrushId(b.id);
+                          if (tool === 'pattern') setTool('brush');
+                          sound.play('snap');
+                        }}
+                      >
+                        <span className="size-dot" style={{ width: 6 + b.size * 120, height: 6 + b.size * 120 }} />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="tool-actions fashion-actions">
@@ -772,6 +888,29 @@ export default function FashionScreen() {
           )}
         </div>
       </div>
+
+      {clearConfirm && (
+        <Modal
+          title="그림과 장식을 모두 지울까요?"
+          icon="trash"
+          onClose={() => setClearConfirm(false)}
+          className="confirm-card"
+          testId="fashion-clear-confirm"
+        >
+          <p className="modal-text">
+            지금까지 그린 붓질 {strokes.length}개 · 도장 {patterns.length}개 · 장식 {decos.length}개가 모두 사라져요.
+          </p>
+          <p className="modal-text soft">하나씩 지우고 싶으면 [되돌리기]를 눌러요.</p>
+          <div className="modal-actions">
+            <button className="btn btn-ghost" data-testid="fashion-clear-cancel" onClick={() => setClearConfirm(false)}>
+              그만두기
+            </button>
+            <button className="btn btn-rose" data-testid="fashion-clear-confirm-btn" onClick={doClearAll}>
+              <Icon name="trash" size={14} /> 모두 지우기
+            </button>
+          </div>
+        </Modal>
+      )}
 
       {exitConfirm && (
         <Modal

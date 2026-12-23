@@ -259,8 +259,14 @@ export default function FloristScreen() {
   }
 
   // 단계 탭으로 언제든 자유롭게 이동 (이미 고른 꽃·포장·장식은 그대로 유지)
+  // 단, 돌보기에서 물주기를 마치기 전에는 꾸미기로 건너뛸 수 없다(빠른 완성은 의도된 건너뛰기)
   const goStep = (next: Step) => {
     if (next === step) return;
+    if (next === 'decorate' && waterLevel !== 'perfect') {
+      sound.play('softError');
+      setToast('물을 먼저 줘야 꽃이 싱그러워져요! 돌보기에서 물주기 버튼을 꾹 눌러 봐요.', 'info', 'soft');
+      return;
+    }
     if (pouringRef.current) stopPouring();
     setMissing(null);
     sound.play(next === 'select' ? 'whoosh' : 'page');
@@ -272,7 +278,7 @@ export default function FloristScreen() {
     setStep('care');
   };
   const goDecorate = () => {
-    if (!watered) {
+    if (waterLevel !== 'perfect') {
       sound.play('softError');
       setToast('물을 먼저 줘야 꽃이 싱그러워져요! 물주기 버튼을 꾹 눌러 봐요.', 'info', 'soft');
       return;
@@ -461,7 +467,9 @@ export default function FloristScreen() {
       />
 
       <div className="baker-body">
-        <aside className="order-panel" data-testid="order-panel">
+        <aside className="order-panel florist-order" data-testid="order-panel">
+          {/* 주문 조건 영역(스크롤)과 단계 선택 영역(고정)을 분리해 단계 버튼이 내용 위에 겹치지 않는다 */}
+          <div className="order-panel-scroll">
           <div className="order-head">
             <span className="order-icon" data-testid="order-icon">
               <Icon name={isFree ? 'palette' : 'flower'} size={26} strokeWidth={1.4} />
@@ -510,6 +518,8 @@ export default function FloristScreen() {
               </span>
             </div>
           )}
+          </div>
+          <div className="order-panel-foot">
           <div className="baker-steps step-tabs" role="tablist" aria-label="만드는 순서 — 단계를 눌러 언제든 돌아가요">
             {STEPS.map((s, i) => (
               <button
@@ -531,6 +541,7 @@ export default function FloristScreen() {
               <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 새 작품 저장 전에 하나를 정리해요
             </div>
           )}
+          </div>
         </aside>
 
         <div className="baker-stage-wrap">

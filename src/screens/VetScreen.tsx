@@ -220,7 +220,7 @@ export default function VetScreen() {
       setAttempts((a) => a + 1);
       sound.play('softError');
       const sym = SYMPTOM_BY_ID[activePair.symptom];
-      setWrongMsg(`아직이 아니에요! "${sym?.label ?? '아픈 곳'}"에는 다른 도구가 알맞아요. 천천히 다시 찾아봐요.`);
+      setWrongMsg(`앗, 아직 아니에요! "${sym?.label ?? '아픈 곳'}"에는 다른 도구가 알맞아요. 천천히 다시 찾아봐요.`);
     }
   };
 
@@ -462,6 +462,7 @@ export default function VetScreen() {
                         <button
                           key={p.symptom}
                           className={`vet-clue-card ${isDone ? 'done' : ''} ${isSel ? 'on' : ''}`}
+                          title={`${sym?.label}`}
                           data-testid={`vet-clue-${p.symptom}`}
                           data-matched={isDone ? 'true' : 'false'}
                           aria-pressed={isSel}
@@ -556,7 +557,7 @@ export default function VetScreen() {
               <div className="activity-tool-scroll">
               <div className="tool-group scroll-x">
                 <span className="tool-label">
-                  <Icon name="search" size={13} /> 알맞은 돌봄 도구 <small>왼쪽 단서를 누르고, 알맞은 도구를 눌러 짝지어요 · {matchedCount}/3</small>
+                  <Icon name="search" size={13} /> 알맞은 돌봄 도구 <small>그림 단서를 누르고, 알맞은 도구를 눌러 짝지어요 · {matchedCount}/3</small>
                 </span>
                 <div className="vet-tool-row">
                   {VET_TOOLS.map((t) => (
@@ -575,11 +576,16 @@ export default function VetScreen() {
                   ))}
                 </div>
               </div>
-              {wrongMsg && (
-                <div className="vet-wrong-hint" data-testid="vet-wrong-hint">
-                  <Icon name="info" size={14} /> {wrongMsg}
-                </div>
-              )}
+              </div>
+              {/* 오답 안내는 도구 목록과 분리된 가로 영역 — 자리가 늘 비어 있어 오답이 떠도 동물 이미지·레이아웃이 흔들리지 않는다 */}
+              <div className={`vet-wrong-hint ${wrongMsg ? 'show' : ''}`} data-testid="vet-wrong-hint" aria-live="polite">
+                {wrongMsg ? (
+                  <>
+                    <Icon name="info" size={14} /> <span>{wrongMsg}</span>
+                  </>
+                ) : (
+                  <span className="vet-wrong-placeholder">그림 단서에 알맞은 도구를 눌러 짝지어 봐요!</span>
+                )}
               </div>
               <div className="tool-actions">
                 <button className="btn btn-ghost" data-testid="vet-quick-btn" onClick={quickComplete}>

@@ -32,10 +32,20 @@ export default function TitleScreen() {
   const refreshSlots = useGame((s) => s.refreshSlots);
   const [slotOpen, setSlotOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<SlotSummary | null>(null);
+  const titleSlotPick = useGame((s) => s.titleSlotPick);
+  const consumeTitleSlotPick = useGame((s) => s.consumeTitleSlotPick);
 
   useEffect(() => {
     void refreshSlots();
   }, [refreshSlots]);
+
+  // 설정의 '새 마을 시작'으로 돌아온 경우 — 슬롯 고르기 창을 바로 연다
+  useEffect(() => {
+    if (titleSlotPick) {
+      setSlotOpen(true);
+      consumeTitleSlotPick();
+    }
+  }, [titleSlotPick, consumeTitleSlotPick]);
 
   const savedCount = slots.filter((s) => s.exists).length;
 

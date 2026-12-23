@@ -10,6 +10,7 @@ import VetScreen from './screens/VetScreen';
 import FashionScreen from './screens/FashionScreen';
 import AlbumScreen from './screens/AlbumScreen';
 import ShopModal from './components/ShopModal';
+import BuildShopModal from './components/BuildShopModal';
 import SettingsModal from './components/SettingsModal';
 import { TodayModal, HelpModal, ToastLayer, RotateOverlay } from './components/Modals';
 import { Icon } from './components/Icon';
@@ -69,6 +70,7 @@ export default function App() {
       {modal === 'shop' && <ShopModal />}
       {modal === 'today' && <TodayModal />}
       {modal === 'help' && <HelpModal />}
+      {modal === 'build' && <BuildShopModal />}
       <RotateOverlay />
     </div>
   );

@@ -31,6 +31,9 @@ import {
   removeDisplayedWork as domRemoveDisplayedWork,
   giftWorkToResident as domGiftWork,
   moveBuildingToPlot,
+  buildShopOnPlot,
+  shopGrowthInfo,
+  getShopName,
   canPlayerStandAt,
   setCheckpoint,
   checkInvariants,
@@ -50,10 +53,12 @@ import { FLORIST_ORDER_POOL, FIRST_FLORIST_ORDER } from '../data/florist';
 import { VET_ORDER_POOL, FIRST_VET_ORDER } from '../data/vet';
 import { FASHION_ORDER_POOL, FIRST_FASHION_ORDER } from '../data/fashion';
 import { isOpenJob } from '../data/jobs';
+import { josa } from '../domain/josa';
+import { defaultAppearanceForJob } from '../domain/jobOutfit';
 import { sound, type MusicTheme } from '../audio/sound';
 
 export type Screen = 'title' | 'create-village' | 'create-resident' | 'village' | 'interior' | 'baker' | 'florist' | 'vet' | 'fashion' | 'album';
-export type ModalId = 'settings' | 'shop' | 'today' | 'help' | null;
+export type ModalId = 'settings' | 'shop' | 'today' | 'help' | 'build' | null;
 
 export interface ToastMsg {
   id: number;
@@ -70,6 +75,10 @@ export interface CreationDraft {
   appearance: ResidentAppearance;
   /** 빵집(가게) 이름 — 비우면 기본값 '달콤 베이커리' */
   shopName?: string;
+  /** 새 마을 시작 시 첫 가게를 지을 빈터(p1~p10) */
+  plotId?: string;
+  /** 'new-village' = 새 마을의 첫 가게·내 주민 만들기 / 'new-shop' = 빈터에 지는 새 가게·새 주민 만들기 */
+  mode?: 'new-village' | 'new-shop';
 }
 
 export interface BakerSession {
@@ -116,6 +125,18 @@ export interface GameStore {
   tutorialSeen: string[];
   /** 만석 안내의 '앨범 정리하기'로 들어온 경우 — 앨범에서 만들던 작업 화면으로 곧바로 돌아갈 수 있다 */
   albumReturnToActivity: boolean;
+  /** 빈터에 새 가게를 지으려고 고른 부지(빌드 모달이 열려 있는 동안) */
+  buildPlotId: string | null;
+  /** 설정의 '새 마을 시작'으로 타이틀에 돌아와 슬롯 고르기를 바로 열지 */
+  titleSlotPick: boolean;
+  openBuildShop: (plotId: string) => void;
+  closeBuildShop: () => void;
+  /** 빌드 모달에서 직업·가게 이름을 고르고 새 주민 만들기(CreateResidentScreen)로 */
+  beginBuildShop: (jobId: JobId, shopName: string) => void;
+  /** 새 주민 생성 확인 → 빈터에 새 가게·새 주민을 실제로 만들고 마을로 */
+  confirmBuildShop: () => Promise<boolean>;
+  requestNewVillage: () => Promise<void>;
+  consumeTitleSlotPick: () => void;
 
   boot: () => Promise<void>;
   refreshSlots: () => Promise<void>;
@@ -176,19 +197,6 @@ export interface GameStore {
   _saveNow: (next: GameData | null) => Promise<void>;
 }
 
-const DEFAULT_APPEARANCE: ResidentAppearance = {
-  skin: '#FBE3CE',
-  hairStyle: 'bob',
-  hairColor: '#8A5E45',
-  outfitStyle: 'dress',
-  outfitColor: '#E8B6B5',
-  faceShape: 'round',
-  eyeStyle: 'round',
-  noseStyle: 'dot',
-  mouthStyle: 'smile',
-  earStyle: 'round',
-  accessory: 'none',
-};
 
 const MUSIC_FOR: Record<Screen, MusicTheme> = {
   title: 'title',
@@ -294,6 +302,8 @@ export const useGame = create<GameStore>()((set, get) => {
     busy: false,
     tutorialSeen: [],
     albumReturnToActivity: false,
+    buildPlotId: null,
+    titleSlotPick: false,
 
     async boot() {
       await get().refreshSlots();
@@ -315,8 +325,11 @@ export const useGame = create<GameStore>()((set, get) => {
           villageName: '',
           jobId: 'baker',
           residentName: '',
-          appearance: { ...DEFAULT_APPEARANCE },
+          // 빈터 선택 → 가게(직업) 선택 → 그 가게 기본 옷을 입은 채로 캐릭터 꾸미기로 이어진다
+          appearance: defaultAppearanceForJob('baker'),
           shopName: '',
+          plotId: 'p1',
+          mode: 'new-village',
         },
       });
     },
@@ -335,6 +348,12 @@ export const useGame = create<GameStore>()((set, get) => {
     },
 
     backToVillageStep() {
+      const d = get().draft;
+      if (d?.mode === 'new-shop') {
+        // 새 가게 짓기를 그만두고 마을로 돌아간다
+        set({ screen: 'village', draft: null, modal: null });
+        return;
+      }
       set({ screen: 'create-village' });
     },
 
@@ -347,7 +366,11 @@ export const useGame = create<GameStore>()((set, get) => {
       if (!d) return false;
       set({ busy: true });
       try {
-        const data = createInitialGame(d.slotId, d.villageName, d.jobId, d.residentName, d.appearance, Date.now(), d.shopName);
+        // 새 마을은 빈 마을(빈터 10곳)에서 고른 빈터·첫 가게·내 주민으로 시작한다
+        const data = createInitialGame(d.slotId, d.villageName, d.jobId, d.residentName, d.appearance, Date.now(), d.shopName, {
+          plotId: d.plotId ?? 'p1',
+          startMode: 'empty',
+        });
         const issues = checkInvariants(data);
         if (issues.length > 0) {
           set({ dbError: issues.join(', ') });
@@ -825,6 +848,93 @@ export const useGame = create<GameStore>()((set, get) => {
         queuePersist(res.data);
       }
       return { ok: res.ok, reason: res.reason, swappedWith: res.swappedWith };
+    },
+
+    openBuildShop(plotId) {
+      const cur = get().data;
+      if (!cur) return;
+      const info = shopGrowthInfo(cur);
+      if (!info.canGrow || !info.remainingJobs.length) return;
+      sound.play('tap');
+      set({ modal: 'build', buildPlotId: plotId });
+    },
+
+    closeBuildShop() {
+      sound.play('tap');
+      set({ modal: null, buildPlotId: null });
+    },
+
+    beginBuildShop(jobId, shopName) {
+      const cur = get().data;
+      const plotId = get().buildPlotId;
+      if (!cur || !plotId) return;
+      const info = shopGrowthInfo(cur);
+      if (!info.affordable || !info.remainingJobs.includes(jobId)) {
+        sound.play('softError');
+        get().setToast(info.affordable ? '지금은 이 직업을 고를 수 없어요.' : `코인이 ${info.cost ?? 0}개 필요해요! 미니게임으로 모아 봐요.`, 'info', 'soft');
+        return;
+      }
+      sound.play('select');
+      set({
+        modal: null,
+        buildPlotId: null,
+        screen: 'create-resident',
+        draft: {
+          slotId: cur.slot.slotId,
+          villageName: cur.village.name,
+          jobId,
+          shopName,
+          plotId,
+          mode: 'new-shop',
+          residentName: '',
+          appearance: defaultAppearanceForJob(jobId),
+        },
+      });
+    },
+
+    async confirmBuildShop() {
+      const cur = get().data;
+      const d = get().draft;
+      if (!cur || !d || d.mode !== 'new-shop' || !d.plotId) return false;
+      if (get().busy) return false;
+      set({ busy: true });
+      const res = buildShopOnPlot(cur, d.plotId, d.jobId, d.shopName, { name: d.residentName, appearance: d.appearance }, Date.now());
+      if (!res.ok || !res.building || !res.resident) {
+        set({ busy: false });
+        sound.play('softError');
+        get().setToast(res.reason === 'not_enough_coins' ? `코인이 모자라요! (${res.cost ?? 0}코인 필요)` : '가게를 짓지 못했어요. 다시 한 번 눌러 주세요.', 'info', 'soft');
+        return false;
+      }
+      const issues = checkInvariants(res.data);
+      if (issues.length > 0) set({ dbError: issues.join(', ') });
+      set({
+        data: res.data,
+        screen: 'village',
+        draft: null,
+        modal: null,
+        activeJobId: d.jobId,
+        busy: false,
+        baker: null,
+        activityDrafts: {},
+        lastReward: null,
+        history: { past: [], future: [] },
+        selectedPlacementId: null,
+      });
+      queuePersist(res.data);
+      sound.play('fanfare');
+      playScreenMusic('village');
+      const shopName = getShopName(res.building);
+      get().setToast(`「${shopName}」 문을 열었어요! 새 친구 ${res.resident.name}${josa(res.resident.name, '이/가')} 마을에 왔어요!`, 'home', 'good');
+      return true;
+    },
+
+    async requestNewVillage() {
+      await get().backToTitle();
+      set({ titleSlotPick: true });
+    },
+
+    consumeTitleSlotPick() {
+      set({ titleSlotPick: false });
     },
 
     async setPlayerPos(col, row) {

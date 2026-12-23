@@ -51,7 +51,8 @@ export function drawFloristWork(ctx: CanvasRenderingContext2D, payload: FloristW
     drawAsset(ctx, `florist/pot-${potId}.png`, 256, 352, { h: 168 });
     drawAsset(ctx, flowerPath, 256, 200, { h: 235 });
     if (ribbonId) drawAsset(ctx, `florist/ribbon-${ribbonId}.png`, 256, 336, { w: 150 });
-    if (cardId) drawAsset(ctx, `florist/card-${cardId}.png`, 366, 372, { h: 92, rot: 12 });
+    // 카드 고리가 리본 매듭 아래에 자연스럽게 걸리도록 위치를 맞춘다
+    if (cardId) drawAsset(ctx, `florist/card-${cardId}.png`, 312, 400, { h: 88, rot: 10 });
   } else {
     // 꽃다발: 포장지 콘 위로 잎→꽃→리본→카드
     drawAsset(ctx, `florist/wrap-${wrapId}.png`, 256, 318, { h: 330 });
@@ -61,7 +62,8 @@ export function drawFloristWork(ctx: CanvasRenderingContext2D, payload: FloristW
     drawAsset(ctx, flowerPath, 340, 228, { h: 188, rot: 14 });
     drawAsset(ctx, flowerPath, 256, 190, { h: 232 });
     if (ribbonId) drawAsset(ctx, `florist/ribbon-${ribbonId}.png`, 256, 330, { w: 158 });
-    if (cardId) drawAsset(ctx, `florist/card-${cardId}.png`, 352, 388, { h: 92, rot: 12 });
+    // 카드의 고리(맨 위 고리)가 리본 아래쪽에 맞닿게 달아 준다
+    if (cardId) drawAsset(ctx, `florist/card-${cardId}.png`, 306, 424, { h: 90, rot: 10 });
   }
   ctx.restore();
 }

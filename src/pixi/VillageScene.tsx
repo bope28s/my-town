@@ -1,18 +1,18 @@
 import { useEffect, useRef } from 'react';
 import type { Application, Container, Texture } from 'pixi.js';
 import { usePixiApp, canvasSprite, addTickerFn, Graphics, makeLayer, texFromCanvas, texFromImage, Sprite } from './kit';
-import type { Building, GameData, JobId } from '../domain/types';
+import type { Building, GameData, JobId, Resident } from '../domain/types';
 import { JOB_BY_ID, JOBS, OPEN_JOBS, VILLAGE_PLOT_IDS, type JobDefinition } from '../data/jobs';
 import {
   VILLAGE_W,
   VILLAGE_H,
   VILLAGE_BG_TOP,
   PLOT_LAYOUT,
+  PLAZA,
   PLAZA_WALK,
   TOTO_PATH,
   PLAYER_HOME,
   FOCUS,
-  focusRectForPlots,
   buildGuideLines,
   makeGuideResidents,
   type PlotDef,
@@ -20,6 +20,7 @@ import {
 import {
   getShopSprite,
   getShopSignOverlay,
+  getShopSignLabel,
   getPlotSprite,
   getPlotLabelSprite,
   getPlotBadgeSprite,
@@ -29,7 +30,9 @@ import {
   getBubbleSprite,
   jobAccent,
   SHOP_SPRITE,
+  SHOP_FOOTPRINT,
   PLOT_SPRITE,
+  PLOT_FOOTPRINT,
   BODY_FONT,
   BAKERY_SCALE,
   PLOT_SCALE,
@@ -37,6 +40,7 @@ import {
 } from '../render/village';
 import { getResidentGroundShadow, getResidentSprite } from '../render/resident';
 import { playerJobIdOf, isFirstOrderDone } from '../domain/firstJob';
+import { isGrowingVillage, getShopName } from '../domain/logic';
 import { makeSurface, rrPath } from '../render/canvas';
 import { getImage, assetSize } from '../assets';
 import { sound } from '../audio/sound';
@@ -51,6 +55,8 @@ export const PLOT_LABEL_OFFSET_Y = 8;
 export const VILLAGE_TOP_OVERHANG = VILLAGE_BG_TOP;
 /** 주민 키 — 480×680 캔버스(DPR 2, 240×340 논리)를 약 142 논리 px(사람 키 약 128)로 그린다 */
 export const RESIDENT_DPR = 4.8;
+/** 전체 보기에서 배경 밖으로 보일 수 있는 확장 여백(월드 px) — 가장자리 색을 늘려 메운다(흰 여백·거울 반전 없음) */
+export const BG_EXT = 2400;
 
 export interface VillageApi {
   zoomBy(factor: number): void;
@@ -67,7 +73,7 @@ export interface VillageApi {
   selectPlot(plotId: string | null): void;
   /** 건물 옮기기 모드에서 고른 가게(없으면 null) — 하이라이트·스냅삿에 즉시 반영 */
   setLayoutSelection(jobId: JobId | null): void;
-  showNpcBubble(who: 'mina' | 'toto' | 'player', text?: string): void;
+  showNpcBubble(who: 'mina' | 'toto' | 'player' | string, text?: string): void;
   getSnapshot(): {
     view: {
       scale: number;
@@ -81,8 +87,10 @@ export interface VillageApi {
       cx: number;
       cy: number;
       whole: boolean;
+      insets?: { top: number; bottom: number; left: number; right: number };
     };
     guides: Record<'mina' | 'toto' | 'player', { x: number; y: number; bubble: string | null; tagFlip?: number; bob?: number }>;
+    residents?: Array<{ id: string; name: string; jobId: JobId | null; x: number; y: number; bubble: string | null }>;
     bakery: { x: number; y: number } | null;
     bakerySignText?: string;
     buildings?: Array<{ jobId: JobId; plotId: string; x: number; y: number; signText: string }>;
@@ -96,6 +104,9 @@ export interface VillageApi {
       points?: Array<{ plotId: string; x: number; y: number }>;
       count: number;
     };
+    signLabels?: Array<{ jobId: JobId; x: number; y: number; w: number; h: number; variant: 'full' | 'icon'; client?: { l: number; t: number; r: number; b: number } }>;
+    bubble?: { actor: string; client: { l: number; t: number; r: number; b: number } } | null;
+    fitBox?: { minX: number; minY: number; maxX: number; maxY: number } | null;
   };
 }
 
@@ -108,9 +119,11 @@ interface Props {
   onPlotTap: (job: JobDefinition) => void;
   onNpcTalk: (name: string, text: string) => void;
   onMoveBuilding?: (jobId: JobId, plotId: string) => void;
-  onEmptyPlotTap?: (plotId: string) => void;
+  onEmptyPlotTap?: (plotId: string, futureJob?: JobDefinition) => void;
   bindApi?: (api: VillageApi | null) => void;
 }
+
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 function makeNameTag(name: string, color: string): HTMLCanvasElement {
   const w = Math.max(54, name.length * 15.5 + 24);
@@ -135,6 +148,14 @@ function makeNameTag(name: string, color: string): HTMLCanvasElement {
   ctx.fillText(name, w / 2, h / 2 - 2);
   return canvas;
 }
+
+interface Rect {
+  l: number;
+  t: number;
+  r: number;
+  b: number;
+}
+const overlaps = (a: Rect, b: Rect): boolean => !(a.r <= b.l || a.l >= b.r || a.b <= b.t || a.t >= b.b);
 
 export default function VillageScene({ data, reducedMotion, layoutMode = false, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, bindApi }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -171,9 +192,87 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     const world = makeLayer('world');
     app.stage.addChild(world);
 
-    // ── 마을 월드 배경 (2400×1600 넓은 초원 디오라마 + 위쪽 300px 연장부 = 2400×1900) ──
+    // ── 마을 월드 배경 (2400×1900 넓은 초원 디오라마) + 배경 가장자리 확장 ──
+    // 전체 보기에서 배율을 더 줄여도 흰 여백이나 좌우 거울 반전 띠가 보이지 않도록,
+    // 배경 네 가장자리의 색을 바깥으로 늘인 스트립(edge smear)을 둘러 놓는다.
     const groundLayer = makeLayer('ground');
     world.addChild(groundLayer);
+
+    const addEdgeExtension = () => {
+      if (assetSize('img/village-bg.jpg').w <= 1) return;
+      const img = getImage('img/village-bg.jpg') as HTMLImageElement;
+      const iw = img.naturalWidth || img.width;
+      const ih = img.naturalHeight || img.height;
+      if (!iw || !ih) return;
+      const yTop = -VILLAGE_BG_TOP;
+      const H = VILLAGE_H + VILLAGE_BG_TOP;
+      // 배경 가장자리 픽셀의 평균 잎색 — 배경 밖으로 이어지는 색의 기준
+      const sampleC = document.createElement('canvas');
+      sampleC.width = 32;
+      sampleC.height = 32;
+      const sctx = sampleC.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+      sctx.drawImage(img, 0, 0, iw, ih, 0, 0, 32, 32);
+      const sd = sctx.getImageData(0, 0, 32, 32).data;
+      let sr = 0;
+      let sg = 0;
+      let sb = 0;
+      let sn = 0;
+      for (let i = 0; i < sd.length; i += 4) {
+        const px = (i / 4) % 32;
+        const py = Math.floor(i / 4 / 32);
+        if (px < 3 || px > 28 || py < 3 || py > 28) {
+          sr += sd[i];
+          sg += sd[i + 1];
+          sb += sd[i + 2];
+          sn += 1;
+        }
+      }
+      const mr = Math.round(sr / Math.max(1, sn));
+      const mg = Math.round(sg / Math.max(1, sn));
+      const mb = Math.round(sb / Math.max(1, sn));
+      const baseRgb = `rgb(${mr},${mg},${mb})`;
+      const baseHex = (mr << 16) | (mg << 8) | mb;
+      const clearRgb = `rgba(${mr},${mg},${mb},0)`;
+      const FADE = 900; // 배경 가장자리에서 평균 잎색으로 녹아드는 폭(월드 px)
+      const strip = (sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number, dir: 'left' | 'right' | 'top' | 'bottom') => {
+        const horiz = dir === 'left' || dir === 'right';
+        const c = document.createElement('canvas');
+        c.width = horiz ? 160 : 16;
+        c.height = horiz ? 16 : 160;
+        const cx = c.getContext('2d') as CanvasRenderingContext2D;
+        cx.imageSmoothingEnabled = true;
+        cx.imageSmoothingQuality = 'high';
+        cx.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+        // 맵에 닿는 안쪽 끝은 원래 색 그대로, 바깥쪽으로 갈수록 평균 잎색으로 부드럽게 녹아든다
+        const g = horiz ? cx.createLinearGradient(0, 0, c.width, 0) : cx.createLinearGradient(0, 0, 0, c.height);
+        if (dir === 'left' || dir === 'top') {
+          g.addColorStop(0, baseRgb);
+          g.addColorStop(1, clearRgb);
+        } else {
+          g.addColorStop(0, clearRgb);
+          g.addColorStop(1, baseRgb);
+        }
+        cx.fillStyle = g;
+        cx.fillRect(0, 0, c.width, c.height);
+        const sp = new Sprite(texFromCanvas(c));
+        sp.position.set(dx, dy);
+        sp.width = dw;
+        sp.height = dh;
+        groundLayer.addChild(sp);
+      };
+      const e = 8;
+      // 좌·우
+      strip(0, 0, e, ih, -FADE, yTop, FADE, H, 'left');
+      strip(iw - e, 0, e, ih, VILLAGE_W, yTop, FADE, H, 'right');
+      // 위·아래
+      strip(0, 0, iw, e, 0, yTop - FADE, VILLAGE_W, FADE, 'top');
+      strip(0, ih - e, iw, e, 0, VILLAGE_H, VILLAGE_W, FADE, 'bottom');
+      // 바깥쪽은 평균 잎색 단색 — 맵 바로 곁의 페이드 스트립이 잇는다
+      const base = new Graphics();
+      base.rect(-BG_EXT * 2, yTop - BG_EXT * 2, VILLAGE_W + BG_EXT * 4, H + BG_EXT * 4).fill({ color: baseHex });
+      groundLayer.addChildAt(base, 0);
+    };
+    addEdgeExtension();
     if (assetSize('img/village-bg.jpg').w > 1) {
       const bgTex = texFromImage(getImage('img/village-bg.jpg') as HTMLImageElement);
       const bg = new Sprite(bgTex);
@@ -191,10 +290,10 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     // 주민 이름표는 부지 배지(2~4챕터 배지)보다 위 레이어에 그린다 — 토토가 4챕터 배지 앞을 지날 때 이름표가 배지 뒤로 숨지 않는다
     const actorTagLayer = makeLayer('actor-tags');
     const bubbleLayer = makeLayer('bubbles');
-    world.addChild(plotLabelLayer, actorTagLayer, bubbleLayer);
     // 간판 오버레이 레이어: 이웃 가게(꽃집↔동물병원)가 겹쳐도 간판 글씨가 가리지 않도록 건물들 위에 한 번 더 그린다
     const signLayer = makeLayer('shop-signs');
-    world.addChild(signLayer);
+    const signLabelLayer = makeLayer('shop-sign-labels');
+    world.addChild(plotLabelLayer, signLayer, signLabelLayer, actorTagLayer, bubbleLayer);
 
     // ── 동적 부지·건물 뷰 (plotAssignments 를 그대로 따라그린다) ──────────
     interface PlotView {
@@ -218,6 +317,13 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       phase: number;
       layoutRing: Graphics;
       layoutPill: Sprite;
+      label: Sprite;
+      icon: Sprite;
+      labelPos: { x: number; y: number };
+      labelW: number;
+      labelH: number;
+      iconW: number;
+      iconH: number;
     }
     // 2~4챕터 미오픈 직업의 기본 부지(고정) — 그 부지가 비어 있을 때만 "곧 열릴 자리" 표식을 띄운다
     const FUTURE_JOB_BY_PLOT: Record<string, JobDefinition> = {};
@@ -237,6 +343,9 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     const signOverlayById = new Map<string, Sprite>();
     let selectedPlot: string | null = null;
     let selectedShopJobId: JobId | null = null;
+    let worldsReady = false;
+    let pendingRefocus = false;
+    let insets = { top: 0, bottom: 0, left: 0, right: 0 };
 
     /** 건물 옮기기 모드·부지 선택 상태를 화면에 반영한다 */
     const syncSelectionVisuals = () => {
@@ -273,6 +382,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       bakeryPos = null;
 
       const data = latest.current.data;
+      const growing = isGrowingVillage(data);
       const buildingByPlot = new Map<string, Building>();
       for (const b of data.buildings) buildingByPlot.set(b.plotId, b);
 
@@ -281,7 +391,8 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         const def = PLOT_LAYOUT[pid];
         if (!def) continue;
         if (buildingByPlot.has(pid)) continue;
-        const futureJob = FUTURE_JOB_BY_PLOT[pid] ?? null;
+        // 빈 마을(성장 해금)에서는 10개 빈터 어디든 열린 직업의 새 가게를 지을 수 있으므로 「빈터」 표식으로 통일한다
+        const futureJob = growing ? null : FUTURE_JOB_BY_PLOT[pid] ?? null;
         const accent = futureJob ? jobAccent(futureJob.id) : '#A8BCA1';
         // plot.png 의 마름모 밑판은 스프라이트 기준점(앞 모서리, GROUND_Y) 위 50px 지점이 중심이다 → 링을 밑판 중심에 맞춘다
         const ring = new Graphics();
@@ -330,7 +441,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         dynSprites.push(ring, sp, badge, label, targetRing, targetPill);
       }
 
-      // 2) 열려 있는 가게 건물 4곳 (buildings[].plotId 를 그대로 따른다)
+      // 2) 열려 있는 가게 건물 (buildings[].plotId 를 그대로 따른다)
       for (const b of data.buildings) {
         const def = PLOT_LAYOUT[b.plotId];
         if (!def) continue;
@@ -350,6 +461,19 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         signOverlayById.set(b.id, signSp);
         buildingById.set(b.id, sp);
         if (b.jobId === 'baker') bakeryPos = { x: def.x, y: def.y };
+
+        // 간판 라벨 — 직업 아이콘 + 가게 이름 (지도 배율과 별개로 화면 크기 최소/최대 유지)
+        const shopText = b.facade.signText || b.customName || '';
+        const full = getShopSignLabel(b.jobId, shopText, 'full');
+        const icon = getShopSignLabel(b.jobId, shopText, 'icon');
+        const labelSp = canvasSprite(full.canvas, 2);
+        labelSp.anchor.set(0.5, 1);
+        labelSp.label = `sign-label-${b.jobId}`;
+        signLabelLayer.addChild(labelSp);
+        const iconSp = canvasSprite(icon.canvas, 2);
+        iconSp.anchor.set(0.5, 0.5);
+        iconSp.label = `sign-icon-${b.jobId}`;
+        signLabelLayer.addChild(iconSp);
 
         let shadow: Graphics | null = null;
         if (b.jobId === pulseRingJobId) {
@@ -389,17 +513,27 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           phase: 0.4 + buildingViews.length * 0.7,
           layoutRing,
           layoutPill,
+          label: labelSp,
+          icon: iconSp,
+          labelPos: { x: def.x, y: def.y - SHOP_FOOTPRINT.ROOF_TOP + 6 },
+          labelW: full.w,
+          labelH: full.h,
+          iconW: icon.w,
+          iconH: icon.h,
         });
-        dynSprites.push(sp, signSp, layoutRing, layoutPill);
+        dynSprites.push(sp, signSp, layoutRing, layoutPill, labelSp, iconSp);
         if (shadow) dynSprites.push(shadow);
       }
       syncSelectionVisuals();
+      // 건물이 옮겨진 뒤에는 카메라를 새 배치에 맞춰 다시 잡는다
+      if (worldsReady) pendingRefocus = true;
+      worldsReady = true;
     };
     rebuildWorldObjects();
     rebuildRef.current = rebuildWorldObjects;
     selectionSyncRef.current = syncSelectionVisuals;
 
-    // 가게 이름이 바뀌면 그 가게 간판만 즉시 다시 그린다
+    // 가게 이름이 바뀌면 그 가게 간판·라벨만 즉시 다시 그린다
     const syncBakerySign = () => {
       const d = latest.current.data;
       for (const b of d.buildings) {
@@ -409,13 +543,27 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         sp.scale.set(BAKERY_SCALE / TEX_DPR);
         const so = signOverlayById.get(b.id);
         if (so) so.texture = texFromCanvas(getShopSignOverlay(b.jobId, b.facade.signText));
+        const bv = buildingViews.find((v) => v.building.id === b.id);
+        if (bv) {
+          const shopText = b.facade.signText || b.customName || '';
+          const full = getShopSignLabel(b.jobId, shopText, 'full');
+          const icon = getShopSignLabel(b.jobId, shopText, 'icon');
+          bv.label.texture = texFromCanvas(full.canvas);
+          bv.icon.texture = texFromCanvas(icon.canvas);
+          bv.labelW = full.w;
+          bv.labelH = full.h;
+          bv.iconW = icon.w;
+          bv.iconH = icon.h;
+        }
       }
     };
     signSyncRef.current = syncBakerySign;
 
-    // ── 주민(안내 NPC + 내 주민) ──
+    // ── 주민(안내 NPC + 내 주민 + 새 가게 주민들) ──
     interface Actor {
-      key: 'mina' | 'toto' | 'player';
+      key: string;
+      residentId?: string;
+      jobId?: JobId | null;
       name: string;
       container: Container;
       body: Container;
@@ -436,13 +584,24 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       shadow: Sprite;
       tagOffset: number;
       moving: boolean;
+      /** 가게 앞을 오가는 주민의 산책 타원 (없으면 제자리) */
+      wander?: { cx: number; cy: number; rx: number; ry: number; speed: number; startAngle: number };
+      autoTalk: boolean;
     }
 
     const guideResidents = makeGuideResidents(d0.village.id);
-    const playerResident = d0.residents.find((r) => !r.isGuide) ?? d0.residents[0];
+    const nonGuide = d0.residents.filter((r) => !r.isGuide);
+    const playerResident = nonGuide[0] ?? d0.residents[0];
     const lines = buildGuideLines(latest.current.data);
 
-    const makeActor = (key: Actor['key'], name: string, appearance: typeof playerResident.appearance, color: string, linesArr: string[]): Actor => {
+    const makeActor = (
+      key: string,
+      name: string,
+      appearance: typeof playerResident.appearance,
+      color: string,
+      linesArr: string[],
+      extra: Partial<Actor> = {},
+    ): Actor => {
       const container = makeLayer(`actor-${key}`);
       const body = makeLayer(`actor-body-${key}`);
       const norm = getResidentSprite(appearance, false);
@@ -485,6 +644,8 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         shadow,
         tagOffset: 0,
         moving: key !== 'player',
+        autoTalk: key === 'mina' || key === 'toto',
+        ...extra,
       };
     };
 
@@ -494,9 +655,39 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     const toto = makeActor('toto', guideResidents[1].name, totoApp, '#7598B2', lines.toto);
     const player = makeActor('player', playerResident?.name ?? '나', playerResident.appearance, '#D9A07F', [
       `안녕! 나는 ${playerResident?.name ?? '나'}야. ${playerResident?.jobId ? JOB_BY_ID[playerResident.jobId].name : ''}야!`,
-      '빵집 안을 구경해 볼까?',
+      '우리 가게를 구경해 볼까?',
       '나는 마음대로 꾸미는 게 제일 좋아!',
     ]);
+
+    // 빈 마을: 새로 지은 가게마다 그 가게를 지키는 주민이 가게 앞마당을 오가며 산다
+    const shopResidentActors: Actor[] = nonGuide.slice(1).map((r: Resident, i: number) => {
+      const b = latest.current.data.buildings.find((x) => x.jobId === r.jobId);
+      const def = b ? PLOT_LAYOUT[b.plotId] : undefined;
+      const jobDef = r.jobId ? JOB_BY_ID[r.jobId] : undefined;
+      const shopName = b ? getShopName(b) : jobDef?.buildingName ?? '가게';
+      const cx = def ? def.x : PLAYER_HOME.x + 80 * (i + 1);
+      const cy = def ? def.y + 66 : PLAYER_HOME.y;
+      const a = makeActor(
+        `res-${r.id}`,
+        r.name,
+        r.appearance,
+        r.jobId ? jobAccent(r.jobId) : '#D9A07F',
+        [
+          `안녕! 나는 ${r.name}야. 「${shopName}」 가게를 지켜!`,
+          `${jobDef?.name ?? '가게'} 가게에 놀러 와!`,
+          '마을이 점점 커져서 정말 좋아!',
+        ],
+        {
+          residentId: r.id,
+          jobId: r.jobId,
+          wander: { cx, cy, rx: 40, ry: 16, speed: 0.22 + (i % 3) * 0.05, startAngle: 0.7 + i * 1.9 },
+          autoTalk: false,
+        },
+      );
+      a.x = cx + Math.cos(0.7 + i * 1.9) * 40;
+      a.y = cy + Math.sin(0.7 + i * 1.9) * 16;
+      return a;
+    });
 
     mina.x = PLAZA_WALK.cx + Math.cos(PLAZA_WALK.startAngle) * PLAZA_WALK.rx;
     mina.y = PLAZA_WALK.cy + Math.sin(PLAZA_WALK.startAngle) * PLAZA_WALK.ry;
@@ -509,10 +700,10 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     player.y = PLAYER_HOME.y;
     player.facing = -1; // 왼쪽을 바라볼 때도 이름표는 그대로여야 한다
 
-    const actors: Actor[] = [mina, toto, player];
+    const actors: Actor[] = [mina, toto, player, ...shopResidentActors];
 
     // ── 말풍선: 한 번에 딱 1개만 (겹침 없음) ──
-    let activeBubble: { actor: Actor; sprite: Sprite; timer: number; dur: number } | null = null;
+    let activeBubble: { actor: Actor; sprite: Sprite; timer: number; dur: number; w: number; h: number } | null = null;
     const clearBubble = () => {
       if (!activeBubble) return;
       const a = activeBubble.actor;
@@ -524,14 +715,13 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     };
     const showBubble = (a: Actor, text: string, dur = 4.4) => {
       clearBubble();
-      const accent = a.key === 'mina' ? '#A8BCA1' : a.key === 'toto' ? '#7598B2' : '#D9A07F';
+      const accent = a.key === 'mina' ? '#A8BCA1' : a.key === 'toto' ? '#7598B2' : a.key === 'player' ? '#D9A07F' : a.jobId ? jobAccent(a.jobId) : '#A8BCA1';
       const bub = getBubbleSprite(text, accent);
       const sp = canvasSprite(bub.canvas, 2);
       sp.anchor.set(0.5, 1);
-      sp.position.set(a.x, a.y - 146 - a.bob);
       sp.zIndex = 100000;
       bubbleLayer.addChild(sp);
-      activeBubble = { actor: a, sprite: sp, timer: dur, dur };
+      activeBubble = { actor: a, sprite: sp, timer: dur, dur, w: bub.w, h: bub.h };
       a.bubble = text;
       a.waveTimer = 1.6;
       a.sprite.texture = a.happyTex;
@@ -550,7 +740,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     toto.lineIdx = 1;
     toto.bubbleCooldown = 3.2;
 
-    // ── 카메라: 기본은 줌인 포커스 뷰, `전체 보기`는 월드 전체 fit ──
+    // ── 카메라: 전체 보기(fit) / 기본 보기(포커스) — HUD 점유 영역을 뺀 자리에 맞춘다 ──
     const view = {
       vw: app.screen.width,
       vh: app.screen.height,
@@ -563,57 +753,196 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     };
     let hostRect = host.getBoundingClientRect();
 
+    const measureInsets = () => {
+      const hr = host.getBoundingClientRect();
+      let top = 0;
+      let bottom = 0;
+      let left = 0;
+      let right = 0;
+      const add = (r: DOMRect) => {
+        if (r.width < 2 || r.height < 2) return;
+        const cyC = r.top + r.height / 2;
+        if (cyC < hr.top + hr.height * 0.5) top = Math.max(top, r.bottom - hr.top);
+        else bottom = Math.max(bottom, hr.bottom - r.top);
+      };
+      for (const q of ['.village-screen .hud', '.village-player-chip', '.village-growth', '.village-hint-wrap', '.map-controls', '.layout-banner']) {
+        const el = document.querySelector(q) as HTMLElement | null;
+        if (!el) continue;
+        const cs = getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) continue;
+        add(el.getBoundingClientRect());
+      }
+      // 어떤 경우에도 가용 영역이 남도록 상·하 여백을 절반 이하로 제한한다
+      const cap = Math.max(20, hr.height * 0.5 - 12);
+      insets = { top: Math.min(top, cap), bottom: Math.min(bottom, cap), left, right };
+    };
+
+    const contentBounds = () => {
+      const data = latest.current.data;
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      const ext = (x0: number, y0: number, x1: number, y1: number) => {
+        minX = Math.min(minX, x0);
+        minY = Math.min(minY, y0);
+        maxX = Math.max(maxX, x1);
+        maxY = Math.max(maxY, y1);
+      };
+      for (const pid of VILLAGE_PLOT_IDS) {
+        const d = PLOT_LAYOUT[pid];
+        if (!d) continue;
+        ext(d.x - PLOT_FOOTPRINT.HALF_W, d.y - PLOT_FOOTPRINT.TOP, d.x + PLOT_FOOTPRINT.HALF_W, d.y + PLOT_FOOTPRINT.BOTTOM);
+      }
+      for (const b of data.buildings) {
+        const d = PLOT_LAYOUT[b.plotId];
+        if (!d) continue;
+        ext(d.x - SHOP_FOOTPRINT.HALF_W, d.y - SHOP_FOOTPRINT.ROOF_TOP, d.x + SHOP_FOOTPRINT.HALF_W, d.y + SHOP_FOOTPRINT.FOOT);
+      }
+      return { minX, minY, maxX, maxY };
+    };
+
+    /** 전체 보기: 10개 부지와 모든 건물 지붕·간판이 HUD 바깥 가용 화면 안에 한눈에 들어오는 배율·중심 */
+    const computeFit = () => {
+      const b = contentBounds();
+      const availW = Math.max(60, view.vw - insets.left - insets.right);
+      const availH = Math.max(60, view.vh - insets.top - insets.bottom - 30); // 위 30px는 간판 라벨 자리
+      const cw = Math.max(1, b.maxX - b.minX);
+      const ch = Math.max(1, b.maxY - b.minY);
+      const scale = Math.max(0.05, Math.min(availW / cw, availH / ch));
+      const cX = (b.minX + b.maxX) / 2;
+      const cY = (b.minY + b.maxY) / 2;
+      const targetX = insets.left + availW / 2;
+      const targetY = insets.top + (view.vh - insets.top - insets.bottom) / 2;
+      return {
+        scale,
+        cx: cX + (view.vw / 2 - targetX) / scale,
+        cy: cY + (view.vh / 2 - targetY) / scale,
+        box: b,
+      };
+    };
+
+    /** 기본 보기: 현재 열린 가게들(지붕·간판) + 광장 + 주민(앞마당)을 모두 담는 영역 */
+    const focusBounds = () => {
+      const data = latest.current.data;
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      const ext = (x0: number, y0: number, x1: number, y1: number) => {
+        minX = Math.min(minX, x0);
+        minY = Math.min(minY, y0);
+        maxX = Math.max(maxX, x1);
+        maxY = Math.max(maxY, y1);
+      };
+      for (const b of data.buildings) {
+        const d = PLOT_LAYOUT[b.plotId];
+        if (!d) continue;
+        ext(d.x - 195, d.y - 292, d.x + 195, d.y + 78);
+      }
+      // 광장(산책하는 미나)과 내 주민이 서 있는 앞마당도 기본 화면에 함께 담는다
+      ext(PLAZA.cx - 250, PLAZA.cy - 130, PLAZA.cx + 250, PLAZA.cy + 200);
+      ext(PLAYER_HOME.x - 70, PLAYER_HOME.y - 170, PLAYER_HOME.x + 70, PLAYER_HOME.y + 40);
+      // 너무 좁지 않게 최소 영역을 둔다
+      const w = Math.max(620, maxX - minX);
+      const h = Math.max(380, maxY - minY);
+      const cx = minX + (maxX - minX) / 2;
+      const cy = minY + (maxY - minY) / 2;
+      return { cx, cy, w, h };
+    };
+    const computeFocus = (fit: { scale: number; cx: number; cy: number }) => {
+      const fr = focusBounds();
+      const availW = Math.max(60, view.vw - insets.left - insets.right);
+      const availH = Math.max(60, view.vh - insets.top - insets.bottom - 30);
+      const raw = Math.min(1.05, Math.max(0.05, Math.min(availW / fr.w, availH / fr.h)));
+      // 좁은 화면에서 포커스 배율이 전체 보기와 비슷하면 처음부터 마을 전체가 보이게 한다
+      if (raw < fit.scale * 1.12) return { scale: fit.scale, cx: fit.cx, cy: fit.cy, rect: fr };
+      const targetX = insets.left + availW / 2;
+      const targetY = insets.top + (view.vh - insets.top - insets.bottom) / 2;
+      return {
+        scale: raw,
+        cx: fr.cx + (view.vw / 2 - targetX) / raw,
+        cy: fr.cy + (view.vh / 2 - targetY) / raw,
+        rect: fr,
+      };
+    };
+    let lastFit: { scale: number; cx: number; cy: number; box?: { minX: number; minY: number; maxX: number; maxY: number } } = { scale: 0.4, cx: FOCUS.cx, cy: FOCUS.cy };
+    let camInit = false;
+
     const scaleOf = () => view.focusScale * view.z;
 
-    /** 현재 가게들이 놓인 부지(동적 plotAssignments)를 모두 담는 포커스 영역 */
-    const currentFocusRect = () => focusRectForPlots(latest.current.data.buildings.map((b) => b.plotId));
+    // 부드러운 카메라 전환 (reducedMotion 이면 즉시)
+    let fly: { t: number; dur: number; fromCx: number; fromCy: number; fromZ: number; toCx: number; toCy: number; toZ: number; whole: boolean } | null = null;
+    const setCam = (whole: boolean, toZ: number, toCx: number, toCy: number, animate: boolean) => {
+      view.whole = whole;
+      if (!animate || latest.current.reducedMotion) {
+        fly = null;
+        view.z = toZ;
+        view.cx = toCx;
+        view.cy = toCy;
+        return;
+      }
+      fly = { t: 0, dur: 0.42, fromCx: view.cx, fromCy: view.cy, fromZ: view.z, toCx, toCy, toZ, whole };
+    };
 
     const clampCenter = () => {
+      if (view.whole) return;
       const S = scaleOf();
       const hw = view.vw / (2 * S);
       const hh = view.vh / (2 * S);
-      if (VILLAGE_W * S <= view.vw + 0.5) view.cx = VILLAGE_W / 2;
-      else view.cx = Math.max(hw, Math.min(VILLAGE_W - hw, view.cx));
-      // 위쪽 가게(p2~p4)의 지붕 꼭대기(월드 y ≈ -320)까지 보여 줄 수 있도록 위쪽 여유를 둔다
-      const topPad = VILLAGE_TOP_OVERHANG;
-      if (VILLAGE_H * S <= view.vh + 0.5) view.cy = (VILLAGE_H - topPad) / 2;
-      else view.cy = Math.max(hh - topPad, Math.min(VILLAGE_H - hh, view.cy));
+      const minXC = -BG_EXT;
+      const maxXC = VILLAGE_W + BG_EXT;
+      if (hw * 2 >= maxXC - minXC) view.cx = VILLAGE_W / 2;
+      else view.cx = clamp(view.cx, minXC + hw, maxXC - hw);
+      const minYC = -VILLAGE_BG_TOP - BG_EXT;
+      const maxYC = VILLAGE_H + BG_EXT;
+      if (hh * 2 >= maxYC - minYC) view.cy = (VILLAGE_H - VILLAGE_BG_TOP) / 2;
+      else view.cy = clamp(view.cy, minYC + hh, maxYC - hh);
     };
 
-    const syncView = () => {
+    const syncView = (dt = 1 / 60) => {
       view.vw = app.screen.width;
       view.vh = app.screen.height;
-      // 전체 보기: 위쪽 가게 지붕이 HUD·화면 위쪽에 잘리지 않도록 월드 위 여유(OVERHANG)까지 포함해 맞추되,
-      // 최소 배율(minScale)은 2400px 맵 가로 폭이 뷰포트 폭을 항상 덮도록 제한한다 — 좌우 끝 빈·반전 띠가 생기지 않는다.
-      const contentTop = -VILLAGE_TOP_OVERHANG;
-      const contentH = VILLAGE_H - contentTop;
-      const widthCover = view.vw / VILLAGE_W;
-      view.fitScale = Math.max(Math.min(widthCover, view.vh / contentH), widthCover);
-      // 기본 줌인 화면도 현재 가게 위치를 따라간다 — 가게들을 모두 담을 수 있게(contain) 영역을 맞추되,
-      // 줄인 배율이 전체보기(fit)와 12% 이상 차이나지 않으면 좁은 화면에서는 처음부터 마을 전체를 보여 준다
-      const fr = currentFocusRect();
-      const rawFocus = Math.min(1.3, Math.max(0.05, Math.min(view.vw / fr.w, view.vh / fr.h)));
-      view.focusScale = rawFocus < view.fitScale * 1.12 ? view.fitScale : rawFocus;
+      const fit = computeFit();
+      view.fitScale = fit.scale;
+      lastFit = fit;
+      const fo = computeFocus(fit);
+      view.focusScale = fo.scale;
       const zMin = view.fitScale / view.focusScale;
-      if (view.whole) {
+      if (!camInit) {
+        // 첫 화면: 현재 가게·광장·주민에 맞춘 기본 보기로 바로 시작한다
+        camInit = true;
+        view.z = fo.scale <= fit.scale * 1.0001 ? zMin : 1;
+        view.whole = fo.scale <= fit.scale * 1.0001;
+        view.cx = fo.cx;
+        view.cy = fo.cy;
+      }
+      if (fly) {
+        fly.t += dt / fly.dur;
+        const p = Math.min(1, fly.t);
+        const e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+        view.z = fly.fromZ + (fly.toZ - fly.fromZ) * e;
+        view.cx = fly.fromCx + (fly.toCx - fly.fromCx) * e;
+        view.cy = fly.fromCy + (fly.toCy - fly.fromCy) * e;
+        if (p >= 1) {
+          const done = fly;
+          fly = null;
+          view.z = done.toZ;
+          view.cx = done.toCx;
+          view.cy = done.toCy;
+        }
+      } else if (view.whole) {
         view.z = zMin;
-        const S = scaleOf();
-        const halfH = view.vh / (2 * S);
-        view.cx = VILLAGE_W / 2;
-        if (VILLAGE_H * S <= view.vh + 0.5) view.cy = (VILLAGE_H + contentTop) / 2;
-        else view.cy = Math.min(VILLAGE_H - halfH, contentTop + halfH);
+        view.cx = fit.cx;
+        view.cy = fit.cy;
       } else {
         view.z = Math.max(zMin, Math.min(2.4, view.z));
-        clampCenter();
-        // 좁은 화면에서 전체 배율로 맞춘 경우(포커스 배율 == fit): 지붕·광장·주민(발밑~900)이 함께 보이도록
-        // 세로 중심을 광장 아래쪽(~925)까지 내리 맞춘다 (z=1일 때만, 더 내리는 팬은 그대로 허용)
-        if (view.focusScale <= view.fitScale + 1e-9 && view.z <= 1.0001) {
-          const halfH = view.vh / (2 * scaleOf());
-          const wantCy = Math.min(VILLAGE_H - halfH, Math.max(view.cy, 925 - halfH));
-          if (wantCy !== view.cy) {
-            view.cy = wantCy;
-            clampCenter();
-          }
+        if (view.z <= zMin + 1e-4) {
+          // 최소 배율(전체 보기와 같음)에서는 전체 보기와 같은 자리에 둔다
+          view.cx = fit.cx;
+          view.cy = fit.cy;
+        } else {
+          clampCenter();
         }
       }
       const S = scaleOf();
@@ -641,7 +970,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     const pointers = new Map<number, { x: number; y: number }>();
     let dragStart: { x: number; y: number; cx: number; cy: number; moved: boolean; pinchDist: number; pinchZ: number } | null = null;
 
-    // NPC(미나·토토·플레이어)는 건물보다 항상 먼저 판정한다 — 빵집 문 앞에 서 있을 때도 NPC 대화가 열리도록
+    // NPC(미나·토토·플레이어·가게 주민)는 건물보다 항상 먼저 판정한다 — 빵집 문 앞에 서 있을 때도 NPC 대화가 열리도록
     const hitActor = (lx: number, ly: number): Actor | null => {
       let best: Actor | null = null;
       let bestD = Infinity;
@@ -707,14 +1036,17 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       }
 
       const actor = hitActor(lx, ly);
-      if (actor) {
+      // 안내 친구(미나·토토)와 내 캐릭터는 건물보다 먼저 — 빵집 문 앞에 서 있어도 대화가 열린다
+      const actorFirst = !!actor && (actor.key === 'mina' || actor.key === 'toto' || actor.key === 'player');
+      if (actor && actorFirst) {
         if (actor.key === 'player') {
           actor.lineIdx = (actor.lineIdx + 1) % actor.lines.length;
         }
         nextLine(actor);
         return;
       }
-      // 열려 있는 가게 건물 누르기 → 그 가게 내부로
+      // 열려 있는 가게 건물 누르기 → 그 가게 내부로 (건물 실제 표시 영역: 좌우 ±132 · 지붕 꼭대기 −272 ~ 바닥 +54)
+      // 가게 주민이 문 앞에 서 있어도 건물 중앙을 누르면 그 가게로 정확히 들어간다(주민은 건물 밖에서만 먼저)
       for (const b of data.buildings) {
         const p = PLOT_LAYOUT[b.plotId];
         if (!p) continue;
@@ -725,13 +1057,17 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           return;
         }
       }
-      // 빈 부지 누르기 — 2~4챕터 예정 부지는 직업 안내, 일반 빈터는 빈터 안내
+      // 가게 주민(새 친구들) 누르기 → 인사 말풍선
+      if (actor) {
+        nextLine(actor);
+        return;
+      }
+      // 빈 부지 누르기 — 빈 마을에서는 (열린 직업의) 새 가게 자리, 예전 마을의 2~4챕터 자리는 직업 안내
       for (const v of plotViews) {
         if (Math.abs(lx - v.def.x) < 88 && ly > v.def.y - 122 && ly < v.def.y + 30) {
           selectedPlot = v.plotId;
           syncSelectionVisuals();
-          if (v.futureJob) latest.current.onPlotTap(v.futureJob);
-          else latest.current.onEmptyPlotTap?.(v.plotId);
+          latest.current.onEmptyPlotTap?.(v.plotId, v.futureJob ?? undefined);
           return;
         }
       }
@@ -751,12 +1087,14 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         /* noop */
       }
       if (pointers.size === 1) {
+        fly = null;
         dragStart = { x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy, moved: false, pinchDist: 0, pinchZ: view.z };
       } else if (pointers.size === 2 && dragStart) {
         const pts = [...pointers.values()];
         dragStart.pinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
         dragStart.pinchZ = view.z;
         dragStart.moved = true;
+        fly = null;
         view.whole = false;
       }
     };
@@ -806,6 +1144,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       const zMin = view.fitScale / view.focusScale;
       const nextZ = Math.max(zMin, Math.min(2.4, view.z * factor));
       if (nextZ === view.z) return;
+      fly = null;
       view.whole = false;
       view.z = nextZ;
       const S2 = scaleOf();
@@ -823,6 +1162,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     const api: VillageApi = {
       zoomBy(factor: number) {
         const zMin = view.fitScale / view.focusScale;
+        fly = null;
         if (view.whole) {
           view.whole = false;
           view.z = Math.max(zMin, Math.min(2.4, view.z * factor));
@@ -831,25 +1171,37 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         view.z = Math.max(zMin, Math.min(2.4, view.z * factor));
       },
       resetView() {
-        view.whole = true;
+        // 전체 보기 — HUD 바깥 가용 영역에 10개 부지·모든 건물이 들어오도록 fit, 부드럽게 전환
+        matchMediaInsets();
+        const fit = computeFit();
+        const fo = computeFocus(fit);
+        setCam(true, fit.scale / fo.scale, fit.cx, fit.cy, true);
       },
       focusView() {
-        view.whole = false;
-        view.z = 1;
-        const fr = currentFocusRect();
-        view.cx = fr.cx;
-        view.cy = fr.cy;
-        clampCenter();
+        matchMediaInsets();
+        const fit = computeFit();
+        const fo = computeFocus(fit);
+        const zMin = fit.scale / fo.scale;
+        if (!(fo.scale > fit.scale * 1.0001)) setCam(true, zMin, fit.cx, fit.cy, true);
+        else setCam(false, 1, fo.cx, fo.cy, true);
       },
       focusBuilding(jobId: string) {
         const b = latest.current.data.buildings.find((x) => x.jobId === jobId);
         const def = b ? PLOT_LAYOUT[b.plotId] : undefined;
         if (!def) return;
-        view.whole = false;
-        view.z = 1;
-        view.cx = def.x;
-        view.cy = def.y - 60;
-        clampCenter();
+        matchMediaInsets();
+        const fit = computeFit();
+        const fo = computeFocus(fit);
+        if (!(fo.scale > fit.scale * 1.0001)) {
+          setCam(true, fit.scale / fo.scale, fit.cx, fit.cy, true);
+          return;
+        }
+        const S = fo.scale;
+        const targetX = insets.left + (view.vw - insets.left - insets.right) / 2;
+        const targetY = insets.top + (view.vh - insets.top - insets.bottom) / 2;
+        const cx = def.x + (view.vw / 2 - targetX) / S;
+        const cy = def.y - 60 + (view.vh / 2 - targetY) / S;
+        setCam(false, 1, cx, cy, true);
       },
       logicalToClient(lx: number, ly: number) {
         return logicalToClient(lx, ly);
@@ -879,7 +1231,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         syncSelectionVisuals();
       },
       showNpcBubble(who, text) {
-        const a = actors.find((x) => x.key === who);
+        const a = actors.find((x) => x.key === who || x.residentId === who);
         if (!a) return;
         if (text) {
           showBubble(a, text);
@@ -891,6 +1243,40 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         const S = scaleOf();
         const ox = view.vw / 2 - view.cx * S;
         const oy = view.vh / 2 - view.cy * S;
+        const toClientRect = (wx0: number, wy0: number, wx1: number, wy1: number): Rect => ({
+          l: hostRect.left + ox + wx0 * S,
+          t: hostRect.top + oy + wy0 * S,
+          r: hostRect.left + ox + wx1 * S,
+          b: hostRect.top + oy + wy1 * S,
+        });
+        const signLabels = buildingViews.map((bv) => {
+          const showingFull = bv.label.visible;
+          const cx = showingFull ? bv.label.x : bv.icon.x;
+          const cy = showingFull ? bv.label.y : bv.icon.y;
+          const wWorld = showingFull ? bv.labelW * (bv.label.scale.x * 2) : bv.iconW * (bv.icon.scale.x * 2);
+          const hWorld = showingFull ? bv.labelH * (bv.label.scale.y * 2) : bv.iconH * (bv.icon.scale.y * 2);
+          const top = showingFull ? cy - hWorld : cy - hWorld / 2;
+          const left = cx - wWorld / 2;
+          return {
+            jobId: bv.jobId,
+            x: cx,
+            y: cy,
+            w: wWorld,
+            h: hWorld,
+            variant: showingFull ? ('full' as const) : ('icon' as const),
+            client: { l: hostRect.left + ox + left * S, t: hostRect.top + oy + top * S, r: hostRect.left + ox + (left + wWorld) * S, b: hostRect.top + oy + (top + hWorld) * S },
+          };
+        });
+        let bubble: { actor: string; client: Rect } | null = null;
+        if (activeBubble) {
+          const sp = activeBubble.sprite;
+          const wWorld = activeBubble.w * (sp.scale.x * 2);
+          const hWorld = activeBubble.h * (sp.scale.y * 2);
+          bubble = {
+            actor: activeBubble.actor.key,
+            client: toClientRect(sp.x - wWorld / 2, sp.y - hWorld, sp.x + wWorld / 2, sp.y),
+          };
+        }
         return {
           view: {
             scale: S,
@@ -904,12 +1290,14 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
             cx: view.cx,
             cy: view.cy,
             whole: view.whole,
+            insets: { ...insets },
           },
           guides: {
             mina: { x: mina.x, y: mina.y, bubble: mina.bubble, tagFlip: mina.tag.scale.x, bob: mina.bob },
             toto: { x: toto.x, y: toto.y, bubble: toto.bubble, tagFlip: toto.tag.scale.x, bob: toto.bob },
             player: { x: player.x, y: player.y, bubble: player.bubble, tagFlip: player.tag.scale.x, bob: player.bob },
           },
+          residents: shopResidentActors.map((a) => ({ id: a.residentId ?? a.key, name: a.name, jobId: a.jobId ?? null, x: a.x, y: a.y, bubble: a.bubble })),
           bakery: bakeryPos,
           pulse: { jobId: pulseRingJobId, visible: pulseRing?.visible ?? false },
           bakerySignText: latest.current.data.buildings.find((b) => b.jobId === 'baker')?.facade.signText ?? '',
@@ -934,17 +1322,35 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
             points: plotViews.map((p) => ({ plotId: p.plotId, x: p.def.x, y: p.def.y })),
             count: plotViews.length,
           },
+          signLabels,
+          bubble,
+          fitBox: lastFit.box ?? null,
         };
       },
     };
     bindApiRef.current?.(api);
     (window as unknown as { __MT_VILLAGE__?: VillageApi }).__MT_VILLAGE__ = api;
 
+    function matchMediaInsets() {
+      hostRect = host.getBoundingClientRect();
+      measureInsets();
+    }
+
     // ── 매 프레임 애니메이션 ──
     let elapsed = 0;
     const stopTick = addTickerFn(app, (dt) => {
       elapsed += dt;
-      syncView();
+      if (pendingRefocus) {
+        pendingRefocus = false;
+        matchMediaInsets();
+        const fit = computeFit();
+        const fo = computeFocus(fit);
+        const zMin = fit.scale / fo.scale;
+        if (view.whole) setCam(true, zMin, fit.cx, fit.cy, !latest.current.reducedMotion);
+        else setCam(false, Math.max(zMin, Math.min(1, view.z)), fo.cx, fo.cy, !latest.current.reducedMotion);
+      }
+      syncView(dt);
+      const S = scaleOf();
       const calm = latest.current.reducedMotion;
       const t = elapsed;
 
@@ -959,6 +1365,23 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           b.layoutRing.scale.set(k);
           b.layoutRing.alpha = sel ? (calm ? 1 : 0.8 + Math.sin(t * 3.6) * 0.2) : 0.42;
           b.layoutPill.y = b.def.y + 22 + (sel && !calm ? Math.sin(t * 3.4) * 2.4 : 0);
+        }
+        // 간판 라벨: 지도 배율 S 와 별개로 화면 크기를 최소/최대 범위로 유지
+        //  - S ≥ 0.30: 직업 아이콘 + 가게 이름 알약(화면 폭 120~250px)
+        //  - S < 0.30(전체 보기): 원형 직업 아이콘만(화면 폭 26~44px) — 겹치지 않고 종류를 구분할 수 있게
+        const fullOk = S >= 0.3;
+        b.label.visible = fullOk;
+        b.icon.visible = !fullOk;
+        if (fullOk) {
+          const sw = clamp(b.labelW * S, 120, 250);
+          const k = sw / (b.labelW * S);
+          b.label.scale.set(0.5 * k, 0.5 * k);
+          b.label.position.set(b.labelPos.x, b.labelPos.y);
+        } else {
+          const sw = clamp(b.iconW * S, 26, 44);
+          const k = sw / (b.iconW * S);
+          b.icon.scale.set(0.5 * k, 0.5 * k);
+          b.icon.position.set(b.def.x, b.def.y - SHOP_FOOTPRINT.ROOF_TOP - 6);
         }
       }
       for (const v of plotViews) {
@@ -1039,17 +1462,44 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       }
       player.phase += dt * 0.8;
 
-      // 이름표 겹침 방지: 위쪽 친구부터 자리를 잡고, 겹치면 아래 친구 이름표를 한 칸 내린다
+      // 새 가게 주민들: 각자 가게 앞마당을 천천히 오가며 가게를 지킨다
+      for (const a of shopResidentActors) {
+        const wd = a.wander;
+        if (!wd) continue;
+        a.phase += dt * 0.9;
+        if (!calm) {
+          const ang = wd.startAngle + t * wd.speed;
+          const nx = wd.cx + Math.cos(ang) * wd.rx;
+          const ny = wd.cy + Math.sin(ang) * wd.ry;
+          if (Math.abs(nx - a.x) > 0.02) a.facing = nx >= a.x ? 1 : -1;
+          a.x = nx;
+          a.y = ny;
+        } else {
+          a.x = wd.cx + Math.cos(wd.startAngle) * wd.rx;
+          a.y = wd.cy + Math.sin(wd.startAngle) * wd.ry;
+        }
+      }
+
+      // 이름표 겹침 방지: 위쪽 친구부터 자리를 잡고, 겹치거나 다른 주민 얼굴을 가리면 아래로 내린다
       const sortedByY = [...actors].sort((p, q) => p.y - q.y);
-      const placedTags: Array<{ x: number; y: number }> = [];
+      const placedTags: Array<{ x: number; y: number; w: number }> = [];
+      const tagScreenScale = clamp(S, 0.85, 1.15) / S; // 이름표도 최소 크기 유지
       for (const a of sortedByY) {
-        a.tagOffset = 0;
         let ty = a.y + 2;
+        // 다른 주민의 얼굴(머리) 영역을 이름표가 가리지 않게 그 얼굴 아래(발밑)로 내린다
+        for (const o of actors) {
+          if (o === a) continue;
+          const faceTop = o.y - 132;
+          const faceBottom = o.y - 56;
+          if (Math.abs(a.x - o.x) < 42 && ty + 26 > faceTop && ty < faceBottom) {
+            ty = Math.max(ty, o.y + 12);
+          }
+        }
         for (const r of placedTags) {
-          if (Math.abs(a.x - r.x) < 82 && Math.abs(ty - r.y) < 30) ty = r.y + 31;
+          if (Math.abs(a.x - r.x) < 82 && Math.abs(ty - r.y) < 30) ty = Math.max(ty, r.y + 31);
         }
         a.tagOffset = ty - (a.y + 2);
-        placedTags.push({ x: a.x, y: ty });
+        placedTags.push({ x: a.x, y: ty, w: 82 });
       }
 
       for (const a of actors) {
@@ -1081,24 +1531,115 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         a.shadow.position.set(0, 2 + bob);
         a.shadow.alpha = 0.55 - bob * 0.02;
         a.tag.position.set(a.x, a.y - bob + 2 + a.tagOffset);
-        a.tag.scale.set(1, 1);
+        // 이름표 화면 크기 보정 (전체 보기에서는 너무 작아지지 않게만; 겹침 방지를 위해 아주 멀리선 숨김)
+        a.tag.visible = S >= 0.28;
+        a.tag.scale.set(0.5 * tagScreenScale, 0.5 * tagScreenScale);
       }
 
-      // 말풍선은 한 번에 1개만 유지
+      // 말풍선: 한 번에 1개만 유지 + 화면 크기 보정 + 간판·주민·HUD 회피 배치
       if (activeBubble) {
         const a = activeBubble.actor;
         activeBubble.timer -= dt;
-        activeBubble.sprite.position.set(a.x, a.y - 148 - a.bob);
-        activeBubble.sprite.alpha = Math.min(1, activeBubble.timer * 3);
+        const sp = activeBubble.sprite;
+        const fs = clamp(S, 0.72, 1.22); // 화면 기준 배율 (논리 px 대비)
+        const k = fs / S; // 월드 배율 보정
+        sp.scale.set(0.5 * k, 0.5 * k);
+        const bw = activeBubble.w * fs; // 화면 폭
+        const bh = activeBubble.h * fs; // 화면 높이
+        const aC = logicalToClient(a.x, a.y - a.bob);
+        const vx = hostRect.left;
+        const vy = hostRect.top;
+        const curOx = view.vw / 2 - view.cx * S;
+        const curOy = view.vh / 2 - view.cy * S;
+        const avail: Rect = { l: vx + insets.left + 4, t: vy + insets.top + 4, r: vx + view.vw - insets.right - 4, b: vy + view.vh - insets.bottom - 4 };
+        // 피해야 할 영역: 간판 라벨/아이콘, 다른 주민 얼굴
+        const blockers: Rect[] = [];
+        for (const b of buildingViews) {
+          const showingFull = b.label.visible;
+          const cxWorld = showingFull ? b.label.x : b.icon.x;
+          const cyWorld = showingFull ? b.label.y : b.icon.y;
+          const wWorld = showingFull ? b.labelW * (b.label.scale.x * 2) : b.iconW * (b.icon.scale.x * 2);
+          const hWorld = showingFull ? b.labelH * (b.label.scale.y * 2) : b.iconH * (b.icon.scale.y * 2);
+          const top = showingFull ? cyWorld - hWorld : cyWorld - hWorld / 2;
+          const left = cxWorld - wWorld / 2;
+          const PAD = 8; // 간판·아이콘에 말풍선이 닿지 않게 여유
+          blockers.push({ l: vx + curOx + left * S - PAD, t: vy + curOy + top * S - PAD, r: vx + curOx + (left + wWorld) * S + PAD, b: vy + curOy + (top + hWorld) * S + PAD });
+        }
+        for (const o of actors) {
+          if (o === a) continue;
+          const oc = logicalToClient(o.x, o.y - o.bob);
+          blockers.push({ l: oc.x - 30 * fs, t: oc.y - 130 * fs, r: oc.x + 30 * fs, b: oc.y + 8 * fs });
+        }
+        const clampAvail = (r: Rect): Rect => {
+          let { l, t, r: rr, b } = r;
+          if (rr - l > avail.r - avail.l) {
+            l = avail.l;
+            rr = avail.r;
+          } else {
+            if (l < avail.l) {
+              rr += avail.l - l;
+              l = avail.l;
+            }
+            if (rr > avail.r) {
+              l -= rr - avail.r;
+              rr = avail.r;
+            }
+          }
+          if (b - t > avail.b - avail.t) {
+            t = avail.t;
+            b = avail.b;
+          } else {
+            if (t < avail.t) {
+              b += avail.t - t;
+              t = avail.t;
+            }
+            if (b > avail.b) {
+              t -= b - avail.b;
+              b = avail.b;
+            }
+          }
+          return { l, t, r: rr, b };
+        };
+        const headTop = aC.y - 128 * fs;
+        const cands: Rect[] = [
+          { l: aC.x - bw / 2, r: aC.x + bw / 2, b: headTop - 2, t: headTop - 2 - bh }, // 머리 위
+          { l: aC.x - bw / 2, r: aC.x + bw / 2, b: headTop - 2 - bh * 0.9, t: headTop - 2 - bh * 1.9 }, // 더 높이
+          { l: aC.x - bw / 2, r: aC.x + bw / 2, t: aC.y + 30 * fs, b: aC.y + 30 * fs + bh }, // 발밑
+          { l: aC.x - 40 * fs - bw, r: aC.x - 40 * fs, b: headTop + bh * 0.4, t: headTop + bh * 0.4 - bh }, // 왼쪽
+          { l: aC.x + 40 * fs, r: aC.x + 40 * fs + bw, b: headTop + bh * 0.4, t: headTop + bh * 0.4 - bh }, // 오른쪽
+          { l: aC.x - 40 * fs - bw, r: aC.x - 40 * fs, t: headTop + bh * 0.4 + 4, b: headTop + bh * 0.4 + 4 + bh }, // 왼쪽 아래
+          { l: aC.x + 40 * fs, r: aC.x + 40 * fs + bw, t: headTop + bh * 0.4 + 4, b: headTop + bh * 0.4 + 4 + bh }, // 오른쪽 아래
+          { l: aC.x - 40 * fs - bw * 2, r: aC.x - 40 * fs - bw, b: headTop + bh * 0.4, t: headTop + bh * 0.4 - bh }, // 더 왼쪽
+          { l: aC.x + 40 * fs + bw, r: aC.x + 40 * fs + bw * 2, b: headTop + bh * 0.4, t: headTop + bh * 0.4 - bh }, // 더 오른쪽
+        ].map(clampAvail);
+        // 겹치지 않는 첫 후보를 고르고, 모두 겹치면 겹치는 넓이가 가장 작은 후보를 고른다
+        const overlapArea = (r: Rect) => blockers.reduce((sum, bl) => {
+          if (!overlaps(r, bl)) return sum;
+          return sum + (Math.min(r.r, bl.r) - Math.max(r.l, bl.l)) * (Math.min(r.b, bl.b) - Math.max(r.t, bl.t));
+        }, 0);
+        let chosen = cands[0];
+        let bestCost = overlapArea(cands[0]);
+        for (const c of cands) {
+          const cost = overlapArea(c);
+          if (cost < bestCost - 0.5) {
+            bestCost = cost;
+            chosen = c;
+          }
+          if (cost === 0) break;
+        }
+        const leftWorld = (chosen.l - vx - curOx) / S;
+        const bottomWorld = (chosen.b - vy - curOy) / S;
+        sp.position.set(leftWorld + bw / (2 * S), bottomWorld);
+        sp.alpha = Math.min(1, activeBubble.timer * 3);
         if (activeBubble.timer <= 0) {
           const who = a;
           clearBubble();
           who.waveTimer = 0;
           who.bubbleCooldown = who.key === 'player' ? 7 : 4.2 + Math.random() * 2.8;
           // 안내 친구끼리 말풍선을 번갈아 이어서 말하게 한다 (한 번에 1개 유지)
-          if (who.key !== 'player') {
+          if (who.autoTalk) {
             for (const other of actors) {
-              if (other.key !== 'player' && other !== who) other.bubbleCooldown = Math.min(other.bubbleCooldown, 0.45);
+              if (other.autoTalk && other !== who) other.bubbleCooldown = Math.min(other.bubbleCooldown, 0.45);
             }
           }
         }
@@ -1107,12 +1648,15 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           a.waveTimer = Math.max(0, a.waveTimer - dt);
           a.sprite.texture = a.waveTimer > 0 ? a.happyTex : a.normTex;
         }
-        for (const a of actors) {
-          if (a.key === 'player') continue;
-          a.bubbleCooldown -= dt;
-          if (a.bubbleCooldown <= 0 && !activeBubble) {
-            nextLine(a);
-            break;
+        // 전체 보기처럼 아주 멀리 줄였을 때는 자동 말풍선을 잠시 멈춘다 (간판·주민을 가리지 않게)
+        if (S >= 0.25) {
+          for (const a of actors) {
+            if (!a.autoTalk) continue;
+            a.bubbleCooldown -= dt;
+            if (a.bubbleCooldown <= 0 && !activeBubble) {
+              nextLine(a);
+              break;
+            }
           }
         }
       }
@@ -1120,9 +1664,11 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
 
     const onResize = () => {
       hostRect = host.getBoundingClientRect();
+      measureInsets();
       syncView();
     };
     window.addEventListener('resize', onResize);
+    measureInsets();
     syncView();
 
     return () => {

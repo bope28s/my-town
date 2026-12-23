@@ -386,6 +386,125 @@ function drawShopSign(ctx: CanvasRenderingContext2D, text: string, quad: Array<[
   drawQuadWarp(ctx, pre, quad, 4);
 }
 
+// ── 마을 지도용 간판 라벨 (직업 아이콘 + 가게 이름) ───────────────────
+// 지도 배율과 별개로 화면 크기를 최소/최대 범위로 유지해, 멀리서도 가게 종류와 이름을 읽을 수 있다.
+export interface SignLabelSprite {
+  canvas: HTMLCanvasElement;
+  w: number;
+  h: number;
+}
+const signLabelCache = new Map<string, SignLabelSprite>();
+
+/** 간판 라벨 — variant 'full' 은 직업 아이콘 + 가게 이름 알약, 'icon' 은 전체 보기용 작은 원형 직업 아이콘 */
+export function getShopSignLabel(jobId: string, signText: string, variant: 'full' | 'icon' = 'full'): SignLabelSprite {
+  const spec = SHOP_SPRITES[jobId] ?? SHOP_SPRITES.baker;
+  const clean = (signText || '').replace(/\s+/g, ' ').trim() || spec.defaultName;
+  const key = `${variant}|${jobId}|${clean}`;
+  const hit = signLabelCache.get(key);
+  if (hit) return hit;
+  const accent = jobAccent(jobId);
+  const glyph = JOB_GLYPH[jobId] ?? JOB_GLYPH.florist;
+
+  if (variant === 'icon') {
+    const D = 52;
+    const { canvas, ctx } = makeSurface(D, D, 2);
+    withShadow(ctx, 6, 2.5, 'rgba(40,35,25,0.28)', () => {
+      ctx.beginPath();
+      ctx.arc(D / 2, D / 2, D / 2 - 6, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,253,248,0.98)';
+      ctx.fill();
+    });
+    ctx.beginPath();
+    ctx.arc(D / 2, D / 2, D / 2 - 6, 0, Math.PI * 2);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(D / 2, D / 2, 14, 0, Math.PI * 2);
+    ctx.fillStyle = accent;
+    ctx.globalAlpha = 0.26;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.save();
+    ctx.translate(D / 2 - 8.6, D / 2 - 8.6);
+    ctx.scale(0.72, 0.72);
+    ctx.strokeStyle = '#4A3B31';
+    ctx.lineWidth = 2.8;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.stroke(new Path2D(glyph));
+    ctx.restore();
+    const sprite = { canvas, w: D, h: D };
+    signLabelCache.set(key, sprite);
+    return sprite;
+  }
+
+  const measure = makeSurface(10, 10, 1).ctx;
+  const maxTextW = 176;
+  let fontSize = 23;
+  let lines: string[] = [clean];
+  for (; fontSize >= 16; fontSize -= 1) {
+    measure.font = `${fontSize}px ${UI_FONT}`;
+    lines = layoutSignLines(measure, clean, maxTextW, 2);
+    const widest = Math.max(...lines.map((l) => measure.measureText(l).width), 0);
+    if (lines.length <= 2 && widest <= maxTextW && lines.length * fontSize * 1.14 <= 50) break;
+  }
+  // 아직도 폭을 넘으면(아주 긴 이름) 글자를 줄여 말줄임표로 마무리한다 — 뭉개지지 않게
+  measure.font = `${fontSize}px ${UI_FONT}`;
+  lines = lines.slice(0, 2).map((l) => {
+    if (measure.measureText(l).width <= maxTextW) return l;
+    let s = l;
+    while (s.length > 1 && measure.measureText(s + '…').width > maxTextW) s = s.slice(0, -1);
+    return s + '…';
+  });
+  const lineH = Math.round(fontSize * 1.14);
+  const iconD = 28;
+  const gap = 7;
+  const padX = 10;
+  const padY = 7;
+  const textW = Math.max(...lines.map((l) => measure.measureText(l).width), 0);
+  const W = Math.ceil(padX * 2 + iconD + gap + textW);
+  const H = Math.max(40, lines.length * lineH + padY * 2);
+  const { canvas, ctx } = makeSurface(W, H, 2);
+  const r = Math.min(16, H / 2 - 2);
+  withShadow(ctx, 6, 2.5, 'rgba(40,35,25,0.26)', () => {
+    rrPath(ctx, 2, 2, W - 4, H - 4, r);
+    ctx.fillStyle = 'rgba(255,253,248,0.97)';
+    ctx.fill();
+  });
+  rrPath(ctx, 2, 2, W - 4, H - 4, r);
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+  const ix = padX + iconD / 2;
+  const iy = H / 2;
+  ctx.beginPath();
+  ctx.arc(ix, iy, iconD / 2, 0, Math.PI * 2);
+  ctx.fillStyle = accent;
+  ctx.globalAlpha = 0.26;
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.save();
+  ctx.translate(ix - 8.4, iy - 8.4);
+  ctx.scale(0.7, 0.7);
+  ctx.strokeStyle = '#4A3B31';
+  ctx.lineWidth = 2.8;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.stroke(new Path2D(glyph));
+  ctx.restore();
+  ctx.font = `${fontSize}px ${UI_FONT}`;
+  ctx.fillStyle = '#3D2B1E';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const tx = padX + iconD + gap;
+  const startY = H / 2 - ((lines.length - 1) * lineH) / 2 + 1;
+  lines.forEach((line, i) => ctx.fillText(line, tx, startY + i * lineH));
+  const sprite = { canvas, w: W, h: H };
+  signLabelCache.set(key, sprite);
+  return sprite;
+}
+
 /** 간판만 따로 그린 투명 오버레이 캔버스(554×620) — 이웃 가게에 가리지 않도록 건물 위 레이어에 얹는다 */
 const signOverlayCache = new Map<string, HTMLCanvasElement>();
 export function getShopSignOverlay(jobId: string, signText: string): HTMLCanvasElement {

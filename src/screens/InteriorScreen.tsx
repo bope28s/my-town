@@ -472,7 +472,7 @@ export default function InteriorScreen() {
             <div className="interior-hint" data-testid="interior-hint">
               <Icon name="tap" size={16} />
               <span>
-                가구를 방으로 <b>끌어다 놓거나</b>, 가구를 누른 뒤 <b>초록 칸</b>을 눌러요! 빨간 칸은 이미 가구가 있어요.
+                <b>빈 바닥</b>을 누르면 캐릭터가 걸어가요! 가구를 방으로 <b>끌어다 놓거나</b> 가구를 누른 뒤 <b>초록 칸</b>을 눌러도 돼요.
               </span>
               <button className="hint-close" aria-label="안내 닫기" onClick={() => finishTutorial()}>
                 <Icon name="close" size={12} />

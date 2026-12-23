@@ -198,5 +198,23 @@ export function isOpenJob(jobId: string): boolean {
 }
 export const VILLAGE_PLOT_IDS = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10'] as const;
 
+/** 빈 마을 성장 해금: 가게를 지을 때 드는 코인 — 첫 가게는 무료, 2번째 100 → 3번째 150 → 4번째 200 */
+export const SHOP_BUILD_COSTS = [0, 100, 150, 200] as const;
+/** 빈 마을 시작 코인 — 첫 주문 1~2판을 하면 두 번째 가게를 지을 수 있는 정도의 가벼운 시작 */
+export const EMPTY_START_COINS = 40;
+/** 빈 마을에서 아직 지을 가게가 남아 있을 때 주문을 완성하면 주는 ‘가게 성장 응원 보너스’ 코인 — 1~2판이면 다음 가게를 지을 수 있다 */
+export const GROWTH_ORDER_BONUS = 80;
+
+/** 지금까지 지은 가게 수 기준으로 다음 가게 비용 (4개를 다 지었으면 null) */
+export function nextShopCost(builtCount: number): number | null {
+  if (builtCount >= OPEN_JOB_IDS.length) return null;
+  return SHOP_BUILD_COSTS[Math.max(0, builtCount)] ?? null;
+}
+
+/** 아직 짓지 않은(남은) 열린 직업 목록 */
+export function remainingShopJobs(builtJobIds: string[]): JobId[] {
+  return OPEN_JOB_IDS.filter((id) => !builtJobIds.includes(id));
+}
+
 export const VILLAGE_NAME_SUGGESTIONS = ['초록빛 마을', '몽글몽글 마을', '별빛 마을', '꿈나무 마을', '해바라기 마을'];
 export const RESIDENT_NAME_SUGGESTIONS = ['하늘이', '별이', '콩이', '루루', '보리', '단비'];

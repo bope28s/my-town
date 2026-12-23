@@ -1,0 +1,31 @@
+import type { ResidentAppearance } from './types';
+
+/** 옷 색 팔레트 값 — render/resident.ts 의 OUTFIT_* 상수와 같은 값 (순수 도메인 모듈이라 중복 정의) */
+const OUTFIT_DEFAULT_COLOR = '#E8B6B5';
+const OUTFIT_WHITE_COLOR = '#F8F4EC';
+
+/**
+ * 직업별 기본 의상 세팅 — 빈터에 가게를 고르면 그 가게에 어울리는 옷을 입은 채로 캐릭터 꾸미기를 시작한다.
+ *  동물병원 = 하얀 의사 가운(vet_coat + 하양) · 빵집 = 제빵사 앞치마 · 꽃집 = 플로리스트 분홍 원피스 ·
+ *  부티크 = 패션디자이너 보라 원피스. 꾸미기 화면에서 머리·옷·색상은 언제든 자유롭게 바꿀 수 있다.
+ */
+export function defaultAppearanceForJob(jobId: string): ResidentAppearance {
+  const base: ResidentAppearance = {
+    skin: '#FBE3CE',
+    hairStyle: 'bob',
+    hairColor: '#8A5E45',
+    outfitStyle: 'dress',
+    outfitColor: OUTFIT_DEFAULT_COLOR,
+    faceShape: 'round',
+    eyeStyle: 'round',
+    noseStyle: 'dot',
+    mouthStyle: 'smile',
+    earStyle: 'round',
+    accessory: 'none',
+  };
+  if (jobId === 'vet') return { ...base, outfitStyle: 'vet_coat', outfitColor: OUTFIT_WHITE_COLOR };
+  if (jobId === 'baker') return { ...base, outfitStyle: 'baker_apron', outfitColor: '#E0B394' };
+  if (jobId === 'florist') return { ...base, outfitStyle: 'dress', outfitColor: '#E8B6B5' };
+  if (jobId === 'fashion') return { ...base, outfitStyle: 'dress', outfitColor: '#C2B1DA' };
+  return base;
+}

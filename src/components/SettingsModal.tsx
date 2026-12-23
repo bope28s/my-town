@@ -23,6 +23,7 @@ export default function SettingsModal() {
   const exportBackup = useGame((s) => s.exportBackup);
   const importBackup = useGame((s) => s.importBackup);
   const deleteSaveSlot = useGame((s) => s.deleteSaveSlot);
+  const requestNewVillage = useGame((s) => s.requestNewVillage);
   const setToast = useGame((s) => s.setToast);
 
   const [music, setMusic] = useState(data ? Math.round(data.settings.musicVolume * 100) : Math.round(sound.musicVolume * 100));
@@ -295,6 +296,16 @@ export default function SettingsModal() {
             </div>
           </div>
         )}
+      </section>
+
+      <section className="settings-section">
+        <h3 className="settings-h">
+          <Icon name="sprout" size={16} /> 새 마을 시작
+        </h3>
+        <p className="settings-help">빈터 10곳이 모두 빈터인 새 마을에서 원하는 빈터·첫 가게·내 주민을 골라 시작해요. 가게는 코인을 모아 한 동씩 늘려 가요.</p>
+        <button className="btn btn-sage btn-sm" data-testid="settings-new-village" onClick={() => void requestNewVillage()}>
+          <Icon name="sprout" size={15} /> 새 마을 시작 (빈 마을 체험)
+        </button>
       </section>
 
       {data && (

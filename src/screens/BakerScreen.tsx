@@ -128,6 +128,8 @@ export default function BakerScreen() {
   const [savingNow, setSavingNow] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
   const [limitTried, setLimitTried] = useState(false);
+  // 꾸미기 도구판 접기/펼치기 — 접으면 쿠키·접시가 있는 무대가 넓어진다
+  const [toolsOpen, setToolsOpen] = useState(true);
 
   const meterRef = useRef(initialDraft?.bakeMeter ?? seedWork?.bakeMeter ?? 0);
   const rafRef = useRef<number | null>(null);
@@ -491,7 +493,7 @@ export default function BakerScreen() {
   const orderFrom = isFree ? '나의 상상' : `${mission?.fromName ?? '친구'}의 부탁`;
 
   return (
-    <div className="screen baker-screen" data-testid="baker-screen">
+    <div className="screen baker-screen" data-testid="baker-screen" data-tools={toolsOpen ? 'open' : 'closed'}>
       <TopBar
         left={
           <>
@@ -606,6 +608,20 @@ export default function BakerScreen() {
 
         {/* 가운데: 무대 + 도구 */}
         <div className="baker-stage-wrap">
+          <div className="baker-stage-area">
+          <button
+            type="button"
+            className="baker-tools-toggle"
+            data-testid="baker-tools-toggle"
+            aria-expanded={toolsOpen}
+            aria-pressed={!toolsOpen}
+            onClick={() => {
+              sound.play('tap');
+              setToolsOpen((v) => !v);
+            }}
+          >
+            <Icon name={toolsOpen ? 'eye' : 'palette'} size={14} /> {toolsOpen ? '도구 접기' : '도구 펼치기'}
+          </button>
           <BakerStage
             step={step}
             payload={payload}
@@ -686,7 +702,9 @@ export default function BakerScreen() {
               {rollProgress >= 1 ? '반죽이 쫙 펴졌어요!' : `밀대를 문질러 펴요 ${Math.min(3, Math.floor(rollProgress * 3) + 1)}/3 · ${Math.round(rollProgress * 100)}%`}
             </div>
           )}
-          {step === 'dough' && (
+          </div>
+
+          {toolsOpen && step === 'dough' && (
             <div className="baker-tools dough-tools" data-testid="dough-tools">
               <div className="baker-tool-scroll">
               <div className="tool-group scroll-x">
@@ -745,7 +763,7 @@ export default function BakerScreen() {
             </div>
           )}
 
-          {step === 'bake' && (
+          {toolsOpen && step === 'bake' && (
             <div className="baker-tools bake-tools" data-testid="bake-tools">
               {!bakeLocked ? (
                 <>
@@ -794,7 +812,7 @@ export default function BakerScreen() {
             </div>
           )}
 
-          {step === 'decorate' && (
+          {toolsOpen && step === 'decorate' && (
             <div className="baker-tools decorate-tools" data-testid="decorate-tools">
               <div className="baker-tool-scroll">
               <div className="tool-group cream-group">

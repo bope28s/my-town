@@ -13,7 +13,7 @@ import {
   residentThumbUrl,
   normalizeAppearance,
 } from '../render/resident';
-import { RESIDENT_NAME_SUGGESTIONS, JOB_BY_ID, FIRST_JOBS, OPEN_JOB_IDS } from '../data/jobs';
+import { RESIDENT_NAME_SUGGESTIONS, JOB_BY_ID } from '../data/jobs';
 import { AvatarImg } from '../components/common';
 import { Icon, jobIcon, type IconName } from '../components/Icon';
 import { StepDots } from './CreateVillageScreen';
@@ -35,6 +35,7 @@ export default function CreateResidentScreen() {
   const backToVillageStep = useGame((s) => s.backToVillageStep);
   const backToTitle = useGame((s) => s.backToTitle);
   const createGame = useGame((s) => s.createGame);
+  const confirmBuildShop = useGame((s) => s.confirmBuildShop);
   const setToast = useGame((s) => s.setToast);
   const busy = useGame((s) => s.busy);
   const [happy, setHappy] = useState(false);
@@ -54,6 +55,8 @@ export default function CreateResidentScreen() {
   const norm = normalizeAppearance(app);
   const job = JOB_BY_ID[draft.jobId];
   const name = draft.residentName.trim() || '하늘이';
+  // 새 가게 짓기 모드: 빈터에 지을 가게의 새 주민 — 이미 지은 가게는 다시 고를 수 없다
+  const isNewShop = draft.mode === 'new-shop';
 
   const setApp = (patch: Partial<ResidentAppearance>) => {
     updateDraft({ appearance: { ...app, ...patch } });
@@ -100,8 +103,8 @@ export default function CreateResidentScreen() {
   const enter = async () => {
     if (busy) return;
     sound.play('whoosh');
-    const ok = await createGame();
-    if (!ok) setToast('마을을 만들지 못했어요. 다시 한 번 눌러 주세요.', 'info', 'soft');
+    const ok = isNewShop ? await confirmBuildShop() : await createGame();
+    if (!ok) setToast(isNewShop ? '가게를 짓지 못했어요. 다시 한 번 눌러 주세요.' : '마을을 만들지 못했어요. 다시 한 번 눌러 주세요.', 'info', 'soft');
   };
 
   const thumb = (part: 'hair' | 'outfit' | 'accessory' | 'expression', patch: Partial<ResidentAppearance>) =>
@@ -162,29 +165,13 @@ export default function CreateResidentScreen() {
 
         {/* 오른쪽: 4탭 + 그림 썸네일 드레싱 룸 */}
         <section className="dress-panel">
-          <div className="dress-jobbar" role="group" aria-label="직업 고르기" data-testid="dress-jobbar">
+          <div className="dress-jobbar locked" role="group" aria-label="고른 가게" data-testid="dress-jobbar" data-job={draft.jobId}>
             <span className="opt-label">
-              <Icon name="star" size={15} /> 직업
+              <Icon name={jobIcon(job.id)} size={15} /> {job.name}
             </span>
-            <div className="chip-row inline">
-              {FIRST_JOBS.map((j) => (
-                <button
-                  key={j.id}
-                  className={`chip sm ${draft.jobId === j.id ? 'on' : ''}`}
-                  data-testid={`dress-job-${j.id}`}
-                  aria-pressed={draft.jobId === j.id}
-                  onClick={() => {
-                    if (!OPEN_JOB_IDS.includes(j.id)) return;
-                    // 이미 고른 같은 직업을 다시 눌러도 입력해 둔 가게 이름은 유지한다
-                    if (draft.jobId === j.id) return;
-                    sound.play('select');
-                    updateDraft({ jobId: j.id, shopName: '' });
-                  }}
-                >
-                  <Icon name={jobIcon(j.id)} size={13} /> {j.name}
-                </button>
-              ))}
-            </div>
+            <span className="dress-job-fixed" data-testid="dress-job-fixed">
+              {job.buildingName} · 앞에서 고른 가게예요
+            </span>
           </div>
           <div className="dress-namebar">
             <label className="opt-label" htmlFor="resident-name-input">
@@ -420,10 +407,10 @@ export default function CreateResidentScreen() {
 
       <footer className="create-foot">
         <span className="foot-note">
-          <Icon name="info" size={15} /> 이름과 외모는 마음에 드는지 잘 살펴보고 정해요 · 나중에 바꿀 수 없어요
+          <Icon name="info" size={15} /> {isNewShop ? '새 가게와 주민을 마음에 드는지 잘 살펴보고 정해요 · 나중에 바꿀 수 없어요' : '이름과 외모는 마음에 드는지 잘 살펴보고 정해요 · 나중에 바꿀 수 없어요'}
         </span>
         <button className="btn btn-primary btn-lg" data-testid="enter-village-btn" onClick={enter} disabled={busy}>
-          <Icon name="home" size={17} /> 마을에 입장!
+          <Icon name="home" size={17} /> {isNewShop ? '새 가게 열기!' : '마을에 입장!'}
         </button>
       </footer>
     </div>

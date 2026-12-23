@@ -1,10 +1,57 @@
 import { useEffect, useState } from 'react';
 import { useGame } from '../store/gameStore';
-import { FIRST_JOBS, VILLAGE_NAME_SUGGESTIONS, ENGINE_INFO, JOB_BY_ID, OPEN_JOB_IDS } from '../data/jobs';
+import { FIRST_JOBS, VILLAGE_NAME_SUGGESTIONS, ENGINE_INFO, JOB_BY_ID, OPEN_JOB_IDS, VILLAGE_PLOT_IDS } from '../data/jobs';
 import { BackButton } from '../components/common';
 import { Icon, engineIcon, jobIcon } from '../components/Icon';
 import { jobAccent } from '../render/village';
+import { PLOT_LAYOUT, VILLAGE_W, VILLAGE_H, VILLAGE_BG_TOP } from '../data/npc';
+import { defaultAppearanceForJob } from '../domain/jobOutfit';
 import { sound } from '../audio/sound';
+
+/** 빈터 위치를 한눈에 보여 주는 작은 지도 — 실제 마을 배치도(PLOT_LAYOUT)를 그대로 축소해 찍는다 */
+function PlotPicker({ value, onChange }: { value: string; onChange: (plotId: string) => void }) {
+  const totalH = VILLAGE_H + VILLAGE_BG_TOP;
+  const numOf = (pid: string) => String((VILLAGE_PLOT_IDS as readonly string[]).indexOf(pid) + 1);
+  const plotLabel = (pid: string) => `${numOf(pid)}번 빈터`;
+  return (
+    <div className="plot-picker" data-testid="plot-picker">
+      <div className="plot-picker-head">
+        <span className="opt-label">
+          <Icon name="map" size={15} /> 첫 가게를 지을 빈터 고르기
+        </span>
+        <span className="plot-picker-now" data-testid="plot-picker-now">
+          {plotLabel(value)}에 지어요
+        </span>
+      </div>
+      <div className="plot-mini-map" role="group" aria-label="빈터 10곳 중 첫 가게 자리 고르기">
+        {VILLAGE_PLOT_IDS.map((pid) => {
+          const def = PLOT_LAYOUT[pid];
+          if (!def) return null;
+          const on = value === pid;
+          const left = (def.x / VILLAGE_W) * 100;
+          const top = ((def.y - 60 + VILLAGE_BG_TOP) / totalH) * 100;
+          return (
+            <button
+              key={pid}
+              type="button"
+              className={`plot-pin ${on ? 'on' : ''}`}
+              style={{ left: `${left}%`, top: `${top}%` }}
+              data-testid={`plot-pick-${pid}`}
+              aria-pressed={on}
+              aria-label={`${plotLabel(pid)}에 첫 가게 짓기`}
+              onClick={() => {
+                sound.play('select');
+                onChange(pid);
+              }}
+            >
+              {on ? <Icon name="check" size={13} strokeWidth={2.6} /> : numOf(pid)}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 export const JOB_SOFT: Record<string, string> = {
   baker: '#F7E6E4',
@@ -140,6 +187,7 @@ export default function CreateVillageScreen() {
             <Icon name="star" size={20} /> 첫 직업을 골라요
           </h2>
           <p className="panel-sub">제빵사·플로리스트·수의사·패션디자이너 4가지 직업을 처음부터 바로 골라서 시작해요! 다른 가게는 마을에서 언제든 오갈 수 있어요.</p>
+          <PlotPicker value={draft.plotId ?? 'p1'} onChange={(pid) => updateDraft({ plotId: pid })} />
           <div className="job-grid" role="group" aria-label="첫 직업 4가지">
             {FIRST_JOBS.map((job) => {
               const on = draft.jobId === job.id;
@@ -161,7 +209,10 @@ export default function CreateVillageScreen() {
                       return;
                     }
                     sound.play('select');
-                    updateDraft({ jobId: job.id, shopName: '' });
+                    // 이미 고른 직업을 다시 눌러도 가게 이름·외모는 그대로 둔다
+            if (draft.jobId === job.id) return;
+            // 가게를 바꿔 고르면 그 가게에 어울리는 기본 옷(예: 동물병원=하얀 의사 가운, 빵집=제빵사 앞치마)으로 채운다
+            updateDraft({ jobId: job.id, shopName: '', mode: 'new-village', appearance: defaultAppearanceForJob(job.id) });
                   }}
                 >
                   <span className="job-emoji">
@@ -194,7 +245,7 @@ export default function CreateVillageScreen() {
             <Icon name={jobIcon(selectedJob.id)} size={22} />
           </span>
           <span>
-            첫 직업: <b>{selectedJob.name}</b> — {selectedJob.tagline}
+            첫 직업: <b>{selectedJob.name}</b> · {draft.plotId ? `${String((VILLAGE_PLOT_IDS as readonly string[]).indexOf(draft.plotId) + 1)}번 빈터` : '1번 빈터'} — {selectedJob.tagline}
           </span>
         </div>
         <button className="btn btn-primary btn-lg" data-testid="to-resident-btn" onClick={() => confirmVillage()}>

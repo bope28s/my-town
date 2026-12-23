@@ -32,7 +32,7 @@ import {
   type Work,
 } from './types';
 import { ITEM_BY_ID, ITEM_CATALOG, DEFAULT_ITEM_IDS, defaultLayoutFor, DEFAULT_THEME_BY_JOB } from '../data/catalog';
-import { JOB_BY_ID, JOBS, VILLAGE_PLOT_IDS, OPEN_JOB_IDS } from '../data/jobs';
+import { JOB_BY_ID, JOBS, VILLAGE_PLOT_IDS, OPEN_JOB_IDS, EMPTY_START_COINS, GROWTH_ORDER_BONUS, nextShopCost, remainingShopJobs } from '../data/jobs';
 import { ROOM_COLS, ROOM_ROWS, validateMissionConditions, evaluateBakerOrder, allConditionsMet, normalizeDish } from '../data/baker';
 import { FIRST_FLORIST_ORDER, validateFloristConditions, evaluateFloristOrder } from '../data/florist';
 import { FIRST_VET_ORDER, validateVetConditions, evaluateVetOrder } from '../data/vet';
@@ -119,28 +119,35 @@ export function createInitialGame(
   appearance: ResidentAppearance,
   now = Date.now(),
   shopNameRaw?: string,
+  opts?: { plotId?: string; startMode?: 'empty' | 'full' },
 ): GameData {
   const villageId = `v-s${slotId}`;
   const name = cleanName(villageNameRaw, '초록빛 마을', 16);
-  // 처음부터 4개 직업(제빵사·플로리스트·수의사·패션디자이너)이 모두 열려 있고 4개 건물이 마을에 자리 잡는다.
-  const unlockedJobs: JobId[] = [...OPEN_JOB_IDS];
+  // 빈 마을 시작(성장 해금): 고른 빈터 한 곳에 첫 가게만 짓고, 나머지 빈터는 코인을 모아 채운다.
+  // plotId·startMode 가 없으면 예전처럼 4개 직업·4개 건물이 모두 열린 마을로 시작한다(기존 저장·테스트 호환).
+  const emptyStart = opts?.startMode === 'empty' || !!opts?.plotId;
+  const firstPlotIdOk = !!opts?.plotId && (VILLAGE_PLOT_IDS as readonly string[]).includes(opts.plotId);
+  const firstPlotId = firstPlotIdOk ? opts!.plotId! : JOB_BY_ID[jobId].plotId;
+  const unlockedJobs: JobId[] = emptyStart ? [jobId] : [...OPEN_JOB_IDS];
 
   const plotAssignments: Record<string, JobId | null> = {};
   for (const pid of VILLAGE_PLOT_IDS) plotAssignments[pid] = null;
-  for (const jid of OPEN_JOB_IDS) plotAssignments[JOB_BY_ID[jid].plotId] = jid;
+  if (emptyStart) plotAssignments[firstPlotId] = jobId;
+  else for (const jid of OPEN_JOB_IDS) plotAssignments[JOB_BY_ID[jid].plotId] = jid;
 
   const village: Village = {
     id: villageId,
     slotId,
     name,
     day: 1,
-    coins: START_COINS,
+    coins: emptyStart ? EMPTY_START_COINS : START_COINS,
     tier: 1,
     chapter: 1,
     unlockedJobs,
     plotAssignments,
     facilities: ['plaza', 'fountain'],
     completedEvents: [],
+    ...(emptyStart ? { startMode: 'empty' as const } : {}),
     createdAt: now,
     updatedAt: now,
   };
@@ -170,7 +177,9 @@ export function createInitialGame(
     source: 'default',
   }));
 
-  const buildings: Building[] = OPEN_JOB_IDS.map((jid) => makeBuildingFor(slotId, villageId, jid, jid === jobId ? shopNameRaw : undefined, now));
+  const buildings: Building[] = emptyStart
+    ? [{ ...makeBuildingFor(slotId, villageId, jobId, shopNameRaw, now), plotId: firstPlotId }]
+    : OPEN_JOB_IDS.map((jid) => makeBuildingFor(slotId, villageId, jid, jid === jobId ? shopNameRaw : undefined, now));
   const placements: Placement[] = buildings.flatMap((b) => makeDefaultPlacementsFor(slotId, villageId, b, now));
 
   const missions: Mission[] = [makeFirstMissionForJob(villageId, slotId, jobId, now)];
@@ -215,16 +224,137 @@ function samePlotAssignments(a: Record<string, JobId | null>, b: Record<string, 
   return VILLAGE_PLOT_IDS.every((pid) => (a[pid] ?? null) === (b[pid] ?? null));
 }
 
+/** 빈 마을(성장 해금)에서 아직 지을 가게가 남았는지 / 다음 가게 비용·남은 직업 */
+export function isGrowingVillage(data: GameData): boolean {
+  return data.village.startMode === 'empty';
+}
+
+export function growthBonusFor(data: GameData): number {
+  if (!isGrowingVillage(data)) return 0;
+  return nextShopCost(data.buildings.length) === null ? 0 : GROWTH_ORDER_BONUS;
+}
+
+export interface ShopGrowthInfo {
+  /** 다음 가게를 지을 수 있는지(빈 마을이고 아직 남은 직업이 있음) */
+  canGrow: boolean;
+  /** 다음 가게 비용 (다 못 지었으면 null) */
+  cost: number | null;
+  /** 지금 모은 코인으로 지을 수 있는지 */
+  affordable: boolean;
+  /** 아직 짓지 않은 열린 직업들 */
+  remainingJobs: JobId[];
+  /** 지금까지 지은 가게 수 */
+  builtCount: number;
+}
+
+export function shopGrowthInfo(data: GameData): ShopGrowthInfo {
+  const built = data.buildings.map((b) => b.jobId);
+  const remainingJobs = remainingShopJobs(built);
+  const cost = nextShopCost(data.buildings.length);
+  const canGrow = isGrowingVillage(data) && remainingJobs.length > 0 && cost !== null;
+  return {
+    canGrow,
+    cost: canGrow ? cost : null,
+    affordable: canGrow && cost !== null && data.village.coins >= cost,
+    remainingJobs: canGrow ? remainingJobs : [],
+    builtCount: data.buildings.length,
+  };
+}
+
+export type BuildShopReason = 'bad_plot' | 'not_empty' | 'already_built' | 'not_open_job' | 'no_more_shops' | 'not_enough_coins';
+
+export interface BuildShopResidentInput {
+  name: string;
+  appearance: ResidentAppearance;
+}
+
+/**
+ * 빈 마을 성장 해금 — 빈터(plotId)에 남은 직업 중 하나(jobId)로 새 가게를 짓고,
+ * 그 가게의 새 주민 캐릭터를 함께 만든다. 코인이 모자라면 실패한다.
+ * 첫 가게(무료)는 createInitialGame 이 만들고, 이 함수는 2~4번째 가게에 쓴다.
+ */
+export function buildShopOnPlot(
+  data: GameData,
+  plotId: string,
+  jobId: JobId,
+  shopNameRaw: string | undefined,
+  residentInput: BuildShopResidentInput,
+  now = Date.now(),
+): { data: GameData; ok: boolean; reason?: BuildShopReason; cost?: number; building?: Building; resident?: Resident } {
+  if (!(VILLAGE_PLOT_IDS as readonly string[]).includes(plotId)) return { data, ok: false, reason: 'bad_plot' };
+  if ((OPEN_JOB_IDS as string[]).includes(jobId) === false) return { data, ok: false, reason: 'not_open_job' };
+  if (data.buildings.some((b) => b.plotId === plotId)) return { data, ok: false, reason: 'not_empty' };
+  if (data.buildings.some((b) => b.jobId === jobId)) return { data, ok: false, reason: 'already_built' };
+  const cost = nextShopCost(data.buildings.length);
+  if (cost === null) return { data, ok: false, reason: 'no_more_shops' };
+  if (!isGrowingVillage(data)) return { data, ok: false, reason: 'no_more_shops' };
+  if (data.village.coins < cost) return { data, ok: false, reason: 'not_enough_coins', cost };
+
+  const villageId = data.village.id;
+  const slotId = data.village.slotId;
+  const building: Building = { ...makeBuildingFor(slotId, villageId, jobId, shopNameRaw, now), plotId };
+  const newPlacements = makeDefaultPlacementsFor(slotId, villageId, building, now);
+  const jobDef = JOB_BY_ID[jobId];
+  const resident: Resident = {
+    id: `r-s${slotId}-${jobId}`,
+    villageId,
+    name: cleanName(residentInput.name, jobDef.name.slice(0, 10), 10),
+    jobId,
+    appearance: residentInput.appearance,
+    outfitRefs: [],
+    personality: '우리 마을 새 친구',
+    preferences: { color: '초록색', food: '딸기 우유', hobby: '마을 산책' },
+    fictionalBirthday: '가을 3일',
+    petRef: null,
+    isGuide: false,
+  };
+  const buildings = [...data.buildings, building];
+  const plotAssignments = syncPlotAssignments(buildings);
+  const unlockedJobs: JobId[] = data.village.unlockedJobs.includes(jobId) ? data.village.unlockedJobs : [...data.village.unlockedJobs, jobId];
+  const jobProgress = data.jobProgress.some((p) => p.jobId === jobId)
+    ? data.jobProgress
+    : [...data.jobProgress, defaultJobProgress(slotId, villageId, jobId)];
+  const next = touch(
+    {
+      ...data,
+      village: {
+        ...data.village,
+        coins: data.village.coins - cost,
+        unlockedJobs,
+        plotAssignments,
+        tier: Math.max(data.village.tier, Math.min(5, buildings.length)),
+      },
+      buildings,
+      placements: [...data.placements, ...newPlacements],
+      residents: [...data.residents, resident],
+      jobProgress,
+    },
+    now,
+  );
+  return { data: next, ok: true, cost, building, resident };
+}
+
 /** 예전 저장(제빵사 1개만 열린 마을)에 4개 직업 건물·성장 정보·기본 가구를 조용히 채운다 */
 export function migrateGameData(data: GameData, now = Date.now()): GameData {
   let changed = false;
   const villageId = data.village.id;
   const slotId = data.village.slotId;
+  const growing = data.village.startMode === 'empty';
   const unlockedJobs = [...data.village.unlockedJobs];
-  for (const jid of OPEN_JOB_IDS) {
-    if (!unlockedJobs.includes(jid)) {
-      unlockedJobs.push(jid);
-      changed = true;
+  if (growing) {
+    // 빈 마을 저장: 실제로 지은 가게의 직업만 열려 있으면 된다 (예전 저장처럼 나머지 직업을 채우지 않는다)
+    for (const b of data.buildings) {
+      if (!unlockedJobs.includes(b.jobId)) {
+        unlockedJobs.push(b.jobId);
+        changed = true;
+      }
+    }
+  } else {
+    for (const jid of OPEN_JOB_IDS) {
+      if (!unlockedJobs.includes(jid)) {
+        unlockedJobs.push(jid);
+        changed = true;
+      }
     }
   }
   let jobProgress = data.jobProgress;
@@ -236,13 +366,15 @@ export function migrateGameData(data: GameData, now = Date.now()): GameData {
   let buildings = data.buildings;
   let placements = data.placements;
   const addedBuildings: Building[] = [];
-  for (const jid of OPEN_JOB_IDS) {
-    if (!buildings.some((b) => b.jobId === jid)) {
-      // 기본 부지가 이미 다른 건물에 차 있으면(옮긴 저장) 비어 있는 첫 부지에 앉힌다
-      const taken = new Set([...buildings.map((b) => b.plotId), ...addedBuildings.map((b) => b.plotId)]);
-      const preferred = JOB_BY_ID[jid].plotId;
-      const plotId = !taken.has(preferred) ? preferred : VILLAGE_PLOT_IDS.find((p) => !taken.has(p)) ?? preferred;
-      addedBuildings.push({ ...makeBuildingFor(slotId, villageId, jid, undefined, now), plotId });
+  if (!growing) {
+    for (const jid of OPEN_JOB_IDS) {
+      if (!buildings.some((b) => b.jobId === jid)) {
+        // 기본 부지가 이미 다른 건물에 차 있으면(옮긴 저장) 비어 있는 첫 부지에 앉힌다
+        const taken = new Set([...buildings.map((b) => b.plotId), ...addedBuildings.map((b) => b.plotId)]);
+        const preferred = JOB_BY_ID[jid].plotId;
+        const plotId = !taken.has(preferred) ? preferred : VILLAGE_PLOT_IDS.find((p) => !taken.has(p)) ?? preferred;
+        addedBuildings.push({ ...makeBuildingFor(slotId, villageId, jid, undefined, now), plotId });
+      }
     }
   }
   if (addedBuildings.length > 0) {
@@ -522,7 +654,9 @@ export function applyMissionCompletion(
 
   const newXp = Math.max(0, progress?.xp ?? 0) + mission.reward.xp;
   const newLevel = levelFromXp(newXp);
-  const newCoins = Math.max(0, data.village.coins) + mission.reward.coins;
+  // 빈 마을 성장 해금: 아직 지을 가게가 남아 있으면 주문마다 ‘성장 응원 보너스’ 코인을 함께 준다
+  const growthBonus = growthBonusFor(data);
+  const newCoins = Math.max(0, data.village.coins) + mission.reward.coins + growthBonus;
 
   const next: GameData = {
     ...data,
@@ -548,7 +682,7 @@ export function applyMissionCompletion(
     result: {
       ok: true,
       checks,
-      coinsGained: mission.reward.coins,
+      coinsGained: mission.reward.coins + growthBonus,
       xpGained: mission.reward.xp,
       leveledUp: newLevel > currentLevel,
       newLevel,
@@ -1656,6 +1790,18 @@ export function checkInvariants(data: GameData): string[] {
   }
   if (!samePlotAssignments(syncPlotAssignments(data.buildings), data.village.plotAssignments)) {
     issues.push('부지 배정표가 건물 위치와 달라요');
+  }
+  if (new Set(data.buildings.map((b) => b.jobId)).size !== data.buildings.length) {
+    issues.push('같은 직업의 가게가 두 개 있어요');
+  }
+  if (data.village.startMode === 'empty' && data.buildings.length > OPEN_JOB_IDS.length) {
+    issues.push('가게가 너무 많아요');
+  }
+  if (data.village.startMode === 'empty') {
+    const builtJobs = new Set(data.buildings.map((b) => b.jobId));
+    for (const r of data.residents) {
+      if (!r.isGuide && r.jobId && !builtJobs.has(r.jobId)) issues.push('가게 없는 주민이 있어요');
+    }
   }
   for (const w of data.works) {
     if (w.giftedTo && !data.residents.some((r) => r.id === w.giftedTo)) issues.push('선물한 주민이 없어요');

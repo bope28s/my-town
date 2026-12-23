@@ -75,10 +75,12 @@ export interface FocusRect {
 export function focusRectForPlots(plotIds: Array<string | null | undefined>): FocusRect {
   const defs = plotIds.map((id) => (id ? PLOT_LAYOUT[id] : undefined)).filter((d): d is PlotDef => !!d);
   if (defs.length === 0) return { ...FOCUS };
-  const minX = Math.min(...defs.map((d) => d.x));
-  const maxX = Math.max(...defs.map((d) => d.x));
+  // 기본 보기에는 열린 가게들 뿐 아니라 · 광장·주민(내 주민이 서 있는 앞마당)까지 함께 담는다
+  const anchors = [...defs, { x: PLAZA.cx, y: PLAZA.cy + 40 }, { x: PLAYER_HOME.x, y: PLAYER_HOME.y }];
+  const minX = Math.min(...anchors.map((d) => d.x));
+  const maxX = Math.max(...anchors.map((d) => d.x));
   const minY = Math.min(...defs.map((d) => d.y));
-  const maxY = Math.max(...defs.map((d) => d.y));
+  const maxY = Math.max(...anchors.map((d) => d.y));
   const left = Math.max(0, minX - FOCUS_PAD.side);
   const right = Math.min(VILLAGE_W, maxX + FOCUS_PAD.side);
   const top = Math.max(-VILLAGE_BG_TOP, minY - FOCUS_PAD.top);
@@ -195,7 +197,12 @@ export function buildGuideLines(data: GameData): Record<'mina' | 'toto', string[
   const toto: string[] = [];
 
   if (!firstDone) {
-    mina.push(`${homeShopName}${josa(homeShopName, '을/를')} 눌러 봐! ${jobDef?.name ?? '가게'} 안으로 들어갈 수 있어.`);
+    const placeName = firstJobId === 'vet' ? '동물병원' : firstJobId === 'fashion' ? '부티크' : firstJobId === 'florist' ? '꽃집' : '빵집';
+    mina.push(
+      firstJobId === 'fashion'
+        ? `${homeShopName}${josa(homeShopName, '을/를')} 눌러 봐! 부티크에 들어가 볼까?`
+        : `${homeShopName}${josa(homeShopName, '을/를')} 눌러 봐! ${placeName}에 들어갈 수 있어!`,
+    );
     if (openMission) {
       const need = openMission.concreteConditions.map((c) => c.label).join(', ');
       mina.push(`첫 주문은 ${openMission.orderTitle}! ${need}만 챙기면 돼.`);

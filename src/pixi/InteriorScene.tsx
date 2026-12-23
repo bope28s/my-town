@@ -529,6 +529,8 @@ export default function InteriorScene({
       t: number;
       dur: number;
       facing: 1 | -1;
+      /** BFS 경로 탐색으로 남은 발걸음 칸들 — 가구를 관통하지 않는다 */
+      path: Array<{ col: number; row: number }>;
     }
     let playerAnim: PlayerAnim | null = null;
     let playerView: { cont: Container; body: Container; sprite: Sprite; shadow: Sprite; col: number; row: number } | null = null;
@@ -731,31 +733,77 @@ export default function InteriorScene({
       playerBubble = { sprite: sp, life: 1.5, dur: 1.5, x: playerAnim.x, y: playerAnim.y };
     };
 
-    /** 바닥 칸(col,row)까지 통통 튀며 걸어가고, 도착하면 저장소에 위치를 기록한다 */
-    const startPlayerMove = (col: number, row: number) => {
+    /** 격자 BFS — 가구가 차지한 칸을 피해 (from)→(to) 최단 경로(시작 칸 제외)를 찾는다 */
+    const findPath = (fromCol: number, fromRow: number, toCol: number, toRow: number, blocked: Set<string>): Array<{ col: number; row: number }> | null => {
+      const key = (c: number, r: number) => `${c},${r}`;
+      if (toCol < 0 || toCol >= ROOM.COLS || toRow < 0 || toRow >= ROOM.ROWS || blocked.has(key(toCol, toRow))) return null;
+      const prev = new Map<string, string | null>();
+      const queue: Array<[number, number]> = [[fromCol, fromRow]];
+      prev.set(key(fromCol, fromRow), null);
+      let head = 0;
+      while (head < queue.length) {
+        const [c, r] = queue[head++];
+        if (c === toCol && r === toRow) break;
+        for (const [dc, dr] of [[0, 1], [1, 0], [0, -1], [-1, 0]] as Array<[number, number]>) {
+          const nc = c + dc;
+          const nr = r + dr;
+          const k = key(nc, nr);
+          if (nc < 0 || nc >= ROOM.COLS || nr < 0 || nr >= ROOM.ROWS) continue;
+          if (blocked.has(k) || prev.has(k)) continue;
+          prev.set(k, key(c, r));
+          queue.push([nc, nr]);
+        }
+      }
+      if (!prev.has(key(toCol, toRow))) return null;
+      const path: Array<{ col: number; row: number }> = [];
+      let cur: string | null = key(toCol, toRow);
+      while (cur) {
+        const [c, r] = cur.split(',').map(Number);
+        path.push({ col: c, row: r });
+        cur = prev.get(cur) ?? null;
+      }
+      path.reverse();
+      path.shift();
+      return path;
+    };
+
+    /** 다음 발걸음 칸으로 짧은 포물선을 시작한다 */
+    const stepPlayerTo = (cell: { col: number; row: number }) => {
       if (!playerAnim) return;
-      if (playerAnim.col === col && playerAnim.row === row && !playerAnim.moving) {
-        latest.current.onPlayerSelectChange(false);
-        return;
-      }
-      const occ = occupancy().floor;
-      if (col < 0 || col >= ROOM.COLS || row < 0 || row >= ROOM.ROWS || occ.has(`${col},${row}`)) {
-        sound.play('softError');
-        return;
-      }
-      const target = isoPoint(col + 0.5, row + 0.5);
-      playerAnim.moving = true;
+      const target = isoPoint(cell.col + 0.5, cell.row + 0.5);
       playerAnim.fromX = playerAnim.x;
       playerAnim.fromY = playerAnim.y;
       playerAnim.toX = target.x;
       playerAnim.toY = target.y;
       playerAnim.t = 0;
-      playerAnim.dur = 0.35;
-      playerAnim.col = col;
-      playerAnim.row = row;
-      playerAnim.facing = target.x >= playerAnim.x ? 1 : -1;
+      // 대각선 칸은 조금 더 길게 걷는다
+      const dist = Math.max(Math.abs(target.x - playerAnim.fromX), Math.abs(target.y - playerAnim.fromY));
+      playerAnim.dur = dist > 96 ? 0.2 : 0.155;
+      playerAnim.col = cell.col;
+      playerAnim.row = cell.row;
+      playerAnim.facing = target.x >= playerAnim.fromX ? 1 : -1;
+    };
+
+    /** 바닥 칸(col,row)까지 가구를 피해 통통 튀며 걸어가고, 도착하면 저장소에 위치를 기록한다 */
+    const startPlayerMove = (col: number, row: number) => {
+      if (!playerAnim) return;
       latest.current.onPlayerSelectChange(false);
-      latest.current.onRequestPlayerPos(col, row);
+      if (col < 0 || col >= ROOM.COLS || row < 0 || row >= ROOM.ROWS) return;
+      const occ = occupancy().floor;
+      if (occ.has(`${col},${row}`)) {
+        sound.play('softError');
+        return;
+      }
+      if (playerAnim.col === col && playerAnim.row === row) return;
+      const path = findPath(playerAnim.col, playerAnim.row, col, row, occ);
+      if (!path || path.length === 0) {
+        sound.play('softError');
+        return;
+      }
+      playerAnim.path = path;
+      playerAnim.moving = true;
+      stepPlayerTo(path[0]);
+      sound.play('tap');
     };
 
     // ── 배치된 아이템 그리기 ──
@@ -922,7 +970,8 @@ export default function InteriorScene({
         if (spot) {
           const feet = isoPoint(spot[0] + 0.5, spot[1] + 0.5);
           const sameCell = !!playerAnim && playerAnim.col === spot[0] && playerAnim.row === spot[1];
-          if (!playerAnim || !sameCell) {
+          // 걷는 중에 다시 그려질 때는(저장 위치가 아직 옛 칸이어도) 애니메이션·경로를 끊지 않는다
+          if (!playerAnim || (!sameCell && !playerAnim.moving)) {
             playerAnim = {
               x: feet.x,
               y: feet.y,
@@ -936,7 +985,10 @@ export default function InteriorScene({
               t: 0,
               dur: 0.35,
               facing: playerAnim?.facing ?? 1,
+              path: [],
             };
+            // 가구를 놓아 발밑 칸이 막혔거나 저장된 위치가 없으면 가까운 빈 칸으로 빠져나와 저장한다
+            if (savedPos && occ.has(`${savedPos.col},${savedPos.row}`)) latest.current.onRequestPlayerPos(spot[0], spot[1]);
           } else if (!playerAnim.moving) {
             // 같은 칸이면 정확한 발밑 좌표로 다시 맞춘다
             playerAnim.x = feet.x;
@@ -1098,6 +1150,7 @@ export default function InteriorScene({
     let dragState: DragState | null = null;
     let pendingDrag: Omit<DragState, 'preview' | 'lastSnapKey'> | null = null;
     let tapStart: { x: number; y: number; moved: boolean; pointerId: number } | null = null;
+    let floorTap: { col: number; row: number; pointerId: number } | null = null;
     let playerPending: { x: number; y: number; pointerId: number } | null = null;
     let playerDrag: { pointerId: number; lastKey: string } | null = null;
     let playerCellTap: { col: number; row: number; surface: 'floor' | 'wall' | 'outside'; pointerId: number } | null = null;
@@ -1175,11 +1228,33 @@ export default function InteriorScene({
         if (latest.current.selectedPlacementId !== null) latest.current.onSelect(null);
         return;
       }
-      // 플레이어가 선택된 상태 — 빈 바닥 칸·벽/밖은 칸 탭으로 처리하고, 가구가 있는 칸은 그 가구 선택으로 넘긴다
+      {
+        const cell0 = cellAtLogical(lx, ly);
+        const occ0 = occupancy().floor;
+        const floorEmpty = cell0.surface === 'floor' && !occ0.has(`${cell0.col},${cell0.row}`);
+        // 이 칸에 깔린 러그(ground 레이어)가 있으면 러그 선택으로 넘긴다
+        const groundHere =
+          floorEmpty &&
+          latest.current.placements.some((p) => {
+            if (!p.itemId || p.surfaceId === 'wall') return false;
+            const it = ITEM_BY_ID[p.itemId];
+            if (!it || it.layer !== 'ground') return false;
+            const fp = footprintOf(it, p.x, p.y, p.rotation);
+            return cell0.col >= p.x && cell0.col < p.x + fp.w && cell0.row >= p.y && cell0.row < p.y + fp.h;
+          });
+        // 빈 바닥 직접 탭 이동 — 캐릭터를 먼저 선택하지 않아도 빈 바닥 칸을 누르면 걸어간다
+        // (가구 그림자·스프라이트가 옆 빈 칸을 덮어도 바닥 칸이 비어 있으면 가구를 대신 고르지 않는다)
+        if (floorEmpty && !groundHere) {
+          floorTap = { col: cell0.col, row: cell0.row, pointerId: e.pointerId };
+          if (latest.current.selectedPlacementId !== null) latest.current.onSelect(null);
+          if (latest.current.playerSelected) latest.current.onPlayerSelectChange(false);
+          return;
+        }
+      }
+      // 플레이어가 선택된 상태 — 벽/밖을 누르면 선택 해제, 가구가 있는 칸은 그 가구 선택으로 넘긴다
       if (latest.current.playerSelected) {
         const cell = cellAtLogical(lx, ly);
-        const occ = occupancy().floor;
-        if (cell.surface !== 'floor' || !occ.has(`${cell.col},${cell.row}`)) {
+        if (cell.surface !== 'floor') {
           playerCellTap = { col: cell.col, row: cell.row, surface: cell.surface, pointerId: e.pointerId };
           return;
         }
@@ -1292,12 +1367,20 @@ export default function InteriorScene({
       const pd = playerDrag;
       const pp = playerPending;
       const pct = playerCellTap;
+      const ft = floorTap;
       dragState = null;
       pendingDrag = null;
       playerDrag = null;
       playerPending = null;
       playerCellTap = null;
+      floorTap = null;
       tapStart = null;
+
+      // ── 빈 바닥 직접 탭 → 캐릭터가 가구를 피해 걸어간다 ──
+      if (ft && !wasMoved) {
+        startPlayerMove(ft.col, ft.row);
+        return;
+      }
 
       // ── 플레이어 캐릭터 끌어다 놓기 ──
       if (pd) {
@@ -1491,15 +1574,29 @@ export default function InteriorScene({
         pv.shadow.scale.set(1 - hop * 0.012);
         pv.shadow.alpha = 0.8 - hop * 0.015;
         if (k >= 1) {
-          playerAnim.moving = false;
           pv.cont.position.set(nx, ny);
           pv.body.scale.set(playerAnim.facing, 1);
           pv.body.rotation = 0;
           pv.shadow.position.set(0, 3);
           pv.shadow.scale.set(1);
           pv.shadow.alpha = 0.8;
-          if (!calm && isNextToFurniture(playerAnim.col, playerAnim.row)) triggerPlayerReaction();
-          playerReactTimer = 7 + Math.random() * 4;
+          // 경로의 다음 칸으로 계속 걷는다 (그 사이 가구가 놓인 칸은 건너뛴다)
+          const blocked = occupancy().floor;
+          let nextCell = playerAnim.path.shift();
+          while (nextCell && blocked.has(`${nextCell.col},${nextCell.row}`)) nextCell = playerAnim.path.shift();
+          if (nextCell) {
+            stepPlayerTo(nextCell);
+          } else {
+            playerAnim.moving = false;
+            latest.current.onRequestPlayerPos(playerAnim.col, playerAnim.row);
+            // 위치 저장 → 화면 다시 그리기가 끝난 뒤에 가구 옆 반응 말풍선을 띄운다(다시 그리기에 지워지지 않게)
+            const arrivedCol = playerAnim.col;
+            const arrivedRow = playerAnim.row;
+            window.setTimeout(() => {
+              if (!calm && playerAnim && !playerAnim.moving && playerAnim.col === arrivedCol && playerAnim.row === arrivedRow && isNextToFurniture(arrivedCol, arrivedRow)) triggerPlayerReaction();
+            }, 70);
+            playerReactTimer = 7 + Math.random() * 4;
+          }
         }
       } else if (!calm) {
         // 잔잔한 대기 호흡 — 1~2px 둥실 + 그림자 미세 연동
