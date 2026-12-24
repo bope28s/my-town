@@ -368,7 +368,9 @@ export default function VetScreen() {
       />
 
       <div className="baker-body">
-        <aside className="order-panel" data-testid="order-panel">
+        <aside className="order-panel florist-order vet-order" data-testid="order-panel">
+          {/* 주문 조건 영역(스크롤)과 진료 순서(고정)를 분리해 작은 화면에서도 단계 표시가 내용 위에 겹치지 않는다 */}
+          <div className="order-panel-scroll">
           <div className="order-head">
             <span className="order-icon" data-testid="order-icon">
               <Icon name={isFree ? 'palette' : 'paw'} size={26} strokeWidth={1.4} />
@@ -423,6 +425,8 @@ export default function VetScreen() {
               </span>
             </div>
           )}
+          </div>
+          <div className="order-panel-foot">
           <div className="baker-steps" aria-label="진료 순서">
             {STEPS.map((s, i) => (
               <span key={s.id} className={`bstep ${step === s.id ? 'now' : ''} ${STEPS.findIndex((x) => x.id === step) > i ? 'done' : ''}`}>
@@ -436,6 +440,7 @@ export default function VetScreen() {
               <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 새 작품 저장 전에 하나를 정리해요
             </div>
           )}
+          </div>
         </aside>
 
         <div className="baker-stage-wrap">
@@ -577,25 +582,27 @@ export default function VetScreen() {
                 </div>
               </div>
               </div>
-              {/* 오답 안내는 도구 목록과 분리된 가로 영역 — 자리가 늘 비어 있어 오답이 떠도 동물 이미지·레이아웃이 흔들리지 않는다 */}
-              <div className={`vet-wrong-hint ${wrongMsg ? 'show' : ''}`} data-testid="vet-wrong-hint" aria-live="polite">
-                {wrongMsg ? (
-                  <>
-                    <Icon name="info" size={14} /> <span>{wrongMsg}</span>
-                  </>
-                ) : (
-                  <span className="vet-wrong-placeholder">그림 단서에 알맞은 도구를 눌러 짝지어 봐요!</span>
-                )}
-              </div>
-              <div className="tool-actions">
-                <button className="btn btn-ghost" data-testid="vet-quick-btn" onClick={quickComplete}>
-                  <Icon name="sparkle" size={15} /> 빠른 완성
-                </button>
-                {allMatched ? (
-                  <button className="btn btn-primary btn-lg tool-next" data-testid="vet-next-btn" data-step="match" onClick={() => setStep('card')}>
-                    케어 카드 고르기 <Icon name="arrowRight" size={16} />
+              {/* 오답 안내와 액션 버튼을 한 줄에 나란히 둔다 — 도구 목록(.activity-tool-scroll)이 가로로 좁아지지 않는다 */}
+              <div className="vet-match-footer">
+                <div className={`vet-wrong-hint ${wrongMsg ? 'show' : ''}`} data-testid="vet-wrong-hint" aria-live="polite">
+                  {wrongMsg ? (
+                    <>
+                      <Icon name="info" size={14} /> <span>{wrongMsg}</span>
+                    </>
+                  ) : (
+                    <span className="vet-wrong-placeholder">그림 단서에 알맞은 도구를 눌러 짝지어 봐요!</span>
+                  )}
+                </div>
+                <div className="tool-actions">
+                  <button className="btn btn-ghost" data-testid="vet-quick-btn" onClick={quickComplete}>
+                    <Icon name="sparkle" size={15} /> 빠른 완성
                   </button>
-                ) : null}
+                  {allMatched ? (
+                    <button className="btn btn-primary btn-lg tool-next" data-testid="vet-next-btn" data-step="match" onClick={() => setStep('card')}>
+                      케어 카드 고르기 <Icon name="arrowRight" size={16} />
+                    </button>
+                  ) : null}
+                </div>
               </div>
             </div>
           )}

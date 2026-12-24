@@ -13,6 +13,7 @@ import ShopModal from './components/ShopModal';
 import BuildShopModal from './components/BuildShopModal';
 import SettingsModal from './components/SettingsModal';
 import { TodayModal, HelpModal, ToastLayer, RotateOverlay } from './components/Modals';
+import UpdateBanner from './components/UpdateBanner';
 import { Icon } from './components/Icon';
 
 function Splash() {
@@ -66,6 +67,7 @@ export default function App() {
         </>
       )}
       <ToastLayer />
+      <UpdateBanner />
       {modal === 'settings' && <SettingsModal />}
       {modal === 'shop' && <ShopModal />}
       {modal === 'today' && <TodayModal />}

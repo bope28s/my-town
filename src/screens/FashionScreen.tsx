@@ -662,40 +662,41 @@ export default function FashionScreen() {
             <div className="fashion-summary" data-testid="fashion-summary">
               {BASE_BY_ID[base]?.name} · 붓질 {strokes.length} · 도장 {patterns.length} · 장식 {decos.length}
             </div>
-            {big && (
-              <div className="fashion-big-bar" data-testid="fashion-big-bar" role="toolbar" aria-label="크게 그리기 간소화 도구">
-                <button className={`tool-chip ${tool === 'brush' ? 'on' : ''}`} data-testid="fashion-big-brush" aria-pressed={tool === 'brush'} onClick={() => { setTool('brush'); sound.play('select'); }}>
-                  <Icon name="palette" size={14} /> 붓
-                </button>
-                <button className={`tool-chip ${tool === 'eraser' ? 'on' : ''}`} data-testid="fashion-big-eraser" aria-pressed={tool === 'eraser'} onClick={() => { setTool('eraser'); sound.play('select'); }}>
-                  <Icon name="refresh" size={14} /> 지우개
-                </button>
-                <span className="fashion-sep" aria-hidden="true" />
-                {FASHION_COLORS.map((c) => (
-                  <button
-                    key={c.id}
-                    className={`color-dot fashion-color ${color === c.id && tool !== 'eraser' ? 'on' : ''}`}
-                    data-testid={`fashion-big-color-${c.id}`}
-                    aria-label={`색 ${c.name}`}
-                    aria-pressed={color === c.id}
-                    title={c.name}
-                    style={{ background: `radial-gradient(circle at 35% 30%, #ffffff88, ${c.hex} 58%, #00000022)` }}
-                    onClick={() => {
-                      setColor(c.id);
-                      if (tool === 'eraser') setTool('brush');
-                      sound.play('snap');
-                    }}
-                  >
-                    {color === c.id && tool !== 'eraser' ? <Icon name="check" size={12} strokeWidth={2.6} /> : null}
-                  </button>
-                ))}
-                <span className="fashion-sep" aria-hidden="true" />
-                <button className="tool-chip" data-testid="fashion-big-undo" disabled={ops.length === 0} onClick={undo}>
-                  <Icon name="undo" size={14} /> 되돌리기
-                </button>
-              </div>
-            )}
           </div>
+
+          {big && (
+            <div className="fashion-big-bar" data-testid="fashion-big-bar" role="toolbar" aria-label="크게 그리기 간소화 도구">
+              <button className={`tool-chip ${tool === 'brush' ? 'on' : ''}`} data-testid="fashion-big-brush" aria-pressed={tool === 'brush'} onClick={() => { setTool('brush'); sound.play('select'); }}>
+                <Icon name="palette" size={14} /> 붓
+              </button>
+              <button className={`tool-chip ${tool === 'eraser' ? 'on' : ''}`} data-testid="fashion-big-eraser" aria-pressed={tool === 'eraser'} onClick={() => { setTool('eraser'); sound.play('select'); }}>
+                <Icon name="refresh" size={14} /> 지우개
+              </button>
+              <span className="fashion-sep" aria-hidden="true" />
+              {FASHION_COLORS.map((c) => (
+                <button
+                  key={c.id}
+                  className={`color-dot fashion-color ${color === c.id && tool !== 'eraser' ? 'on' : ''}`}
+                  data-testid={`fashion-big-color-${c.id}`}
+                  aria-label={`색 ${c.name}`}
+                  aria-pressed={color === c.id}
+                  title={c.name}
+                  style={{ background: `radial-gradient(circle at 35% 30%, #ffffff88, ${c.hex} 58%, #00000022)` }}
+                  onClick={() => {
+                    setColor(c.id);
+                    if (tool === 'eraser') setTool('brush');
+                    sound.play('snap');
+                  }}
+                >
+                  {color === c.id && tool !== 'eraser' ? <Icon name="check" size={12} strokeWidth={2.6} /> : null}
+                </button>
+              ))}
+              <span className="fashion-sep" aria-hidden="true" />
+              <button className="tool-chip" data-testid="fashion-big-undo" disabled={ops.length === 0} onClick={undo}>
+                <Icon name="undo" size={14} /> 되돌리기
+              </button>
+            </div>
+          )}
 
           <div className="baker-tools activity-tools fashion-tools" data-testid="fashion-tools">
             <div className="activity-tool-scroll fashion-tool-scroll">

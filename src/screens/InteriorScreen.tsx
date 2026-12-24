@@ -477,6 +477,7 @@ export default function InteriorScreen() {
             </div>
           )}
 
+          {/* 하단 도움말은 가운데 공간(줌 버튼 우측부터 시작)에만 띄워 좌하단 줌 버튼과 겹치지 않게 한다 */}
           {showTutorial && !pendingItemId && !dragGhost && !playerSelected && (
             <div className="interior-hint" data-testid="interior-hint">
               <Icon name="tap" size={16} />

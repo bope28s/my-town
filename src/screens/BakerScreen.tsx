@@ -24,6 +24,7 @@ import {
   suggestWorkTitle,
 } from '../data/baker';
 import { getDishCanvas } from '../render/pastry';
+import { growthBonusFor } from '../domain/logic';
 import { assetUrl } from '../assets';
 import { sound } from '../audio/sound';
 
@@ -491,6 +492,14 @@ export default function BakerScreen() {
   const selectedCreamDef = cream ? CREAM_BY_ID[cream] : null;
   const orderTitle = isFree ? '자유 창작' : mission?.orderTitle ?? '주문';
   const orderFrom = isFree ? '나의 상상' : `${mission?.fromName ?? '친구'}의 부탁`;
+  // 주문 보상 미리보기와 저장 후 보상 표시를 같은 기준으로 — 빈 마을 성장 보너스(+80)가 붙으면 함께 보여 준다
+  const previewBaseCoins = isFree ? 0 : mission?.reward.coins ?? 0;
+  const previewBonusCoins = isFree || !mission ? 0 : growthBonusFor(data);
+  const previewCoins = previewBaseCoins + previewBonusCoins;
+  const savedTotalCoins = reward?.coinsGained ?? 0;
+  const savedBonusCoins =
+    reward?.bonusCoins ?? (saved ? Math.max(0, savedTotalCoins - (isFree ? 0 : mission?.reward.coins ?? 0)) : 0);
+  const savedBaseCoins = reward?.baseCoins ?? Math.max(0, savedTotalCoins - savedBonusCoins);
 
   return (
     <div className="screen baker-screen" data-testid="baker-screen" data-tools={toolsOpen ? 'open' : 'closed'}>
@@ -1020,14 +1029,19 @@ export default function BakerScreen() {
 
               {!saved ? (
                 <>
-                  <div className="reward-row">
-                    <span className="reward-chip coin">
-                      <Icon name="coin" size={14} /> +{isFree ? 0 : mission?.reward.coins ?? 0}
+                  <div className="reward-row" data-testid="reward-row">
+                    <span className="reward-chip coin" data-testid="reward-coin">
+                      <Icon name="coin" size={14} /> +{previewCoins}
                     </span>
-                    <span className="reward-chip xp">
+                    <span className="reward-chip xp" data-testid="reward-xp">
                       <Icon name="star" size={13} /> +{isFree ? freeXp : mission?.reward.xp ?? 0} XP
                     </span>
                   </div>
+                  {previewBonusCoins > 0 && (
+                    <div className="reward-breakdown" data-testid="reward-breakdown">
+                      <Icon name="sprout" size={13} /> 기본 {previewBaseCoins} + 보너스 {previewBonusCoins} (가게 성장 응원)
+                    </div>
+                  )}
                   <label className="opt-label" htmlFor="work-name-input">
                     <Icon name="pencil" size={15} /> 작품 이름을 지어 보세요 <span className="opt-hint">(마음대로!)</span>
                   </label>
@@ -1061,14 +1075,19 @@ export default function BakerScreen() {
                       <Icon name="star" size={16} /> 레벨 업! Lv.{reward.newLevel}이 됐어요!
                     </div>
                   )}
-                  <div className="reward-row">
-                    <span className="reward-chip coin">
-                      <Icon name="coin" size={14} /> +{reward?.coinsGained ?? 0}
+                  <div className="reward-row" data-testid="reward-row">
+                    <span className="reward-chip coin" data-testid="reward-coin">
+                      <Icon name="coin" size={14} /> +{savedTotalCoins}
                     </span>
-                    <span className="reward-chip xp">
+                    <span className="reward-chip xp" data-testid="reward-xp">
                       <Icon name="star" size={13} /> +{reward?.xpGained ?? 0} XP
                     </span>
                   </div>
+                  {savedBonusCoins > 0 && (
+                    <div className="reward-breakdown" data-testid="reward-breakdown">
+                      <Icon name="sprout" size={13} /> 기본 {savedBaseCoins} + 보너스 {savedBonusCoins} (가게 성장 응원)
+                    </div>
+                  )}
                   <div className="saved-name">「{workName.trim() || suggested}」</div>
                   <div className="after-title">
                     <Icon name="heart" size={15} /> 이 작품을 어떻게 할까요?

@@ -2089,9 +2089,12 @@ button {
 }
 .interior-hint {
   position: absolute;
-  left: 50%;
+  /* 라운드5: 좌하단 확대 버튼(≈150px)과 겹치지 않게 왼쪽 경계를 확대 버튼 오른쪽에 두고,
+     오른쪽은 가구 고르기 패널(≈180px) 앞까지 — 남는 가운데 폭 안에서 잘 보인다 */
+  left: 168px;
+  right: 196px;
   bottom: 12px;
-  transform: translateX(-50%);
+  transform: none;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -2104,7 +2107,7 @@ button {
   color: var(--ink);
   box-shadow: var(--shadow-sm);
   z-index: 5;
-  max-width: 94%;
+  max-width: none;
   white-space: nowrap;
   overflow: hidden;
 }
@@ -6784,7 +6787,6 @@ body,
   color: var(--ink);
 }
 /* 아래쪽 안내 배너·놓기 배너가 확대 버튼과 겹치지 않게 자리를 비워 둔다 */
-.interior-stage .interior-hint,
 .interior-stage .pending-banner {
   max-width: calc(100% - 176px);
 }
@@ -6805,8 +6807,239 @@ body,
     min-width: 44px;
     font-size: 14px;
   }
-  .interior-stage .interior-hint,
   .interior-stage .pending-banner {
     max-width: calc(100% - 158px);
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   라운드5: 새 버전 준비 배너 (제작 중 새로고침 미룸 안내)
+   ══════════════════════════════════════════════════════════════ */
+.update-banner {
+  position: fixed;
+  top: 54px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 24px);
+  padding: 5px 10px 5px 9px;
+  border-radius: 999px;
+  background: rgba(255, 253, 248, 0.97);
+  border: 1px solid var(--sage);
+  box-shadow: var(--shadow-md);
+  pointer-events: auto;
+}
+.update-banner-ico {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--sage-soft);
+  color: #4c6a44;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.update-banner-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.12;
+  min-width: 0;
+}
+.update-banner-text b {
+  font-family: var(--font-title);
+  font-size: 14px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.update-banner-text small {
+  font-size: 14px;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+.update-banner-close {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--cream);
+  color: var(--ink-soft);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex: none;
+  padding: 0;
+}
+
+/* 라운드5: 주문 보상 내역 — 기본 보상 + 가게 성장 응원 보너스 */
+.reward-breakdown {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--sage-soft);
+  border: 1px solid var(--sage);
+  color: #3f5237;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   라운드5: 부티크 '크게 그리기' 도구바를 무대 아래로 분리 — 원피스 밑단을 가리지 않는다
+   ══════════════════════════════════════════════════════════════ */
+.fashion-screen.fashion-big .activity-stage {
+  margin: 6px 8px 4px;
+}
+.fashion-screen.fashion-big .fashion-big-bar {
+  position: static;
+  left: auto;
+  bottom: auto;
+  transform: none;
+  flex: none;
+  align-self: center;
+  width: fit-content;
+  max-width: calc(100% - 16px);
+  margin: 0 8px 8px;
+  padding: 4px 10px;
+  border-radius: 16px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.fashion-screen.fashion-big .fashion-big-bar::-webkit-scrollbar {
+  display: none;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   라운드5: 꽃집 돌보기 — 시든 잎 탭 간격 확보 + 꽃다발 프레임 미세 확대
+   ══════════════════════════════════════════════════════════════ */
+.wilted-leaf {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.florist-screen[data-step='care'] .florist-stage .activity-preview {
+  inset: 0 3px;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   라운드5: 동물병원 — 단서 카드 잘림·단계 표시 겹침·2단계 도구 트레이 재배치
+   ══════════════════════════════════════════════════════════════ */
+/* 왼쪽 주문 패널: 조건 스크롤 + 진료 순서 고정(겹침 없음) */
+.vet-order .baker-steps {
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.vet-order .bstep {
+  flex: 1 1 66px;
+  padding: 4px 6px;
+  letter-spacing: -0.3px;
+}
+.vet-order .order-panel-foot {
+  border-top-style: solid;
+  border-top-color: var(--line);
+}
+/* 2단계: 도구 목록은 항상 한 줄 전체 폭을 쓰고, 안내 문구+액션 버튼은 별도 한 줄에 둔다 */
+.vet-screen .activity-tools[data-testid='vet-match-tools'] {
+  flex-direction: column;
+  align-items: stretch;
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+.vet-match-tools .activity-tool-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.vet-match-tools .tool-group {
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+.vet-match-tools .tool-label {
+  flex-wrap: wrap;
+  white-space: normal;
+  line-height: 1.15;
+  row-gap: 1px;
+}
+.vet-match-footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+}
+.vet-match-footer .vet-wrong-hint {
+  flex: 1 1 auto;
+  width: auto;
+  max-width: none;
+  min-width: 0;
+  height: 36px;
+  min-height: 36px;
+  max-height: 36px;
+}
+.vet-match-footer .tool-actions {
+  flex: none;
+  margin-left: 0;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+@media (max-height: 480px) {
+  .vet-match-footer .btn-lg {
+    padding: 5px 12px;
+  }
+  .vet-match-footer .vet-wrong-hint {
+    height: 34px;
+    min-height: 34px;
+    max-height: 34px;
+    font-size: 14px;
+  }
+}
+@media (max-width: 800px) {
+  /* 좁은 화면: 동물 칸을 조금 줄여 단서 3장이 서로 겹치지 않고 완전히 보이게 한다 */
+  .vet-stage-inner {
+    grid-template-columns: minmax(0, 0.92fr) minmax(148px, 1fr);
+    align-items: end;
+  }
+  .vet-speech {
+    font-size: 14px;
+    max-width: min(100%, 330px);
+    line-height: 1.15;
+  }
+  .vet-clue-row {
+    gap: 6px;
+  }
+  .vet-clue-card {
+    min-width: 138px;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   라운드5: 실내 — 좌하단 확대 버튼과 하단 안내가 겹치지 않게
+   ══════════════════════════════════════════════════════════════ */
+.interior-hint {
+  left: 156px;
+  right: 190px;
+}
+@media (max-height: 480px) {
+  .interior-hint {
+    left: 140px;
+    right: 178px;
+    bottom: 10px;
+    padding-top: 6px;
+    padding-bottom: 6px;
   }
 }

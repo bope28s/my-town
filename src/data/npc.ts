@@ -1,4 +1,4 @@
-import type { GameData, Resident } from '../domain/types';
+import type { GameData, JobId, Resident } from '../domain/types';
 import { JOB_BY_ID } from './jobs';
 import { playerJobIdOf, isFirstOrderDone } from '../domain/firstJob';
 import { josa } from '../domain/josa';
@@ -45,7 +45,7 @@ export const PLOT_LAYOUT: Record<string, PlotDef> = {
   p4: { id: 'p4', x: 1010, y: 810, heading: 'left' }, // 광장 오른쪽 가장자리 (반짝 부티크)
   p5: { id: 'p5', x: 600, y: 1090, heading: 'up' }, // 광장 아래쪽 길가 (2챕터 농부 자리)
   p6: { id: 'p6', x: 1710, y: 880, heading: 'left' }, // 다리 건너 디딤돌 앞 (2챕터 예술가 자리)
-  p7: { id: 'p7', x: 1350, y: 120, heading: 'down' }, // 위쪽 길가 초원 (3챕터 작곡가 자리)
+  p7: { id: 'p7', x: 1405, y: 45, heading: 'down' }, // 위쪽 길가 초원 (3챕터 작곡가 자리) — 나무 위가 아니라 길가 풀밭에 닿도록 위로 올림
   p8: { id: 'p8', x: 620, y: 1480, heading: 'up' }, // 아래쪽 큰 초원 왼편 (3챕터 소방관 자리)
   p9: { id: 'p9', x: 1420, y: 1370, heading: 'up' }, // 아래쪽 길가 잔디밭 (3챕터 교사 자리)
   p10: { id: 'p10', x: 990, y: 1450, heading: 'up' }, // 아래쪽 큰 초원 오른편 (4챕터 호텔리어 자리)
@@ -188,15 +188,27 @@ export function buildGuideLines(data: GameData): Record<'mina' | 'toto', string[
   const jobDef = JOB_BY_ID[firstJobId];
   const firstDone = isFirstOrderDone(data, firstJobId);
   const homeBuilding = data.buildings.find((b) => b.jobId === firstJobId);
-  const homeShopName = homeBuilding?.customName || homeBuilding?.facade?.signText || jobDef?.buildingName || '우리 가게';
+  const homeShopName = homeBuilding?.customName || homeBuilding?.facade.signText || jobDef?.buildingName || '우리 가게';
   const workCount = data.works.length;
   const shopUnlocked = data.itemUnlocks.filter((u) => u.source === 'purchase').length;
   const openMission = data.missions.find((m) => m.jobId === firstJobId && m.status === 'open');
 
+  // 칭찬은 '가장 최근에 완성한 직업' 기준 — 첫 직업만 반복해서 칭찬하지 않는다
+  const completedMissions = data.missions
+    .filter((m) => m.status === 'completed')
+    .sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0));
+  const lastCompleted = completedMissions[0] ?? null;
+  const lastWork = [...data.works].sort((a, b) => b.createdAt - a.createdAt)[0] ?? null;
+  const recentJobId: JobId = lastCompleted?.jobId ?? lastWork?.jobId ?? firstJobId;
+  const recentJobDef = JOB_BY_ID[recentJobId] ?? jobDef;
+  const recentBuilding = data.buildings.find((b) => b.jobId === recentJobId) ?? homeBuilding;
+  const recentShopName = recentBuilding?.customName || recentBuilding?.facade.signText || recentJobDef?.buildingName || '우리 가게';
+  const hasAnyWork = !!lastCompleted || workCount > 0;
+
   const mina: string[] = [];
   const toto: string[] = [];
 
-  if (!firstDone) {
+  if (!firstDone && !hasAnyWork) {
     const placeName = firstJobId === 'vet' ? '동물병원' : firstJobId === 'fashion' ? '부티크' : firstJobId === 'florist' ? '꽃집' : '빵집';
     mina.push(
       firstJobId === 'fashion'
@@ -210,9 +222,9 @@ export function buildGuideLines(data: GameData): Record<'mina' | 'toto', string[
     toto.push('모양이랑 색은 네 마음대로 골라도 돼!');
     toto.push(`가구를 끌어서 ${homeShopName} 안을 예쁘게 꾸며 봐!`);
   } else {
-    mina.push(`우와, 멋진 ${jobDef?.name ?? ''} 작품을 만들었구나! 작품 앨범에서 다시 볼 수 있어.`);
+    mina.push(`우와, ${recentShopName}에서 멋진 ${recentJobDef?.name ?? ''} 작품을 만들었구나! 작품 앨범에서 다시 볼 수 있어.`);
     mina.push('모양도 색도 마음대로! 또 다른 작품도 만들어 볼까?');
-    toto.push('상점에서 새 가구를 열어서 방을 꾸며 봐!');
+    toto.push(`가구를 끌어서 ${recentShopName} 안을 예쁘게 꾸며 봐!`);
     toto.push('다음 주문은 또 다른 친구가 기다리고 있어!');
   }
   if (workCount > 0 && shopUnlocked === 0) toto.push('코인이 모였어! 가구 상점을 눌러 새 가구를 열어 봐.');

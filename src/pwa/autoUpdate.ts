@@ -9,6 +9,10 @@
  */
 
 export const SW_RELOAD_FLAG = 'my-town:sw-reloaded';
+
+/** 새 버전으로 새로고침을 기다리는 중인 작업(tick)과 구독자 */
+let pendingUpdateApply: (() => void) | null = null;
+const pendingUpdateListeners = new Set<(pending: boolean) => void>();
 /** 자동 새로고침으로 들어온 페이지가 안정적으로 뜬 뒤 플래그를 풀기까지의 시간 */
 export const SW_RELOAD_FLAG_CLEAR_DELAY_MS = 10_000;
 
@@ -39,6 +43,8 @@ export interface AutoReloadContext {
   serviceWorker?: ServiceWorkerContainerLike | null;
   storage?: StorageLike | null;
   reload?: () => void;
+  /** 지금 바로 새로고침해도 되는지(저장 안 한 작업이 없는 안전한 화면인지) 판정한다. 없으면 항상 안전으로 본다. */
+  canReload?: () => boolean;
 }
 
 export interface UpdateWatchContext {
@@ -103,12 +109,9 @@ export function installAutoReloadOnControllerChange(ctx: AutoReloadContext = {})
   // 단지 컨트롤러 생김만 기록하고 새로고침하지 않는다.
   let hadController = Boolean(sw.controller);
   let reloading = false;
+  let ownPending: (() => void) | null = null;
 
-  const onControllerChange = (): void => {
-    if (!hadController) {
-      hadController = true;
-      return;
-    }
+  const doReload = (): void => {
     if (reloading || readReloadFlag(storage)) return; // 같은 페이지·같은 세션에서 한 번만
     reloading = true;
     writeReloadFlag(storage);
@@ -117,6 +120,36 @@ export function installAutoReloadOnControllerChange(ctx: AutoReloadContext = {})
     } catch {
       /* 새로고침을 못 해도 게임은 계속 동작 */
     }
+  };
+
+  const onControllerChange = (): void => {
+    if (!hadController) {
+      hadController = true;
+      return;
+    }
+    if (reloading || readReloadFlag(storage) || pendingUpdateApply) return;
+    let safe = true;
+    try {
+      safe = ctx.canReload ? ctx.canReload() : true;
+    } catch {
+      safe = true;
+    }
+    if (!safe) {
+      // 제작 중·저장 안 한 초안이 있으면 바로 새로고침하지 않고 미뤄 둔다.
+      // 안전한 화면(마을·로비 등)으로 넘어갈 때 applyPendingUpdate() 로 적용한다.
+      const defer = (): void => {
+        if (pendingUpdateApply === defer) {
+          pendingUpdateApply = null;
+          emitPendingUpdate();
+        }
+        doReload();
+      };
+      ownPending = defer;
+      pendingUpdateApply = defer;
+      emitPendingUpdate();
+      return;
+    }
+    doReload();
   };
 
   try {
@@ -130,6 +163,11 @@ export function installAutoReloadOnControllerChange(ctx: AutoReloadContext = {})
       sw.removeEventListener?.('controllerchange', onControllerChange);
     } catch {
       /* ignore */
+    }
+    if (ownPending && pendingUpdateApply === ownPending) {
+      pendingUpdateApply = null;
+      ownPending = null;
+      emitPendingUpdate();
     }
   };
 }
@@ -166,6 +204,56 @@ export function clearAutoReloadFlag(storage?: StorageLike | null): void {
   } catch {
     /* ignore */
   }
+}
+
+/** 지금 저장 안 된 작업이 있어 자동 새로고침을 미뤄야 하는지 판정한다. */
+export const BUSY_CREATION_SCREENS = ['baker', 'florist', 'vet', 'fashion', 'create-village', 'create-resident'] as const;
+
+/**
+ * 자동 새로고침해도 안전한 화면 상태인지.
+ * - 제작·활동 화면(제빵사·꽃집·수의사·부티크)과 마을/주민 만들기 입력 화면에서는 미룬다.
+ * - 메모리 초안(activityDrafts)이 하나라도 남아 있으면(앨범 잠깐 다녀오기 등) 미룬다.
+ */
+export function isReloadSafeState(screen: string, draftCount: number): boolean {
+  if ((BUSY_CREATION_SCREENS as readonly string[]).includes(screen)) return false;
+  return draftCount === 0;
+}
+
+function emitPendingUpdate(): void {
+  const pending = pendingUpdateApply !== null;
+  for (const fn of [...pendingUpdateListeners]) {
+    try {
+      fn(pending);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+/** 새 버전 준비 배너 표시 상태 구독 (React useSyncExternalStore 용) */
+export function subscribeUpdatePending(listener: (pending: boolean) => void): () => void {
+  pendingUpdateListeners.add(listener);
+  return () => {
+    pendingUpdateListeners.delete(listener);
+  };
+}
+
+/** 새 버전이 준비되어 저장 후 새로고침을 기다리는 중인지 */
+export function isUpdatePending(): boolean {
+  return pendingUpdateApply !== null;
+}
+
+/**
+ * 미뤄 둔 새 버전 새로고침을 지금 적용한다.
+ * @returns 실제로 새로고침을 시작했으면 true
+ */
+export function applyPendingUpdate(): boolean {
+  const fn = pendingUpdateApply;
+  if (!fn) return false;
+  pendingUpdateApply = null;
+  emitPendingUpdate();
+  fn();
+  return true;
 }
 
 /**

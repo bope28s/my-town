@@ -22,6 +22,8 @@ export default function VillageScreen() {
   const openBuildShop = useGame((s) => s.openBuildShop);
   const apiRef = useRef<VillageApi | null>(null);
   const [hintClosed, setHintClosed] = useState(false);
+  // 전체 보기에서는 안내 배너를 잠시 감춘다 — 지도 전체가 화면을 꽉 채우고 간판과 겹치지 않게
+  const [wholeView, setWholeView] = useState(false);
   // 건물 옮기기(마을 꾸미기) 모드 — 빈터로 가게를 옮기거나 서로 자리를 바꿀 수 있다
   const [layoutMode, setLayoutMode] = useState(false);
 
@@ -182,6 +184,7 @@ export default function VillageScreen() {
           onNpcTalk={() => undefined}
           onMoveBuilding={(jobId, plotId) => void onMoveBuilding(jobId, plotId)}
           onEmptyPlotTap={onEmptyPlotTap}
+          onViewChange={(whole) => setWholeView(whole)}
           bindApi={(api) => {
             apiRef.current = api;
           }}
@@ -245,7 +248,7 @@ export default function VillageScreen() {
           </button>
         </div>
 
-        {!hintClosed && !layoutMode && (
+        {!hintClosed && !layoutMode && !wholeView && (
           <div className={`village-hint-wrap ${!firstDone ? 'urgent' : ''}`} data-testid="village-hint-wrap">
             <button
               className={`village-hint ${!firstDone ? 'urgent' : ''}`}

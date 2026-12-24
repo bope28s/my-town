@@ -6,7 +6,10 @@ import { installDebugHandle, useGame } from './store/gameStore';
 import { preloadAssets } from './assets';
 import { registerSW } from 'virtual:pwa-register';
 import {
+  applyPendingUpdate,
   installAutoReloadOnControllerChange,
+  isReloadSafeState,
+  isUpdatePending,
   scheduleAutoReloadFlagClear,
   watchServiceWorkerUpdates,
 } from './pwa/autoUpdate';
@@ -30,7 +33,18 @@ async function start(): Promise<void> {
   // 업데이트를 구분하고, immediate: true 로 에셋을 기다리지 않고 바로 등록·업데이트 확인한다.
   if (import.meta.env.PROD) {
     try {
-      installAutoReloadOnControllerChange();
+      const canReloadNow = (): boolean => {
+        const st = useGame.getState();
+        return isReloadSafeState(st.screen, Object.keys(st.activityDrafts).length);
+      };
+      installAutoReloadOnControllerChange({ canReload: canReloadNow });
+      // 제작을 마치고 안전한 화면(마을·로비 등)으로 넘어가면 미뤄 둔 새 버전을 자동 적용한다
+      useGame.subscribe(() => {
+        if (isUpdatePending() && canReloadNow()) applyPendingUpdate();
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && isUpdatePending() && canReloadNow()) applyPendingUpdate();
+      });
       registerSW({
         immediate: true,
         onRegisteredSW(_swUrl, registration) {

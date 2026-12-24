@@ -410,6 +410,10 @@ export interface RewardResult {
   reason?: 'already_completed' | 'conditions_not_met' | 'mission_not_found' | 'not_open' | 'works_limit';
   checks: OrderCheck[];
   coinsGained: number;
+  /** 주문 기본 보상 코인 (성장 보너스 제외) */
+  baseCoins?: number;
+  /** 빈 마을 성장 응원 보너스 코인 (아직 지을 가게가 남아 있을 때) */
+  bonusCoins?: number;
   xpGained: number;
   leveledUp: boolean;
   newLevel: number;
