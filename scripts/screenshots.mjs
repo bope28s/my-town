@@ -788,9 +788,14 @@ async function runFlow(browser, cfg) {
   await sleep(260);
   ok('꽃잎 접시 · 분홍 그릇 선택', (await page.locator('[data-testid=dish-shape-lace]').getAttribute('aria-pressed')) === 'true' && (await page.locator('[data-testid=dish-color-pink]').getAttribute('aria-pressed')) === 'true');
   await shot(page, '08a-baker-dish-selected');
-  // 밀대를 좌우로 문질러 반죽 펴기
+  // 밀대를 좌우로 문질러 반죽 펴기 (라운드7: 다 펴기 전에는 오븐에 굽기가 막힌다)
   const pc0 = await page.evaluate(() => window.__MT_BAKER_STAGE__.getPastryClient());
-  await dragMouse(page, pc0.x - 40, pc0.y, pc0.x + 70, pc0.y, 8);
+  let rollReady = false;
+  for (let pass = 0; pass < 8 && !rollReady; pass++) {
+    await dragMouse(page, pc0.x - 40, pc0.y, pc0.x + 70, pc0.y, 8);
+    await sleep(120);
+    rollReady = (await page.locator('[data-testid=baker-next-btn]').getAttribute('data-ready')) === 'true';
+  }
   await sleep(260);
   const rollText = await page.locator('[data-testid=roll-meter]').innerText();
   const rollPct = Number((rollText.match(/(\d+)%/) ?? [0, '0'])[1]);

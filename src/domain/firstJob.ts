@@ -9,6 +9,22 @@ export function legacyPlayerResidentId(slotId: number): string {
   return `r-s${slotId}-player`;
 }
 
+/** 예전 저장의 첫 주민 ID 패턴 — 구버전에서 다른 슬롯으로 옮긴 저장은 슬롯 번호가 달라도 이 패턴을 찾는다 */
+export const LEGACY_PLAYER_ID_PATTERN = /^r-s\d+-player$/;
+
+export function isLegacyPlayerResidentId(id: string): boolean {
+  return LEGACY_PLAYER_ID_PATTERN.test(id);
+}
+
+/** 안내 주민이 아닌 예전 첫 주민(현재 슬롯 번호 우선, 그다음 다른 슬롯 번호 패턴)을 찾는다 */
+export function findLegacyPlayerResident<T extends { id: string; isGuide: boolean }>(residents: T[], slotId: number): T | undefined {
+  const exact = legacyPlayerResidentId(slotId);
+  return (
+    residents.find((r) => r.id === exact && !r.isGuide) ??
+    residents.find((r) => isLegacyPlayerResidentId(r.id) && !r.isGuide)
+  );
+}
+
 /**
  * 이 마을의 주인공(플레이어가 직접 조종하는 주민)을 찾는다.
  * - village.protagonistId 에 명시된 ID를 먼저 쓴다.
@@ -21,8 +37,9 @@ export function protagonistOf(data: GameData): Resident | undefined {
     const found = data.residents.find((r) => r.id === explicit);
     if (found) return found;
   }
-  const legacyId = legacyPlayerResidentId(data.village.slotId);
-  const legacy = data.residents.find((r) => r.id === legacyId && !r.isGuide);
+  // 현재 슬롯 번호의 r-s{n}-player 를 먼저 찾고, 없으면 구버전에서 다른 슬롯으로 옮긴 저장의
+  // r-s{m}-player 패턴까지 찾는다 — 주민 저장 순서와 무관하게 주인공이 유지된다
+  const legacy = findLegacyPlayerResident(data.residents, data.village.slotId);
   if (legacy) return legacy;
   const nonGuides = data.residents.filter((r) => !r.isGuide);
   return nonGuides[0] ?? data.residents[0];
@@ -62,9 +79,13 @@ export function firstOrderTemplateId(jobId: JobId): string {
   return `${jobId}-first`;
 }
 
-/** 플레이어가 첫 주문(선택한 직업의 첫 주문)을 끝냈는지 */
+/** 플레이어가 첫 주문(선택한 직업의 첫 주문)을 끝냈는지 — 오래된 주문 기록이 정리(150건 상한)돼
+ *  missions 에서 빠졌어도 누적 주문 수(village.orderCounts)가 1 이상이면 완료로 본다 */
 export function isFirstOrderDone(data: GameData, jobId?: JobId): boolean {
   const jid = jobId ?? playerJobIdOf(data);
   const tpl = firstOrderTemplateId(jid);
-  return data.missions.some((m) => m.jobId === jid && m.templateId === tpl && m.status === 'completed');
+  if (data.missions.some((m) => m.jobId === jid && m.templateId === tpl && m.status === 'completed')) return true;
+  const stored = data.village.orderCounts?.[jid];
+  if (typeof stored === 'number' && Number.isFinite(stored) && stored > 0) return true;
+  return false;
 }

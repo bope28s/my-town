@@ -197,6 +197,11 @@ export default function WorkResultModal({
               <button className="btn btn-primary btn-lg result-save" data-testid="save-work-btn" disabled={savingNow} onClick={onSave}>
                 <Icon name="book" size={16} /> {saveError ? '다시 저장' : '작품 앨범에 저장'}
               </button>
+              {allowClose && onEditClose && (
+                <button type="button" className="btn btn-ghost btn-sm result-edit-close" data-testid="result-edit-close-btn" onClick={onEditClose}>
+                  <Icon name="pencil" size={14} /> 편집으로 돌아가기
+                </button>
+              )}
               <p className="result-note">저장하면 코인과 경험치를 받고, 앨범에서 다시 꺼내 꾸밀 수 있어요!</p>
             </>
           ) : (

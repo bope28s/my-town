@@ -76,6 +76,12 @@ export interface VillageApi {
   selectPlot(plotId: string | null): void;
   /** 건물 옮기기 모드에서 고른 가게(없으면 null) — 하이라이트·스냅삿에 즉시 반영 */
   setLayoutSelection(jobId: JobId | null): void;
+  /** 마을의 내 캐릭터(주인공)를 선택해 발밑 선택 링을 띄운다 — 다음 빈 땅/길 탭으로 걸어간다 */
+  selectPlayer(): void;
+  clearPlayerSelection(): void;
+  /** 논리 좌표(월드 px)로 주인공을 걸어가게 한다 — 테스트·프로그램용 */
+  walkPlayerTo(lx: number, ly: number): boolean;
+  getPlayerClientPoint(): { x: number; y: number } | null;
   showNpcBubble(who: 'mina' | 'toto' | 'player' | string, text?: string): void;
   getSnapshot(): {
     view: {
@@ -93,6 +99,8 @@ export interface VillageApi {
       insets?: { top: number; bottom: number; left: number; right: number };
     };
     guides: Record<'mina' | 'toto' | 'player', { x: number; y: number; bubble: string | null; tagFlip?: number; bob?: number }>;
+    /** 마을 내 주인공 이동 상태 — 선택 링·걸어가는 중·목표 지점 */
+    playerWalk: { selected: boolean; moving: boolean; target: { x: number; y: number } | null; ringVisible: boolean };
     residents?: Array<{ id: string; name: string; jobId: JobId | null; x: number; y: number; bubble: string | null }>;
     bakery: { x: number; y: number } | null;
     bakerySignText?: string;
@@ -126,6 +134,8 @@ interface Props {
   bindApi?: (api: VillageApi | null) => void;
   /** 전체 보기로 바뀌면 true / 기본 보기로 돌아오면 false — 상단 안내 배너를 숨기는 데 쓴다 */
   onViewChange?: (whole: boolean) => void;
+  /** 주인공 선택 링이 켜지면 true / 꺼지면 false — 상단 안내 배너·칩 표시에 쓴다 */
+  onPlayerSelectChange?: (selected: boolean) => void;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -162,10 +172,10 @@ interface Rect {
 }
 const overlaps = (a: Rect, b: Rect): boolean => !(a.r <= b.l || a.l >= b.r || a.b <= b.t || a.t >= b.b);
 
-export default function VillageScene({ data, reducedMotion, layoutMode = false, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, bindApi, onViewChange }: Props) {
+export default function VillageScene({ data, reducedMotion, layoutMode = false, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, bindApi, onViewChange, onPlayerSelectChange }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const latest = useRef({ data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange });
-  latest.current = { data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange };
+  const latest = useRef({ data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange });
+  latest.current = { data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange };
   const bindApiRef = useRef(bindApi);
   bindApiRef.current = bindApi;
   const signSyncRef = useRef<(() => void) | null>(null);
@@ -760,6 +770,39 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
 
     const actors: Actor[] = [mina, toto, player, ...shopResidentActors];
 
+    // ── 마을 내 주인공 이동: 선택 링 + 목표로 걸어가기 ──
+    const PLAYER_WALK_SPEED = 250; // 월드 px / 초
+    let playerSelected = false;
+    let playerTarget: { x: number; y: number } | null = null;
+    const playerRing = new Graphics();
+    playerRing.ellipse(0, 0, 45, 17).fill({ color: 0xe8b6b5, alpha: 0.24 });
+    playerRing.ellipse(0, 0, 45, 17).stroke({ width: 3, color: 0xd98f8f, alpha: 0.95 });
+    playerRing.visible = false;
+    player.container.addChildAt(playerRing, 0);
+    const setPlayerSelected = (v: boolean) => {
+      if (playerSelected === v) return;
+      playerSelected = v;
+      playerRing.visible = v;
+      try {
+        latest.current.onPlayerSelectChange?.(v);
+      } catch {
+        /* ignore */
+      }
+    };
+    /** 탭한 월드 좌표를 걸어갈 수 있는 땅 범위로 맞춘다(지도 밖·하늘 너머로는 걷지 않는다) */
+    const clampWalkTarget = (lx: number, ly: number): { x: number; y: number } => ({
+      x: clamp(lx, 70, VILLAGE_W - 70),
+      y: clamp(ly, 110, VILLAGE_H - 60),
+    });
+    const startPlayerWalk = (target: { x: number; y: number }) => {
+      playerTarget = target;
+      player.moving = true;
+      selectedPlot = null;
+      syncSelectionVisuals();
+      setPlayerSelected(false);
+      sound.play('tap');
+    };
+
     // ── 말풍선: 한 번에 딱 1개만 (겹침 없음) ──
     let activeBubble: { actor: Actor; sprite: Sprite; timer: number; dur: number; w: number; h: number } | null = null;
     const clearBubble = () => {
@@ -1118,6 +1161,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
 
       // ── 건물 옮기기 모드: 가게 선택 → 빈터로 이동 / 다른 가게를 누르면 자리 바꾸기 ──
       if (latest.current.layoutMode) {
+        setPlayerSelected(false);
         for (const b of data.buildings) {
           const p = PLOT_LAYOUT[b.plotId];
           if (!p) continue;
@@ -1165,7 +1209,12 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       const actorFirst = !!actor && (actor.key === 'mina' || actor.key === 'toto' || actor.key === 'player');
       if (actor && actorFirst) {
         if (actor.key === 'player') {
+          // 내 캐릭터 탭 → 선택(발밑 링) + 인사 말풍선 · 이어서 길/빈 땅을 탭하면 걸어간다
+          setPlayerSelected(true);
+          sound.play('select');
           actor.lineIdx = (actor.lineIdx + 1) % actor.lines.length;
+        } else {
+          setPlayerSelected(false);
         }
         nextLine(actor);
         return;
@@ -1178,12 +1227,14 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         if (Math.abs(lx - p.x) < SHOP_FOOTPRINT.HALF_W + 2 && ly > p.y - SHOP_FOOTPRINT.ROOF_TOP - 8 && ly < p.y + SHOP_FOOTPRINT.FOOT + 40) {
           selectedPlot = null;
           syncSelectionVisuals();
+          setPlayerSelected(false);
           latest.current.onEnterBuilding(b.jobId);
           return;
         }
       }
       // 가게 주민(새 친구들) 누르기 → 인사 말풍선
       if (actor) {
+        setPlayerSelected(false);
         nextLine(actor);
         return;
       }
@@ -1192,9 +1243,15 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         if (Math.abs(lx - v.def.x) < 88 && ly > v.def.y - 122 && ly < v.def.y + 30) {
           selectedPlot = v.plotId;
           syncSelectionVisuals();
+          setPlayerSelected(false);
           latest.current.onEmptyPlotTap?.(v.plotId, v.futureJob ?? undefined);
           return;
         }
+      }
+      // 주인공을 선택한 뒤 길·빈 땅을 누르면 그 자리로 걸어간다
+      if (playerSelected) {
+        startPlayerWalk(clampWalkTarget(lx, ly));
+        return;
       }
       // 빈 땅을 누르면 선택 해제
       if (selectedPlot) {
@@ -1355,6 +1412,20 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         selectedShopJobId = jobId;
         syncSelectionVisuals();
       },
+      selectPlayer() {
+        setPlayerSelected(true);
+        showBubble(player, '어디로 걸어갈까? 길이나 빈 땅을 눌러 봐!', 3.4);
+      },
+      clearPlayerSelection() {
+        setPlayerSelected(false);
+      },
+      walkPlayerTo(lx: number, ly: number) {
+        startPlayerWalk(clampWalkTarget(lx, ly));
+        return true;
+      },
+      getPlayerClientPoint() {
+        return logicalToClient(player.x, player.y - 60);
+      },
       showNpcBubble(who, text) {
         const a = actors.find((x) => x.key === who || x.residentId === who);
         if (!a) return;
@@ -1421,6 +1492,12 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
             mina: { x: mina.x, y: mina.y, bubble: mina.bubble, tagFlip: mina.tag.scale.x, bob: mina.bob },
             toto: { x: toto.x, y: toto.y, bubble: toto.bubble, tagFlip: toto.tag.scale.x, bob: toto.bob },
             player: { x: player.x, y: player.y, bubble: player.bubble, tagFlip: player.tag.scale.x, bob: player.bob },
+          },
+          playerWalk: {
+            selected: playerSelected,
+            moving: !!playerTarget,
+            target: playerTarget ? { x: playerTarget.x, y: playerTarget.y } : null,
+            ringVisible: playerRing.visible,
           },
           residents: shopResidentActors.map((a) => ({ id: a.residentId ?? a.key, name: a.name, jobId: a.jobId ?? null, x: a.x, y: a.y, bubble: a.bubble })),
           bakery: bakeryPos,
@@ -1591,7 +1668,33 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         toto.y = TOTO_PATH[0][1];
         toto.facing = 1;
       }
-      player.phase += dt * 0.8;
+      player.phase += dt * (player.moving ? 1.7 : 0.8);
+
+      // 주인공 걷기 — 목표로 일정한 속도로 걸어가고 도착하면 정지(숨쉬기)
+      if (playerTarget) {
+        const dx = playerTarget.x - player.x;
+        const dy = playerTarget.y - player.y;
+        const dist = Math.hypot(dx, dy);
+        const stepLen = PLAYER_WALK_SPEED * dt;
+        if (dist <= stepLen + 0.5) {
+          player.x = playerTarget.x;
+          player.y = playerTarget.y;
+          playerTarget = null;
+          player.moving = false;
+        } else {
+          player.x += (dx / dist) * stepLen;
+          player.y += (dy / dist) * stepLen;
+          if (Math.abs(dx) > 0.5) player.facing = dx >= 0 ? 1 : -1;
+          player.moving = true;
+        }
+      }
+      // 선택 링은 발밑(그림자와 같은 바닥 높이)에 붙어 살짝 맥박친다
+      if (playerRing.visible) {
+        playerRing.position.set(0, 2 + player.bob);
+        const rk = calm ? 1 : 1 + Math.sin(t * 3.4) * 0.06;
+        playerRing.scale.set(rk, rk);
+        playerRing.alpha = calm ? 0.9 : 0.8 + Math.sin(t * 3.4) * 0.2;
+      }
 
       // 새 가게 주민들: 각자 가게 앞마당을 천천히 오가며 가게를 지킨다
       for (const a of shopResidentActors) {

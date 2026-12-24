@@ -26,6 +26,8 @@ export default function VillageScreen() {
   const [wholeView, setWholeView] = useState(false);
   // 건물 옮기기(마을 꾸미기) 모드 — 빈터로 가게를 옮기거나 서로 자리를 바꿀 수 있다
   const [layoutMode, setLayoutMode] = useState(false);
+  // 내 캐릭터(주인공)를 선택해 발밑 링을 띄운 상태 — 다음 길/빈 땅 탭으로 걸어간다
+  const [playerSelected, setPlayerSelected] = useState(false);
 
   const activeJobId = useGame((s) => s.activeJobId);
   const activeJob = data?.jobProgress.find((p) => p.jobId === activeJobId) ?? data?.jobProgress[0];
@@ -185,15 +187,28 @@ export default function VillageScreen() {
           onMoveBuilding={(jobId, plotId) => void onMoveBuilding(jobId, plotId)}
           onEmptyPlotTap={onEmptyPlotTap}
           onViewChange={(whole) => setWholeView(whole)}
+          onPlayerSelectChange={setPlayerSelected}
           bindApi={(api) => {
             apiRef.current = api;
           }}
         />
 
         {player && (
-          <div className="village-player-chip" data-testid="player-chip">
+          <button
+            type="button"
+            className={`village-player-chip ${playerSelected ? 'is-selected' : ''}`}
+            data-testid="player-chip"
+            data-selected={playerSelected ? 'true' : 'false'}
+            aria-pressed={playerSelected}
+            aria-label={playerSelected ? '내 캐릭터 선택 해제' : '내 캐릭터 선택해서 걸어가기'}
+            onClick={() => {
+              sound.play('tap');
+              if (playerSelected) apiRef.current?.clearPlayerSelection();
+              else apiRef.current?.selectPlayer();
+            }}
+          >
             <Icon name="user" size={14} /> {player.name} · {shopJob?.name ?? '주민'}
-          </div>
+          </button>
         )}
 
         <GrowthGoal xp={activeJob?.xp ?? 0} jobId={activeJobId} compact collapsible defaultOpen={false} className="village-growth" testId="growth-goal" />
@@ -241,6 +256,7 @@ export default function VillageScreen() {
               sound.play(layoutMode ? 'pop' : 'tap');
               apiRef.current?.setLayoutSelection(null);
               if (!layoutMode) apiRef.current?.selectPlot(null);
+              apiRef.current?.clearPlayerSelection();
               setLayoutMode((v) => !v);
             }}
           >
@@ -248,7 +264,7 @@ export default function VillageScreen() {
           </button>
         </div>
 
-        {!hintClosed && !layoutMode && !wholeView && (
+        {!hintClosed && !layoutMode && !wholeView && !playerSelected && (
           <div className={`village-hint-wrap ${!firstDone ? 'urgent' : ''}`} data-testid="village-hint-wrap">
             <button
               className={`village-hint ${!firstDone ? 'urgent' : ''}`}
@@ -283,6 +299,23 @@ export default function VillageScreen() {
               }}
             >
               <Icon name="close" size={13} />
+            </button>
+          </div>
+        )}
+
+        {playerSelected && !layoutMode && player && (
+          <div className="player-move-banner village-player-banner" data-testid="village-player-move-banner">
+            <Icon name="tap" size={16} /> 걸어갈 <b>길이나 빈 땅</b>을 눌러 주세요!{' '}
+            <span className="pending-name">{player.name}</span>
+            <button
+              className="btn btn-ghost btn-xs"
+              data-testid="village-player-move-cancel"
+              onClick={() => {
+                sound.play('tap');
+                apiRef.current?.clearPlayerSelection();
+              }}
+            >
+              취소
             </button>
           </div>
         )}

@@ -37,6 +37,9 @@ export interface SaveSlot {
   lastCheckpoint: { screen: string; savedAt: number };
   /** 저장 버전(낙관적 동시성 검사) — 저장할 때마다 1씩 오른다. 오래된 탭의 저장은 거절된다. */
   revision?: number;
+  /** 이 슬롯에 담긴 마을 인스턴스의 고유 ID — 슬롯을 지우고 새 마을을 만들면 새 값이 되어,
+   *  revision 이 1부터 다시 시작해도 이전 탭의 저장을 SlotConflictError 로 막는다. */
+  villageInstanceId?: string;
 }
 
 export interface Village {

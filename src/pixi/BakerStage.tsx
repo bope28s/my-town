@@ -30,9 +30,12 @@ interface Props {
   celebrate: boolean;
   reducedMotion: boolean;
   tapToppingId: string | null;
+  /** 꾸미기 보드에서 선택한(크기·각도를 조절할) 토핑 인덱스 — 없으면 null */
+  selectedTopping?: number | null;
   rollProgress?: number;
   onRoll?: (delta: number) => void;
-  onRemoveTopping: (index: number) => void;
+  /** 놓인 토핑을 누르면 바로 삭제하지 않고 선택한다 — 크기·각도 조절 뒤 별도 버튼으로 뺀다 */
+  onSelectTopping: (index: number) => void;
   onPlaceTopping: (nx: number, ny: number) => void;
   bindApi?: (api: BakerApi | null) => void;
 }
@@ -95,15 +98,16 @@ export default function BakerStage({
   celebrate,
   reducedMotion,
   tapToppingId,
+  selectedTopping = null,
   rollProgress = 0,
   onRoll,
-  onRemoveTopping,
+  onSelectTopping,
   onPlaceTopping,
   bindApi,
 }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const latest = useRef({ step, payload, ovenRunning, ovenMeter, bakeLocked, celebrate, reducedMotion, tapToppingId, rollProgress, onRoll, onRemoveTopping, onPlaceTopping });
-  latest.current = { step, payload, ovenRunning, ovenMeter, bakeLocked, celebrate, reducedMotion, tapToppingId, rollProgress, onRoll, onRemoveTopping, onPlaceTopping };
+  const latest = useRef({ step, payload, ovenRunning, ovenMeter, bakeLocked, celebrate, reducedMotion, tapToppingId, selectedTopping, rollProgress, onRoll, onSelectTopping, onPlaceTopping });
+  latest.current = { step, payload, ovenRunning, ovenMeter, bakeLocked, celebrate, reducedMotion, tapToppingId, selectedTopping, rollProgress, onRoll, onSelectTopping, onPlaceTopping };
 
   const syncBaseRef = useRef<((force?: boolean) => void) | null>(null);
   const syncToppingsRef = useRef<(() => void) | null>(null);
@@ -118,7 +122,7 @@ export default function BakerStage({
   const toppingsKey = payload.toppings.map((t) => `${t.id}:${t.x.toFixed(2)},${t.y.toFixed(2)},${(t.rot || 0).toFixed(2)},${(t.scale ?? 1).toFixed(2)}`).join('|');
   useEffect(() => {
     syncToppingsRef.current?.();
-  }, [toppingsKey, step]);
+  }, [toppingsKey, step, selectedTopping]);
   useEffect(() => {
     syncCelebrateRef.current?.(celebrate);
   }, [celebrate]);
@@ -341,6 +345,17 @@ export default function BakerStage({
         toppingsLayer.addChild(sp);
         return { sp, id: t.id, nx: t.x, ny: t.y, pop: isNew ? 0 : 1, baseSX, baseSY };
       });
+      // 선택한 토핑에 초록 링 — 크기·각도 조절 대상이 한눈에 보이게
+      const sel = latest.current.selectedTopping;
+      if (sel !== null && sel >= 0 && sel < toppingSprites.length) {
+        const ts = toppingSprites[sel];
+        const rr = Math.max(ts.sp.width, ts.sp.height) * 0.55 + 8;
+        const ring = new Graphics();
+        ring.circle(ts.sp.position.x, ts.sp.position.y, rr).fill({ color: 0xa8bca1, alpha: 0.2 });
+        ring.circle(ts.sp.position.x, ts.sp.position.y, rr).stroke({ width: 3, color: 0x6f9d67, alpha: 0.95 });
+        ring.label = 'topping-selection-ring';
+        toppingsLayer.addChild(ring);
+      }
       toppingsLayer.visible = latest.current.step === 'decorate';
     };
     syncToppingsRef.current = syncToppings;
@@ -405,8 +420,8 @@ export default function BakerStage({
       if (Math.abs(dx) > 0.5) {
         rollingPin.position.set(Math.max(PASTRY_CX - 120, Math.min(PASTRY_CX + 120, lx)), Math.max(PASTRY_CY - 60, Math.min(PASTRY_CY + 50, ly - 10)));
         rollingPin.rotation = Math.max(-0.18, Math.min(0.18, dx * 0.02));
-        // 3단계 진행: 한 번에 끝나지 않고 왕복하며 조금씩 넓어진다
-        latest.current.onRoll?.(dx * 0.0016);
+        // 3단계 진행: 한 번에 끝나지 않고 좌우로 왕복 문지르며 조금씩 넓어진다(방향과 무관하게 누적)
+        latest.current.onRoll?.(Math.abs(dx) * 0.0016);
       }
     };
     const endRoll = (e: PointerEvent) => {
@@ -437,8 +452,10 @@ export default function BakerStage({
       for (let i = tsp.length - 1; i >= 0; i--) {
         const tx = tsp[i].x * PASTRY_R * TOPPING_FACTOR;
         const ty = tsp[i].y * PASTRY_R * TOPPING_FACTOR;
-        if (Math.hypot(dx - tx, dy - ty) < 26) {
-          latest.current.onRemoveTopping(i);
+        const rad = 26 * Math.min(1.6, Math.max(0.7, tsp[i].scale ?? 1));
+        if (Math.hypot(dx - tx, dy - ty) < rad) {
+          // 바로 삭제하지 않고 선택만 한다 — 크기·회전을 고친 뒤 별도 [빼기] 버튼으로 뺀다
+          latest.current.onSelectTopping(i);
           return;
         }
       }

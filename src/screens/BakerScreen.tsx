@@ -117,6 +117,8 @@ export default function BakerScreen() {
   const [displayedNow, setDisplayedNow] = useState(false);
   const [displayCount, setDisplayCount] = useState(0);
   const [tapTopping, setTapTopping] = useState<string | null>(null);
+  /** 쿠키 위에 놓인 토핑 중 선택한 것(크기·각도 조절 대상) — 누르면 바로 삭제하지 않는다 */
+  const [selectedTopping, setSelectedTopping] = useState<number | null>(null);
   const [dragTopping, setDragTopping] = useState<{ id: string; clientX: number; clientY: number } | null>(null);
   const [bakeLocked, setBakeLocked] = useState(initialDraft?.bakeLocked ?? !!seedWork);
   const [ovenRunning, setOvenRunning] = useState(false);
@@ -130,7 +132,7 @@ export default function BakerScreen() {
   const [workName, setWorkName] = useState('');
   const [savingNow, setSavingNow] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
-  const [limitTried, setLimitTried] = useState(false);
+  const [, setLimitTried] = useState(false);
   // 꾸미기 도구판 접기/펼치기 — 접으면 쿠키·접시가 있는 무대가 넓어진다
   const [toolsOpen, setToolsOpen] = useState(true);
 
@@ -140,8 +142,8 @@ export default function BakerScreen() {
   const dragRef = useRef<{ id: string; pointerId: number; startX: number; startY: number; moved: boolean } | null>(null);
   const suppressClickRef = useRef(false);
 
-  const debugRef = useRef({ step, ovenRunning, bakeLocked });
-  debugRef.current = { step, ovenRunning, bakeLocked };
+  const debugRef = useRef({ step, ovenRunning, bakeLocked, toppings, selectedTopping });
+  debugRef.current = { step, ovenRunning, bakeLocked, toppings, selectedTopping };
 
   useEffect(() => {
     if (baker?.mode === 'order' && !mission) {
@@ -159,6 +161,8 @@ export default function BakerScreen() {
         step: debugRef.current.step,
       }),
       getStep: () => debugRef.current.step,
+      getToppings: () => debugRef.current.toppings.map((t) => ({ id: t.id, x: t.x, y: t.y, rot: t.rot, scale: t.scale ?? 1 })),
+      getSelectedTopping: () => debugRef.current.selectedTopping,
     };
     return () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
@@ -235,6 +239,12 @@ export default function BakerScreen() {
   };
 
   const goBake = () => {
+    // 밀대질을 마치기 전에는 오븐으로 넘어가지 않는다(빠른 완성으로는 건너뛸 수 있다)
+    if (rollProgress < 1) {
+      sound.play('softError');
+      setToast('밀대로 반죽을 먼저 쫙 펴 주세요!', 'rotate', 'soft');
+      return;
+    }
     setMissing(null);
     sound.play('whoosh');
     setStep('bake');
@@ -268,7 +278,35 @@ export default function BakerScreen() {
   };
   const removeTopping = (index: number) => {
     setToppings((prev) => prev.filter((_, i) => i !== index));
+    setSelectedTopping((cur) => (cur === null ? null : cur === index ? null : cur > index ? cur - 1 : cur));
     sound.play('remove');
+  };
+  /** 쿠키 위 놓인 토핑을 선택 — 누르면 바로 뺴지 않고 크기·회전을 조절하게 한다 */
+  const selectPlacedTopping = (index: number) => {
+    sound.play('select');
+    setTapTopping(null);
+    setSelectedTopping(index);
+  };
+  const selectedToppingDef = selectedTopping !== null ? toppings[selectedTopping] ?? null : null;
+  const tuneScale = selectedToppingDef ? selectedToppingDef.scale ?? 1 : topScale;
+  const tuneDeg = selectedToppingDef
+    ? Math.round(((selectedToppingDef.rot || 0) * 180) / Math.PI)
+    : topRot;
+  const applyTuneScale = (next: number) => {
+    setTopScale(next);
+    if (selectedTopping !== null) {
+      const idx = selectedTopping;
+      setToppings((prev) => prev.map((t, i) => (i === idx ? { ...t, scale: next } : t)));
+    }
+  };
+  const applyTuneRot = (delta: number) => {
+    const raw = tuneDeg + delta;
+    const next = ((((raw + 180) % 360) + 360) % 360) - 180;
+    setTopRot(next);
+    if (selectedTopping !== null) {
+      const idx = selectedTopping;
+      setToppings((prev) => prev.map((t, i) => (i === idx ? { ...t, rot: (next * Math.PI) / 180 } : t)));
+    }
   };
   const applyCream = (id: string | null) => {
     setCream(id);
@@ -470,6 +508,7 @@ export default function BakerScreen() {
     setDisplayedNow(false);
     setDisplayCount(0);
     setTapTopping(null);
+    setSelectedTopping(null);
     setBakeLocked(false);
     setStep('dough');
     setSaved(false);
@@ -518,7 +557,7 @@ export default function BakerScreen() {
   const savedBaseCoins = reward?.baseCoins ?? Math.max(0, savedTotalCoins - savedBonusCoins);
 
   return (
-    <div className="screen baker-screen" data-testid="baker-screen" data-tools={toolsOpen ? 'open' : 'closed'}>
+    <div className="screen baker-screen" data-testid="baker-screen" data-tools={toolsOpen ? 'open' : 'closed'} data-selected-topping={selectedTopping ?? ''}>
       <TopBar
         left={
           <>
@@ -656,6 +695,7 @@ export default function BakerScreen() {
             celebrate={celebrate}
             reducedMotion={data.settings.reducedMotion}
             tapToppingId={tapTopping}
+            selectedTopping={selectedTopping}
             rollProgress={rollProgress}
             onRoll={(d) => {
               setRollProgress((cur) => {
@@ -664,7 +704,7 @@ export default function BakerScreen() {
                 return next;
               });
             }}
-            onRemoveTopping={removeTopping}
+            onSelectTopping={selectPlacedTopping}
             onPlaceTopping={(nx, ny) => {
               if (tapTopping) addTopping(tapTopping, nx, ny);
             }}
@@ -716,7 +756,7 @@ export default function BakerScreen() {
               </div>
               {step === 'decorate' && toppings.length > 0 && (
                 <div className="decorate-hint" data-testid="decorate-hint">
-                  쿠키 위 토핑을 누르면 뺄 수 있어요 · {toppings.length}개 올림
+                  쿠키 위 토핑을 누르면 선택돼요 · 크기·각도 조절 후 빼기 · {toppings.length}개 올림
                 </div>
               )}
             </div>
@@ -781,7 +821,13 @@ export default function BakerScreen() {
                 <button className="btn btn-ghost" data-testid="baker-quick-btn" onClick={quickComplete}>
                   <Icon name="sparkle" size={15} /> 빠른 완성
                 </button>
-                <button className="btn btn-primary btn-lg tool-next" data-testid="baker-next-btn" onClick={goBake}>
+                <button
+                  className={`btn btn-primary btn-lg tool-next ${rollProgress < 1 ? 'is-locked' : ''}`}
+                  data-testid="baker-next-btn"
+                  data-ready={rollProgress >= 1 ? 'true' : 'false'}
+                  aria-label={rollProgress < 1 ? '오븐에 굽기 (밀대로 반죽을 먼저 펴 주세요)' : '오븐에 굽기'}
+                  onClick={goBake}
+                >
                   오븐에 굽기 <Icon name="arrowRight" size={16} />
                 </button>
               </div>
@@ -880,6 +926,7 @@ export default function BakerScreen() {
                       onClick={() => {
                         if (suppressClickRef.current) return;
                         sound.play('select');
+                        setSelectedTopping(null);
                         setTapTopping((cur) => (cur === t.id ? null : t.id));
                       }}
                     >
@@ -892,20 +939,32 @@ export default function BakerScreen() {
                   ))}
                 </div>
                 <div className="topping-tune" role="group" aria-label="토핑 크기와 각도">
-                  <span className="tune-label">내 토핑</span>
-                  <button className="tune-btn" data-testid="top-size-down" aria-label="토핑 작게" onClick={() => { setTopScale((v) => Math.max(0.7, Math.round((v - 0.15) * 100) / 100)); sound.play('tap'); }}>
+                  <span className="tune-label">{selectedToppingDef ? '선택한 토핑' : '새 토핑'}</span>
+                  <button className="tune-btn" data-testid="top-size-down" aria-label="토핑 작게" onClick={() => { applyTuneScale(Math.max(0.7, Math.round((tuneScale - 0.15) * 100) / 100)); sound.play('tap'); }}>
                     <Icon name="minus" size={13} /> 작게
                   </button>
-                  <span className="tune-val" data-testid="top-size-val">×{topScale.toFixed(2)}</span>
-                  <button className="tune-btn" data-testid="top-size-up" aria-label="토핑 크게" onClick={() => { setTopScale((v) => Math.min(1.6, Math.round((v + 0.15) * 100) / 100)); sound.play('tap'); }}>
+                  <span className="tune-val" data-testid="top-size-val">×{tuneScale.toFixed(2)}</span>
+                  <button className="tune-btn" data-testid="top-size-up" aria-label="토핑 크게" onClick={() => { applyTuneScale(Math.min(1.6, Math.round((tuneScale + 0.15) * 100) / 100)); sound.play('tap'); }}>
                     <Icon name="plus" size={13} /> 크게
                   </button>
-                  <button className="tune-btn" data-testid="top-rot-left" aria-label="토핑 왼쪽으로 돌리기" onClick={() => { setTopRot((v) => v - 45); sound.play('tap'); }}>
+                  <button className="tune-btn" data-testid="top-rot-left" aria-label="토핑 왼쪽으로 돌리기" onClick={() => { applyTuneRot(-45); sound.play('tap'); }}>
                     <Icon name="rotate" size={13} /> 왼쪽
                   </button>
-                  <span className="tune-val" data-testid="top-rot-val">{topRot}°</span>
-                  <button className="tune-btn" data-testid="top-rot-right" aria-label="토핑 오른쪽으로 돌리기" onClick={() => { setTopRot((v) => v + 45); sound.play('tap'); }}>
+                  <span className="tune-val" data-testid="top-rot-val">{tuneDeg}°</span>
+                  <button className="tune-btn" data-testid="top-rot-right" aria-label="토핑 오른쪽으로 돌리기" onClick={() => { applyTuneRot(45); sound.play('tap'); }}>
                     <Icon name="rotate" size={13} /> 오른쪽
+                  </button>
+                  <button
+                    type="button"
+                    className="tune-btn tune-remove"
+                    data-testid="top-remove-btn"
+                    aria-label="선택한 토핑 빼기"
+                    disabled={selectedTopping === null}
+                    onClick={() => {
+                      if (selectedTopping !== null) removeTopping(selectedTopping);
+                    }}
+                  >
+                    <Icon name="trash" size={13} /> 빼기
                   </button>
                 </div>
               </div>
@@ -1010,11 +1069,9 @@ export default function BakerScreen() {
           onClose={
             saved
               ? () => { setCheckOpen(false); setCelebrate(false); leaveBaker(); }
-              : limitTried
-                ? () => { setCheckOpen(false); setCelebrate(false); }
-                : undefined
+              : () => { setCheckOpen(false); setCelebrate(false); }
           }
-          lockBackdrop={!saved && !limitTried}
+          lockBackdrop={!saved}
           className="result-card"
           testId="result-modal"
         >
@@ -1089,6 +1146,17 @@ export default function BakerScreen() {
                   )}
                   <button className="btn btn-primary btn-lg result-save" data-testid="save-work-btn" disabled={savingNow} onClick={() => void doSave()}>
                     <Icon name="book" size={16} /> {saveError ? '다시 저장' : '작품 앨범에 저장'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm result-edit-close"
+                    data-testid="result-edit-close-btn"
+                    onClick={() => {
+                      setCheckOpen(false);
+                      setCelebrate(false);
+                    }}
+                  >
+                    <Icon name="pencil" size={14} /> 편집으로 돌아가기
                   </button>
                   <p className="result-note">저장하면 코인과 경험치를 받고, 앨범에서 다시 꺼내 꾸밀 수 있어요!</p>
                 </>

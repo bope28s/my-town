@@ -9,6 +9,13 @@ import type {
   OrderCheck,
 } from '../domain/types';
 
+export type FashionTool = 'brush' | 'eraser' | 'pattern' | 'deco';
+
+/** 크게 그리기 모드에 들어갈 때의 도구 — 바에 보이는 붓·지우개와 드래그 동작이 항상 같도록 장식·도장은 붓으로 바꿔 준다 */
+export function toolWhenEnteringBig(tool: FashionTool): FashionTool {
+  return tool === 'deco' || tool === 'pattern' ? 'brush' : tool;
+}
+
 export interface FashionBaseDef {
   id: FashionBaseId;
   name: string;

@@ -4,6 +4,24 @@ import { Application, Container, Sprite, Texture, Graphics, type Ticker } from '
 const texCache = new WeakMap<HTMLCanvasElement, Texture>();
 const imgTexCache = new WeakMap<HTMLImageElement, Texture>();
 
+/** 현재 살아 있는 Pixi 앱들 — 검증·스크린샷 때 잠시 렌더를 멈추는 디버그 훅에 쓴다 */
+const activePixiApps = new Set<Application>();
+function installPixiPauseHook(): void {
+  if (typeof window === 'undefined') return;
+  const w = window as unknown as { __MT_PIXI_PAUSE__?: (paused: boolean) => void };
+  if (w.__MT_PIXI_PAUSE__) return;
+  w.__MT_PIXI_PAUSE__ = (paused: boolean) => {
+    for (const app of activePixiApps) {
+      try {
+        if (paused) app.ticker.stop();
+        else if (!app.ticker.started) app.ticker.start();
+      } catch {
+        /* noop */
+      }
+    }
+  };
+}
+
 /** Canvas2D로 그린 그림을 PixiJS 텍스처로 (같은 캔버스는 한 번만) */
 export function texFromCanvas(c: HTMLCanvasElement): Texture {
   let t = texCache.get(c);
@@ -62,6 +80,10 @@ export function usePixiApp(
     let onReadyRef = onReady;
 
     (async () => {
+      // 화면을 막 바꾼 직후에는 이전 화면의 WebGL 컨텍스트 반납이 아직 처리 중일 수 있어(소프트웨어 GPU),
+      // 새 컨텍스트를 잠깐 뒤에 만들어 셰이더 초기화가 깨지지 않게 한다
+      await new Promise((r) => setTimeout(r, 80));
+      if (destroyed) return;
       let a: Application | null = null;
       for (let attempt = 0; attempt < 6 && !destroyed; attempt++) {
         const cand = new Application();
@@ -75,6 +97,20 @@ export function usePixiApp(
             height: Math.max(1, host.clientHeight),
             preference: 'webgl',
           });
+          // 이전 화면의 컨텍스트를 반납한 직후 새 컨텍스트가 잠시 lost 상태가 될 수 있다(소프트웨어 GPU) —
+          // 첫 장면을 그려 셰이더를 만들기 전에 확인하고, lost 면 버리고 잠시 뒤 다시 만든다
+          await new Promise((r) => requestAnimationFrame(() => r(undefined)));
+          const glCheck = (cand.renderer as unknown as { gl?: WebGL2RenderingContext }).gl;
+          if (glCheck?.isContextLost?.()) {
+            forceLoseWebgl(cand);
+            try {
+              cand.destroy(true, { children: true });
+            } catch {
+              /* noop */
+            }
+            await new Promise((r) => setTimeout(r, 320 * (attempt + 1)));
+            continue;
+          }
           a = cand;
           break;
         } catch {
@@ -101,6 +137,8 @@ export function usePixiApp(
         return;
       }
       app = a;
+      activePixiApps.add(a);
+      installPixiPauseHook();
       const canvas = a.canvas as HTMLCanvasElement;
       canvas.style.display = 'block';
       canvas.style.width = '100%';
@@ -133,6 +171,7 @@ export function usePixiApp(
         }
       }
       if (app) {
+        activePixiApps.delete(app);
         const cv = app.canvas as HTMLCanvasElement | undefined;
         forceLoseWebgl(app);
         try {

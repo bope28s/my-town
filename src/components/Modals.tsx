@@ -2,7 +2,7 @@ import { useGame } from '../store/gameStore';
 import { Modal, CoinPill } from './common';
 import { Icon, conditionIcon, jobIcon, type IconName } from './Icon';
 import { playerJobIdOf, protagonistOf } from '../domain/firstJob';
-import { completedOrderCount, hasShopForJob } from '../domain/logic';
+import { completedOrderCount, hasShopForJob, totalCompletedOrders } from '../domain/logic';
 import { BAKER_ORDER_POOL, FIRST_BAKER_ORDER } from '../data/baker';
 import { FIRST_FLORIST_ORDER, FLORIST_ORDER_POOL } from '../data/florist';
 import { FIRST_VET_ORDER, VET_ORDER_POOL } from '../data/vet';
@@ -40,8 +40,9 @@ export function TodayModal() {
       }
     : { icon: upcoming.icon, title: upcoming.title, fromName: upcoming.fromName, conditions: upcoming.conditions };
   const isUpcoming = !openMission;
-  // '오늘의 마을' 완료 주문 수는 열려 있는 4개 직업 전체를 합산한다
-  const completed = data.missions.filter((m) => m.status === 'completed' && (OPEN_JOB_IDS as string[]).includes(m.jobId)).length;
+  // '오늘의 마을' 완료 주문 수는 열려 있는 4개 직업 전체의 누적 완료 수를 합산한다
+  // (missions 가 150건 상한으로 정리돼도 village.orderCounts 로 정확히 센다)
+  const completed = totalCompletedOrders(data);
   const heroJobName = JOB_BY_ID[heroJobId]?.name ?? '가게';
   const jobToday = OPEN_JOB_IDS.map((jid) => {
     const built = hasShopForJob(data, jid);

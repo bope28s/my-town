@@ -39,7 +39,7 @@ import { FIRST_VET_ORDER, validateVetConditions, evaluateVetOrder } from '../dat
 import { FIRST_FASHION_ORDER, validateFashionConditions, evaluateFashionOrder, sanitizeFashionPayload } from '../data/fashion';
 import { canMeasureFashionPixels, measureFashionEvidence } from '../render/fashionCoverage';
 import { makeGuideResidents } from '../data/npc';
-import { DEFAULT_RESIDENT_NAME, legacyPlayerResidentId } from './firstJob';
+import { DEFAULT_RESIDENT_NAME, findLegacyPlayerResident } from './firstJob';
 
 /** 주문 기록 보관 상한 — 넘으면 오래된 완료 주문부터 정리하고 누적 수는 village.orderCounts 에 남긴다 */
 export const MAX_STORED_MISSIONS = 150;
@@ -51,6 +51,22 @@ export function completedOrderCount(data: GameData, jobId: JobId): number {
   const stored = data.village.orderCounts?.[jobId];
   if (typeof stored === 'number' && Number.isFinite(stored)) return Math.max(0, Math.floor(stored));
   return data.missions.filter((m) => m.jobId === jobId && m.status === 'completed').length;
+}
+
+/** 열려 있는 직업 전체의 누적 완료 주문 수 — missions 가 정리(150건 상한)돼도 orderCounts 로 정확히 센다 */
+export function totalCompletedOrders(data: GameData): number {
+  return OPEN_JOB_IDS.reduce((sum, jid) => sum + completedOrderCount(data, jid), 0);
+}
+
+/** 새 마을 인스턴스의 고유 ID — 슬롯을 지우고 새로 만들어도 이전 마을과 겹치지 않는 난수 */
+export function newVillageInstanceId(now = Date.now()): string {
+  const rand = Math.random().toString(36).slice(2, 10);
+  return `vi-${now.toString(36)}-${rand}`;
+}
+
+/** villageInstanceId 가 없던 예전 슬롯에서 마을 인스턴스 ID를 안정적으로 파생한다(같은 저장 레코드 → 같은 값) */
+export function legacyVillageInstanceIdOf(slot: { slotId: SlotId; villageId: string; updatedAt: number }): string {
+  return `legacy-${slot.slotId}-${slot.villageId}-${slot.updatedAt}`;
 }
 
 /** 직업별 누적 주문 수 표를 빠진 직업 없이 만든다 */
@@ -283,6 +299,7 @@ export function createInitialGame(
     villageId,
     lastCheckpoint: { screen: 'village', savedAt: now },
     revision: 0,
+    villageInstanceId: newVillageInstanceId(now),
   };
 
   return { slot, village, residents, jobProgress, itemUnlocks, buildings, placements, works: [], missions, settings };
@@ -393,7 +410,10 @@ export function buildShopOnPlot(
   const buildings = [...data.buildings, building];
   const plotAssignments = syncPlotAssignments(buildings);
   // 주인공은 새 가게 주민이 아니라 처음 만든 플레이어 주민 그대로다
-  const existingProtagonist = data.residents.find((r) => r.id === data.village.protagonistId) ?? data.residents.find((r) => !r.isGuide && r.id === legacyPlayerResidentId(slotId)) ?? data.residents.find((r) => !r.isGuide);
+  const existingProtagonist =
+    data.residents.find((r) => r.id === data.village.protagonistId) ??
+    findLegacyPlayerResident(data.residents, slotId) ??
+    data.residents.find((r) => !r.isGuide);
   const protagonistId = existingProtagonist?.id ?? resident.id;
   const unlockedJobs: JobId[] = data.village.unlockedJobs.includes(jobId) ? data.village.unlockedJobs : [...data.village.unlockedJobs, jobId];
   const jobProgress = data.jobProgress.some((p) => p.jobId === jobId)
@@ -476,9 +496,9 @@ export function migrateGameData(data: GameData, now = Date.now()): GameData {
   let protagonistId = data.village.protagonistId;
   const protagonistValid = !!protagonistId && data.residents.some((r) => r.id === protagonistId);
   if (!protagonistValid) {
-    const legacyId = legacyPlayerResidentId(slotId);
+    // 구버전에서 다른 슬롯으로 옮긴 저장(r-s{m}-player)까지 찾아 주인공을 유지한다
     const picked =
-      data.residents.find((r) => r.id === legacyId && !r.isGuide) ??
+      findLegacyPlayerResident(data.residents, slotId) ??
       data.residents.find((r) => !r.isGuide) ??
       data.residents[0];
     if (picked) {
@@ -1857,7 +1877,7 @@ export function importBackupToData(backup: BackupFile, targetSlotId: SlotId, now
   const sourceSlotId = b.data.village.slotId ?? b.slotId;
   const oldProtagonistId =
     b.data.village.protagonistId ??
-    b.data.residents.find((r) => r.id === legacyPlayerResidentId(sourceSlotId) && !r.isGuide)?.id ??
+    findLegacyPlayerResident(b.data.residents, sourceSlotId)?.id ??
     b.data.residents.find((r) => !r.isGuide)?.id ??
     b.data.residents[0]?.id;
 
@@ -1981,6 +2001,8 @@ export function importBackupToData(backup: BackupFile, targetSlotId: SlotId, now
     updatedAt: now,
     villageId: newVillageId,
     lastCheckpoint: { screen: b.slot.lastCheckpoint.screen || 'village', savedAt: now },
+    // 다른 마을을 덮어써 가져온 것이므로 새 마을 인스턴스로 취급한다(이전 탭은 충돌로 차단)
+    villageInstanceId: newVillageInstanceId(now),
   };
 
   const imported: GameData = { slot, village, residents, jobProgress, itemUnlocks, buildings, placements, works, missions, settings };

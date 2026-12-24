@@ -1790,15 +1790,51 @@ button {
   border: 1px solid var(--line);
   border-radius: 999px;
   padding: 5px 12px;
+  font-family: var(--font-body);
   font-weight: 700;
   font-size: clamp(14px, 1.65vh, 16px);
   color: var(--ink);
   box-shadow: var(--shadow-sm);
-  z-index: 4;
-  pointer-events: none;
+  z-index: 6;
+  /* 누르면 내 캐릭터를 선택해 걸어갈 수 있다 */
+  pointer-events: auto;
+  cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 5px;
+}
+.village-player-chip:hover {
+  border-color: var(--wood);
+  background: #ffffff;
+}
+.village-player-chip.is-selected {
+  border-color: #6f9d67;
+  background: #eef6e7;
+  color: #2f4d2b;
+  box-shadow: 0 0 0 2px rgba(111, 157, 103, 0.28), var(--shadow-sm);
+}
+.village-player-chip.is-selected::after {
+  content: '걷는 중';
+  font-size: 12px;
+  font-weight: 700;
+  color: #4e7a44;
+  background: rgba(255, 253, 248, 0.85);
+  border-radius: 999px;
+  padding: 1px 6px;
+  margin-left: 2px;
+}
+/* 마을에서 주인공을 선택했을 때 띄우는 이동 안내 — 상단 칩·성장 배지 줄 아래 가운데 */
+.player-move-banner.village-player-banner {
+  top: 50px;
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  transform: translateX(-50%);
+  max-width: calc(100% - 20px);
+  pointer-events: none;
+}
+.village-player-banner .btn {
+  pointer-events: auto;
 }
 .map-controls {
   position: absolute;
@@ -1932,6 +1968,19 @@ button {
     transform: translateX(-50%);
     width: auto;
     max-width: calc(100% - 360px);
+  }
+}
+/* 더 좁은 화면(667×320·740×360 등): 첫 안내가 우상단 성장 배지(플로리스트 Lv.2 등)와 겹치지 않도록
+   칩·배지 줄 아래로 내려 가운데에 둔다 */
+@media (max-width: 839px) {
+  .village-hint-wrap {
+    left: 50%;
+    right: auto;
+    top: 50px;
+    bottom: auto;
+    transform: translateX(-50%);
+    width: auto;
+    max-width: calc(100% - 20px);
   }
 }
 .map-help {
@@ -4346,6 +4395,8 @@ button {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
+  /* 안내 알약은 정보 표시용 — 아래 캔버스(쿠키) 탭을 가로채지 않는다 */
+  pointer-events: none;
 }
 .dish-bar {
   position: absolute;
@@ -4495,6 +4546,20 @@ button {
 .tune-btn:hover {
   border-color: var(--wood);
   background: #fff;
+}
+.tune-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.tune-btn.tune-remove:not(:disabled) {
+  border-color: #e3b6b4;
+  color: #b05c58;
+  background: #fdf3f2;
+}
+/* 제빵 1단계: 밀대질을 마치기 전에는 오븐에 굽기 버튼을 흐래하게 보여 준다 */
+.tool-next.is-locked {
+  opacity: 0.6;
+  filter: saturate(0.8);
 }
 .tune-val {
   font-family: var(--font-title);
@@ -7389,6 +7454,22 @@ body,
     line-height: 1.05;
     font-size: 14px;
   }
+}
+
+/* 라운드7: 동물병원 '따뜻한 찜질팩' 같은 긴 도구 이름이 912×440 등 넓은 화면에서도
+   카드 테두리 밖으로 넘치지 않도록 어느 해상도에서도 줄바꿈을 허용한다 */
+.vet-tool-card {
+  height: auto;
+  min-height: 52px;
+  padding-bottom: 4px;
+}
+.vet-tool-card .shape-name {
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-align: center;
+  line-height: 1.08;
+  max-width: 100%;
 }
 
 /* 2단계 2 보정: 667×320 같은 아주 낮은 화면에서도 주문 조건이 단계 버튼에 가리지 않게 */

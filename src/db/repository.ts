@@ -6,6 +6,8 @@ import {
   migrateGameData,
   parseBackupText,
   cleanName,
+  legacyVillageInstanceIdOf,
+  newVillageInstanceId,
 } from '../domain/logic';
 import { protagonistOf } from '../domain/firstJob';
 import { JOB_BY_ID } from '../data/jobs';
@@ -23,18 +25,34 @@ const ALL_TABLES = (db: TownDatabase) => [
   db.settings,
 ];
 
-/** 같은 슬롯을 연 다른 탭이 먼저 저장했을 때(버전 불일치) 던지는 오류 */
+/** 같은 슬롯을 연 다른 탭이 먼저 저장·삭제했을 때(버전·마을 인스턴스 불일치) 던지는 오류 */
 export class SlotConflictError extends Error {
   readonly code = 'SLOT_CONFLICT';
   readonly slotId: SlotId;
   readonly expectedRevision: number;
   readonly actualRevision: number;
-  constructor(slotId: SlotId, expectedRevision: number, actualRevision: number) {
-    super('다른 탭에서 이 마을이 바뀌었어요. 최신 저장을 불러왔어요.');
+  /** 'deleted' = 슬롯이 다른 탭에서 삭제됨 · 'instance' = 슬롯을 지우고 새 마을을 만듦 · 'revision' = 같은 마을을 먼저 저장함 */
+  readonly reason: 'deleted' | 'instance' | 'revision';
+  readonly expectedInstanceId?: string;
+  readonly actualInstanceId?: string | null;
+  constructor(
+    slotId: SlotId,
+    expectedRevision: number,
+    actualRevision: number,
+    opts?: { reason?: 'deleted' | 'instance' | 'revision'; expectedInstanceId?: string; actualInstanceId?: string | null },
+  ) {
+    super(
+      opts?.reason === 'deleted'
+        ? '다른 탭에서 이 마을을 지웠어요. 오래된 화면으로 저장하지 않았어요.'
+        : '다른 탭에서 이 마을이 바뀌었어요. 최신 저장을 불러왔어요.',
+    );
     this.name = 'SlotConflictError';
     this.slotId = slotId;
     this.expectedRevision = expectedRevision;
     this.actualRevision = actualRevision;
+    this.reason = opts?.reason ?? 'revision';
+    this.expectedInstanceId = opts?.expectedInstanceId;
+    this.actualInstanceId = opts?.actualInstanceId;
   }
 }
 
@@ -45,6 +63,13 @@ export function isSlotConflictError(err: unknown): err is SlotConflictError {
 export interface SaveGameOptions {
   /** 저장 직전에 기대하는 슬롯 버전 — 저장소의 현재 버전과 다르면 덮어쓰지 않고 SlotConflictError 를 던진다 */
   expectedRevision?: number;
+  /** 저장 직전에 기대하는 마을 인스턴스 ID — 슬롯이 지워졌거나 새 마을로 바뀌었으면 SlotConflictError 를 던진다 */
+  expectedVillageInstanceId?: string;
+}
+
+/** 슬롯에 저장된 마을 인스턴스 ID — 예전 저장(villageInstanceId 없음)은 레코드에서 안정적으로 파생한다 */
+function instanceIdOfSlot(slot: { slotId: SlotId; villageId: string; updatedAt: number; villageInstanceId?: string }): string {
+  return slot.villageInstanceId ?? legacyVillageInstanceIdOf(slot);
 }
 
 /**
@@ -58,13 +83,24 @@ export async function saveGame(db: TownDatabase, data: GameData, opts?: SaveGame
   await db.transaction('rw', ALL_TABLES(db), async () => {
     const existing = await db.slots.get(slotId);
     const actualRevision = existing ? (existing.revision ?? 0) : 0;
+    const actualInstanceId = existing ? instanceIdOfSlot(existing) : null;
+    const expectedInstanceId = opts?.expectedVillageInstanceId;
+    // 슬롯 삭제·새 마을 생성으로 revision 이 1부터 다시 시작해도 마을 인스턴스 ID 가 다르면 덮어쓰지 않는다
+    if (expectedInstanceId !== undefined && expectedInstanceId !== actualInstanceId) {
+      throw new SlotConflictError(slotId, opts?.expectedRevision ?? actualRevision, actualRevision, {
+        reason: existing ? 'instance' : 'deleted',
+        expectedInstanceId,
+        actualInstanceId,
+      });
+    }
     if (opts?.expectedRevision !== undefined && opts.expectedRevision !== actualRevision) {
-      throw new SlotConflictError(slotId, opts.expectedRevision, actualRevision);
+      throw new SlotConflictError(slotId, opts.expectedRevision, actualRevision, { reason: 'revision', actualInstanceId });
     }
     nextRevision = actualRevision + 1;
+    const instanceId = data.slot.villageInstanceId ?? expectedInstanceId ?? newVillageInstanceId();
     // 서로 다른 테이블의 요청은 한 트랜잭션 안에서 동시에 보낸다 (기기 저장 속도 개선)
     await Promise.all([
-      db.slots.put({ ...data.slot, slotId, villageId, revision: nextRevision }),
+      db.slots.put({ ...data.slot, slotId, villageId, revision: nextRevision, villageInstanceId: instanceId }),
       db.settings.put({ ...data.settings, slotId }),
       db.villages.put({ ...data.village, slotId }),
       (async () => {
@@ -117,8 +153,12 @@ export async function loadGame(db: TownDatabase, slotId: SlotId): Promise<GameDa
     db.settings.get(slotId),
   ]);
   if (!settings) return null;
-  // 예전 저장에 없던 revision 은 0 으로 본다
-  const slotWithRev = { ...slot, revision: slot.revision ?? 0 };
+  // 예전 저장에 없던 revision 은 0 으로, villageInstanceId 는 슬롯 레코드에서 파생한 값으로 본다
+  const slotWithRev = {
+    ...slot,
+    revision: slot.revision ?? 0,
+    villageInstanceId: instanceIdOfSlot(slot),
+  };
   return migrateGameData({ slot: slotWithRev, village, residents, jobProgress, itemUnlocks, buildings, placements, works, missions, settings });
 }
 

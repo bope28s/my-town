@@ -26,6 +26,7 @@ import {
   evaluateFashionOrder,
   sanitizeFashionPayload,
   suggestFashionTitle,
+  toolWhenEnteringBig,
   usedFashionColors,
 } from '../data/fashion';
 import { allConditionsMet } from '../data/baker';
@@ -156,7 +157,7 @@ export default function FashionScreen() {
   const [savingNow, setSavingNow] = useState(false);
   const [big, setBig] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
-  const [limitTried, setLimitTried] = useState(false);
+  const [, setLimitTried] = useState(false);
   const [clearConfirm, setClearConfirm] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -645,7 +646,10 @@ export default function FashionScreen() {
               aria-pressed={big}
               onClick={() => {
                 sound.play('tap');
-                setBig((v) => !v);
+                const next = !big;
+                // 크게 그리기 바에는 붓·지우개만 있다 — 장식/도장 상태로 들어가면 보이는 도구와 드래그 동작이 어긋나므로 붓으로 맞춘다
+                if (next) setTool((t) => toolWhenEnteringBig(t));
+                setBig(next);
               }}
             >
               <Icon name={big ? 'undo' : 'eye'} size={14} /> {big ? '도구 보이기' : '크게 그리기'}
@@ -983,7 +987,7 @@ export default function FashionScreen() {
           const wid = reward?.workId;
           if (wid) void openBaker('free', wid, 'fashion');
         }}
-        allowClose={limitTried}
+        allowClose
         onEditClose={() => setCheckOpen(false)}
       />
 
