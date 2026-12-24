@@ -92,10 +92,14 @@ export default function InteriorScreen() {
 
   const building =
     data?.buildings.find((b) => b.jobId === activeJobId) ?? data?.buildings.find((b) => b.jobId === 'baker') ?? data?.buildings[0];
-  const placements = useMemo(
-    () => (data && building ? data.placements.filter((p) => p.buildingId === building.id) : []),
-    [data, building],
-  );
+  const placements = useMemo(() => {
+    if (!data || !building) return [];
+    const owned = data.placements.filter((p) => p.buildingId === building.id);
+    // 꽃집(온실)은 방 배경의 유리창 위에 공통 둥근 나무 창문·벽시계가 어울리지 않으므로 화면에서 숨긴다.
+    // 저장 데이터는 그대로 두어 기존 마을(슬롯 3개 포함)도 안전하다 — 다른 가게는 그대로 보인다.
+    if (building.jobId !== 'florist') return owned;
+    return owned.filter((p) => p.itemId !== 'window_round' && p.itemId !== 'clock');
+  }, [data, building]);
   const tutorialSeen = data?.settings.tutorialState.includes('interior-guided') ?? true;
   const [showTutorial, setShowTutorial] = useState(!tutorialSeen);
   useEffect(() => {

@@ -164,11 +164,10 @@ export const DEFAULT_BAKERY_LAYOUT: DefaultPlacementSeed[] = [
 ];
 
 /** 꽃송이 꽃집 기본 방 배치 (벽지 wp_mint · 바닥 fl_wood — room-florist.jpg)
- *  큰 창 두 개와 꽃 작업대·꽃 진열대·해바라기 꽃대·긴 나무 테이블이 있는 유리 온실 꽃집. */
+ *  큰 창 두 개와 꽃 작업대·꽃 진열대·해바라기 꽃대·긴 나무 테이블이 있는 유리 온실 꽃집.
+ *  라운드5: 온실 유리창 위에 공통 둥근 나무 창문·벽시계가 겹쳐 보이지 않게 기본 배치에서 뺐다
+ *  (기존 저장에 남아 있는 것은 화면 렌더에서 숨긴다 — InteriorScreen). */
 export const DEFAULT_FLORIST_LAYOUT: DefaultPlacementSeed[] = [
-  { itemId: 'clock', x: 0, y: 0, rotation: 0, surfaceId: 'wall' },
-  { itemId: 'window_round', x: 2, y: 0, rotation: 0, surfaceId: 'wall' },
-  { itemId: 'window_round', x: 5, y: 0, rotation: 0, surfaceId: 'wall' },
   { itemId: 'florist_table', x: 0, y: 0, rotation: 0, surfaceId: 'floor' },
   { itemId: 'flower_display', x: 2, y: 0, rotation: 0, surfaceId: 'floor' },
   { itemId: 'blossom_stand', x: 4, y: 0, rotation: 0, surfaceId: 'floor' },
