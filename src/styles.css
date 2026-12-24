@@ -853,12 +853,15 @@ button {
   font-family: var(--font-title);
   font-size: clamp(18px, 2.8vh, 25.5px);
   color: var(--ink);
-  line-height: 1.15;
+  line-height: 1.25;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   margin-top: 4px;
+  /* flex 카드가 좁아져도 마을 이름 줄이 찌그러지지 않게 고정 높이를 확보한다 */
+  flex: 0 0 auto;
+  min-height: 1.3em;
 }
 .slot-sub {
   font-size: clamp(14px, 1.6vh, 16px);
@@ -6384,11 +6387,14 @@ body,
 }
 .fashion-tools .deco-card .thumb-check {
   top: 50%;
-  right: 3px;
+  right: 4px;
+  width: 15px;
+  height: 15px;
   transform: translateY(-50%);
 }
 .fashion-tools .deco-card.on {
-  padding-right: 18px;
+  /* 선택 체크(15px)가 글자와 겹치지 않게 오른쪽 여백을 넉넉히 둔다 */
+  padding-right: 24px;
 }
 .fashion-tools {
   max-height: 60%;
@@ -7041,5 +7047,398 @@ body,
     bottom: 10px;
     padding-top: 6px;
     padding-bottom: 6px;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   라운드6: 저장 실패·슬롯 충돌 안내, 오늘 잠금 가게, 꽃집 물주기, P2 보정
+   ══════════════════════════════════════════════════════════════ */
+.save-error-banner {
+  position: fixed;
+  top: calc(var(--hud-h) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 20px);
+  padding: 6px 8px 6px 10px;
+  border-radius: 16px;
+  background: #fff4e2;
+  border: 1.5px solid #d9a05b;
+  color: #7a4c1d;
+  box-shadow: var(--shadow-md);
+  font-size: 14px;
+  font-weight: 700;
+}
+.save-error-ico {
+  flex: none;
+  color: #b06a20;
+  display: grid;
+  place-items: center;
+}
+.save-error-text {
+  min-width: 0;
+  line-height: 1.25;
+}
+.save-error-close {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid #d9a05b;
+  background: var(--card);
+  color: #7a4c1d;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+}
+.save-fail-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 4px 0;
+  padding: 5px 8px;
+  border-radius: 10px;
+  background: #fff4e2;
+  border: 1px solid #d9a05b;
+  color: #7a4c1d;
+  font-size: 14px;
+  line-height: 1.25;
+  text-align: left;
+}
+.save-fail-box > .icon {
+  flex: none;
+  margin-top: 1px;
+}
+.save-conflict-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(60, 48, 40, 0.42);
+  display: grid;
+  place-items: center;
+  padding: 12px;
+}
+.save-conflict-card {
+  width: min(460px, 94vw);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 14px 16px 12px;
+  box-shadow: var(--shadow-md);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.save-conflict-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-title);
+  font-size: 19px;
+  margin-bottom: 6px;
+  color: #7a4c1d;
+}
+.save-conflict-card p {
+  margin: 0 0 10px;
+}
+.save-conflict-card .modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.today-job-row.locked {
+  background: var(--cream-2);
+  border-style: dashed;
+  opacity: 0.9;
+}
+.today-job-order.locked {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-soft);
+  font-weight: 700;
+}
+
+/* 꽃집 물주기 — 초록 구간에 맞추기 전에는 다음 단계 잠금, 실패 뒤 다시 주기 강조 */
+.step-tab.locked {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.water-retry-strong {
+  font-weight: 700;
+  box-shadow: 0 0 0 2px rgba(117, 152, 178, 0.35);
+}
+
+/* P2 10: 좁은 가로 화면 슬롯 카드 — 마을 이름 줄 최소 높이 확보 + 삭제 버튼과 분리 */
+@media (max-height: 400px) {
+  .slot-row.in-modal {
+    gap: 8px;
+    padding-bottom: 2px;
+  }
+  .slot-row.in-modal .slot-card {
+    width: clamp(126px, 24vw, 196px);
+    height: auto;
+    min-height: 168px;
+    padding: 7px 9px 8px;
+    gap: 2px;
+  }
+  .slot-top {
+    top: 6px;
+    left: 8px;
+    right: 6px;
+  }
+  .slot-num {
+    font-size: 13px;
+    padding: 1px 7px;
+  }
+  .slot-del {
+    width: 24px;
+    height: 24px;
+  }
+  .slot-job {
+    width: 34px;
+    height: 34px;
+    margin-top: 18px;
+  }
+  .slot-name {
+    font-size: clamp(16px, 4.8vh, 21px);
+    line-height: 1.3;
+    min-height: 1.35em;
+    margin-top: 2px;
+    padding: 0 2px;
+  }
+  .slot-sub {
+    font-size: 13.5px;
+    line-height: 1.2;
+  }
+  .slot-stats {
+    gap: 6px;
+    padding: 1px 7px;
+    margin-top: 1px;
+    font-size: 13px;
+  }
+  .slot-go {
+    margin-top: 2px;
+    padding: 4px 10px;
+    min-height: 30px;
+    font-size: 14px;
+  }
+  .slot-modal-note {
+    display: none;
+  }
+}
+
+/* P2 12-a: 667×320 동물병원 진료 단서 위아래 잘림 해소 */
+@media (max-height: 340px) {
+  .vet-stage-inner {
+    padding: 2px 6px 3px;
+    gap: 2px 6px;
+    grid-template-columns: minmax(0, 0.86fr) minmax(134px, 1fr);
+  }
+  .vet-speech {
+    font-size: 14px;
+    padding: 1px 8px;
+    line-height: 1.1;
+  }
+  .vet-clue-row {
+    gap: 3px;
+    overflow: visible;
+  }
+  .vet-clue-card {
+    min-width: 132px;
+    padding: 1px 6px 1px 3px;
+    gap: 4px;
+    border-radius: 11px;
+  }
+  .vet-clue-ico {
+    width: 25px;
+    height: 25px;
+  }
+  .vet-clue-label {
+    font-size: 14px;
+    line-height: 1.05;
+  }
+  .vet-animal img {
+    max-height: 100%;
+  }
+}
+
+/* P2 12-b: 부티크 기본 크기 — 붓 안내를 캔버스 밖 아래로 내리고 옷 밑단과 겹치지 않게 */
+.fashion-screen:not(.fashion-big) .fashion-canvas-wrap {
+  max-height: calc(100% - 34px);
+}
+.fashion-screen:not(.fashion-big) .fashion-tool-badge {
+  bottom: 0;
+  padding: 0 8px;
+  line-height: 1;
+  max-width: calc(100% - 12px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* P2 12-c + 13-b: 가구 배치 안내가 확대 버튼과 겹치지 않게 + 좁은 화면 안내 줄바꿈 허용 */
+.interior-hint {
+  left: 152px;
+  right: 8px;
+  bottom: 10px;
+  white-space: normal;
+  line-height: 1.22;
+  align-items: center;
+  padding: 5px 8px 5px 11px;
+}
+.interior-hint span:nth-child(2) {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-overflow: clip;
+}
+.interior-stage .pending-banner {
+  left: 152px;
+  right: 8px;
+  transform: none;
+  max-width: none;
+  justify-content: center;
+  white-space: normal;
+  line-height: 1.2;
+  text-align: center;
+  border-radius: 16px;
+}
+@media (max-height: 480px) {
+  .interior-hint {
+    left: 140px;
+    right: 8px;
+    bottom: 8px;
+  }
+  .interior-stage .pending-banner {
+    left: 140px;
+    right: 8px;
+    bottom: 8px;
+  }
+}
+
+/* 2단계 2: 740×360 주문 조건·도구 이름 — 조건 카드 컴팩트 + 도구 카드 이름 넉넉히 */
+@media (max-height: 480px) and (max-width: 860px) {
+  .order-panel {
+    width: clamp(146px, 23vw, 224px);
+    padding: 5px 7px;
+    gap: 4px;
+  }
+  .order-panel-scroll {
+    gap: 4px;
+  }
+  .order-head {
+    gap: 5px;
+  }
+  .order-icon {
+    width: 32px;
+    height: 32px;
+  }
+  .order-title {
+    font-size: 16px;
+    line-height: 1.1;
+  }
+  .order-label {
+    margin-top: 0;
+    font-size: 14px;
+  }
+  .cond-list {
+    gap: 3px;
+  }
+  .cond-item {
+    padding: 3px 5px;
+    gap: 4px;
+    border-radius: 11px;
+  }
+  .cond-mark {
+    width: 17px;
+    height: 17px;
+  }
+  .cond-text b {
+    font-size: 14px;
+  }
+  .cond-text small {
+    font-size: 14px;
+    line-height: 1.12;
+  }
+  .free-ribbon {
+    padding: 4px 6px;
+    gap: 4px;
+  }
+  .order-panel-foot {
+    padding-top: 3px;
+  }
+  .vet-tool-card {
+    width: clamp(54px, 8.6vw, 66px);
+    min-height: 54px;
+    padding: 2px 2px 3px;
+  }
+  .vet-tool-card .pick-thumb {
+    height: clamp(26px, 6.6vh, 32px);
+  }
+  .vet-tool-card .shape-name {
+    white-space: normal;
+    word-break: keep-all;
+    text-align: center;
+    line-height: 1.05;
+    font-size: 14px;
+  }
+}
+
+/* 2단계 2 보정: 667×320 같은 아주 낮은 화면에서도 주문 조건이 단계 버튼에 가리지 않게 */
+@media (max-height: 340px) {
+  .order-panel {
+    width: clamp(134px, 28vw, 190px);
+    padding: 4px 6px;
+    gap: 3px;
+  }
+  .order-icon {
+    width: 28px;
+    height: 28px;
+  }
+  .order-title {
+    font-size: 15px;
+    line-height: 1.08;
+  }
+  .order-label {
+    font-size: 14px;
+    line-height: 1.1;
+  }
+  .cond-list {
+    gap: 2px;
+  }
+  .cond-item {
+    padding: 3px 5px;
+    gap: 4px;
+  }
+  .cond-text b {
+    font-size: 14px;
+    line-height: 1.1;
+  }
+  .cond-text small {
+    font-size: 14px;
+    line-height: 1.06;
+  }
+  .free-ribbon {
+    padding: 3px 5px;
+    gap: 4px;
+  }
+  .order-panel .baker-steps.step-tabs {
+    gap: 2px;
+    margin-top: 2px;
+  }
+  .order-panel .step-tabs .step-tab {
+    padding: 3px 5px;
+    min-height: 26px;
+    font-size: 14px;
+  }
+  .order-panel-foot {
+    padding-top: 2px;
   }
 }

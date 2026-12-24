@@ -4,6 +4,7 @@ declare module 'node:fs' {
   export interface BufferLike {
     readonly length: number;
     readUInt32BE(offset: number): number;
+    toString(encoding?: string): string;
   }
   export function readFileSync(path: string): BufferLike;
 }

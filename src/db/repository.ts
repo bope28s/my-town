@@ -7,6 +7,7 @@ import {
   parseBackupText,
   cleanName,
 } from '../domain/logic';
+import { protagonistOf } from '../domain/firstJob';
 import { JOB_BY_ID } from '../data/jobs';
 
 const ALL_TABLES = (db: TownDatabase) => [
@@ -22,14 +23,50 @@ const ALL_TABLES = (db: TownDatabase) => [
   db.settings,
 ];
 
-export async function saveGame(db: TownDatabase, data: GameData): Promise<void> {
+/** 같은 슬롯을 연 다른 탭이 먼저 저장했을 때(버전 불일치) 던지는 오류 */
+export class SlotConflictError extends Error {
+  readonly code = 'SLOT_CONFLICT';
+  readonly slotId: SlotId;
+  readonly expectedRevision: number;
+  readonly actualRevision: number;
+  constructor(slotId: SlotId, expectedRevision: number, actualRevision: number) {
+    super('다른 탭에서 이 마을이 바뀌었어요. 최신 저장을 불러왔어요.');
+    this.name = 'SlotConflictError';
+    this.slotId = slotId;
+    this.expectedRevision = expectedRevision;
+    this.actualRevision = actualRevision;
+  }
+}
+
+export function isSlotConflictError(err: unknown): err is SlotConflictError {
+  return !!err && typeof err === 'object' && (err as { code?: string }).code === 'SLOT_CONFLICT';
+}
+
+export interface SaveGameOptions {
+  /** 저장 직전에 기대하는 슬롯 버전 — 저장소의 현재 버전과 다르면 덮어쓰지 않고 SlotConflictError 를 던진다 */
+  expectedRevision?: number;
+}
+
+/**
+ * 게임 데이터를 한 트랜잭션으로 저장한다.
+ * @returns 저장 후 슬롯 버전(저장할 때마다 1씩 증가)
+ */
+export async function saveGame(db: TownDatabase, data: GameData, opts?: SaveGameOptions): Promise<number> {
   const villageId = data.village.id;
+  const slotId = data.slot.slotId;
+  let nextRevision = 0;
   await db.transaction('rw', ALL_TABLES(db), async () => {
+    const existing = await db.slots.get(slotId);
+    const actualRevision = existing ? (existing.revision ?? 0) : 0;
+    if (opts?.expectedRevision !== undefined && opts.expectedRevision !== actualRevision) {
+      throw new SlotConflictError(slotId, opts.expectedRevision, actualRevision);
+    }
+    nextRevision = actualRevision + 1;
     // 서로 다른 테이블의 요청은 한 트랜잭션 안에서 동시에 보낸다 (기기 저장 속도 개선)
     await Promise.all([
-      db.slots.put({ ...data.slot, villageId }),
-      db.settings.put({ ...data.settings, slotId: data.slot.slotId }),
-      db.villages.put({ ...data.village, slotId: data.slot.slotId }),
+      db.slots.put({ ...data.slot, slotId, villageId, revision: nextRevision }),
+      db.settings.put({ ...data.settings, slotId }),
+      db.villages.put({ ...data.village, slotId }),
       (async () => {
         await db.residents.where('villageId').equals(villageId).delete();
         await db.residents.bulkPut(data.residents);
@@ -60,6 +97,7 @@ export async function saveGame(db: TownDatabase, data: GameData): Promise<void> 
       })(),
     ]);
   });
+  return nextRevision;
 }
 
 export async function loadGame(db: TownDatabase, slotId: SlotId): Promise<GameData | null> {
@@ -79,7 +117,9 @@ export async function loadGame(db: TownDatabase, slotId: SlotId): Promise<GameDa
     db.settings.get(slotId),
   ]);
   if (!settings) return null;
-  return migrateGameData({ slot, village, residents, jobProgress, itemUnlocks, buildings, placements, works, missions, settings });
+  // 예전 저장에 없던 revision 은 0 으로 본다
+  const slotWithRev = { ...slot, revision: slot.revision ?? 0 };
+  return migrateGameData({ slot: slotWithRev, village, residents, jobProgress, itemUnlocks, buildings, placements, works, missions, settings });
 }
 
 export async function listSlotSummaries(db: TownDatabase): Promise<SlotSummary[]> {
@@ -90,7 +130,7 @@ export async function listSlotSummaries(db: TownDatabase): Promise<SlotSummary[]
       out.push({ slotId, exists: false, villageName: '', residentName: '', day: 1, coins: 0, tier: 1, workCount: 0, updatedAt: 0, jobId: null });
       continue;
     }
-    const player = game.residents.find((r) => !r.isGuide) ?? game.residents[0];
+    const player = protagonistOf(game) ?? game.residents[0];
     out.push({
       slotId,
       exists: true,
@@ -140,8 +180,8 @@ export interface ImportResult {
   data?: GameData;
 }
 
-export async function importBackupText(db: TownDatabase, text: string, targetSlotId: SlotId): Promise<ImportResult> {
-  const parsed = parseBackupText(text, { targetSlotId });
+export async function importBackupText(db: TownDatabase, text: string, targetSlotId: SlotId, opts?: { legacySize?: boolean }): Promise<ImportResult> {
+  const parsed = parseBackupText(text, { targetSlotId, legacySize: opts?.legacySize });
   if (!parsed.ok || !parsed.backup) return { ok: false, errors: parsed.errors };
   const data = migrateGameData(importBackupToData(parsed.backup, targetSlotId));
   try {
@@ -149,7 +189,7 @@ export async function importBackupText(db: TownDatabase, text: string, targetSlo
   } catch (err) {
     return { ok: false, errors: [err instanceof Error ? err.message : '저장에 실패했어요.'] };
   }
-  // 저장 완료 검증
+  // 저장 완료 검증 — 작품 수는 바뀌지 않지만, 주문 기록은 요약 후 저장되므로 누적 수로 확인한다
   const verify = await loadGame(db, targetSlotId);
   if (!verify || verify.village.name !== data.village.name || verify.works.length !== data.works.length) {
     return { ok: false, errors: ['저장을 확인하지 못했어요.'] };

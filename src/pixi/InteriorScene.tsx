@@ -2,9 +2,10 @@ import { useEffect, useRef } from 'react';
 import type { Application, Container } from 'pixi.js';
 import { usePixiApp, addTickerFn, canvasSprite, Graphics, makeLayer, texFromCanvas, texFromImage, Sprite } from './kit';
 import type { Building, GameData, ItemDefinition, Placement, Rotation, SurfaceId } from '../domain/types';
-import { ITEM_BY_ID, JOB_DISPLAY_ITEM, DEFAULT_THEME_BY_JOB, roomShellPath } from '../data/catalog';
+import { ITEM_BY_ID, JOB_DISPLAY_ITEM, DEFAULT_THEME_BY_JOB, roomShellPath, INITIAL_PLAYER_SPOT_PREF } from '../data/catalog';
 import { ROOM_COLS, ROOM_ROWS } from '../data/baker';
 import { canPlace, footprintOf } from '../domain/logic';
+import { protagonistOf } from '../domain/firstJob';
 import { getItemArtCanvas, wallpaperColors, floorColors } from '../render/items';
 import { renderWorkTransparentCanvas, workPayloadOf } from '../render/works';
 import type { Work } from '../domain/types';
@@ -1021,16 +1022,12 @@ export default function InteriorScene({
         built.push({ cont, z: m.rr.bottom, px: p.x });
       }
       // 내 캐릭터 — 저장된 바닥 칸(building.playerPos)이 비어 있으면 그곳에, 없으면 기본 빈 칸에 선다 (기존 캐릭터 합성 렌더러 재사용)
-      const playerResident = latest.current.data.residents.find((r) => !r.isGuide) ?? latest.current.data.residents[0];
+      const playerResident = protagonistOf(latest.current.data) ?? latest.current.data.residents[0];
       playerView = null;
       if (playerResident) {
         const occ = occupancy().floor;
-        // 방 가운데~뒤쪽의 트인 바닥 칸부터 골라 첫 자유 칸에 선다
-        const SPOT_PREF: Array<[number, number]> = [
-          [4, 1], [3, 1], [5, 1], [4, 2], [3, 2], [5, 2], [2, 1], [6, 1],
-          [4, 4], [3, 4], [5, 4], [2, 4], [6, 4], [1, 1], [7, 1], [2, 2], [6, 2],
-          [8, 1], [8, 2], [8, 4], [1, 4], [7, 4], [0, 3], [8, 3],
-        ];
+        // 앞쪽(화면 아래)·가운데의 트인 바닥을 먼저 고른다 — 의자·화분 뒤에 서서 얼굴이 가려지지 않게
+        const SPOT_PREF = INITIAL_PLAYER_SPOT_PREF;
         let spot: [number, number] | undefined;
         const savedPos = latest.current.building.playerPos;
         if (

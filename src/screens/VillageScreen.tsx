@@ -8,7 +8,7 @@ import { JOB_BY_ID, type JobDefinition } from '../data/jobs';
 import type { JobId } from '../domain/types';
 import { getShopName, shopGrowthInfo } from '../domain/logic';
 import { withJosa, josa } from '../domain/josa';
-import { playerJobIdOf, isFirstOrderDone } from '../domain/firstJob';
+import { playerJobIdOf, isFirstOrderDone, protagonistOf } from '../domain/firstJob';
 import { sound } from '../audio/sound';
 
 export default function VillageScreen() {
@@ -35,7 +35,7 @@ export default function VillageScreen() {
   const workCount = data?.works.length ?? 0;
 
   if (!data) return null;
-  const player = data.residents.find((r) => !r.isGuide);
+  const player = protagonistOf(data);
   const reduced = data.settings.reducedMotion;
   const homeBuilding = data.buildings.find((b) => b.jobId === playerJobId) ?? data.buildings.find((b) => b.jobId === activeJobId) ?? data.buildings[0];
   const shopJob = JOB_BY_ID[homeBuilding.jobId];

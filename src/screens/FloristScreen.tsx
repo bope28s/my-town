@@ -19,6 +19,7 @@ import {
   WATER_SWEET_MAX,
   WATER_SWEET_MIN,
   evaluateFloristOrder,
+  floristWaterUi,
   suggestFloristTitle,
   waterLevelFromMeter,
 } from '../data/florist';
@@ -262,11 +263,17 @@ export default function FloristScreen() {
 
   // 단계 탭으로 언제든 자유롭게 이동 (이미 고른 꽃·포장·장식은 그대로 유지)
   // 단, 돌보기에서 물주기를 마치기 전에는 꾸미기로 건너뛸 수 없다(빠른 완성은 의도된 건너뛰기)
+  const waterUi = floristWaterUi(waterLevel, watered, pouring);
+  const waterOk = waterUi.waterOk;
+  const waterFailHint = (level: WaterLevel): string =>
+    level === 'thirsty'
+      ? '물이 부족해요! 돌보기에서 [다시 물 주기]를 누르고 초록 구간에서 손을 떼요.'
+      : '물이 너무 많아요! 돌보기에서 [다시 물 주기]를 누르고 초록 구간에서 손을 떼요.';
   const goStep = (next: Step) => {
     if (next === step) return;
     if (next === 'decorate' && waterLevel !== 'perfect') {
       sound.play('softError');
-      setToast('물을 먼저 줘야 꽃이 싱그러워져요! 돌보기에서 물주기 버튼을 꾹 눌러 봐요.', 'info', 'soft');
+      setToast(watered ? waterFailHint(waterLevel) : '물을 먼저 줘야 꽃이 싱그러워져요! 돌보기에서 물주기 버튼을 꾹 눌러 초록 구간에서 손을 떼요.', 'info', 'soft');
       return;
     }
     if (pouringRef.current) stopPouring();
@@ -282,7 +289,7 @@ export default function FloristScreen() {
   const goDecorate = () => {
     if (waterLevel !== 'perfect') {
       sound.play('softError');
-      setToast('물을 먼저 줘야 꽃이 싱그러워져요! 물주기 버튼을 꾹 눌러 봐요.', 'info', 'soft');
+      setToast(watered ? waterFailHint(waterLevel) : '물을 먼저 줘야 꽃이 싱그러워져요! 물주기 버튼을 꾹 눌러 초록 구간에서 손을 떼요.', 'info', 'soft');
       return;
     }
     setMissing(null);
@@ -352,6 +359,17 @@ export default function FloristScreen() {
       sound.play('softError');
       setLimitTried(true);
       setLimitOpen(true);
+    } else if (res.reason === 'save_failed') {
+      sound.play('softError');
+      setSaved(false);
+      setReward(null);
+    } else if (res.reason === 'slot_conflict') {
+      sound.play('softError');
+      setCheckOpen(false);
+    } else if (res.reason === 'no_shop') {
+      sound.play('softError');
+      setToast('아직 문을 열지 않은 가게예요. 지어진 가게에서 만들어 봐요!', 'lock', 'soft');
+      setCheckOpen(false);
     } else {
       sound.play('softError');
       setToast('잠깐! 조건을 다시 확인해 볼까요?', 'info', 'soft');
@@ -529,8 +547,10 @@ export default function FloristScreen() {
                 type="button"
                 role="tab"
                 aria-selected={step === s.id}
-                className={`bstep step-tab ${step === s.id ? 'now' : ''} ${stepIndex > i ? 'done' : ''}`}
+                aria-disabled={s.id === 'decorate' && !waterOk}
+                className={`bstep step-tab ${step === s.id ? 'now' : ''} ${stepIndex > i ? 'done' : ''} ${s.id === 'decorate' && !waterOk ? 'locked' : ''}`}
                 data-testid={`florist-step-${s.id}`}
+                title={s.id === 'decorate' && !waterOk ? '물주기를 초록 구간에서 맞춰야 꾸미기로 갈 수 있어요' : undefined}
                 onClick={() => goStep(s.id)}
               >
                 <b>{i + 1}</b>
@@ -697,7 +717,7 @@ export default function FloristScreen() {
               <div className="activity-tool-scroll">
               <div className="tool-group water-group">
                 <span className="tool-label">
-                  <Icon name="drop" size={13} /> 물주기 <small>꾹 누르고 있다가 초록 구간에서 손을 떼요!</small>
+                  <Icon name="drop" size={13} /> 물주기 <small>{waterUi.guide}</small>
                 </span>
                 <div className="water-gauge" data-testid="water-gauge">
                   <span
@@ -728,11 +748,16 @@ export default function FloristScreen() {
                     onPointerUp={() => stopPouring()}
                     onPointerLeave={() => stopPouring()}
                   >
-                    <Icon name="drop" size={17} /> {watered ? '물 줬어요!' : pouring ? '물 주는 중...' : '꾹 눌러 물 주기'}
+                    <Icon name="drop" size={17} /> {waterUi.pourLabel}
                   </button>
                   {watered && (
-                    <button className="btn btn-ghost btn-sm" data-testid="water-retry-btn" onClick={retryWater}>
-                      <Icon name="refresh" size={14} /> 다시 물 주기
+                    <button
+                      className={`btn btn-sm ${waterUi.retryStrong ? 'btn-info water-retry-strong' : 'btn-ghost'}`}
+                      data-testid="water-retry-btn"
+                      data-level={waterLevel}
+                      onClick={retryWater}
+                    >
+                      <Icon name="refresh" size={14} /> {waterUi.retryLabel}
                     </button>
                   )}
                   <span className="water-trim-info" data-testid="trim-info">
@@ -749,7 +774,8 @@ export default function FloristScreen() {
                   className="btn btn-primary btn-lg tool-next"
                   data-testid="florist-next-btn"
                   data-step="care"
-                  disabled={!watered}
+                  disabled={!waterOk}
+                  aria-disabled={!waterOk}
                   onClick={goDecorate}
                 >
                   꾸미러 가기 <Icon name="arrowRight" size={16} />

@@ -25,6 +25,7 @@ import {
 } from '../data/baker';
 import { getDishCanvas } from '../render/pastry';
 import { growthBonusFor } from '../domain/logic';
+import { orderedGiftResidents, protagonistNameOf } from '../domain/firstJob';
 import { assetUrl } from '../assets';
 import { sound } from '../audio/sound';
 
@@ -82,6 +83,7 @@ export default function BakerScreen() {
   const markTutorial = useGame((s) => s.markTutorial);
   const displayWork = useGame((s) => s.displayWork);
   const giftWork = useGame((s) => s.giftWork);
+  const saveError = useGame((s) => s.saveError);
 
   const seedWork = useMemo(() => {
     if (baker?.mode === 'free' && baker.seedWorkId && data) {
@@ -195,7 +197,7 @@ export default function BakerScreen() {
   const firstFree = !data.settings.tutorialState.includes('free-created');
   const freeXp = firstFree ? 5 : 0;
   const savedWorkId = reward?.workId ?? null;
-  const giftResidents: Resident[] = [...data.residents.filter((r) => r.isGuide), ...data.residents.filter((r) => !r.isGuide)];
+  const giftResidents: Resident[] = orderedGiftResidents(data);
 
   // ── 오븐 타이머 ──
   const cancelOven = () => {
@@ -347,6 +349,20 @@ export default function BakerScreen() {
       sound.play('softError');
       setLimitTried(true);
       setLimitOpen(true);
+    } else if (res.reason === 'save_failed') {
+      // 저장이 실제로 끝나지 않았다 — 편집 가능한 결과 창을 그대로 두고 다시 저장하게 한다
+      sound.play('softError');
+      setSaved(false);
+      setReward(null);
+    } else if (res.reason === 'slot_conflict') {
+      sound.play('softError');
+      setCheckOpen(false);
+      setCelebrate(false);
+    } else if (res.reason === 'no_shop') {
+      sound.play('softError');
+      setToast('아직 문을 열지 않은 가게예요. 지어진 가게에서 만들어 봐요!', 'lock', 'soft');
+      setCheckOpen(false);
+      setCelebrate(false);
     } else {
       sound.play('softError');
       setToast('잠깐! 조건을 다시 확인해 볼까요?', 'info', 'soft');
@@ -1006,7 +1022,7 @@ export default function BakerScreen() {
             <div className="result-preview">
               <WorkImg payload={payload} size={172} />
               <div className="result-artist">
-                <Icon name="palette" size={13} /> {data.residents.find((r) => !r.isGuide)?.name ?? '나'}의 작품
+                <Icon name="palette" size={13} /> {protagonistNameOf(data)}의 작품
               </div>
             </div>
             <div className="result-info">
@@ -1063,8 +1079,16 @@ export default function BakerScreen() {
                   <div className="suggest-line">
                     추천 이름: <b>{suggested}</b> — 마음에 안 들면 직접 지어도 돼요!
                   </div>
+                  {saveError && (
+                    <div className="save-fail-box" role="alert" data-testid="save-fail-box">
+                      <Icon name="warn" size={15} />
+                      <span>
+                        <b>저장하지 못했어요.</b> 쿠키는 그대로 있으니 다시 눌러 주세요. ({saveError})
+                      </span>
+                    </div>
+                  )}
                   <button className="btn btn-primary btn-lg result-save" data-testid="save-work-btn" disabled={savingNow} onClick={() => void doSave()}>
-                    <Icon name="book" size={16} /> 작품 앨범에 저장
+                    <Icon name="book" size={16} /> {saveError ? '다시 저장' : '작품 앨범에 저장'}
                   </button>
                   <p className="result-note">저장하면 코인과 경험치를 받고, 앨범에서 다시 꺼내 꾸밀 수 있어요!</p>
                 </>

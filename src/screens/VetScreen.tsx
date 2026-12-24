@@ -274,6 +274,17 @@ export default function VetScreen() {
       sound.play('softError');
       setLimitTried(true);
       setLimitOpen(true);
+    } else if (res.reason === 'save_failed') {
+      sound.play('softError');
+      setSaved(false);
+      setReward(null);
+    } else if (res.reason === 'slot_conflict') {
+      sound.play('softError');
+      setCheckOpen(false);
+    } else if (res.reason === 'no_shop') {
+      sound.play('softError');
+      setToast('아직 문을 열지 않은 가게예요. 지어진 가게에서 만들어 봐요!', 'lock', 'soft');
+      setCheckOpen(false);
     } else {
       sound.play('softError');
       setToast('잠깐! 조건을 다시 확인해 볼까요?', 'info', 'soft');

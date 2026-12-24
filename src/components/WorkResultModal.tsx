@@ -5,6 +5,7 @@ import { Icon, conditionIcon, jobIcon } from './Icon';
 import type { AnyWorkPayload, JobId, Mission, OrderCheck, Resident, RewardResult } from '../domain/types';
 import { JOB_BY_ID } from '../data/jobs';
 import { growthBonusFor } from '../domain/logic';
+import { orderedGiftResidents, protagonistNameOf } from '../domain/firstJob';
 import { sound } from '../audio/sound';
 
 /**
@@ -64,6 +65,7 @@ export default function WorkResultModal({
   const giftWork = useGame((s) => s.giftWork);
   const openAlbum = useGame((s) => s.openAlbum);
   const setToast = useGame((s) => s.setToast);
+  const saveError = useGame((s) => s.saveError);
   const [giftPickerOpen, setGiftPickerOpen] = useState(false);
   const [giftMsg, setGiftMsg] = useState<{ name: string; line: string } | null>(null);
   const [displayedNow, setDisplayedNow] = useState(false);
@@ -80,7 +82,7 @@ export default function WorkResultModal({
   const savedBonusCoins =
     reward?.bonusCoins ?? (saved ? Math.max(0, savedTotalCoins - (isFree ? 0 : mission?.reward.coins ?? 0)) : 0);
   const savedBaseCoins = reward?.baseCoins ?? Math.max(0, savedTotalCoins - savedBonusCoins);
-  const giftResidents: Resident[] = [...data.residents.filter((r) => r.isGuide), ...data.residents.filter((r) => !r.isGuide)];
+  const giftResidents: Resident[] = orderedGiftResidents(data);
   const condDefByKey = new Map((mission?.concreteConditions ?? []).map((c) => [c.key, c]));
 
   const doDisplay = async () => {
@@ -127,7 +129,7 @@ export default function WorkResultModal({
         <div className="result-preview">
           <WorkImg payload={payload} size={172} />
           <div className="result-artist">
-            <Icon name="palette" size={13} /> {data.residents.find((r) => !r.isGuide)?.name ?? '나'}의 작품
+            <Icon name="palette" size={13} /> {protagonistNameOf(data)}의 작품
           </div>
         </div>
         <div className="result-info">
@@ -184,8 +186,16 @@ export default function WorkResultModal({
               <div className="suggest-line">
                 추천 이름: <b>{suggested}</b> — 마음에 안 들면 직접 지어도 돼요!
               </div>
+              {saveError && (
+                <div className="save-fail-box" role="alert" data-testid="save-fail-box">
+                  <Icon name="warn" size={15} />
+                  <span>
+                    <b>저장하지 못했어요.</b> 작품은 그대로 있으니 다시 눌러 주세요. ({saveError})
+                  </span>
+                </div>
+              )}
               <button className="btn btn-primary btn-lg result-save" data-testid="save-work-btn" disabled={savingNow} onClick={onSave}>
-                <Icon name="book" size={16} /> 작품 앨범에 저장
+                <Icon name="book" size={16} /> {saveError ? '다시 저장' : '작품 앨범에 저장'}
               </button>
               <p className="result-note">저장하면 코인과 경험치를 받고, 앨범에서 다시 꺼내 꾸밀 수 있어요!</p>
             </>

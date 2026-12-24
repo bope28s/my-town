@@ -23,6 +23,14 @@ export function jobAccent(jobId: string): string {
   return JOB_ACCENT[jobId] ?? '#A8BCA1';
 }
 
+/** 말풍선 기본 글자 크기(월드 단위) — 화면 표시 크기는 bubbleScreenScale(S) 를 곱한다 */
+export const BUBBLE_FONT_SIZE = 18;
+/** 전체 보기에서도 말풍선 글씨가 화면에서 14px 이상 보이도록 최소 배율을 보장한다 */
+export const BUBBLE_MIN_SCREEN_SCALE = 14 / BUBBLE_FONT_SIZE;
+export function bubbleScreenScale(mapScale: number): number {
+  return Math.max(BUBBLE_MIN_SCREEN_SCALE, Math.min(0.95, mapScale * 1.55));
+}
+
 // ── 가게 건물 스프라이트 (제빵사·플로리스트·수의사·패션디자이너) ──
 const shopCache = new Map<string, HTMLCanvasElement>();
 export const SHOP_SPRITE = { W: 554, H: 620, GROUND_Y: 520 };
@@ -791,7 +799,7 @@ export function getBubbleSprite(text: string, accent = '#A8BCA1'): BubbleSprite 
   const key = `${accent}|${text}`;
   const hit = bubbleCache.get(key);
   if (hit) return hit;
-  const fontSize = 18;
+  const fontSize = BUBBLE_FONT_SIZE;
   const lineH = 25;
   const padX = 16;
   const padY = 11;

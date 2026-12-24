@@ -19,6 +19,7 @@ import { Icon, jobIcon, type IconName } from '../components/Icon';
 import { StepDots } from './CreateVillageScreen';
 import type { OutfitStyleId, ResidentAppearance } from '../domain/types';
 import { sound } from '../audio/sound';
+import { DEFAULT_RESIDENT_NAME } from '../domain/firstJob';
 
 type DressTab = 'face' | 'hair' | 'outfit' | 'accessory';
 
@@ -54,7 +55,7 @@ export default function CreateResidentScreen() {
   const app = draft.appearance;
   const norm = normalizeAppearance(app);
   const job = JOB_BY_ID[draft.jobId];
-  const name = draft.residentName.trim() || '하늘이';
+  const name = draft.residentName.trim() || DEFAULT_RESIDENT_NAME;
   // 새 가게 짓기 모드: 빈터에 지을 가게의 새 주민 — 이미 지은 가게는 다시 고를 수 없다
   const isNewShop = draft.mode === 'new-shop';
 

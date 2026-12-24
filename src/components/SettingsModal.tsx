@@ -2,8 +2,9 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useGame } from '../store/gameStore';
 import { Modal } from './common';
 import { Icon } from './Icon';
-import type { SlotId } from '../domain/types';
-import { parseBackupText } from '../domain/logic';
+import type { GameData, SlotId } from '../domain/types';
+import { parseBackupText, BACKUP_LEGACY_MAX_BYTES, checkBackupTextSize } from '../domain/logic';
+import { protagonistOf } from '../domain/firstJob';
 import { sound } from '../audio/sound';
 
 interface PendingImport {
@@ -13,6 +14,7 @@ interface PendingImport {
   coins: number;
   works: number;
   sourceSlotId: SlotId;
+  legacy?: boolean;
 }
 
 export default function SettingsModal() {
@@ -36,6 +38,8 @@ export default function SettingsModal() {
   const [confirmDeleteSlot, setConfirmDeleteSlot] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
+  // 크기 기준을 넘는 이전 버전 백업 파일 — 복구 모드로 불러오기 버튼을 보여 준다
+  const [legacyText, setLegacyText] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const commitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -82,13 +86,27 @@ export default function SettingsModal() {
     if (!data || exporting) return;
     setExporting(true);
     const text = await exportBackup();
-    setExporting(false);
     if (!text) {
+      setExporting(false);
       setToast('백업 파일을 만들지 못했어요.', 'info', 'soft');
       return;
     }
+    // 내보낸 파일을 가져오기와 똑같은 크기 기준으로 검사한다 — 넘치면 그림을 가볍게 해서 내보낸다
+    let outText = text;
+    let compacted = false;
+    if (!checkBackupTextSize(outText).ok) {
+      const compact = await exportBackup({ compact: true });
+      if (!compact || !checkBackupTextSize(compact).ok) {
+        setExporting(false);
+        setToast('백업 파일이 너무 커요. 작품 일부를 앨범에서 정리한 뒤 다시 내려받아 주세요.', 'warn', 'soft');
+        return;
+      }
+      outText = compact;
+      compacted = true;
+    }
+    setExporting(false);
     try {
-      const blob = new Blob([text], { type: 'application/json' });
+      const blob = new Blob([outText], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       const d = new Date();
@@ -100,10 +118,34 @@ export default function SettingsModal() {
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 2000);
       sound.play('coin');
-      setToast('백업 파일을 내려받았어요!', 'check', 'good');
+      setToast(compacted ? '파일이 커서 작품 그림을 가볍게 해서 내려받았어요! (원본 마을은 그대로예요)' : '백업 파일을 내려받았어요!', 'check', 'good');
     } catch {
       setToast('내려받기에 실패했어요. 다시 한 번 눌러 주세요.', 'info', 'soft');
     }
+  };
+
+  const preparePending = (text: string, legacy = false) => {
+    const res = parseBackupText(text, { targetSlotId: data?.slot.slotId ?? targetSlot, legacySize: legacy });
+    if (!res.ok || !res.backup) {
+      sound.play('softError');
+      setImportErrors(res.errors.length > 0 ? res.errors : ['백업 파일을 읽을 수 없어요.']);
+      return false;
+    }
+    const b = res.backup;
+    const player = protagonistOf({ village: b.data.village, residents: b.data.residents } as GameData);
+    setPending({
+      text,
+      villageName: b.data.village.name,
+      residentName: player?.name ?? '주민',
+      coins: b.data.village.coins,
+      works: b.data.works.length,
+      sourceSlotId: b.slotId,
+      legacy,
+    });
+    setLegacyText(null);
+    if (!data) setTargetSlot((b.slotId as SlotId) || 1);
+    sound.play('select');
+    return true;
   };
 
   const onPickFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -112,36 +154,30 @@ export default function SettingsModal() {
     if (!file) return;
     setImportErrors([]);
     setPending(null);
-    if (file.size > 2_100_000) {
-      setImportErrors(['백업 파일이 너무 커요. (2MB 이하)']);
+    setLegacyText(null);
+    // 파일 선택 단계에서는 복구 모드 상한까지만 막는다 — 실제 기준은 가져오기와 같은 checkBackupTextSize
+    if (file.size > BACKUP_LEGACY_MAX_BYTES) {
+      setImportErrors([`백업 파일이 너무 커요. (${(file.size / 1_000_000).toFixed(1)}MB · 최대 ${(BACKUP_LEGACY_MAX_BYTES / 1_000_000).toFixed(0)}MB)`]);
       return;
     }
     const text = await file.text();
-    const res = parseBackupText(text, { targetSlotId: data?.slot.slotId ?? targetSlot });
-    if (!res.ok || !res.backup) {
+    const size = checkBackupTextSize(text);
+    if (!size.ok) {
+      // 이전 버전에서 만든 큰 백업 — 바로 거절하지 않고 복구 모드를 안내한다
+      const legacyOk = checkBackupTextSize(text, { legacy: true }).ok;
       sound.play('softError');
-      setImportErrors(res.errors.length > 0 ? res.errors : ['백업 파일을 읽을 수 없어요.']);
+      setImportErrors([`백업 파일이 너무 커요. (${(size.bytes / 1_000_000).toFixed(1)}MB · 최대 ${(size.maxBytes / 1_000_000).toFixed(0)}MB)`]);
+      if (legacyOk) setLegacyText(text);
       return;
     }
-    const b = res.backup;
-    const player = b.data.residents.find((r) => !r.isGuide);
-    setPending({
-      text,
-      villageName: b.data.village.name,
-      residentName: player?.name ?? '주민',
-      coins: b.data.village.coins,
-      works: b.data.works.length,
-      sourceSlotId: b.slotId,
-    });
-    if (!data) setTargetSlot((b.slotId as SlotId) || 1);
-    sound.play('select');
+    preparePending(text, false);
   };
 
   const confirmImport = async () => {
     if (!pending || importing) return;
     setImporting(true);
     const slotId: SlotId = data ? data.slot.slotId : targetSlot;
-    const res = await importBackup(pending.text, slotId);
+    const res = await importBackup(pending.text, slotId, { legacySize: pending.legacy });
     setImporting(false);
     if (res.ok) {
       sound.play('fanfare');
@@ -259,6 +295,16 @@ export default function SettingsModal() {
                 <li key={i}>{e}</li>
               ))}
             </ul>
+            {legacyText && (
+              <button
+                type="button"
+                className="btn btn-wood btn-sm"
+                data-testid="import-legacy-recover-btn"
+                onClick={() => preparePending(legacyText, true)}
+              >
+                <Icon name="upload" size={14} /> 이전 백업 복구 모드로 불러오기
+              </button>
+            )}
           </div>
         )}
 

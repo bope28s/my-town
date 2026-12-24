@@ -6,7 +6,8 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // 자동 교체(skipWaiting)를 플러그인이 강제하지 않도록 prompt 모드로 두고, 앱이 안전 화면에서 직접 SKIP_WAITING 을 보낸다
+      registerType: 'prompt',
       injectRegister: null,
       strategies: 'generateSW',
       devOptions: { enabled: false, type: 'module' },
@@ -38,9 +39,11 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         navigateFallback: '/index.html',
         cleanupOutdatedCaches: true,
-        // 새 버전 배포 시 기존 서비스워커를 기다리지 않고 즉시 교체·제어한다
-        skipWaiting: true,
+        // 새 버전 서비스워커는 waiting 상태로 기다리고, 앱이 안전 화면(타이틀·마을)일 때만
+        // SKIP_WAITING 메시지(public/sw-custom.js)를 받아 교체한다 — 제작 중 교체 방지
+        skipWaiting: false,
         clientsClaim: true,
+        importScripts: ['sw-custom.js'],
       },
     }),
   ],

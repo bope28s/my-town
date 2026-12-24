@@ -37,9 +37,10 @@ import {
   BAKERY_SCALE,
   PLOT_SCALE,
   TEX_DPR,
+  bubbleScreenScale,
 } from '../render/village';
 import { getResidentGroundShadow, getResidentSprite } from '../render/resident';
-import { playerJobIdOf, isFirstOrderDone } from '../domain/firstJob';
+import { playerJobIdOf, isFirstOrderDone, protagonistOf } from '../domain/firstJob';
 import { isGrowingVillage, getShopName } from '../domain/logic';
 import { makeSurface, rrPath } from '../render/canvas';
 import { getImage, assetSize } from '../assets';
@@ -241,29 +242,67 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       const base = new Graphics();
       base.rect(-BIG, yTop - BIG, VILLAGE_W + BIG * 2, H + BIG * 2).fill({ color: baseHex });
       groundLayer.addChild(base);
-      // 1-b) 지도 바깥 여백은 지도 숲을 크게 흐린(blur) 이어짐으로 메운다 — 거울 반전·단색 띠 없이 화면이 자연스럽게 채워진다
+      // 1-b) 지도 바깥 여백 — 지도 가장자리 색을 그대로 이어 붙인 작은 캔버스를 크게 늘려
+      //      지도 테두리와 색이 끊기지 않고 하늘·잔디 그라데이션으로 부드럽게 번지게 한다.
+      //      (거울 반전·직사각형 blur 띠 없음)
       try {
-        const bw = 600;
-        const bh = Math.round((H / VILLAGE_W) * bw);
-        const bc = document.createElement('canvas');
-        bc.width = bw;
-        bc.height = bh;
-        const bctx = bc.getContext('2d') as CanvasRenderingContext2D;
-        if (bctx) {
-          bctx.filter = 'blur(16px) saturate(0.92) brightness(0.96)';
-          bctx.drawImage(img, 0, 0, iw, ih, -30, -30, bw + 60, bh + 60);
-          bctx.filter = 'none';
-          const blurTex = texFromCanvas(bc);
-          const blurSp = new Sprite(blurTex);
-          const BW = VILLAGE_W + 1600;
-          const BH = H + 1200;
-          blurSp.position.set(VILLAGE_W / 2 - BW / 2, yTop + H / 2 - BH / 2);
-          blurSp.width = BW;
-          blurSp.height = BH;
-          groundLayer.addChild(blurSp);
+        // 32×26 정도로 작게 한 번 더 뭉쳐 세로 줄무늬(띈) 없이 부드러운 그라데이션으로 이어진다
+        const sw = 32;
+        const sh = Math.max(12, Math.round((H / VILLAGE_W) * sw));
+        const PAD = 24;
+        const srcC = document.createElement('canvas');
+        srcC.width = sw;
+        srcC.height = sh;
+        const sctx2 = srcC.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+        sctx2.drawImage(img, 0, 0, iw, ih, 0, 0, sw, sh);
+        const sd2 = sctx2.getImageData(0, 0, sw, sh).data;
+        const ew = sw + PAD * 2;
+        const eh = sh + PAD * 2;
+        const extC = document.createElement('canvas');
+        extC.width = ew;
+        extC.height = eh;
+        const ectx = extC.getContext('2d') as CanvasRenderingContext2D;
+        const eimg = ectx.createImageData(ew, eh);
+        const ed = eimg.data;
+        for (let ey = 0; ey < eh; ey++) {
+          const sy = Math.max(0, Math.min(sh - 1, ey - PAD));
+          for (let ex = 0; ex < ew; ex++) {
+            const sx = Math.max(0, Math.min(sw - 1, ex - PAD));
+            const si = (sy * sw + sx) * 4;
+            const di = (ey * ew + ex) * 4;
+            // 가장자리에서 멀어질수록 부드러운 하늘(위)·잔디(아래) 톤으로 살짝 페이드
+            const dx = ex < PAD ? PAD - ex : ex >= PAD + sw ? ex - (PAD + sw - 1) : 0;
+            const dy = ey < PAD ? PAD - ey : ey >= PAD + sh ? ey - (PAD + sh - 1) : 0;
+            const dist = Math.hypot(dx, dy);
+            const t = Math.min(1, Math.pow(dist / PAD, 1.35)) * 0.42;
+            const v = ey / Math.max(1, eh - 1);
+            // 하늘: 밝고 따뜻한 크림빛 / 아래 잔디: 차분한 세이지 그린
+            const tr = 205 * (1 - v) + 142 * v;
+            const tg = 218 * (1 - v) + 168 * v;
+            const tb = 186 * (1 - v) + 118 * v;
+            // 지도 바깥쪽은 살짝 밝게(하늘) 또는 깊게(잔디) 물든다
+            const r0 = sd2[si];
+            const g0 = sd2[si + 1];
+            const b0 = sd2[si + 2];
+            ed[di] = Math.round(r0 * (1 - t) + tr * t);
+            ed[di + 1] = Math.round(g0 * (1 - t) + tg * t);
+            ed[di + 2] = Math.round(b0 * (1 - t) + tb * t);
+            ed[di + 3] = 255;
+          }
         }
+        ectx.putImageData(eimg, 0, 0);
+        const extTex = texFromCanvas(extC);
+        const extSp = new Sprite(extTex);
+        const worldW = (ew / sw) * VILLAGE_W;
+        const worldH = (eh / sh) * H;
+        extSp.position.set(-(PAD / sw) * VILLAGE_W, yTop - (PAD / sh) * H);
+        extSp.width = worldW;
+        extSp.height = worldH;
+        // 텍스처가 확대돼도 부드럽게 이어지도록 선형 보간
+        extTex.source.scaleMode = 'linear';
+        groundLayer.addChild(extSp);
       } catch {
-        /* 캔버스 blur 를 못 쓰면 단색 바탕만 남는다 */
+        /* 캔버스를 못 쓰면 단색 바탕만 남는다 */
       }
       // 2) 은은한 비네트 — 화면 가장자리로 갈수록 살짝 깊어지는 부드러운 그라디언트
       const vc = document.createElement('canvas');
@@ -609,8 +648,8 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     }
 
     const guideResidents = makeGuideResidents(d0.village.id);
-    const nonGuide = d0.residents.filter((r) => !r.isGuide);
-    const playerResident = nonGuide[0] ?? d0.residents[0];
+    const playerResident = protagonistOf(d0) ?? d0.residents[0];
+    const otherResidents = d0.residents.filter((r) => !r.isGuide && r.id !== playerResident?.id);
     const lines = buildGuideLines(latest.current.data);
 
     const makeActor = (
@@ -679,7 +718,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     ]);
 
     // 빈 마을: 새로 지은 가게마다 그 가게를 지키는 주민이 가게 앞마당을 오가며 산다
-    const shopResidentActors: Actor[] = nonGuide.slice(1).map((r: Resident, i: number) => {
+    const shopResidentActors: Actor[] = otherResidents.map((r: Resident, i: number) => {
       const b = latest.current.data.buildings.find((x) => x.jobId === r.jobId);
       const def = b ? PLOT_LAYOUT[b.plotId] : undefined;
       const jobDef = r.jobId ? JOB_BY_ID[r.jobId] : undefined;
@@ -1633,7 +1672,8 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         const a = activeBubble.actor;
         activeBubble.timer -= dt;
         const sp = activeBubble.sprite;
-        const fs = clamp(S * 1.55, 0.42, 0.82); // 지도 배율에 비례 — 전체 보기에서 지도에 비해 말풍선이 너무 커지지 않게
+        // 말풍선 글씨(18px 기준)는 지도 배율과 무관하게 화면에서 최소 약 14px 이상으로 유지한다
+        const fs = bubbleScreenScale(S);
         const k = fs / S; // 월드 배율 보정
         sp.scale.set(0.5 * k, 0.5 * k);
         const bw = activeBubble.w * fs; // 화면 폭

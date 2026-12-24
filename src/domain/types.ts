@@ -35,6 +35,8 @@ export interface SaveSlot {
   updatedAt: number;
   villageId: string;
   lastCheckpoint: { screen: string; savedAt: number };
+  /** 저장 버전(낙관적 동시성 검사) — 저장할 때마다 1씩 오른다. 오래된 탭의 저장은 거절된다. */
+  revision?: number;
 }
 
 export interface Village {
@@ -52,6 +54,10 @@ export interface Village {
   /** 'empty' = 빈 마을(빈터 10곳)에서 첫 가게 하나로 시작해 코인을 모아 가게를 늘리는 성장 마을.
    *  없거나 'full' 이면 예전 저장(처음부터 4개 가게)과 같은 방식이다. */
   startMode?: 'empty' | 'full';
+  /** 플레이어가 조종하는 주인공 주민 ID — 주민 저장 순서가 바뀌어도 주인공이 바뀌지 않게 명시한다 */
+  protagonistId?: string;
+  /** 직업별 누적 완료 주문 수 — 주문 기록을 요약(정리)해도 다음 주문 순서를 유지한다 */
+  orderCounts?: Partial<Record<JobId, number>>;
   createdAt: number;
   updatedAt: number;
 }
@@ -407,7 +413,7 @@ export interface OrderCheck {
 
 export interface RewardResult {
   ok: boolean;
-  reason?: 'already_completed' | 'conditions_not_met' | 'mission_not_found' | 'not_open' | 'works_limit';
+  reason?: 'already_completed' | 'conditions_not_met' | 'mission_not_found' | 'not_open' | 'works_limit' | 'save_failed' | 'slot_conflict' | 'no_shop';
   checks: OrderCheck[];
   coinsGained: number;
   /** 주문 기본 보상 코인 (성장 보너스 제외) */

@@ -12,16 +12,18 @@ export default function UpdateBanner() {
   const pending = useSyncExternalStore(subscribeUpdatePending, isUpdatePending, isUpdatePending);
   const screen = useGame((s) => s.screen);
   const draftCount = useGame((s) => Object.keys(s.activityDrafts).length);
+  const modal = useGame((s) => s.modal);
+  const editing = useGame((s) => s.editing);
   const [safe, setSafe] = useState(false);
   const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
     if (!pending) return;
-    const nextSafe = isReloadSafeState(screen, draftCount);
+    const nextSafe = isReloadSafeState(screen, draftCount, { modal, editing });
     setSafe(nextSafe);
     // 안전한 화면이면서 새로고침을 아직 못 한 경우(예: 탭이 숨겨져 있던 사이) 자동 적용
     if (nextSafe) applyPendingUpdate();
-  }, [pending, screen, draftCount]);
+  }, [pending, screen, draftCount, modal, editing]);
 
   useEffect(() => {
     if (!pending) setDismissed(false);

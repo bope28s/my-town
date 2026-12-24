@@ -39,6 +39,85 @@ import { FIRST_VET_ORDER, validateVetConditions, evaluateVetOrder } from '../dat
 import { FIRST_FASHION_ORDER, validateFashionConditions, evaluateFashionOrder, sanitizeFashionPayload } from '../data/fashion';
 import { canMeasureFashionPixels, measureFashionEvidence } from '../render/fashionCoverage';
 import { makeGuideResidents } from '../data/npc';
+import { DEFAULT_RESIDENT_NAME, legacyPlayerResidentId } from './firstJob';
+
+/** 주문 기록 보관 상한 — 넘으면 오래된 완료 주문부터 정리하고 누적 수는 village.orderCounts 에 남긴다 */
+export const MAX_STORED_MISSIONS = 150;
+/** 백업 파일 검증에서 허용하는 주문 기록 상한(기존 401건 이상 백업 복원용) */
+export const BACKUP_MAX_MISSIONS = 5000;
+
+/** 직업별 주문 완료 누적 수 — 있으면 할당값, 없으면 저장된 완료 주문에서 센다 */
+export function completedOrderCount(data: GameData, jobId: JobId): number {
+  const stored = data.village.orderCounts?.[jobId];
+  if (typeof stored === 'number' && Number.isFinite(stored)) return Math.max(0, Math.floor(stored));
+  return data.missions.filter((m) => m.jobId === jobId && m.status === 'completed').length;
+}
+
+/** 직업별 누적 주문 수 표를 빠진 직업 없이 만든다 */
+export function normalizedOrderCounts(data: GameData): Record<JobId, number> {
+  const out = {} as Record<JobId, number>;
+  for (const jid of OPEN_JOB_IDS) out[jid] = completedOrderCount(data, jid);
+  return out;
+}
+
+/** 오래된 완료 주문 기록을 정리한다 — 진행 중인 주문과 최근 완료 주문은 남기고 누적 수는 orderCounts 로 보존 */
+export function compactMissions(data: GameData): GameData {
+  if (data.missions.length <= MAX_STORED_MISSIONS) return data;
+  const open = data.missions.filter((m) => m.status !== 'completed');
+  const completed = data.missions.filter((m) => m.status === 'completed');
+  const keepCompleted = Math.max(20, MAX_STORED_MISSIONS - open.length);
+  const sorted = [...completed].sort((a, b) => (a.completedAt ?? 0) - (b.completedAt ?? 0));
+  const keepIds = new Set(sorted.slice(Math.max(0, sorted.length - keepCompleted)).map((m) => m.id));
+  const missions = data.missions.filter((m) => m.status !== 'completed' || keepIds.has(m.id));
+  return { ...data, missions };
+}
+
+/** 이 마을에 해당 직업의 가게가 실제로 지어져 있는지 */
+export function hasShopForJob(data: GameData, jobId: JobId): boolean {
+  return data.buildings.some((b) => b.jobId === jobId);
+}
+
+export function buildingForJob(data: GameData, jobId: JobId): Building | undefined {
+  return data.buildings.find((b) => b.jobId === jobId);
+}
+
+/** 현재 열린 가게 — 원하는 가게가 아직없으면 실제로 지어진 첫 가게로 바꾼다 */
+export function primaryShopJobId(data: GameData, preferred: JobId): JobId {
+  if (hasShopForJob(data, preferred)) return preferred;
+  return data.buildings[0]?.jobId ?? preferred;
+}
+
+/** 꽃집(온실)에서 예전 기본 배치로 남아 있던 둥근 창문·벽시계 — 사용자가 직접 놓거나 옮긴 것은 숨기지 않는다 */
+const LEGACY_FLORIST_HIDDEN_SEEDS: Record<number, { itemId: string; x: number; y: number }> = {
+  0: { itemId: 'clock', x: 0, y: 0 },
+  1: { itemId: 'window_round', x: 2, y: 0 },
+  2: { itemId: 'window_round', x: 5, y: 0 },
+};
+
+export function isLegacyFloristHiddenPlacement(p: Placement): boolean {
+  if (p.surfaceId !== 'wall') return false;
+  if (p.itemId !== 'clock' && p.itemId !== 'window_round') return false;
+  const m = /^pl-s(\d+)-florist-(\d+)$/.exec(p.placementId);
+  if (!m) return false;
+  const seed = LEGACY_FLORIST_HIDDEN_SEEDS[Number(m[2])];
+  if (!seed) return false;
+  return p.itemId === seed.itemId && p.x === seed.x && p.y === seed.y && p.rotation === 0 && p.variant === 'default';
+}
+
+/** 화면 표시와 충돌 판단이 함께 쓰는 유효 배치 목록 — 숨긴 옛 기본 장식만 빼고 사용자 수동 장식은 남긴다 */
+export function visiblePlacements(data: GameData): Placement[] {
+  const floristIds = new Set(data.buildings.filter((b) => b.jobId === 'florist').map((b) => b.id));
+  return data.placements.filter((p) => !(floristIds.has(p.buildingId) && isLegacyFloristHiddenPlacement(p)));
+}
+
+export function visiblePlacementsForBuilding(data: GameData, buildingId: string): Placement[] {
+  const building = data.buildings.find((b) => b.id === buildingId);
+  return data.placements.filter((p) => {
+    if (p.buildingId !== buildingId) return false;
+    if (building?.jobId === 'florist' && isLegacyFloristHiddenPlacement(p)) return false;
+    return true;
+  });
+}
 
 export const DEFAULT_TUTORIAL_STATE = ['welcome'];
 
@@ -135,6 +214,20 @@ export function createInitialGame(
   if (emptyStart) plotAssignments[firstPlotId] = jobId;
   else for (const jid of OPEN_JOB_IDS) plotAssignments[JOB_BY_ID[jid].plotId] = jid;
 
+  const player: Resident = {
+    id: `r-s${slotId}-player`,
+    villageId,
+    name: cleanName(residentNameRaw, DEFAULT_RESIDENT_NAME, 10),
+    jobId,
+    appearance,
+    outfitRefs: [],
+    personality: '상상력이 풍부한 새내기',
+    preferences: { color: '분홍색', food: '딸기 쿠키', hobby: '만들기' },
+    fictionalBirthday: '봄 5일',
+    petRef: null,
+    isGuide: false,
+  };
+
   const village: Village = {
     id: villageId,
     slotId,
@@ -147,23 +240,11 @@ export function createInitialGame(
     plotAssignments,
     facilities: ['plaza', 'fountain'],
     completedEvents: [],
+    protagonistId: player.id,
+    orderCounts: Object.fromEntries(OPEN_JOB_IDS.map((jid) => [jid, 0])) as Record<JobId, number>,
     ...(emptyStart ? { startMode: 'empty' as const } : {}),
     createdAt: now,
     updatedAt: now,
-  };
-
-  const player: Resident = {
-    id: `r-s${slotId}-player`,
-    villageId,
-    name: cleanName(residentNameRaw, '하늘이', 10),
-    jobId,
-    appearance,
-    outfitRefs: [],
-    personality: '상상력이 풍부한 새내기',
-    preferences: { color: '분홍색', food: '딸기 쿠키', hobby: '만들기' },
-    fictionalBirthday: '봄 5일',
-    petRef: null,
-    isGuide: false,
   };
 
   const residents = [player, ...makeGuideResidents(villageId)];
@@ -201,6 +282,7 @@ export function createInitialGame(
     updatedAt: now,
     villageId,
     lastCheckpoint: { screen: 'village', savedAt: now },
+    revision: 0,
   };
 
   return { slot, village, residents, jobProgress, itemUnlocks, buildings, placements, works: [], missions, settings };
@@ -295,11 +377,10 @@ export function buildShopOnPlot(
   const slotId = data.village.slotId;
   const building: Building = { ...makeBuildingFor(slotId, villageId, jobId, shopNameRaw, now), plotId };
   const newPlacements = makeDefaultPlacementsFor(slotId, villageId, building, now);
-  const jobDef = JOB_BY_ID[jobId];
   const resident: Resident = {
     id: `r-s${slotId}-${jobId}`,
     villageId,
-    name: cleanName(residentInput.name, jobDef.name.slice(0, 10), 10),
+    name: cleanName(residentInput.name, DEFAULT_RESIDENT_NAME, 10),
     jobId,
     appearance: residentInput.appearance,
     outfitRefs: [],
@@ -311,6 +392,9 @@ export function buildShopOnPlot(
   };
   const buildings = [...data.buildings, building];
   const plotAssignments = syncPlotAssignments(buildings);
+  // 주인공은 새 가게 주민이 아니라 처음 만든 플레이어 주민 그대로다
+  const existingProtagonist = data.residents.find((r) => r.id === data.village.protagonistId) ?? data.residents.find((r) => !r.isGuide && r.id === legacyPlayerResidentId(slotId)) ?? data.residents.find((r) => !r.isGuide);
+  const protagonistId = existingProtagonist?.id ?? resident.id;
   const unlockedJobs: JobId[] = data.village.unlockedJobs.includes(jobId) ? data.village.unlockedJobs : [...data.village.unlockedJobs, jobId];
   const jobProgress = data.jobProgress.some((p) => p.jobId === jobId)
     ? data.jobProgress
@@ -323,6 +407,8 @@ export function buildShopOnPlot(
         coins: data.village.coins - cost,
         unlockedJobs,
         plotAssignments,
+        protagonistId,
+        orderCounts: normalizedOrderCounts(data),
         tier: Math.max(data.village.tier, Math.min(5, buildings.length)),
       },
       buildings,
@@ -386,6 +472,39 @@ export function migrateGameData(data: GameData, now = Date.now()): GameData {
   // 부지 배정표는 항상 건물 위치 기준으로 맞춘다 — 옮긴 부지가 예전 기본값으로 되돌아가지 않는다
   const plotAssignments = syncPlotAssignments(buildings);
   if (!samePlotAssignments(plotAssignments, data.village.plotAssignments)) changed = true;
+  // 주인공 ID — 예전 저장(없음)은 첫 플레이어 ID(r-s{n}-player)를 먼저 찾고, 없으면 첫 비안내 주민으로 정한다
+  let protagonistId = data.village.protagonistId;
+  const protagonistValid = !!protagonistId && data.residents.some((r) => r.id === protagonistId);
+  if (!protagonistValid) {
+    const legacyId = legacyPlayerResidentId(slotId);
+    const picked =
+      data.residents.find((r) => r.id === legacyId && !r.isGuide) ??
+      data.residents.find((r) => !r.isGuide) ??
+      data.residents[0];
+    if (picked) {
+      protagonistId = picked.id;
+      changed = true;
+    }
+  }
+  // 누적 주문 수 표 — 예전 저장은 남아 있는 완료 주문에서 채운다
+  let orderCounts = data.village.orderCounts;
+  if (!orderCounts) {
+    orderCounts = Object.fromEntries(OPEN_JOB_IDS.map((jid) => [jid, data.missions.filter((m) => m.jobId === jid && m.status === 'completed').length])) as Record<JobId, number>;
+    changed = true;
+  } else {
+    const filled: Partial<Record<JobId, number>> = { ...orderCounts };
+    let filledAny = false;
+    for (const jid of OPEN_JOB_IDS) {
+      if (typeof filled[jid] !== 'number') {
+        filled[jid] = data.missions.filter((m) => m.jobId === jid && m.status === 'completed').length;
+        filledAny = true;
+      }
+    }
+    if (filledAny) {
+      orderCounts = filled;
+      changed = true;
+    }
+  }
   let itemUnlocks = data.itemUnlocks;
   const missingItems = STARTER_UNLOCK_ITEM_IDS.filter((id) => !itemUnlocks.some((u) => u.itemId === id));
   if (missingItems.length > 0) {
@@ -396,14 +515,14 @@ export function migrateGameData(data: GameData, now = Date.now()): GameData {
     changed = true;
   }
   if (!changed) return data;
-  return {
+  return compactMissions({
     ...data,
-    village: { ...data.village, unlockedJobs, plotAssignments },
+    village: { ...data.village, unlockedJobs, plotAssignments, protagonistId, orderCounts },
     jobProgress,
     buildings,
     placements,
     itemUnlocks,
-  };
+  });
 }
 
 /** 선택한 첫 직업에 맞는 첫 주문(오늘의 대표 주문)을 만든다 — 제빵사는 기존 첫 주문을 그대로 쓴다 */
@@ -659,9 +778,11 @@ export function applyMissionCompletion(
   const growthBonus = growthBonusFor(data);
   const newCoins = Math.max(0, data.village.coins) + mission.reward.coins + growthBonus;
 
-  const next: GameData = {
+  const nextOrderCounts = normalizedOrderCounts(data);
+  nextOrderCounts[jobId] = completedOrderCount(data, jobId) + 1;
+  const next: GameData = compactMissions({
     ...data,
-    village: { ...data.village, coins: newCoins },
+    village: { ...data.village, coins: newCoins, orderCounts: nextOrderCounts },
     jobProgress: data.jobProgress.map((p) =>
       p.jobId === jobId
         ? {
@@ -676,7 +797,7 @@ export function applyMissionCompletion(
       m.id === mission.id ? { ...m, status: 'completed', progress: 1, completedAt: now } : m,
     ),
     works: [...data.works, work],
-  };
+  });
 
   return {
     data: touch(next, now),
@@ -1036,9 +1157,10 @@ export function canPlace(
   if (!item.allowedSurfaces.includes(requestedSurface)) return { ok: false, surface: null, reason: 'wrong_surface' };
   const surface = requestedSurface;
   if (!isWithinRoom(item, x, y, rotation, surface)) return { ok: false, surface, reason: 'out_of_bounds' };
-  const count = data.placements.filter((p) => p.buildingId === buildingId).length;
+  const effective = visiblePlacements(data);
+  const count = effective.filter((p) => p.buildingId === buildingId).length;
   if (!ignorePlacementId && count >= MAX_PLACEMENTS_PER_BUILDING) return { ok: false, surface, reason: 'limit' };
-  if (placementCollides(data.placements, buildingId, item, x, y, rotation, surface, ignorePlacementId)) {
+  if (placementCollides(effective, buildingId, item, x, y, rotation, surface, ignorePlacementId)) {
     return { ok: false, surface, reason: 'occupied' };
   }
   return { ok: true, surface };
@@ -1074,7 +1196,7 @@ export function moveBuildingToPlot(
 /** 플레이어 캐릭터가 가게 안 바닥 (col,row) 칸에 설 수 있는지 — 방 안이고 가구가 막고 있지 않은 칸 */
 export function canPlayerStandAt(data: GameData, buildingId: string, col: number, row: number): boolean {
   if (!Number.isInteger(col) || !Number.isInteger(row) || col < 0 || row < 0 || col >= ROOM_COLS || row >= ROOM_ROWS) return false;
-  for (const p of data.placements) {
+  for (const p of visiblePlacements(data)) {
     if (p.buildingId !== buildingId || p.surfaceId !== 'floor' || !p.itemId) continue;
     const item = ITEM_BY_ID[p.itemId];
     if (!item || !item.blocks) continue;
@@ -1271,7 +1393,78 @@ export function buildBackup(data: GameData, now = Date.now()): BackupFile {
   };
 }
 
-export const BACKUP_MAX_CHARS = 2_000_000;
+/** 백업 파일 공통 크기 기준 — 내보내기와 가져오기·파일 선택 검사가 모두 같은 값을 쓴다 */
+/** 가벼운 백업(그림 축소)에서 남기는 의상 작업 상한 */
+export const COMPACT_BACKUP_FASHION = { strokes: 24, pointsPerStroke: 48, patterns: 16, decos: 8 } as const;
+
+export function buildCompactBackup(data: GameData, now = Date.now()): BackupFile {
+  const works = data.works.map((w) => {
+    if (w.jobId !== 'fashion' || !w.payload) return w;
+    const p = w.payload as unknown as Partial<FashionWorkPayload>;
+    const rawStrokes = Array.isArray(p.strokes) ? p.strokes : [];
+    const strokes = rawStrokes.slice(0, COMPACT_BACKUP_FASHION.strokes).map((s) => {
+      const pts = Array.isArray(s.pts) ? s.pts : [];
+      if (pts.length <= COMPACT_BACKUP_FASHION.pointsPerStroke) return { ...s, pts: pts.map((pt) => [pt[0], pt[1]] as [number, number]) };
+      const sampled: Array<[number, number]> = [];
+      const max = COMPACT_BACKUP_FASHION.pointsPerStroke;
+      for (let i = 0; i < max; i++) {
+        const src = pts[Math.min(pts.length - 1, Math.round((i * (pts.length - 1)) / (max - 1)))];
+        sampled.push([src[0], src[1]]);
+      }
+      return { ...s, pts: sampled };
+    });
+    const compactPayload = {
+      ...p,
+      strokes,
+      patterns: (Array.isArray(p.patterns) ? p.patterns : []).slice(0, COMPACT_BACKUP_FASHION.patterns),
+      decos: (Array.isArray(p.decos) ? p.decos : []).slice(0, COMPACT_BACKUP_FASHION.decos),
+    };
+    return { ...w, payload: compactPayload as unknown as Record<string, unknown> };
+  });
+  return buildBackup({ ...data, works }, now);
+}
+
+export function buildCompactBackupForExport(data: GameData, now = Date.now()): string {
+  return JSON.stringify(buildCompactBackup(data, now), null, 2);
+}
+
+export const BACKUP_MAX_CHARS = 12_000_000;
+export const BACKUP_MAX_BYTES = 12_000_000;
+/** 오래된 버전에서 만든 큰 백업을 복구할 때만 허용하는 상한 */
+export const BACKUP_LEGACY_MAX_CHARS = 64_000_000;
+export const BACKUP_LEGACY_MAX_BYTES = 64_000_000;
+
+function utf8ByteLength(text: string): number {
+  try {
+    if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(text).length;
+  } catch {
+    /* fall through */
+  }
+  // TextEncoder 가 없는 환경 대비 근사치 (한글 3바이트, 나머지 1바이트)
+  let n = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    n += c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
+  }
+  return n;
+}
+
+export interface BackupSizeCheck {
+  ok: boolean;
+  chars: number;
+  bytes: number;
+  maxChars: number;
+  maxBytes: number;
+}
+
+/** 내보낸 텍스트와 가져올 텍스트를 같은 기준(문자 수·UTF-8 바이트 수)으로 검사한다 */
+export function checkBackupTextSize(text: string, opts?: { legacy?: boolean }): BackupSizeCheck {
+  const maxChars = opts?.legacy ? BACKUP_LEGACY_MAX_CHARS : BACKUP_MAX_CHARS;
+  const maxBytes = opts?.legacy ? BACKUP_LEGACY_MAX_BYTES : BACKUP_MAX_BYTES;
+  const bytes = utf8ByteLength(text);
+  return { ok: text.length <= maxChars && bytes <= maxBytes, chars: text.length, bytes, maxChars, maxBytes };
+}
+
 const VALID_JOB_IDS = new Set<string>(JOBS.map((j) => j.id));
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const VALID_STATUS = new Set(['open', 'completed', 'expired']);
@@ -1293,7 +1486,10 @@ function checkDepthAndKeys(value: unknown, depth: number, errors: string[], path
     return;
   }
   if (Array.isArray(value)) {
-    if (value.length > 500) {
+    // 주문 기록(data.missions)은 장기 플레이에서 길어질 수 있어 별도 상한을 쓴다
+    const isMissionList = path === 'root.data.missions';
+    const limit = isMissionList ? BACKUP_MAX_MISSIONS : 500;
+    if (value.length > limit) {
       errors.push(`${path}: 목록이 너무 길어요`);
       return;
     }
@@ -1502,9 +1698,12 @@ export function validateBackupObject(raw: unknown, opts?: { targetSlotId?: SlotI
     }
   }
 
-  // placements
+  // placements — 실제 한도와 같게: 가게별 MAX_PLACEMENTS_PER_BUILDING 개까지,
+  // 전체는 건물 수 × 가게별 한도까지 허용한다(4개 가게 50·50·50·51 = 201개 배치 복원 가능)
   const placements = data.placements;
-  if (!Array.isArray(placements) || placements.length > MAX_PLACEMENTS_PER_BUILDING * 2) {
+  const placementCountByBuilding = new Map<string, number>();
+  const maxTotalPlacements = Math.max(1, buildingIds.size) * MAX_PLACEMENTS_PER_BUILDING;
+  if (!Array.isArray(placements) || placements.length > maxTotalPlacements) {
     errors.push('배치 목록이 너무 많거나 잘못됐어요.');
   } else {
     for (const p of placements) {
@@ -1512,6 +1711,12 @@ export function validateBackupObject(raw: unknown, opts?: { targetSlotId?: SlotI
         errors.push('배치가 알 수 없는 건물을 가리켜요.');
         break;
       }
+      const cnt = (placementCountByBuilding.get(p.buildingId) ?? 0) + 1;
+      if (cnt > MAX_PLACEMENTS_PER_BUILDING) {
+        errors.push('가게별 배치가 너무 많아요.');
+        break;
+      }
+      placementCountByBuilding.set(p.buildingId, cnt);
       if (p.itemId !== null && (typeof p.itemId !== 'string' || !ITEM_BY_ID[p.itemId])) {
         errors.push('배치에 알 수 없는 아이템이 있어요.');
         break;
@@ -1539,9 +1744,9 @@ export function validateBackupObject(raw: unknown, opts?: { targetSlotId?: SlotI
     }
   }
 
-  // missions
+  // missions — 장기 플레이(401건 이상) 백업도 복원할 수 있게 상한을 넓혔다 (가져온 뒤 최근 기록만 남기고 누적 수 보존)
   const missions = data.missions;
-  if (!Array.isArray(missions) || missions.length > 400) {
+  if (!Array.isArray(missions) || missions.length > BACKUP_MAX_MISSIONS) {
     errors.push('주문 목록이 잘못됐어요.');
   } else {
     const missionIds = new Set<string>();
@@ -1622,10 +1827,17 @@ export function validateBackupObject(raw: unknown, opts?: { targetSlotId?: SlotI
   return { ok: true, errors: [], backup: raw as unknown as BackupFile };
 }
 
-export function parseBackupText(text: string, opts?: { targetSlotId?: SlotId }): BackupValidationResult {
+export function parseBackupText(text: string, opts?: { targetSlotId?: SlotId; legacySize?: boolean }): BackupValidationResult {
   if (typeof text !== 'string') return { ok: false, errors: ['백업 내용이 비어 있어요.'] };
   if (text.length === 0) return { ok: false, errors: ['백업 내용이 비어 있어요.'] };
-  if (text.length > BACKUP_MAX_CHARS) return { ok: false, errors: ['백업 파일이 너무 커요.'] };
+  const size = checkBackupTextSize(text, { legacy: opts?.legacySize });
+  if (!size.ok) {
+    const mb = (n: number) => (n / 1_000_000).toFixed(1);
+    return {
+      ok: false,
+      errors: [`백업 파일이 너무 커요. (${mb(size.bytes)}MB · 최대 ${mb(size.maxBytes)}MB${opts?.legacySize ? '' : ' — 이전 백업은 복구 모드로 불러올 수 있어요'})`],
+    };
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -1641,16 +1853,13 @@ export function importBackupToData(backup: BackupFile, targetSlotId: SlotId, now
   const newVillageId = `v-s${targetSlotId}`;
   const prefix = `s${targetSlotId}-`;
 
-  const village: Village = {
-    ...b.data.village,
-    id: newVillageId,
-    slotId: targetSlotId,
-    plotAssignments: { ...b.data.village.plotAssignments },
-    unlockedJobs: [...b.data.village.unlockedJobs],
-    facilities: [...b.data.village.facilities],
-    completedEvents: [...b.data.village.completedEvents],
-    updatedAt: now,
-  };
+  // 백업의 옛 주인공 ID를 먼저 정한다 — 없으면 첫 플레이어 ID(r-s{n}-player) 또는 첫 비안내 주민
+  const sourceSlotId = b.data.village.slotId ?? b.slotId;
+  const oldProtagonistId =
+    b.data.village.protagonistId ??
+    b.data.residents.find((r) => r.id === legacyPlayerResidentId(sourceSlotId) && !r.isGuide)?.id ??
+    b.data.residents.find((r) => !r.isGuide)?.id ??
+    b.data.residents[0]?.id;
 
   const residentMap = new Map<string, string>();
   const residents: Resident[] = b.data.residents.map((r) => {
@@ -1665,6 +1874,29 @@ export function importBackupToData(backup: BackupFile, targetSlotId: SlotId, now
       outfitRefs: [...r.outfitRefs],
     };
   });
+
+  // 주문 누적 수 — 백업에 orderCounts 가 없으면(옛 백업) 원본 주문 기록 전체에서 센다(정리 전에 계산)
+  const orderCounts: Partial<Record<JobId, number>> = {};
+  for (const jid of OPEN_JOB_IDS) {
+    const stored = b.data.village.orderCounts?.[jid];
+    orderCounts[jid] =
+      typeof stored === 'number' && Number.isFinite(stored)
+        ? Math.max(0, Math.floor(stored))
+        : b.data.missions.filter((m) => m.jobId === jid && m.status === 'completed').length;
+  }
+
+  const village: Village = {
+    ...b.data.village,
+    id: newVillageId,
+    slotId: targetSlotId,
+    plotAssignments: { ...b.data.village.plotAssignments },
+    unlockedJobs: [...b.data.village.unlockedJobs],
+    facilities: [...b.data.village.facilities],
+    completedEvents: [...b.data.village.completedEvents],
+    protagonistId: oldProtagonistId ? residentMap.get(oldProtagonistId) ?? residents.find((r) => !r.isGuide)?.id : residents.find((r) => !r.isGuide)?.id,
+    orderCounts,
+    updatedAt: now,
+  };
 
   const buildingMap = new Map<string, string>();
   const buildings: Building[] = b.data.buildings.map((bd, i) => {
@@ -1751,7 +1983,9 @@ export function importBackupToData(backup: BackupFile, targetSlotId: SlotId, now
     lastCheckpoint: { screen: b.slot.lastCheckpoint.screen || 'village', savedAt: now },
   };
 
-  return { slot, village, residents, jobProgress, itemUnlocks, buildings, placements, works, missions, settings };
+  const imported: GameData = { slot, village, residents, jobProgress, itemUnlocks, buildings, placements, works, missions, settings };
+  // 긴 주문 기록은 최근 것만 남기되 누적 수·개별 완료 수는 orderCounts 로 보존된다
+  return compactMissions(migrateGameData(imported, now));
 }
 
 // ── 무결성 자가 점검 (테스트·디버그용) ─────────────────────

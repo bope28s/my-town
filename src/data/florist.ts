@@ -21,10 +21,43 @@ export function waterLevelFromMeter(meter: number): WaterLevel {
   return 'over';
 }
 
+export interface FloristWaterUi {
+  /** 실제 성공 조건(초록 구간)을 채웠는지 — 다음 단계·꾸미기 가능 조건 */
+  waterOk: boolean;
+  pourLabel: string;
+  retryLabel: string;
+  retryStrong: boolean;
+  nextDisabled: boolean;
+  guide: string;
+}
+
+/** 물주기 버튼·설명·다음 단계 활성화가 모두 같은 성공 조건(초록 구간)을 쓰도록 한 곳에서 만든다 */
+export function floristWaterUi(level: WaterLevel, watered: boolean, pouring: boolean): FloristWaterUi {
+  const waterOk = level === 'perfect';
+  const pourLabel = watered
+    ? waterOk
+      ? '물 줬어요!'
+      : level === 'thirsty'
+        ? '물이 부족해요'
+        : '물이 너무 많아요'
+    : pouring
+      ? '물 주는 중...'
+      : '꾹 눌러 물 주기';
+  const retryLabel = waterOk ? '다시 물 주기' : level === 'thirsty' ? '다시 물 주기 (부족)' : '다시 물 주기 (과다)';
+  const guide = waterOk
+    ? '초록 구간에 딱 맞췄어요!'
+    : watered
+      ? level === 'thirsty'
+        ? '물이 부족해요 — 다시 물 주기!'
+        : '물이 너무 많아요 — 다시 물 주기!'
+      : '꾹 누르고 있다가 초록 구간에서 손을 떼요!';
+  return { waterOk, pourLabel, retryLabel, retryStrong: watered && !waterOk, nextDisabled: !waterOk, guide };
+}
+
 export const WATER_LEVELS: Record<WaterLevel, { name: string; message: string }> = {
-  thirsty: { name: '조금 목말라요', message: '물을 조금만 더 주면 더 싱그러워요! 괜찮아요' },
-  perfect: { name: '촉촉 싱그러움', message: '꽃들이 기분 좋아 보여요!' },
-  over: { name: '흠뻑 촉촉', message: '물이 듬뿍! 꽃들이 시원해 보여요' },
+  thirsty: { name: '물이 부족해요', message: '물을 조금 더 줘서 초록 구간에서 멈춰야 해요!' },
+  perfect: { name: '촉촉 싱그러움', message: '꽃들이 기분 좋아 보여요! 다음 단계로 가요' },
+  over: { name: '물이 너무 많아요', message: '물을 다시 줘서 초록 구간에서 멈춰야 해요!' },
 };
 
 export interface FloristStyleDef {

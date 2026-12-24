@@ -4,6 +4,7 @@ import { CoinPill, Modal, TopBar, WorkImg, XpPill, formatShortDate } from '../co
 import { Icon, jobIcon } from '../components/Icon';
 import type { JobId, Work } from '../domain/types';
 import { JOB_BY_ID, OPEN_JOB_IDS } from '../data/jobs';
+import { hasShopForJob, primaryShopJobId } from '../domain/logic';
 import { workPayloadOf } from '../render/works';
 import { sound } from '../audio/sound';
 import { josa } from '../domain/josa';
@@ -33,6 +34,10 @@ export default function AlbumScreen() {
 
   const works = useMemo(() => (data ? [...data.works].sort((a, b) => b.createdAt - a.createdAt) : []), [data]);
   if (!data) return null;
+  // 현재 열린 가게 — 아직 안 지은 가게를 가리키면 실제로 지어진 첫 가게로 바꾼다
+  const currentJobId: JobId = primaryShopJobId(data, activeJobId);
+  const currentJobBuilt = hasShopForJob(data, currentJobId);
+  const currentJobDef = JOB_BY_ID[currentJobId];
   const residentName = (id?: string | null) => (id ? data.residents.find((r) => r.id === id)?.name ?? null : null);
   // 진행 중인 작업(초안)이 있으면 '마을로' 나가기 전에 확인한다 (앨범 왕복 자체는 작업을 버리지 않는다)
   const activeDraftKey = bakerSession ? activityDraftKey(activeJobId, bakerSession) : null;
@@ -53,6 +58,11 @@ export default function AlbumScreen() {
   };
 
   const startReuse = (w: Work) => {
+    if (!hasShopForJob(data, w.jobId)) {
+      sound.play('softError');
+      setToast('아직 문을 열지 않은 가게의 작품이에요. 그 가게를 지은 뒤 다시 꾸밀 수 있어요!', 'lock', 'soft');
+      return;
+    }
     setOpenId(null);
     void openBaker('free', w.id, w.jobId);
   };
@@ -84,11 +94,11 @@ export default function AlbumScreen() {
                 sound.play('page');
                 // 만석 안내의 '앨범 정리하기'로 온 경우, 만들던 작업 화면으로 바로 돌아가 초안을 이어서 저장한다
                 if (albumReturnToActivity && bakerSession && hasActiveDraft) returnToActivityFromAlbum();
-                else enterInterior();
+                else enterInterior(currentJobId);
               }}
             >
-              <Icon name={jobIcon(activeJobId)} size={15} />{' '}
-              <span>{albumReturnToActivity && bakerSession && hasActiveDraft ? '만들던 화면으로' : `${JOB_BY_ID[activeJobId]?.name ?? '가게'}로`}</span>
+              <Icon name={jobIcon(currentJobId)} size={15} />{' '}
+              <span>{albumReturnToActivity && bakerSession && hasActiveDraft ? '만들던 화면으로' : `${currentJobDef?.name ?? '가게'}로`}</span>
             </button>
             <span className="hud-village">
               <Icon name="book" size={16} /> 내 작품 앨범
@@ -106,7 +116,12 @@ export default function AlbumScreen() {
         }
         right={
           <>
-            <button className="btn btn-hud btn-primary" data-testid="album-new-free-btn" onClick={() => void openBaker('free')}>
+            <button
+              className="btn btn-hud btn-primary"
+              data-testid="album-new-free-btn"
+              disabled={!currentJobBuilt}
+              onClick={() => void openBaker('free', null, currentJobId)}
+            >
               <Icon name="palette" size={18} />
               <span className="hud-btn-label">자유 창작</span>
             </button>
@@ -125,10 +140,21 @@ export default function AlbumScreen() {
               <Icon name="cake" size={52} strokeWidth={1.2} />
             </div>
             <h2 className="album-empty-title">아직 만든 작품이 없어요</h2>
-            <p className="album-empty-sub">4개 가게에서 첫 작품을 만들면 여기에 차곡차곡 모여요!</p>
-            <button className="btn btn-primary btn-lg" data-testid="album-empty-go" onClick={() => enterInterior('baker')}>
-              <Icon name="strawberry" size={17} /> 빵집에서 첫 쿠키 만들기
+            <p className="album-empty-sub">가게에서 첫 작품을 만들면 여기에 차곡차곡 모여요!</p>
+            <button
+              className="btn btn-primary btn-lg"
+              data-testid="album-empty-go"
+              data-job={currentJobId}
+              disabled={!currentJobBuilt}
+              onClick={() => enterInterior(currentJobId)}
+            >
+              <Icon name={jobIcon(currentJobId)} size={17} /> {currentJobDef?.name ?? '가게'}에서 첫 작품 만들기
             </button>
+            {!currentJobBuilt && (
+              <p className="album-empty-lock" data-testid="album-empty-lock">
+                아직 지어진 가게가 없어요. 마을 빈터에 가게를 먼저 지어 주세요!
+              </p>
+            )}
           </div>
         ) : (
           <>

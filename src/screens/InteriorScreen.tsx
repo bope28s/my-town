@@ -7,7 +7,8 @@ import { Icon, jobIcon, tabIcon } from '../components/Icon';
 import { DOCK_TABS, ITEM_BY_ID, JOB_EQUIPMENT_IDS, itemsForTab, type DockTab } from '../data/catalog';
 import { JOB_BY_ID } from '../data/jobs';
 import type { ItemDefinition } from '../domain/types';
-import { getShopName, displayedWorkIdsOf } from '../domain/logic';
+import { getShopName, displayedWorkIdsOf, visiblePlacementsForBuilding } from '../domain/logic';
+import { protagonistNameOf } from '../domain/firstJob';
 import { itemThumbUrl, themeSwatchUrl } from '../render/items';
 import { sound } from '../audio/sound';
 import { josa } from '../domain/josa';
@@ -73,6 +74,7 @@ export default function InteriorScreen() {
   const renameShop = useGame((s) => s.renameShop);
   const setPlayerPos = useGame((s) => s.setPlayerPos);
   const history = useGame((s) => s.history);
+  const setEditing = useGame((s) => s.setEditing);
 
   const [tab, setTab] = useState<DockTab>('equipment');
   // 설비 탭은 현재 가게 전용 설비를 기본 필터로 보여 주고, 토글로 전체 설비를 볼 수 있다
@@ -94,12 +96,15 @@ export default function InteriorScreen() {
     data?.buildings.find((b) => b.jobId === activeJobId) ?? data?.buildings.find((b) => b.jobId === 'baker') ?? data?.buildings[0];
   const placements = useMemo(() => {
     if (!data || !building) return [];
-    const owned = data.placements.filter((p) => p.buildingId === building.id);
-    // 꽃집(온실)은 방 배경의 유리창 위에 공통 둥근 나무 창문·벽시계가 어울리지 않으므로 화면에서 숨긴다.
-    // 저장 데이터는 그대로 두어 기존 마을(슬롯 3개 포함)도 안전하다 — 다른 가게는 그대로 보인다.
-    if (building.jobId !== 'florist') return owned;
-    return owned.filter((p) => p.itemId !== 'window_round' && p.itemId !== 'clock');
+    // 꽃집(온실)은 예전 기본 배치로 남아 있던 둥근 창문·벽시계만 숨기고,
+    // 사용자가 직접 놓거나 옮긴 장식은 그대로 보여 준다. 충돌 판정도 같은 목록(visiblePlacements)을 쓴다.
+    return visiblePlacementsForBuilding(data, building.id);
   }, [data, building]);
+  // 가게 이름 편집 입력이 열려 있는 동안에는 PWA 자동 새로고침을 미룬다
+  useEffect(() => {
+    setEditing(shopNameOpen);
+    return () => setEditing(false);
+  }, [shopNameOpen, setEditing]);
   const tutorialSeen = data?.settings.tutorialState.includes('interior-guided') ?? true;
   const [showTutorial, setShowTutorial] = useState(!tutorialSeen);
   useEffect(() => {
@@ -474,7 +479,7 @@ export default function InteriorScreen() {
           {playerSelected && !pendingItemId && !dragGhost && (
             <div className="player-move-banner" data-testid="player-move-banner">
               <Icon name="tap" size={16} /> 캐릭터를 옮길 <b>초록 칸</b>을 눌러 주세요!{' '}
-              <span className="pending-name">{data.residents.find((r) => !r.isGuide)?.name ?? '나'}</span>
+              <span className="pending-name">{protagonistNameOf(data)}</span>
               <button className="btn btn-ghost btn-xs" data-testid="player-move-cancel" onClick={() => setPlayerSelected(false)}>
                 취소
               </button>

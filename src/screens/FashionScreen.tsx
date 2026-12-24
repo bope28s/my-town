@@ -473,6 +473,17 @@ export default function FashionScreen() {
       sound.play('softError');
       setLimitTried(true);
       setLimitOpen(true);
+    } else if (res.reason === 'save_failed') {
+      sound.play('softError');
+      setSaved(false);
+      setReward(null);
+    } else if (res.reason === 'slot_conflict') {
+      sound.play('softError');
+      setCheckOpen(false);
+    } else if (res.reason === 'no_shop') {
+      sound.play('softError');
+      setToast('아직 문을 열지 않은 가게예요. 지어진 가게에서 만들어 봐요!', 'lock', 'soft');
+      setCheckOpen(false);
     } else {
       sound.play('softError');
       setToast('잠깐! 조건을 다시 확인해 볼까요?', 'info', 'soft');
@@ -654,11 +665,12 @@ export default function FashionScreen() {
                 onPointerCancel={finishStroke}
                 onLostPointerCapture={finishStroke}
               />
-              <span className="fashion-tool-badge" data-testid="fashion-tool-badge">
-                {tool === 'brush' ? '붓' : tool === 'eraser' ? '지우개' : tool === 'pattern' ? `${PATTERN_BY_ID[patternId]?.name ?? '도장'}` : `${DECO_BY_ID[decoId]?.name ?? '장식'}`}
-                {tool === 'deco' ? ' · 옷을 눌러 올려요' : tool === 'pattern' ? ' · 옷을 눌러 찍어요' : ' · 손가락으로 그려요'}
-              </span>
             </div>
+            {/* 도구 안내는 캔버스 바깥(무대 아래 띠)에 둔다 — 옷 밑단을 가리지 않는다 */}
+            <span className="fashion-tool-badge" data-testid="fashion-tool-badge">
+              {tool === 'brush' ? '붓' : tool === 'eraser' ? '지우개' : tool === 'pattern' ? `${PATTERN_BY_ID[patternId]?.name ?? '도장'}` : `${DECO_BY_ID[decoId]?.name ?? '장식'}`}
+              {tool === 'deco' ? ' · 옷을 눌러 올려요' : tool === 'pattern' ? ' · 옷을 눌러 찍어요' : ' · 손가락으로 그려요'}
+            </span>
             <div className="fashion-summary" data-testid="fashion-summary">
               {BASE_BY_ID[base]?.name} · 붓질 {strokes.length} · 도장 {patterns.length} · 장식 {decos.length}
             </div>

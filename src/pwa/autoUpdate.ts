@@ -24,8 +24,20 @@ export interface ServiceWorkerContainerLike {
   removeEventListener?(type: string, listener: () => void): void;
 }
 
+export interface WorkerLike {
+  postMessage(message: unknown): void;
+  addEventListener?(type: string, listener: () => void): void;
+  removeEventListener?(type: string, listener: () => void): void;
+  state?: string;
+}
+
 export interface ServiceWorkerRegistrationLike {
   update(): Promise<unknown>;
+  /** skipWaiting:false 서비스워커에서는 새 버전이 waiting 상태로 대기한다 */
+  waiting?: WorkerLike | null;
+  installing?: WorkerLike | null;
+  addEventListener?(type: string, listener: () => void): void;
+  removeEventListener?(type: string, listener: () => void): void;
 }
 
 export interface VisibilityDocumentLike {
@@ -46,6 +58,9 @@ export interface AutoReloadContext {
   /** 지금 바로 새로고침해도 되는지(저장 안 한 작업이 없는 안전한 화면인지) 판정한다. 없으면 항상 안전으로 본다. */
   canReload?: () => boolean;
 }
+
+/** 새 서비스워커에게 지금 교체(skipWaiting)하라고 보내는 메시지 */
+export const SKIP_WAITING_MESSAGE = { type: 'SKIP_WAITING' } as const;
 
 export interface UpdateWatchContext {
   document?: VisibilityDocumentLike | null;
@@ -209,14 +224,49 @@ export function clearAutoReloadFlag(storage?: StorageLike | null): void {
 /** 지금 저장 안 된 작업이 있어 자동 새로고침을 미뤄야 하는지 판정한다. */
 export const BUSY_CREATION_SCREENS = ['baker', 'florist', 'vet', 'fashion', 'create-village', 'create-resident'] as const;
 
+/** 열려 있으면 새로고침을 미루는 편집 모달/입력 상태 */
+export const BUSY_EDIT_MODALS = ['settings', 'build', 'shop', 'today', 'help'] as const;
+
+export interface ReloadSafetyOptions {
+  /** 열려 있는 모달 (설정·가게 짓기 등) */
+  modal?: string | null;
+  /** 화면 안의 편집 입력(가게 이름 바꾸기 등)이 열려 있는지 */
+  editing?: boolean;
+}
+
 /**
  * 자동 새로고침해도 안전한 화면 상태인지.
  * - 제작·활동 화면(제빵사·꽃집·수의사·부티크)과 마을/주민 만들기 입력 화면에서는 미룬다.
  * - 메모리 초안(activityDrafts)이 하나라도 남아 있으면(앨범 잠깐 다녀오기 등) 미룬다.
+ * - 편집 모달이 열려 있거나 가게 이름 편집 중이면 미룬다.
  */
-export function isReloadSafeState(screen: string, draftCount: number): boolean {
+export function isReloadSafeState(screen: string, draftCount: number, opts?: ReloadSafetyOptions): boolean {
   if ((BUSY_CREATION_SCREENS as readonly string[]).includes(screen)) return false;
-  return draftCount === 0;
+  if (draftCount > 0) return false;
+  if (opts?.editing) return false;
+  if (opts?.modal && opts.modal !== null) return false;
+  return true;
+}
+
+/**
+ * 대기 중인 새 서비스워커(waiting)가 있으면 "새 버전 준비" 상태로 표시하고,
+ * 안전해졌을 때 SKIP_WAITING 을 보내도록 예약한다.
+ * skipWaiting:false 로 만든 서비스워커는 이 메시지를 받기 전까지 교체되지 않는다.
+ */
+export function markUpdateWaiting(registration: ServiceWorkerRegistrationLike | null | undefined): boolean {
+  const waiting = registration?.waiting;
+  if (!waiting || typeof waiting.postMessage !== 'function') return false;
+  if (pendingUpdateApply) return true;
+  const apply = (): void => {
+    try {
+      waiting.postMessage(SKIP_WAITING_MESSAGE);
+    } catch {
+      /* 메시지를 못 보내도 다음 기회에 다시 */
+    }
+  };
+  pendingUpdateApply = apply;
+  emitPendingUpdate();
+  return true;
 }
 
 function emitPendingUpdate(): void {
@@ -281,14 +331,20 @@ export function watchServiceWorkerUpdates(
         : null;
 
   let watching = true;
+  const checkWaiting = (): boolean => markUpdateWaiting(registration);
   const checkForUpdate = (): void => {
     if (!watching) return;
+    if (checkWaiting()) return;
     try {
       const result = registration.update();
-      if (result && typeof (result as Promise<unknown>).catch === 'function') {
-        (result as Promise<unknown>).catch(() => {
-          /* 오프라인 등 확인 실패는 다음 기회에 다시 */
-        });
+      if (result && typeof (result as Promise<unknown>).then === 'function') {
+        (result as Promise<unknown>)
+          .then(() => {
+            if (watching) checkWaiting();
+          })
+          .catch(() => {
+            /* 오프라인 등 확인 실패는 다음 기회에 다시 */
+          });
       }
     } catch {
       /* ignore */
@@ -298,19 +354,35 @@ export function watchServiceWorkerUpdates(
     if (doc?.visibilityState === 'visible') checkForUpdate();
   };
   const onOnline = (): void => checkForUpdate();
+  const onUpdateFound = (): void => {
+    // 새 워커 설치가 끝나 waiting 상태가 되면 바로 알린다
+    const installing = registration.installing;
+    if (installing && typeof installing.addEventListener === 'function') {
+      installing.addEventListener('statechange', () => {
+        if (watching) checkWaiting();
+      });
+    }
+    setTimeout(() => {
+      if (watching) checkWaiting();
+    }, 0);
+  };
 
   try {
     doc?.addEventListener('visibilitychange', onVisibilityChange);
     win?.addEventListener('online', onOnline);
+    registration.addEventListener?.('updatefound', onUpdateFound);
   } catch {
     /* ignore */
   }
+  // 등록 직후 이미 waiting 워커가 있을 수도 있다
+  checkWaiting();
 
   return () => {
     watching = false;
     try {
       doc?.removeEventListener?.('visibilitychange', onVisibilityChange);
       win?.removeEventListener?.('online', onOnline);
+      registration.removeEventListener?.('updatefound', onUpdateFound);
     } catch {
       /* ignore */
     }

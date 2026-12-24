@@ -1,9 +1,57 @@
-import type { GameData, JobId } from './types';
+import type { GameData, JobId, Resident } from './types';
 import { OPEN_JOB_IDS } from '../data/jobs';
 
-/** 플레이어가 처음 고른 직업(주민의 jobId) — 저장이 오래돼 없거나 닫힌 직업이면 'baker' 로 돌아간다 */
+/** 주민 이름을 비워 두었을 때 쓰는 기본 이름 — 주민 만들기 화면과 저장 함수가 같은 값을 쓴다 */
+export const DEFAULT_RESIDENT_NAME = '하늘이';
+
+/** 예전 저장의 첫 주민 ID 규칙(주인공 ID가 따로 없던 저장을 찾을 때 쓴다) */
+export function legacyPlayerResidentId(slotId: number): string {
+  return `r-s${slotId}-player`;
+}
+
+/**
+ * 이 마을의 주인공(플레이어가 직접 조종하는 주민)을 찾는다.
+ * - village.protagonistId 에 명시된 ID를 먼저 쓴다.
+ * - 예전 저장처럼 protagonistId 가 없으면 `r-s{n}-player` ID를 먼저 찾고, 없으면 첫 비안내 주민을 쓴다.
+ * - 안내 주민(isGuide)은 주인공이 아니다.
+ */
+export function protagonistOf(data: GameData): Resident | undefined {
+  const explicit = data.village.protagonistId;
+  if (explicit) {
+    const found = data.residents.find((r) => r.id === explicit);
+    if (found) return found;
+  }
+  const legacyId = legacyPlayerResidentId(data.village.slotId);
+  const legacy = data.residents.find((r) => r.id === legacyId && !r.isGuide);
+  if (legacy) return legacy;
+  const nonGuides = data.residents.filter((r) => !r.isGuide);
+  return nonGuides[0] ?? data.residents[0];
+}
+
+export function protagonistIdOf(data: GameData): string | null {
+  return protagonistOf(data)?.id ?? null;
+}
+
+export function protagonistNameOf(data: GameData, fallback = '나'): string {
+  return protagonistOf(data)?.name ?? fallback;
+}
+
+export function isProtagonistResident(data: GameData, resident: Resident): boolean {
+  const id = protagonistIdOf(data);
+  return id !== null && resident.id === id;
+}
+
+/** 선물·안내 순서: 안내 주민 먼저, 그다음 주인공, 그다음 다른 주민들 (주민 저장 순서와 무관하게 항상 같은 순서) */
+export function orderedGiftResidents(data: GameData): Resident[] {
+  const guides = data.residents.filter((r) => r.isGuide);
+  const protagonist = protagonistOf(data);
+  const others = data.residents.filter((r) => !r.isGuide && r.id !== protagonist?.id);
+  return [...guides, ...(protagonist ? [protagonist] : []), ...others];
+}
+
+/** 플레이어가 처음 고른 직업(주인공의 jobId) — 저장이 오래돼 없거나 닫힌 직업이면 'baker' 로 돌아간다 */
 export function playerJobIdOf(data: GameData): JobId {
-  const player = data.residents.find((r) => !r.isGuide);
+  const player = protagonistOf(data);
   const jid = player?.jobId;
   if (jid && (OPEN_JOB_IDS as string[]).includes(jid)) return jid;
   return 'baker';

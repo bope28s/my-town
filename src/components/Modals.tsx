@@ -1,7 +1,8 @@
 import { useGame } from '../store/gameStore';
 import { Modal, CoinPill } from './common';
 import { Icon, conditionIcon, jobIcon, type IconName } from './Icon';
-import { playerJobIdOf } from '../domain/firstJob';
+import { playerJobIdOf, protagonistOf } from '../domain/firstJob';
+import { completedOrderCount, hasShopForJob } from '../domain/logic';
 import { BAKER_ORDER_POOL, FIRST_BAKER_ORDER } from '../data/baker';
 import { FIRST_FLORIST_ORDER, FLORIST_ORDER_POOL } from '../data/florist';
 import { FIRST_VET_ORDER, VET_ORDER_POOL } from '../data/vet';
@@ -21,12 +22,14 @@ export function TodayModal() {
   const closeModal = useGame((s) => s.closeModal);
   const nextDay = useGame((s) => s.nextDay);
   if (!data) return null;
-  const player = data.residents.find((r) => !r.isGuide);
-  // 오늘의 대표 주문은 플레이어가 처음 고른 직업의 주문으로 보여 준다
-  const heroJobId = playerJobIdOf(data);
+  const player = protagonistOf(data);
+  // 오늘의 대표 주문은 플레이어가 처음 고른 직업의 가게 — 그 가게가 아직 없으면 지어진 첫 가게로 보여 준다
+  const preferredJobId = playerJobIdOf(data);
+  const heroJobId = hasShopForJob(data, preferredJobId) ? preferredJobId : data.buildings[0]?.jobId ?? preferredJobId;
+  const heroBuilt = hasShopForJob(data, heroJobId);
   const heroSet = TODAY_POOLS[heroJobId] ?? TODAY_POOLS.baker;
-  const openMission = data.missions.find((m) => m.jobId === heroJobId && m.status === 'open');
-  const completedCount = data.missions.filter((m) => m.jobId === heroJobId && m.status === 'completed').length;
+  const openMission = heroBuilt ? data.missions.find((m) => m.jobId === heroJobId && m.status === 'open') : undefined;
+  const completedCount = completedOrderCount(data, heroJobId);
   const upcoming = completedCount === 0 ? heroSet.first : heroSet.pool[(completedCount - 1) % heroSet.pool.length];
   const shown = openMission
     ? {
@@ -41,12 +44,14 @@ export function TodayModal() {
   const completed = data.missions.filter((m) => m.status === 'completed' && (OPEN_JOB_IDS as string[]).includes(m.jobId)).length;
   const heroJobName = JOB_BY_ID[heroJobId]?.name ?? '가게';
   const jobToday = OPEN_JOB_IDS.map((jid) => {
-    const om = data.missions.find((m) => m.jobId === jid && m.status === 'open');
-    const done = data.missions.filter((m) => m.jobId === jid && m.status === 'completed').length;
+    const built = hasShopForJob(data, jid);
+    const om = built ? data.missions.find((m) => m.jobId === jid && m.status === 'open') : undefined;
+    const done = completedOrderCount(data, jid);
     const set = TODAY_POOLS[jid] ?? TODAY_POOLS.baker;
     const next = done === 0 ? set.first : set.pool[(done - 1) % set.pool.length];
     return {
       jobId: jid,
+      built,
       title: om ? om.orderTitle : next.title,
       fromName: om ? om.fromName : next.fromName,
       open: !!om,
@@ -105,14 +110,25 @@ export function TodayModal() {
       </div>
       <div className="today-job-list" data-testid="today-job-list">
         {jobToday.map((j) => (
-          <div key={j.jobId} className={`today-job-row ${j.open ? 'open' : ''}`} data-testid={`today-job-${j.jobId}`}>
+          <div
+            key={j.jobId}
+            className={`today-job-row ${j.built ? (j.open ? 'open' : '') : 'locked'}`}
+            data-testid={`today-job-${j.jobId}`}
+            data-locked={j.built ? 'false' : 'true'}
+          >
             <span className="today-job-name">
               <Icon name={jobIcon(j.jobId)} size={14} /> {JOB_BY_ID[j.jobId].name}
               <small>Lv.{j.jp?.level ?? 1}</small>
             </span>
-            <span className="today-job-order">
-              {j.open ? '지금 주문' : '다음 주문'}: <b>{j.title}</b> — {j.fromName}의 부탁 <small>(완료 {j.done})</small>
-            </span>
+            {j.built ? (
+              <span className="today-job-order">
+                {j.open ? '지금 주문' : '다음 주문'}: <b>{j.title}</b> — {j.fromName}의 부탁 <small>(완료 {j.done})</small>
+              </span>
+            ) : (
+              <span className="today-job-order locked">
+                <Icon name="lock" size={12} /> 아직 문을 열지 않은 가게예요 · 빈터에 가게를 지으면 주문을 받아요
+              </span>
+            )}
           </div>
         ))}
       </div>

@@ -3,7 +3,7 @@ import type { Application, Sprite as SpriteType } from 'pixi.js';
 import { usePixiApp, addTickerFn, Graphics, makeLayer, texFromCanvas, texFromImage, Sprite } from './kit';
 import type { BakerWorkPayload, BakerToppingPlacement, BakeLevel } from '../domain/types';
 import { TOPPING_BY_ID, bakeLevelFromMeter } from '../data/baker';
-import { getCookieCanvas, getCreamCanvas, getToppingCanvas, getDishCanvas, creamPlacement } from '../render/pastry';
+import { getCookieCanvas, getCreamCanvas, getToppingCanvas, getDishCanvas, creamPlacement, getCookieShadowCanvas } from '../render/pastry';
 import { getImage } from '../assets';
 import { normalizeDish } from '../data/baker';
 
@@ -178,6 +178,15 @@ export default function BakerStage({
     const pastryLayer = makeLayer('pastry');
     pastryLayer.position.set(PASTRY_CX, PASTRY_CY);
     root.addChild(pastryLayer);
+
+    // 쿠키 접지 그림자 — 접시 위 쿠키가 뜨지 않고 단단히 앉아 보이게
+    const cookieShadowSprite = new Sprite(texFromCanvas(getCookieShadowCanvas()));
+    cookieShadowSprite.anchor.set(0.5, 0.5);
+    cookieShadowSprite.width = PASTRY_R * 2.62;
+    cookieShadowSprite.height = PASTRY_R * 1.95;
+    cookieShadowSprite.position.set(0, PASTRY_R * 0.24);
+    cookieShadowSprite.alpha = 0.82;
+    pastryLayer.addChild(cookieShadowSprite);
 
     const cookieSprite = new Sprite();
     cookieSprite.anchor.set(0.5, 0.5);

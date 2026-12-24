@@ -35,7 +35,7 @@ async function start(): Promise<void> {
     try {
       const canReloadNow = (): boolean => {
         const st = useGame.getState();
-        return isReloadSafeState(st.screen, Object.keys(st.activityDrafts).length);
+        return isReloadSafeState(st.screen, Object.keys(st.activityDrafts).length, { modal: st.modal, editing: st.editing });
       };
       installAutoReloadOnControllerChange({ canReload: canReloadNow });
       // 제작을 마치고 안전한 화면(마을·로비 등)으로 넘어가면 미뤄 둔 새 버전을 자동 적용한다

@@ -122,8 +122,65 @@ export function getCookieCanvas(shape: BakerShapeId, doughColor: string, bake: B
     d[i + 2] = Math.round(nb * 255);
   }
   ctx.putImageData(img, 0, 0);
+  // 질감 보강 — 평평한 클레이 느낌에 입체 음영과 구운 부스러기 점을 더한다
+  addBakedTexture(ctx, out.width, out.height);
   doughCache.set(key, out);
   return out;
+}
+
+/** 결정적(seeded) 작은 점 — 같은 쿠키는 늘 같은 질감 */
+function seededRandom(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+/** 쿠키 표면 질감 — 위쪽 은은한 하이라이트·아래쪽 음영·구운 부스러기 결 */
+function addBakedTexture(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-atop';
+  const g = ctx.createRadialGradient(w * 0.38, h * 0.3, w * 0.04, w * 0.52, h * 0.56, w * 0.62);
+  g.addColorStop(0, 'rgba(255, 248, 228, 0.28)');
+  g.addColorStop(0.5, 'rgba(255, 255, 255, 0)');
+  g.addColorStop(1, 'rgba(96, 60, 36, 0.24)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+  const rnd = seededRandom(20261224);
+  for (let i = 0; i < 260; i++) {
+    const x = rnd() * w;
+    const y = rnd() * h;
+    const r = (0.6 + rnd() * 1.9) * (w / 360);
+    ctx.beginPath();
+    ctx.arc(x, y, Math.max(0.4, r), 0, Math.PI * 2);
+    ctx.fillStyle = rnd() < 0.52 ? 'rgba(108, 72, 44, 0.10)' : 'rgba(255, 246, 226, 0.14)';
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** 반투명 배경(앨범·진열장)에서 쿠키 밑에 깔아 주는 부드러운 접지 그림자 캔버스 */
+const cookieShadowCache = new Map<number, HTMLCanvasElement>();
+export function getCookieShadowCanvas(size = 320): HTMLCanvasElement {
+  const hit = cookieShadowCache.get(size);
+  if (hit) return hit;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d') as CanvasRenderingContext2D;
+  const cx = size / 2;
+  const cy = size / 2;
+  const g = ctx.createRadialGradient(cx, cy, size * 0.1, cx, cy, size * 0.48);
+  g.addColorStop(0, 'rgba(72, 52, 38, 0.32)');
+  g.addColorStop(0.65, 'rgba(72, 52, 38, 0.14)');
+  g.addColorStop(1, 'rgba(72, 52, 38, 0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, size * 0.47, size * 0.36, 0, 0, Math.PI * 2);
+  ctx.fill();
+  cookieShadowCache.set(size, c);
+  return c;
 }
 
 // ── 쿠키 모양별 크림 배치 (쿠키 너비 대비) ─────────────────────
@@ -175,14 +232,47 @@ export function getCreamCanvas(creamId: string): HTMLCanvasElement {
     const b = d[i + 2] / 255;
     const c = rgbToHsl(r, g, b);
     // 클레이 크림 전체를 한 가지 색으로 통일해서 다시 칠한다 (밝낤 변화는 살림)
-    const newL = clamp01(target.l * (0.72 + 0.28 * (c.l / 0.9)));
-    const newS = clamp01(target.s * (0.48 + 0.2 * Math.min(1, c.s / 0.3)));
+    // 초코 크림은 밝낤 대비·채도를 살려 평평한 느낌을 없앤다
+    const newL =
+      creamId === 'choco'
+        ? clamp01(target.l + (c.l - 0.78) * 0.62)
+        : clamp01(target.l * (0.72 + 0.28 * (c.l / 0.9)));
+    const newS =
+      creamId === 'choco'
+        ? clamp01(target.s * (0.72 + 0.25 * Math.min(1, c.s / 0.3)))
+        : clamp01(target.s * (0.48 + 0.2 * Math.min(1, c.s / 0.3)));
     const [nr, ng, nb] = hslToRgb(target.h, newS, newL);
     d[i] = Math.round(nr * 255);
     d[i + 1] = Math.round(ng * 255);
     d[i + 2] = Math.round(nb * 255);
   }
   ctx.putImageData(img, 0, 0);
+  // 크림 질감 — 입체 음영을 더하고, 초코 크림에는 코코아 가루결을 뿌린다
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-atop';
+  {
+    const w = out.width;
+    const h = out.height;
+    const g = ctx.createRadialGradient(w * 0.38, h * 0.32, w * 0.04, w * 0.54, h * 0.58, w * 0.62);
+    g.addColorStop(0, 'rgba(255, 248, 235, 0.20)');
+    g.addColorStop(0.55, 'rgba(255, 255, 255, 0)');
+    g.addColorStop(1, 'rgba(70, 40, 25, 0.24)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    if (creamId === 'choco') {
+      const rnd = seededRandom(777);
+      for (let i = 0; i < 180; i++) {
+        const x = rnd() * w;
+        const y = rnd() * h;
+        const r = (0.6 + rnd() * 1.8) * (w / 360);
+        ctx.beginPath();
+        ctx.arc(x, y, Math.max(0.4, r), 0, Math.PI * 2);
+        ctx.fillStyle = rnd() < 0.55 ? 'rgba(84, 52, 34, 0.16)' : 'rgba(255, 222, 192, 0.12)';
+        ctx.fill();
+      }
+    }
+  }
+  ctx.restore();
   creamCache.set(creamId, out);
   return out;
 }
@@ -350,6 +440,11 @@ export function renderPastryTransparentCanvas(payload: BakerWorkPayload, size: n
   const cookie = getCookieCanvas(payload.shape, payload.doughColor, payload.bake);
   const cw = r * 2.16;
   const ch = cw * (cookie.height / cookie.width);
+  // 쿠키 밑 부드러운 접지 그림자
+  ctx.save();
+  ctx.globalAlpha = 0.85;
+  ctx.drawImage(getCookieShadowCanvas(), cx - cw * 0.54, cy - ch * 0.5 + r * 0.2, cw * 1.08, ch * 1.0);
+  ctx.restore();
   ctx.drawImage(cookie, cx - cw / 2, cy - ch / 2 + r * 0.06, cw, ch);
   if (payload.cream && CREAM_BY_ID[payload.cream]) {
     const cream = getCreamCanvas(payload.cream);
@@ -406,10 +501,14 @@ export function renderBakerCanvas(payload: BakerWorkPayload, size: number): HTML
   ctx.drawImage(dishCanvas, cx - dw / 2, cy + size * 0.04 - dh / 2, dw, dh);
 
   const r = size * 0.27;
-  // 쿠키
+  // 쿠키 (그릇 위에 살짝 떠 보이지 않게 접지 그림자 먼저)
   const cookie = getCookieCanvas(payload.shape, payload.doughColor, payload.bake);
   const cw = r * 2.16;
   const ch = cw * (cookie.height / cookie.width);
+  ctx.save();
+  ctx.globalAlpha = 0.8;
+  ctx.drawImage(getCookieShadowCanvas(), cx - cw * 0.54, cy - size * 0.02 - ch * 0.5 + r * 0.16, cw * 1.08, ch * 1.0);
+  ctx.restore();
   ctx.drawImage(cookie, cx - cw / 2, cy - size * 0.02 - ch / 2, cw, ch);
 
   // 크림 (모양별 배치 — 작업대·투명 캔버스와 같은 기준)
