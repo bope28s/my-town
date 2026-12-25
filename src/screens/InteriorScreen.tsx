@@ -9,7 +9,7 @@ import { JOB_BY_ID } from '../data/jobs';
 import type { ItemDefinition } from '../domain/types';
 import { getShopName, displayedWorkIdsOf, visiblePlacementsForBuilding } from '../domain/logic';
 import { greeterOfShop, protagonistNameOf, protagonistOf } from '../domain/firstJob';
-import { activeEventsOf, currentStepOf } from '../domain/villageEvents';
+import { interiorQuestForJob, SHOP_SHORT } from '../domain/villageEvents';
 import { workPayloadOf } from '../render/works';
 import { itemThumbUrl, themeSwatchUrl } from '../render/items';
 import { sound } from '../audio/sound';
@@ -84,8 +84,12 @@ export default function InteriorScreen() {
   const history = useGame((s) => s.history);
   const setEditing = useGame((s) => s.setEditing);
   const joinEventWithWork = useGame((s) => s.joinEventWithWork);
+  const acceptQuest = useGame((s) => s.acceptQuest);
+  const reportQuest = useGame((s) => s.reportQuest);
   const [eventPicker, setEventPicker] = useState(false);
   const [eventDismissedId, setEventDismissedId] = useState<string | null>(null);
+  // 라운드9: '마을로' 버튼은 가벼운 확인 바를 거쳐 나간다
+  const [exitConfirm, setExitConfirm] = useState(false);
 
   const [tab, setTab] = useState<DockTab>('equipment');
   // 설비 탭은 현재 가게 전용 설비를 기본 필터로 보여 주고, 토글로 전체 설비를 볼 수 있다
@@ -155,17 +159,47 @@ export default function InteriorScreen() {
       ? [...allTabItems].sort((a, b) => Number(jobEquipIds.includes(b.id)) - Number(jobEquipIds.includes(a.id)))
       : allTabItems.filter((i) => jobEquipIds.includes(i.id));
   const isTheme = (item: ItemDefinition) => item.category === 'wallpaper' || item.category === 'floor';
-  // v3 4단계: 이 가게에서 지금 진행 중인 마을 소식 — 가게 주인 동료 크루가 사정을 설명한다
-  const eventsHere = activeEventsOf(data)
-    .filter((ev) => {
-      const step = currentStepOf(ev);
-      return !!step && step.jobId === building.jobId;
-    })
-    .sort((a, b) => (a.scope === b.scope ? 0 : a.scope === 'main' ? -1 : 1));
-  const eventHere = eventsHere.find((ev) => ev.eventId !== eventDismissedId) ?? null;
-  const eventHereStep = eventHere ? currentStepOf(eventHere) : null;
+  // 라운드9: 이 가게의 전담 크루가 안내할 부탁 — 수락(available) · 작업(active_work) · 보고(ready_to_report)
+  const questView = interiorQuestForJob(data, building.jobId);
+  const questHere = questView && questView.event.eventId !== eventDismissedId ? questView : null;
+  const eventHere = questHere?.event ?? null;
+  const eventHereStep = questHere?.step ?? null;
+  // 실내에 서 있는 담당 크루 — 새 마을은 그 가게 전담 크루, 예전 세이브는 주인공(또는 안내)
   const eventCrew = greeterOfShop(data, building.jobId) ?? protagonistOf(data);
   const eventKindWorks = eventHereStep?.acceptKind ? data.works.filter((w) => w.jobId === eventHereStep.acceptKind) : [];
+  // 이 가게의 지금 받은 주문 — 부탁이 없을 때 크루 말풍선에 보여 준다
+  const openOrderHere = data.missions.find((m) => m.jobId === building.jobId && m.status === 'open');
+  const crewBubbleText = questHere
+    ? questHere.phase === 'ready_to_report'
+      ? `「${eventHere!.title}」 부탁을 다 해결했어요! 저에게 보고해 주세요!`
+      : questHere.phase === 'available'
+        ? `손님 부탁이 왔어요! 「${eventHere!.title}」`
+        : questHere.phase === 'active_waiting'
+          ? `「${eventHere!.title}」 다음 부탁은 ${SHOP_SHORT[eventHereStep?.jobId ?? 'baker'] ?? '다른 가게'}에서 해요!`
+          : (eventHereStep?.instruction ?? `「${eventHere!.title}」 부탁을 함께 해요!`)
+    : openOrderHere
+      ? `지금 주문: ${openOrderHere.orderTitle}`
+      : `${jobDef?.name ?? '가게'} 주문을 받아 볼까요?`;
+  // 크루를 탭하면: 수락 대기면 수락, 보고 대기면 보고, 그 밖에는 주문(미니게임) 시작
+  const onCrewTap = () => {
+    if (!questHere) {
+      sound.play('select');
+      void openBaker('order');
+      return;
+    }
+    if (questHere.phase === 'available') {
+      sound.play('select');
+      void acceptQuest(questHere.event.eventId);
+      return;
+    }
+    if (questHere.phase === 'ready_to_report') {
+      sound.play('fanfare');
+      void reportQuest(questHere.event.eventId);
+      return;
+    }
+    sound.play('select');
+    void openBaker('order');
+  };
   const currentTheme = (item: ItemDefinition) =>
     (item.category === 'wallpaper' && building.interiorLayout.wallpaper === item.id) ||
     (item.category === 'floor' && building.interiorLayout.floor === item.id);
@@ -319,8 +353,8 @@ export default function InteriorScreen() {
               className="btn btn-ghost btn-sm back-btn"
               data-testid="interior-back-btn"
               onClick={() => {
-                sound.play('whoosh');
-                leaveInterior();
+                sound.play('tap');
+                setExitConfirm(true);
               }}
             >
               <Icon name="arrowLeft" size={15} /> <span>마을로</span>
@@ -393,14 +427,22 @@ export default function InteriorScreen() {
             onRequestAdd={(p) => void onRequestAdd(p)}
             onRequestPlayerPos={(col, row) => void onRequestPlayerPos(col, row)}
             onPlayerSelectChange={onPlayerSelectChange}
+            crewBubble={crewBubbleText}
+            onCrewTap={onCrewTap}
             onZoomChange={setZoom}
             bindApi={(api) => {
               apiRef.current = api;
             }}
           />
 
-          {eventHere && eventHereStep && (
-            <div className="interior-event-banner" data-testid="interior-event-banner" data-event-id={eventHere.eventId} data-scope={eventHere.scope}>
+          {questHere && (
+            <div
+              className="interior-event-banner"
+              data-testid="interior-event-banner"
+              data-event-id={questHere.event.eventId}
+              data-scope={questHere.event.scope}
+              data-phase={questHere.phase}
+            >
               {eventCrew && (
                 <span className="interior-event-avatar">
                   <AvatarImg appearance={eventCrew.appearance} size={38} />
@@ -408,45 +450,97 @@ export default function InteriorScreen() {
               )}
               <div className="interior-event-text">
                 <div className="interior-event-title">
-                  <Icon name="bell" size={13} /> {eventHere.title}
+                  {questHere.phase === 'ready_to_report' ? (
+                    <>
+                      <Icon name="check" size={13} /> 보고 대기 · {questHere.event.title}
+                    </>
+                  ) : questHere.phase === 'available' ? (
+                    <>
+                      <Icon name="bell" size={13} /> 새 부탁 · {questHere.event.title}
+                    </>
+                  ) : (
+                    <>
+                      <Icon name="bell" size={13} /> {questHere.event.title}
+                    </>
+                  )}
                 </div>
-                <div className="interior-event-line">
-                  <b>{eventCrew?.name ?? '주인공'}</b>: {eventHereStep.instruction}
+                <div className="interior-event-line" data-testid="interior-event-line">
+                  <b>{eventCrew?.name ?? '주인공'}</b>:{' '}
+                  {questHere.phase === 'ready_to_report'
+                    ? `부탁을 모두 해결하셨네요! 제가 확인하고 보상을 드릴게요.`
+                    : questHere.phase === 'available'
+                      ? `${questHere.event.summary} — ${eventHereStep?.instruction ?? '도와주세요!'}`
+                      : questHere.phase === 'active_waiting'
+                        ? `이 부탁의 다음 작업은 ${SHOP_SHORT[eventHereStep?.jobId ?? 'baker'] ?? '다른 가게'}에 있어요: ${eventHereStep?.instruction ?? ''}`
+                        : eventHereStep?.instruction ?? ''}
                 </div>
-                {eventsHere.length > 1 && <div className="interior-event-more">이 가게에 소식이 {eventsHere.length - 1}개 더 있어요!</div>}
               </div>
               <div className="interior-event-actions">
-                <button
-                  className="btn btn-primary btn-sm"
-                  data-testid="interior-event-help-btn"
-                  onClick={() => void openBaker('order')}
-                >
-                  <Icon name={jobIcon(building.jobId)} size={14} /> 미니게임으로 돕기
-                </button>
-                {eventHereStep.acceptKind && (
+                {questHere.phase === 'available' && (
                   <button
-                    className="btn btn-sage btn-sm"
-                    data-testid="interior-event-join-btn"
-                    disabled={eventKindWorks.length === 0}
-                    title={eventKindWorks.length === 0 ? '아직 이 가게의 작품이 없어요. 위의 미니게임으로 만들면 돼요!' : '이미 만든 작품을 전해요'}
+                    className="btn btn-primary btn-sm"
+                    data-testid="interior-quest-accept-btn"
                     onClick={() => {
-                      sound.play('tap');
-                      setEventPicker(true);
+                      sound.play('select');
+                      void acceptQuest(questHere.event.eventId).then((ok) => {
+                        if (!ok) setToast('지금은 수락할 수 없어요. 다시 한 번 눌러 주세요.', 'info', 'soft');
+                      });
                     }}
                   >
-                    <Icon name="book" size={14} /> 이미 만든 작품 전달 ({eventKindWorks.length})
+                    <Icon name="check" size={14} /> 수락하기
                   </button>
                 )}
-                <button
-                  className="btn btn-ghost btn-xs interior-event-later"
-                  data-testid="interior-event-later-btn"
-                  onClick={() => {
-                    sound.play('tap');
-                    setEventDismissedId(eventHere.eventId);
-                  }}
-                >
-                  나중에
-                </button>
+                {questHere.phase === 'ready_to_report' && (
+                  <button
+                    className="btn btn-primary btn-sm"
+                    data-testid="interior-quest-report-btn"
+                    onClick={() => {
+                      sound.play('fanfare');
+                      void reportQuest(questHere.event.eventId).then((ok) => {
+                        if (!ok) setToast('지금은 보고할 수 없어요. 다시 한 번 눌러 주세요.', 'info', 'soft');
+                      });
+                    }}
+                  >
+                    <Icon name="gift" size={14} /> 보고하기
+                  </button>
+                )}
+                {questHere.phase === 'active_work' && (
+                  <>
+                    <button
+                      className="btn btn-primary btn-sm"
+                      data-testid="interior-event-help-btn"
+                      onClick={() => void openBaker('order')}
+                    >
+                      <Icon name={jobIcon(building.jobId)} size={14} /> 미니게임으로 돕기
+                    </button>
+                    {eventHereStep?.acceptKind && (
+                      <button
+                        className="btn btn-sage btn-sm"
+                        data-testid="interior-event-join-btn"
+                        disabled={eventKindWorks.length === 0}
+                        title={eventKindWorks.length === 0 ? '아직 이 가게의 작품이 없어요. 위의 미니게임으로 만들면 돼요!' : '이미 만든 작품을 전해요'}
+                        onClick={() => {
+                          sound.play('tap');
+                          setEventPicker(true);
+                        }}
+                      >
+                        <Icon name="book" size={14} /> 이미 만든 작품 전달 ({eventKindWorks.length})
+                      </button>
+                    )}
+                  </>
+                )}
+                {questHere.phase !== 'ready_to_report' && (
+                  <button
+                    className="btn btn-ghost btn-xs interior-event-later"
+                    data-testid="interior-event-later-btn"
+                    onClick={() => {
+                      sound.play('tap');
+                      setEventDismissedId(questHere.event.eventId);
+                    }}
+                  >
+                    나중에
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -569,6 +663,36 @@ export default function InteriorScreen() {
               </span>
               <button className="hint-close" aria-label="안내 닫기" onClick={() => finishTutorial()}>
                 <Icon name="close" size={12} />
+              </button>
+            </div>
+          )}
+
+          {exitConfirm && (
+            <div className="interior-confirm-bar" data-testid="interior-exit-confirm" role="dialog" aria-label="마을로 나가기 확인">
+              <span className="interior-confirm-text">
+                <Icon name="home" size={15} /> 마을로 나갈까요?
+              </span>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                data-testid="interior-exit-yes"
+                onClick={() => {
+                  sound.play('whoosh');
+                  leaveInterior();
+                }}
+              >
+                <Icon name="check" size={14} /> 나가기
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                data-testid="interior-exit-no"
+                onClick={() => {
+                  sound.play('tap');
+                  setExitConfirm(false);
+                }}
+              >
+                더 있을래요
               </button>
             </div>
           )}

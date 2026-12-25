@@ -27,8 +27,11 @@ export function TodayModal() {
   const data = useGame((s) => s.data);
   const closeModal = useGame((s) => s.closeModal);
   const nextDay = useGame((s) => s.nextDay);
+  const openBuildShop = useGame((s) => s.openBuildShop);
   if (!data) return null;
   const player = protagonistOf(data);
+  // 라운드9: 아직 지어진 가게가 없는 빈 마으 — 제빵사 주문 대신 '첫 가게 무료로 열기'를 먼저 보여 준다
+  const emptyVillage = data.buildings.length === 0;
   // 오늘의 대표 주문은 플레이어가 처음 고른 직업의 가게 — 그 가게가 아직 없으면 지어진 첫 가게로 보여 준다
   const preferredJobId = playerJobIdOf(data);
   const heroJobId = hasShopForJob(data, preferredJobId) ? preferredJobId : data.buildings[0]?.jobId ?? preferredJobId;
@@ -70,28 +73,55 @@ export function TodayModal() {
 
   return (
     <Modal title={`오늘의 마을 · ${data.village.day}일차`} icon="sun" onClose={closeModal} className="today-card" testId="today-modal">
-      <div className="today-hero">
+      <div className="today-hero" data-empty-village={emptyVillage ? 'true' : undefined}>
         <span className="today-emoji" aria-hidden="true">
-          <Icon name={jobIcon(heroJobId)} size={34} strokeWidth={1.4} />
+          <Icon name={emptyVillage ? 'sprout' : jobIcon(heroJobId)} size={34} strokeWidth={1.4} />
         </span>
         <div>
-          <div className="today-order-label">
-            {isUpcoming ? `다음에 받을 주문 (${heroJobName} 가게에서 주문 받기!)` : `지금 받은 주문 · ${heroJobName}`}
-          </div>
-          <div className="today-order-title" data-testid="today-order-title">
-            {shown.title} — {shown.fromName}의 부탁
-          </div>
-          <div className="today-order-conds">
-            꼭 필요한 것:{' '}
-            {shown.conditions.map((c, i) => (
-              <span key={c.key} className="cond-inline">
-                {i > 0 && ' · '}
-                <Icon name={conditionIcon(c.key, c.value)} size={14} />
-                {c.label}
-              </span>
-            ))}{' '}
-            <b>— 나머지는 마음대로!</b>
-          </div>
+          {emptyVillage ? (
+            <>
+              <div className="today-order-label">아직 가게가 없어요 · 첫 가게는 무료!</div>
+              <div className="today-order-title" data-testid="today-order-title">
+                첫 가게 무료로 열기
+              </div>
+              <div className="today-order-conds">
+                빈터를 눌러 <b>7가지 직업</b> 중 첫 가게를 골라 지어 보세요 — 전담 크루가 함께 와서 주문을 도와줘요!
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm today-first-shop-btn"
+                data-testid="today-open-first-shop"
+                onClick={() => {
+                  sound.play('select');
+                  const firstEmpty = (['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10'] as string[]).find((pid) => !data.buildings.some((b) => b.plotId === pid)) ?? 'p1';
+                  closeModal();
+                  openBuildShop(firstEmpty);
+                }}
+              >
+                <Icon name="sprout" size={15} /> 첫 가게 무료로 열기
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="today-order-label">
+                {isUpcoming ? `다음에 받을 주문 (${heroJobName} 가게에서 주문 받기!)` : `지금 받은 주문 · ${heroJobName}`}
+              </div>
+              <div className="today-order-title" data-testid="today-order-title">
+                {shown.title} — {shown.fromName}의 부탁
+              </div>
+              <div className="today-order-conds">
+                꼭 필요한 것:{' '}
+                {shown.conditions.map((c, i) => (
+                  <span key={c.key} className="cond-inline">
+                    {i > 0 && ' · '}
+                    <Icon name={conditionIcon(c.key, c.value)} size={14} />
+                    {c.label}
+                  </span>
+                ))}{' '}
+                <b>— 나머지는 마음대로!</b>
+              </div>
+            </>
+          )}
         </div>
       </div>
       <div className="today-stats">

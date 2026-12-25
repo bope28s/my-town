@@ -32,7 +32,9 @@ import {
   workTokenOf,
 } from '../src/domain/villageMemory';
 import {
+  acceptEventQuest,
   activeEventsOf,
+  reportEventQuest,
   advanceEventsForWork,
   completeFinaleEvent,
   currentStepOf,
@@ -343,8 +345,13 @@ describe('v3 5단계 ②: 마을 추억첩 (경량 스냅샷 · 삭제 보호 ·
     let completedGuestId: string | null = null;
     while (guard < 8) {
       guard += 1;
-      const ev = activeEventsOf(g).find((e) => e.scope === 'main');
+      let ev = activeEventsOf(g).find((e) => e.scope === 'main');
       if (!ev) break;
+      // 라운드9: 부탁은 수락(active) 후 진행 → 다 해결하면 크루에게 보고(reportEventQuest)해야 완료·보상
+      if (ev.status === 'available') {
+        g = acceptEventQuest(g, ev.eventId, 5900 + guard).data;
+        ev = activeEventsOf(g).find((e) => e.scope === 'main')!;
+      }
       // 손님 단골 3회 달성 직전 상태로 맞춰 단골 카드도 함께 기록되게 한다
       if (ev.guestId) {
         completedGuestId = ev.guestId;
@@ -366,7 +373,12 @@ describe('v3 5단계 ②: 마을 추억첩 (경량 스냅샷 · 삭제 보호 ·
       const work: Work = { id: workId, villageId: g.village.id, jobId: jid, type: 'free', title: `이벤트 작품 ${guard}`, payload: payload as unknown as Record<string, unknown>, createdAt: 6000 + guard, updatedAt: 6000 + guard, version: 1 };
       const adv = advanceEventsForWork({ ...g, works: [...g.works, work] }, { id: workId, title: work.title, jobId: jid }, 6000 + guard);
       g = adv.data;
-      expect(adv.completions.length).toBeGreaterThan(0);
+      if (adv.readyEventId) {
+        const rep = reportEventQuest(g, adv.readyEventId, 6000 + guard + 0.5);
+        expect(rep.ok).toBe(true);
+        expect(rep.completion).toBeTruthy();
+        g = rep.data;
+      }
     }
     const cards = memoryBookOf(g.village);
     const eventCards = cards.filter((e) => e.kind === 'event');
@@ -606,15 +618,24 @@ describe('v3 5단계 ③: 마을 성장 (광장 분수 · 꽃 화단 · 거리 �
     let guard = 0;
     while (guard < 6) {
       guard += 1;
-      const ev = activeEventsOf(g).find((e) => e.scope === 'main');
+      let ev = activeEventsOf(g).find((e) => e.scope === 'main');
       if (!ev) break;
+      if (ev.status === 'available') {
+        g = acceptEventQuest(g, ev.eventId, 5900 + guard).data;
+        ev = activeEventsOf(g).find((e) => e.scope === 'main')!;
+      }
       const st = currentStepOf(ev);
       if (!st || st.jobId === null) break;
       const wid = `w-g-${guard}`;
       const work: Work = { id: wid, villageId: g.village.id, jobId: 'baker', type: 'free', title: `성장 쿠키 ${guard}`, payload: BAKER_OK as unknown as Record<string, unknown>, createdAt: 6000 + guard, updatedAt: 6000 + guard, version: 1 };
       const adv = advanceEventsForWork({ ...g, works: [...g.works, work] }, { id: wid, title: work.title, jobId: 'baker' }, 6000 + guard);
       g = adv.data;
-      if (adv.completions.length > 0) lastCompletion = adv.completions[0];
+      if (adv.readyEventId) {
+        const rep = reportEventQuest(g, adv.readyEventId, 6000 + guard + 0.2);
+        expect(rep.ok).toBe(true);
+        lastCompletion = rep.completion ?? null;
+        g = rep.data;
+      }
       if (g.village.growthLevel && g.village.growthLevel >= 3) break;
     }
     expect(g.village.growthLevel).toBe(3);

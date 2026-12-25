@@ -5,7 +5,7 @@ import type { Building, GameData, ItemDefinition, JobId, Placement, Resident, Ro
 import { ITEM_BY_ID, JOB_DISPLAY_ITEM, DEFAULT_THEME_BY_JOB, roomShellPath, INITIAL_PLAYER_SPOT_PREF } from '../data/catalog';
 import { ROOM_COLS, ROOM_ROWS } from '../data/baker';
 import { canPlace, footprintOf } from '../domain/logic';
-import { protagonistOf } from '../domain/firstJob';
+import { crewOfShop, protagonistOf } from '../domain/firstJob';
 import {
   VISITOR_FIRST_DELAY,
   VISITOR_GAP_MIN,
@@ -65,6 +65,23 @@ export const WALL_SKEW = Math.atan(ROOM.U_Y / ROOM.U_X);
 
 /** 실내 확대 상한 배율 (기본 맞춤 배율 대비) */
 export const INTERIOR_MAX_ZOOM = 2.5;
+
+/**
+ * 라운드9: 그 가게의 전담 크루가 서서 주인공을 맞이하는 자리 (카운터·안쪽 작업 공간 근처).
+ * 방문 크루(VISITOR_SPOT_SLOTS)와 겹치지 않도록 앞쪽 자리 [2,4]·[6,4] 를 피하고, 가구가 놓인 칸은 건너뛴다.
+ */
+export const CREW_SPOT_PREF: ReadonlyArray<readonly [number, number]> = [
+  [1, 2],
+  [7, 2],
+  [1, 1],
+  [7, 1],
+  [3, 2],
+  [5, 2],
+  [2, 2],
+  [6, 2],
+  [0, 2],
+  [8, 2],
+];
 
 export interface CellRect {
   x: number;
@@ -203,7 +220,11 @@ export interface InteriorApi {
     placements: Array<{ placementId: string; itemId: string | null; x: number; y: number; rotation: Rotation; surfaceId: SurfaceId }>;
     player: { col: number; row: number; x: number; y: number; moving: boolean; selected: boolean; bob: number; reaction: boolean } | null;
     visitor: VisitorSnapshot | null;
+    /** 라운드9: 실내 담당 크루(주인공과 다른 전담 크루가 있을 때) */
+    crew: { residentId: string; name: string; col: number; row: number; x: number; y: number; bodyClient: VisitorScreenRect; bubbleText: string | null; bubbleClient: VisitorScreenRect | null } | null;
   };
+  /** 담당 크루 몸(가슴 높이)의 화면 좌표 — 누르기 검증용 */
+  getCrewClientPoint(): { x: number; y: number } | null;
   /** 방문 크루를 지금 바로 불러온다(검증·테스트용) — residentId 를 주면 그 주민을 데려온다 */
   forceVisit(residentId?: string | null): boolean;
   /** 방문 크루를 지금 내보낸다 */
@@ -255,6 +276,10 @@ interface Props {
   onPlayerSelectChange: (selected: boolean) => void;
   /** 실내 확대 배율(1 = 맞춤)이 바뀔 때 알림 */
   onZoomChange?: (zoom: number) => void;
+  /** 라운드9: 담당 크루 말풍선에 띄울 한 줄 (현재 주문/부탁 안내) */
+  crewBubble?: string | null;
+  /** 라운드9: 담당 크루를 탭했을 때 */
+  onCrewTap?: () => void;
   bindApi?: (api: InteriorApi | null) => void;
 }
 
@@ -587,11 +612,13 @@ export default function InteriorScene({
   onRequestPlayerPos,
   onPlayerSelectChange,
   onZoomChange,
+  crewBubble,
+  onCrewTap,
   bindApi,
 }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const latest = useRef({ data, building, placements, selectedPlacementId, pendingItemId, dragGhost, reducedMotion, playerSelected, onSelect, onRequestMove, onRequestAdd, onRequestPlayerPos, onPlayerSelectChange, onZoomChange });
-  latest.current = { data, building, placements, selectedPlacementId, pendingItemId, dragGhost, reducedMotion, playerSelected, onSelect, onRequestMove, onRequestAdd, onRequestPlayerPos, onPlayerSelectChange, onZoomChange };
+  const latest = useRef({ data, building, placements, selectedPlacementId, pendingItemId, dragGhost, reducedMotion, playerSelected, onSelect, onRequestMove, onRequestAdd, onRequestPlayerPos, onPlayerSelectChange, onZoomChange, crewBubble, onCrewTap });
+  latest.current = { data, building, placements, selectedPlacementId, pendingItemId, dragGhost, reducedMotion, playerSelected, onSelect, onRequestMove, onRequestAdd, onRequestPlayerPos, onPlayerSelectChange, onZoomChange, crewBubble, onCrewTap };
   const rerenderRef = useRef<(() => void) | null>(null);
   const roomSyncRef = useRef<(() => void) | null>(null);
   const resetViewRef = useRef<(() => void) | null>(null);
@@ -840,10 +867,11 @@ export default function InteriorScene({
       return { floor, wall };
     };
 
-    /** 주인공이 설 수 있는 칸 계산용 — 가구가 차지한 칸 + 방문 크루가 머무는 칸(겹침 방지) */
+    /** 주인공이 설 수 있는 칸 계산용 — 가구가 차지한 칸 + 방문 크루·담당 크루가 서 있는 칸(겹침 방지) */
     const occupiedFloorForPlayer = (): Set<string> => {
       const occ = new Set(occupancy().floor);
       if (visitor && visitor.phase === 'staying') occ.add(`${visitor.col},${visitor.row}`);
+      if (crew) occ.add(`${crew.col},${crew.row}`);
       return occ;
     };
 
@@ -1084,6 +1112,80 @@ export default function InteriorScene({
     let visitorView: { cont: Container; body: Container; sprite: Sprite; shadow: Sprite } | null = null;
     let visitorCooldown = VISITOR_FIRST_DELAY;
     let visitBuildingId = latest.current.building.id;
+
+    // ── 라운드9: 실내 담당 크루 — 카운터/안쪽 자리에 서서 주인공을 맞이하고 말풍선으로 부탁을 설명한다 ──
+    interface CrewState {
+      resident: Resident;
+      accent: string;
+      col: number;
+      row: number;
+      x: number;
+      y: number;
+      facing: 1 | -1;
+    }
+    let crew: CrewState | null = null;
+    let crewView: { cont: Container; body: Container; sprite: Sprite; shadow: Sprite } | null = null;
+    let crewBubbleSprite: Sprite | null = null;
+    let crewBubbleShown = '';
+    let crewBubbleRect: VisitorScreenRect | null = null;
+    /** 이 가게의 전담 크루(주인공과 다른 주민일 때만) — 예전 세이브처럼 주인공이 그 가게를 겸하면 null */
+    const crewResidentForNow = (): Resident | null => {
+      const d = latest.current.data;
+      const b = latest.current.building;
+      const player = protagonistOf(d);
+      const found = crewOfShop(d, b.jobId);
+      if (!found || (player && found.id === player.id)) return null;
+      return found;
+    };
+    const crewHitAt = (lx: number, ly: number): boolean => !!crew && Math.abs(lx - crew.x) < 32 && ly > crew.y - 120 && ly < crew.y + 8;
+    const destroyCrewBubble = () => {
+      if (crewBubbleSprite) {
+        try {
+          if (crewBubbleSprite.parent) crewBubbleSprite.parent.removeChild(crewBubbleSprite);
+          crewBubbleSprite.destroy();
+        } catch {
+          /* noop */
+        }
+      }
+      crewBubbleSprite = null;
+      crewBubbleShown = '';
+      crewBubbleRect = null;
+    };
+    /** 매 프레임 담당 크루 말풍선 갱신 — 글자가 바뀌면 새로 그려 머리 위·카메라 배율과 무관한 고정 크기로 띄운다 */
+    const updateCrew = () => {
+      if (!crew) return;
+      const text = latest.current.crewBubble ?? '';
+      if (!text) {
+        if (crewBubbleSprite) destroyCrewBubble();
+        return;
+      }
+      if (text !== crewBubbleShown) {
+        destroyCrewBubble();
+        const built = getVisitorBubbleCanvas(crew.resident.name, text, crew.accent);
+        const sp = new Sprite(texFromCanvas(built.canvas));
+        sp.anchor.set(0.5, 1);
+        sp.scale.set(VISITOR_BUBBLE_SCALE);
+        sp.label = 'crew-bubble';
+        bubbleLayer.addChild(sp);
+        crewBubbleSprite = sp;
+        crewBubbleShown = text;
+        (crewBubbleSprite as unknown as { __pxW?: number; __pxH?: number }).__pxW = built.pxW;
+        (crewBubbleSprite as unknown as { __pxW?: number; __pxH?: number }).__pxH = built.pxH;
+      }
+      const sp = crewBubbleSprite;
+      if (!sp) return;
+      const pxW = (sp as unknown as { __pxW?: number }).__pxW ?? 180;
+      const pxH = (sp as unknown as { __pxH?: number }).__pxH ?? 80;
+      const screenW = pxW * VISITOR_BUBBLE_SCALE;
+      const screenH = pxH * VISITOR_BUBBLE_SCALE;
+      const sx = view.ox + crew.x * view.scale;
+      let sy = view.oy + (crew.y - 132) * view.scale - 3;
+      sy = Math.max(6 + screenH, Math.min(view.vh - 4, sy));
+      const left = Math.max(4, Math.min(Math.max(4, view.vw - screenW - 4), sx - screenW / 2));
+      sp.position.set(left + screenW / 2, sy);
+      sp.alpha = 1;
+      crewBubbleRect = { left, top: sy - screenH, width: screenW, height: screenH };
+    };
     const VISITOR_BUBBLE_SCALE = 0.4; // 말풍선 캔버스(2x)를 화면에서 약 0.8배 논리 크기로 — 글자 13px 안팍
 
     const destroyVisitorBubble = () => {
@@ -1328,6 +1430,7 @@ export default function InteriorScene({
       itemsLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
       playerBubble = null;
       visitorView = null;
+      crewView = null;
       const list = latest.current.placements;
       const selectedId = latest.current.selectedPlacementId;
       const draggingId = dragState?.placementId ?? null;
@@ -1448,6 +1551,32 @@ export default function InteriorScene({
         if (draggingId === p.placementId) cont.alpha = 0.25;
         built.push({ cont, z: m.rr.bottom, px: p.x });
       }
+      // 라운드9: 담당 크루 자리 — 가구가 없고 주인공 자리와 겹치지 않는 곳을 고른다
+      const crewResident = crewResidentForNow();
+      const savedPlayerPos = latest.current.building.playerPos;
+      let crewCell: [number, number] | null = null;
+      if (crewResident) {
+        const occ0 = occupancy().floor;
+        const free = CREW_SPOT_PREF.find(
+          ([c, r]) => !occ0.has(`${c},${r}`) && !(savedPlayerPos && savedPlayerPos.col === c && savedPlayerPos.row === r),
+        );
+        if (free) crewCell = [free[0], free[1]];
+      }
+      if (crewCell) {
+        const c = isoPoint(crewCell[0] + 0.5, crewCell[1] + 0.5);
+        crew = {
+          resident: crewResident!,
+          accent: visitorAccentColor(crewResident!),
+          col: crewCell[0],
+          row: crewCell[1],
+          x: c.x,
+          y: c.y,
+          facing: 1,
+        };
+      } else {
+        crew = null;
+        destroyCrewBubble();
+      }
       // 내 캐릭터 — 저장된 바닥 칸(building.playerPos)이 비어 있으면 그곳에, 없으면 기본 빈 칸에 선다 (기존 캐릭터 합성 렌더러 재사용)
       const playerResident = protagonistOf(latest.current.data) ?? latest.current.data.residents[0];
       playerView = null;
@@ -1457,17 +1586,18 @@ export default function InteriorScene({
         const SPOT_PREF = INITIAL_PLAYER_SPOT_PREF;
         let spot: [number, number] | undefined;
         const savedPos = latest.current.building.playerPos;
+        const crewTaken = (c: number, r: number) => !!crewCell && crewCell[0] === c && crewCell[1] === r;
         if (
           savedPos &&
           savedPos.col >= 0 && savedPos.col < ROOM.COLS && savedPos.row >= 0 && savedPos.row < ROOM.ROWS &&
-          !occ.has(`${savedPos.col},${savedPos.row}`)
+          !occ.has(`${savedPos.col},${savedPos.row}`) && !crewTaken(savedPos.col, savedPos.row)
         ) {
           spot = [savedPos.col, savedPos.row];
         }
-        if (!spot) spot = SPOT_PREF.find(([c, r]) => c >= 0 && c < ROOM.COLS && r >= 0 && r < ROOM.ROWS && !occ.has(`${c},${r}`));
+        if (!spot) spot = SPOT_PREF.find(([c, r]) => c >= 0 && c < ROOM.COLS && r >= 0 && r < ROOM.ROWS && !occ.has(`${c},${r}`) && !crewTaken(c, r));
         if (!spot) {
           for (let r = 0; r < ROOM.ROWS && !spot; r++) {
-            for (let c = 0; c < ROOM.COLS && !spot; c++) if (!occ.has(`${c},${r}`)) spot = [c, r];
+            for (let c = 0; c < ROOM.COLS && !spot; c++) if (!occ.has(`${c},${r}`) && !crewTaken(c, r)) spot = [c, r];
           }
         }
         if (spot) {
@@ -1546,6 +1676,31 @@ export default function InteriorScene({
         vc.addChild(vBody);
         built.push({ cont: vc, z: v.y + 3, px: v.col + 0.5 + 0.01 });
         visitorView = { cont: vc, body: vBody, sprite: vSp, shadow: vShadow };
+      }
+      // 라운드9: 담당 크루 — 자기 자리에 서서 주인공을 맞이한다
+      if (crew) {
+        const cc = makeLayer('resident-crew');
+        cc.position.set(crew.x, crew.y);
+        const cShadow = new Sprite(shadowTex);
+        cShadow.anchor.set(0.5, 0.5);
+        cShadow.width = 58;
+        cShadow.height = 29;
+        cShadow.position.set(0, 3);
+        cShadow.alpha = 0.75;
+        cc.addChild(cShadow);
+        const cBody = makeLayer('crew-body');
+        cBody.scale.x = crew.facing;
+        const crs = getResidentSprite(crew.resident.appearance, false, wornLookOfResident(latest.current.data, crew.resident));
+        const cSp = new Sprite(texFromCanvas(crs.canvas));
+        cSp.anchor.set(0.5, 1);
+        const ch = 128;
+        cSp.height = ch;
+        cSp.width = ch * (crs.canvas.width / Math.max(1, crs.canvas.height));
+        cSp.position.set(0, 5);
+        cBody.addChild(cSp);
+        cc.addChild(cBody);
+        built.push({ cont: cc, z: crew.y + 3, px: crew.col + 0.5 + 0.02 });
+        crewView = { cont: cc, body: cBody, sprite: cSp, shadow: cShadow };
       }
       built.sort((a, b) => a.z - b.z || a.px - b.px);
       for (const b of built) itemsLayer.addChild(b.cont);
@@ -1680,6 +1835,7 @@ export default function InteriorScene({
     let pendingDrag: Omit<DragState, 'preview' | 'lastSnapKey'> | null = null;
     let tapStart: { x: number; y: number; moved: boolean; pointerId: number } | null = null;
     let playerPending: { x: number; y: number; pointerId: number } | null = null;
+    let crewPending: { x: number; y: number; pointerId: number } | null = null;
     let playerDrag: { pointerId: number; lastKey: string } | null = null;
     let playerCellTap: { col: number; row: number; surface: 'floor' | 'wall' | 'outside'; pointerId: number } | null = null;
     // 확대 상태에서 빈 배경을 끌면 화면 이동(팬)
@@ -1796,6 +1952,13 @@ export default function InteriorScene({
       const { lx, ly } = logicalFromClient(e.clientX, e.clientY);
       tapStart = { x: e.clientX, y: e.clientY, moved: false, pointerId: e.pointerId };
       const pendingItem = !!latest.current.pendingItemId;
+      // 라운드9: 담당 크루를 탭하면 주문/부탁 진행을 바로 시작한다
+      if (!pendingItem && crewHitAt(lx, ly)) {
+        crewPending = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
+        if (latest.current.selectedPlacementId !== null) latest.current.onSelect(null);
+        sound.play('tap');
+        return;
+      }
       const hit = findPlacementAt(lx, ly);
       // 플레이어 캐릭터 누르기 — 캐릭터보다 앞에 가구가 없으면 가구보다 캐릭터를 먼저 고른다
       const playerZ = playerAnim ? playerAnim.y + 4 : -Infinity;
@@ -1981,6 +2144,7 @@ export default function InteriorScene({
           playerDrag = null;
           playerPending = null;
           playerCellTap = null;
+          crewPending = null;
         }
         return;
       }
@@ -1990,16 +2154,23 @@ export default function InteriorScene({
       const pdr = pendingDrag;
       const pd = playerDrag;
       const pp = playerPending;
+      const cp = crewPending;
       const pct = playerCellTap;
       const pan = panPending;
       dragState = null;
       pendingDrag = null;
       playerDrag = null;
       playerPending = null;
+      crewPending = null;
       playerCellTap = null;
       panPending = null;
       tapStart = null;
 
+      // 담당 크루 탭 → 주문/부탁 진행
+      if (cp && !wasMoved) {
+        latest.current.onCrewTap?.();
+        return;
+      }
       // ── 플레이어 캐릭터 끌어다 놓기 ──
       if (pd) {
         if (playerDragTarget && playerDragTarget.surface === 'floor' && playerDragTarget.valid) {
@@ -2224,7 +2395,38 @@ export default function InteriorScene({
                   : null,
             };
           })(),
+          crew: (() => {
+            if (!crew) return null;
+            hostRect = host.getBoundingClientRect();
+            const cw = 90 * view.scale;
+            const chh = 128 * view.scale;
+            const bodyClient: VisitorScreenRect = {
+              left: hostRect.left + view.ox + crew.x * view.scale - cw / 2,
+              top: hostRect.top + view.oy + (crew.y - 128) * view.scale,
+              width: cw,
+              height: chh,
+            };
+            const bub = crewBubbleRect;
+            return {
+              residentId: crew.resident.id,
+              name: crew.resident.name,
+              col: crew.col,
+              row: crew.row,
+              x: Math.round(crew.x * 10) / 10,
+              y: Math.round(crew.y * 10) / 10,
+              bodyClient,
+              bubbleText: crewBubbleShown || null,
+              bubbleClient: bub
+                ? { left: hostRect.left + bub.left, top: hostRect.top + bub.top, width: bub.width, height: bub.height }
+                : null,
+            };
+          })(),
         };
+      },
+      getCrewClientPoint() {
+        if (!crew) return null;
+        hostRect = host.getBoundingClientRect();
+        return { x: hostRect.left + view.ox + crew.x * view.scale, y: hostRect.top + view.oy + (crew.y - 58) * view.scale };
       },
       forceVisit(residentId) {
         if (visitor) finishVisit();
@@ -2258,6 +2460,14 @@ export default function InteriorScene({
       const calm = latest.current.reducedMotion;
       // 방문 크루는 주인공 표시와 별개로 언제나 시간이 흐른다
       updateVisitor(dt, t, calm);
+      updateCrew();
+      // 담당 크루는 자기 자리에서 잔잔히 숨쉬며 손님을 맞이한다
+      if (crewView && crew && !calm) {
+        const cb = Math.sin(t * 2.2 + 0.7);
+        crewView.cont.position.set(crew.x, crew.y - 1 - cb * 1.0);
+        crewView.body.scale.set(crew.facing, 1 + cb * 0.014);
+        crewView.shadow.position.set(0, 4 + cb);
+      }
       if (!playerView || !playerAnim) return;
       const pv = playerView;
       if (playerAnim.moving) {

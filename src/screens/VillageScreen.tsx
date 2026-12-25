@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useGame } from '../store/gameStore';
 import VillageScene, { type VillageApi } from '../pixi/VillageScene';
-import { CoinPill, XpPill, TopBar } from '../components/common';
+import { CoinPill, XpPill, TopBar, Modal } from '../components/common';
 import GrowthGoal from '../components/GrowthGoal';
 import { Icon, jobIcon, type IconName } from '../components/Icon';
 import { JOB_BY_ID, type JobDefinition } from '../data/jobs';
 import type { JobId } from '../domain/types';
-import { getShopName, shopGrowthInfo } from '../domain/logic';
+import { getShopName, isGrowingVillage, shopGrowthInfo } from '../domain/logic';
 import { withJosa, josa } from '../domain/josa';
 import { playerJobIdOf, isFirstOrderDone, isFreeProtagonist, protagonistOf } from '../domain/firstJob';
 import { growthInfoOf } from '../domain/villageGrowth';
@@ -27,6 +27,9 @@ export default function VillageScreen() {
   const beginProtagonistEdit = useGame((s) => s.beginProtagonistEdit);
   const ensureEventsToday = useGame((s) => s.ensureEventsToday);
   const openFinaleParty = useGame((s) => s.openFinaleParty);
+  const requestNewVillage = useGame((s) => s.requestNewVillage);
+  // 예전 고정형(4가게) 마을에서 빈터를 눌렀을 때 보여 줄 호환 안내
+  const [legacyNotice, setLegacyNotice] = useState(false);
   const apiRef = useRef<VillageApi | null>(null);
   const [hintClosed, setHintClosed] = useState(false);
   // 전체 보기에서는 안내 배너를 잠시 감춘다 — 지도 전체가 화면을 꽉 채우고 간판과 겹치지 않게
@@ -127,6 +130,11 @@ export default function VillageScreen() {
     sound.play('tap');
     if (layoutMode) {
       setToast('옮길 가게를 먼저 눌러 주세요!', 'tap', 'info');
+      return;
+    }
+    // 라운드9: 처음부터 4개 가게가 열려 있던 예전 고정형 마을 — 새 직업은 새 슬롯에서 이용한다는 안내
+    if (!isGrowingVillage(data) && !growth.canGrow) {
+      setLegacyNotice(true);
       return;
     }
     if (futureJob) {
@@ -297,7 +305,27 @@ export default function VillageScreen() {
           </div>
         )}
 
-        <GrowthGoal xp={activeJob?.xp ?? 0} jobId={activeJobId} compact collapsible defaultOpen={false} className="village-growth" testId="growth-goal" />
+        {noShops ? (
+          <button
+            type="button"
+            className="growth-goal growth-pill compact village-growth village-empty-goal"
+            data-testid="growth-goal"
+            data-empty="true"
+            aria-label="빈터를 눌러 첫 가게를 지어 봐!"
+            onClick={() => {
+              sound.play('select');
+              const firstEmpty = (['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10'] as string[]).find((pid) => !data.buildings.some((b) => b.plotId === pid)) ?? 'p1';
+              openBuildShop(firstEmpty);
+            }}
+          >
+            <span className="growth-pill-main">
+              <Icon name="sprout" size={15} />
+              <span className="growth-title">빈터를 눌러 첫 가게를 지어 봐!</span>
+            </span>
+          </button>
+        ) : (
+          <GrowthGoal xp={activeJob?.xp ?? 0} jobId={activeJobId} compact collapsible defaultOpen={false} className="village-growth" testId="growth-goal" />
+        )}
 
         {/* v3 5단계: 마을 성장 단계 배지 — 분수·노점·무대가 어디까지 열렸는지 한눈에 보여 준다 */}
         <div
@@ -474,6 +502,37 @@ export default function VillageScreen() {
             끌어서 둘러보기 · 휠/핀치로 확대 · 가게를 눌러 들어가기
           </div>
         )}      </div>
+      {legacyNotice && (
+        <Modal
+          title="새 직업은 새 마을에서 만나요"
+          icon="home"
+          onClose={() => setLegacyNotice(false)}
+          className="confirm-card legacy-village-modal"
+          testId="legacy-village-notice"
+        >
+          <p className="modal-text">
+            지금 마을은 예전 방식(가게 4곳 고정)으로 만든 마을이라 <b>새 가게를 더 지을 수 없어요</b>. 마을과 작품은 <b>그대로 안전하게 남아 있어요!</b>
+          </p>
+          <p className="modal-text soft">
+            농부·예술가·작곡가까지 7가지 직업을 모두 지어 보려면 <b>빈 슬롯에서 새 마을을 시작</b>해 주세요. 슬롯이 3개라 지금 마을도 그대로 이어서 놀 수 있어요.
+          </p>
+          <div className="modal-actions">
+            <button className="btn btn-ghost" onClick={() => setLegacyNotice(false)} data-testid="legacy-village-close">
+              이 마을 계속 놀기
+            </button>
+            <button
+              className="btn btn-primary"
+              data-testid="legacy-village-new"
+              onClick={() => {
+                setLegacyNotice(false);
+                void requestNewVillage();
+              }}
+            >
+              <Icon name="sprout" size={15} /> 새 슬롯에서 새 마을 시작
+            </button>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

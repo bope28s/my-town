@@ -154,7 +154,7 @@ export interface EventStep {
 
 export type VillageEventScope = 'main' | 'surprise';
 export type VillageEventKind = 'solo' | 'duo' | 'relay';
-export type VillageEventStatus = 'active' | 'done' | 'skipped';
+export type VillageEventStatus = 'available' | 'active' | 'ready_to_report' | 'done' | 'skipped';
 
 /** '오늘의 마을 소식' 이벤트 1건 — 시간 제한·실패 없음 */
 export interface ActiveVillageEvent {
@@ -181,6 +181,12 @@ export interface ActiveVillageEvent {
   doneDay?: number;
   /** 이벤트가 만들어진 순번 (같은 날 중복 방지·변형) */
   seq?: number;
+  /** 라운드9: 이 부탁을 전하는 담당 크루의 건물(직업) — 수락·보고는 이 가게 실내에서 한다 */
+  giverJobId?: JobId | null;
+  /** 라운드9: 부탁을 수락한 때 */
+  acceptedAt?: number;
+  /** 라운드9: 모든 작업을 해결해 크루에게 보고를 기다리는 상태가 된 때 */
+  readyAt?: number;
 }
 
 export interface VillageEventsState {

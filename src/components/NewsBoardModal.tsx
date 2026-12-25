@@ -2,18 +2,22 @@ import { useMemo, useState } from 'react';
 import { useGame } from '../store/gameStore';
 import { Modal, WorkImg, AvatarImg } from './common';
 import { Icon, jobIcon, type IconName } from './Icon';
-import type { ActiveVillageEvent, JobId, WorkKind } from '../domain/types';
+import type { ActiveVillageEvent, GameData, JobId, WorkKind } from '../domain/types';
 import { JOB_BY_ID } from '../data/jobs';
 import { guestDefOf, MAX_VILLAGE_GUESTS } from '../data/guests';
 import {
   REGULAR_STAMP_GOAL,
-  activeEventsOf,
+  acceptedQuestsOf,
+  availableQuestsOf,
   currentStepOf,
   eventsStateOf,
   eventStepLabel,
+  giverJobOf,
+  openQuestsOf,
   openShopJobsOf,
   unlockedGuestsOf,
 } from '../domain/villageEvents';
+import { getShopName } from '../domain/logic';
 import { workPayloadOf } from '../render/works';
 import { sound } from '../audio/sound';
 
@@ -23,15 +27,19 @@ function newsIcon(icon: string): IconName {
   return (ICON_OK.includes(icon as IconName) ? icon : 'bell') as IconName;
 }
 
+function giverShopName(data: GameData, jobId: JobId | null): string {
+  if (!jobId) return '광장';
+  const b = data.buildings.find((x) => x.jobId === jobId);
+  return b ? getShopName(b) : JOB_BY_ID[jobId]?.buildingName ?? '가게';
+}
+
 /**
- * v3 4단계 — '오늘의 마을 소식' 보드.
- * 한 번에 메인 1건 + 가게 깜짝 손님 1~2건만 보여 주고, 시간 제한·실패 없이
- * 건너뛰기 · 나중에 하기 · 이미 만든 작품으로 참여하기 · 손님 직접 초대하기를 지원한다.
+ * 라운드9 — '소식' 창 = 내 퀘스트 수첩.
+ * 수락한 부탁(진행중 · 보고대기)의 진행 상황만 보여 준다. (순간이동 없음 — 건물 위 ! 를 눌러 들어가 수락·보고)
  */
 export function NewsBoardModal() {
   const data = useGame((s) => s.data);
   const closeModal = useGame((s) => s.closeModal);
-  const enterInterior = useGame((s) => s.enterInterior);
   const joinEventWithWork = useGame((s) => s.joinEventWithWork);
   const openFinaleParty = useGame((s) => s.openFinaleParty);
   const skipEventsToday = useGame((s) => s.skipEventsToday);
@@ -47,13 +55,19 @@ export function NewsBoardModal() {
   if (!data) return null;
   const day = data.village.day;
   const st = eventsStateOf(data.village);
-  const active = activeEventsOf(data);
-  const main = active.find((e) => e.scope === 'main') ?? null;
-  const surprises = active.filter((e) => e.scope === 'surprise');
+  const accepted = [...acceptedQuestsOf(data)].sort((a, b) => {
+    // 보고 대기 먼저, 그다음 메인 → 깜짝
+    const ar = a.status === 'ready_to_report' ? 0 : 1;
+    const br = b.status === 'ready_to_report' ? 0 : 1;
+    if (ar !== br) return ar - br;
+    return a.scope === b.scope ? 0 : a.scope === 'main' ? -1 : 1;
+  });
+  const available = availableQuestsOf(data);
+  const open = openQuestsOf(data);
   const skippedToday = st.skippedDay === day;
   const openJobs = openShopJobsOf(data);
   const unlocked = unlockedGuestsOf(st);
-  const visibleGuests = active.filter((e) => e.guestId).map((e) => e.guestId!).slice(0, MAX_VILLAGE_GUESTS);
+  const visibleGuests = open.filter((e) => e.guestId).map((e) => e.guestId!).slice(0, MAX_VILLAGE_GUESTS);
 
   const pickerWorks = picker ? works.filter((w) => w.jobId === picker.kind) : [];
 
@@ -64,8 +78,18 @@ export function NewsBoardModal() {
     const isFinale = !!step && step.jobId === null;
     const kindWorks = step?.acceptKind ? works.filter((w) => w.jobId === step.acceptKind) : [];
     const doneCount = ev.steps.filter((s) => s.done).length;
+    const ready = ev.status === 'ready_to_report';
+    const giver = giverJobOf(ev);
+    const giverName = giverShopName(data, giver);
     return (
-      <section key={ev.eventId} className={`news-event news-event-${ev.scope}`} data-testid={`news-event-${ev.eventId}`} data-scope={ev.scope} data-kind={ev.kind}>
+      <section
+        key={ev.eventId}
+        className={`news-event news-event-${ev.scope} ${ready ? 'is-ready' : ''}`}
+        data-testid={`news-event-${ev.eventId}`}
+        data-scope={ev.scope}
+        data-kind={ev.kind}
+        data-status={ev.status}
+      >
         <div className="news-event-head">
           <span className={`news-ico news-ico-${ev.scope}`} aria-hidden="true">
             <Icon name={newsIcon(ev.icon)} size={20} />
@@ -76,6 +100,15 @@ export function NewsBoardModal() {
               <span className="news-kind-chip">
                 {ev.kind === 'relay' ? '릴레이' : ev.kind === 'duo' ? '두 가게 연계' : ev.scope === 'surprise' ? '손님 방문' : '단독 의뢰'}
               </span>
+              <span className={`news-status-chip ${ready ? 'ready' : 'doing'}`} data-testid={`news-status-${ev.eventId}`}>
+                {ready ? (
+                  <>
+                    <Icon name="check" size={11} strokeWidth={2.4} /> 보고 대기
+                  </>
+                ) : (
+                  '진행 중'
+                )}
+              </span>
               {guest && (
                 <span className="news-guest-chip" data-testid={`news-guest-stamp-${ev.eventId}`}>
                   <Icon name="heart" size={11} /> {guest.name} · 단골 도장 {stamp?.stamps ?? 0}/{REGULAR_STAMP_GOAL}
@@ -84,6 +117,10 @@ export function NewsBoardModal() {
             </div>
             <h3 className="news-event-title">{ev.title}</h3>
             <p className="news-event-summary">{ev.summary}</p>
+            <p className="news-giver-line" data-testid={`news-giver-${ev.eventId}`}>
+              <Icon name={jobIcon(giver ?? 'baker')} size={12} /> 의뢰한 가게: {giverName}
+              {ready ? ' — 이 가게 크루에게 보고하면 보상을 받아요!' : ''}
+            </p>
           </div>
         </div>
 
@@ -99,14 +136,13 @@ export function NewsBoardModal() {
           })}
         </ol>
 
-        {step && (
-          <div className="news-now">
+        {ready ? (
+          <div className="news-now news-now-ready" data-testid={`news-ready-${ev.eventId}`}>
             <div className="news-now-line">
-              <Icon name={isFinale ? 'celebrate' : jobIcon(step.jobId ?? 'baker')} size={15} />
-              <span data-testid={`news-instruction-${ev.eventId}`}>{step.instruction}</span>
+              <Icon name="check" size={15} /> 부탁을 모두 해결했어요! 「{giverName}」에 가서 크루에게 보고하면 보상을 받아요.
             </div>
-            <div className="news-actions">
-              {isFinale ? (
+            {isFinale && (
+              <div className="news-actions">
                 <button
                   className="btn btn-primary btn-sm"
                   data-testid={`event-finale-btn-${ev.eventId}`}
@@ -118,55 +154,67 @@ export function NewsBoardModal() {
                 >
                   <Icon name="celebrate" size={15} /> 광장 파티 열기
                 </button>
-              ) : (
-                <button
-                  className="btn btn-primary btn-sm"
-                  data-testid={`event-go-btn-${ev.eventId}`}
-                  onClick={() => {
-                    sound.play('select');
-                    closeModal();
-                    enterInterior(step.jobId ?? undefined);
-                  }}
-                >
-                  <Icon name="home" size={15} /> 가게로 가기
-                </button>
-              )}
-              {step.acceptKind && (
-                <button
-                  className="btn btn-sage btn-sm"
-                  data-testid={`event-join-btn-${ev.eventId}`}
-                  disabled={kindWorks.length === 0}
-                  title={kindWorks.length === 0 ? '아직 이 가게의 작품이 없어요. 가게에서 만들면 돼요!' : '이미 만든 작품으로 참여'}
-                  onClick={() => {
-                    sound.play('tap');
-                    setPicker({ eventId: ev.eventId, kind: step.acceptKind as WorkKind });
-                  }}
-                >
-                  <Icon name="book" size={14} /> 이미 만든 작품으로 참여 ({kindWorks.length})
-                </button>
-              )}
-              <button className="btn btn-ghost btn-sm" data-testid={`event-later-btn-${ev.eventId}`} onClick={closeModal}>
-                나중에 하기
-              </button>
-            </div>
-            {doneCount > 0 && !isFinale && (
-              <div className="news-progress-note">
-                <Icon name="check" size={12} /> {doneCount}/{ev.steps.length} 단계 완료 — 천천히 해도 괜찮아요!
               </div>
             )}
           </div>
+        ) : (
+          step && (
+            <div className="news-now">
+              <div className="news-now-line">
+                <Icon name={isFinale ? 'celebrate' : jobIcon(step.jobId ?? 'baker')} size={15} />
+                <span data-testid={`news-instruction-${ev.eventId}`}>{step.instruction}</span>
+              </div>
+              <div className="news-actions">
+                {isFinale && (
+                  <button
+                    className="btn btn-primary btn-sm"
+                    data-testid={`event-finale-btn-${ev.eventId}`}
+                    onClick={() => {
+                      void openFinaleParty(ev.eventId).then((r) => {
+                        if (r.ok) closeModal();
+                      });
+                    }}
+                  >
+                    <Icon name="celebrate" size={15} /> 광장 파티 열기
+                  </button>
+                )}
+                {step.acceptKind && (
+                  <button
+                    className="btn btn-sage btn-sm"
+                    data-testid={`event-join-btn-${ev.eventId}`}
+                    disabled={kindWorks.length === 0}
+                    title={kindWorks.length === 0 ? '아직 이 가게의 작품이 없어요. 가게에서 만들면 돼요!' : '이미 만든 작품으로 참여'}
+                    onClick={() => {
+                      sound.play('tap');
+                      setPicker({ eventId: ev.eventId, kind: step.acceptKind as WorkKind });
+                    }}
+                  >
+                    <Icon name="book" size={14} /> 이미 만든 작품으로 참여 ({kindWorks.length})
+                  </button>
+                )}
+                <button className="btn btn-ghost btn-sm" data-testid={`event-later-btn-${ev.eventId}`} onClick={closeModal}>
+                  나중에 하기
+                </button>
+              </div>
+              {doneCount > 0 && !isFinale && (
+                <div className="news-progress-note">
+                  <Icon name="check" size={12} /> {doneCount}/{ev.steps.length} 단계 완료 — 천천히 해도 괜찮아요!
+                </div>
+              )}
+            </div>
+          )
         )}
       </section>
     );
   };
 
   return (
-    <Modal title={`오늘의 마을 소식 · ${day}일차`} icon="bell" onClose={closeModal} className="news-card" testId="news-board">
+    <Modal title={`내 퀘스트 수첩 · ${day}일차`} icon="bell" onClose={closeModal} className="news-card" testId="news-board">
       <div className="news-lead">
-        <Icon name="info" size={15} /> 한 번에 메인 소식 1건과 깜짝 손님 1~2건만 와요. 시간 제한도 실패도 없어요!
+        <Icon name="info" size={15} /> 건물 위 노란 <b>느낌표(!)</b>를 찾아가 크루의 부탁을 <b>수락</b>하면 여기 수첩에 담겨요. 다 해결한 뒤 크루에게 <b>보고</b>하면 보상을 받아요!
       </div>
 
-      {skippedToday && active.length === 0 && (
+      {skippedToday && accepted.length === 0 && (
         <div className="news-rest-box" data-testid="news-skipped">
           <Icon name="sun" size={22} />
           <p>오늘의 소식은 잠시 쉬어 가고 있어요. 내일 다시 새 소식이 찾아와요!</p>
@@ -183,14 +231,23 @@ export function NewsBoardModal() {
       )}
 
       <div className="news-list">
-        {main && renderEventCard(main, '메인 소식')}
-        {surprises.map((ev) => renderEventCard(ev, '깜짝 손님'))}
+        {accepted.map((ev) => renderEventCard(ev, ev.scope === 'main' ? '메인 부탁' : '깜짝 손님'))}
       </div>
 
-      {active.length === 0 && !skippedToday && (
-        <div className="news-rest-box" data-testid="news-all-done">
-          <Icon name="star" size={22} />
-          <p>오늘의 소식은 모두 마쳤어요! 내일 또 새 소식이 찾아와요. 지금 손님을 직접 불러도 좋아요!</p>
+      {accepted.length === 0 && !skippedToday && (
+        <div className="news-rest-box news-empty-notebook" data-testid="news-all-done">
+          <Icon name="bell" size={22} />
+          <p>
+            {available.length > 0
+              ? `아직 수락한 부탁이 없어요. 마을에 새 부탁 ${available.length}건이 기다려요 — 노란 느낌표(!)가 뜬 가게에 들어가 크루를 만나 보세요!`
+              : '지금은 열린 부탁이 없어요. 내일 또 새 소식이 찾아와요! 지금 손님을 직접 불러도 좋아요.'}
+          </p>
+        </div>
+      )}
+
+      {available.length > 0 && (
+        <div className="news-avail-note" data-testid="news-available-note">
+          <Icon name="bell" size={13} /> 마을에서 기다리는 새 부탁 {available.length}건 — 노란 느낌표(!)가 뜬 가게에 들어가 수락해 보세요!
         </div>
       )}
 
@@ -306,7 +363,7 @@ export function NewsBoardModal() {
         <button
           className="btn btn-ghost btn-sm"
           data-testid="news-skip-btn"
-          disabled={active.length === 0}
+          disabled={open.length === 0}
           onClick={() => {
             void skipEventsToday();
           }}
@@ -393,7 +450,7 @@ export function EventCelebration() {
 /**
  * v3 5단계 — 마을 성장 축하 카드.
  * 마을 성장 단계가 오르면(분수·꽃 화단 → 노점·가로등 → 무대·배너) 이벤트 축하 카드 다음에 떠서
- * 새로 열린 풍경을 알리고, 이 순간도 추억첩에 남았음을 전한다.
+ * 새로 열린 풍경을 알리고, 이 순간도 마을 추억첩에 남았음을 전한다.
  */
 export function GrowthCelebration() {
   const data = useGame((s) => s.data);

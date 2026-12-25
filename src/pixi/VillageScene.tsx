@@ -98,6 +98,14 @@ export interface VillageApi {
   clearPlayerSelection(): void;
   /** 논리 좌표(월드 px)로 주인공을 걸어가게 한다 — 테스트·프로그램용 */
   walkPlayerTo(lx: number, ly: number): boolean;
+  /** 라운드9: 그 가게 문 앞까지 길/다리를 따라 걸어간 뒤 도착하면 onArriveBuilding 으로 알린다 */
+  walkToBuilding(jobId: string): boolean;
+  /** 라운드9: 그 빈터 표지판 앞까지 걸어간 뒤 onArrivePlot 으로 알린다 */
+  walkToPlot(plotId: string): boolean;
+  /** 라운드9: 걷던 주인공을 그 자리에 멈춘다 */
+  stopPlayer(): void;
+  /** 라운드9: 가게 문 앞 자리의 화면 좌표(누르기 검증용) */
+  getDoorClientPoint(jobId: string): { x: number; y: number } | null;
   getPlayerClientPoint(): { x: number; y: number } | null;
   showNpcBubble(who: 'mina' | 'toto' | 'player' | string, text?: string): void;
   getSnapshot(): {
@@ -119,12 +127,21 @@ export interface VillageApi {
     };
     guides: Record<'mina' | 'toto' | 'player', { x: number; y: number; bubble: string | null; tagFlip?: number; bob?: number; tag?: { x: number; y: number; w: number; h: number } }>;
     /** 마을 내 주인공 이동 상태 — 선택 링·걸어가는 중·목표 지점 */
-    playerWalk: { selected: boolean; moving: boolean; target: { x: number; y: number } | null; ringVisible: boolean };
+    playerWalk: {
+      selected: boolean;
+      moving: boolean;
+      target: { x: number; y: number } | null;
+      ringVisible: boolean;
+      /** 라운드9: 도착하면 알릴 목적지(가게 입장 확인 · 빈터 짓기) */
+      pendingArrive?: { kind: 'building' | 'plot'; jobId?: string; plotId?: string } | null;
+    };
+    /** 라운드9: 가게 위 부탁 표시(노란 느낌표 ! · 초록 체크 ✓) 위치 */
+    questMarkers?: Array<{ eventId: string; jobId: JobId | null; marker: 'available' | 'ready_to_report'; x: number; y: number; client?: { l: number; t: number; r: number; b: number } }>;
     residents?: Array<{ id: string; name: string; jobId: JobId | null; x: number; y: number; bubble: string | null }>;
     /** v3 4단계: 마을에 놓인 외부 방문 손님(최대 3명) */
     guests?: Array<{ id: string; key: string; name: string; jobId: JobId | null; x: number; y: number; bubble: string | null; client?: { l: number; t: number; r: number; b: number } }>;
     /** v3 4단계: 가게 지붕 위 이벤트 뱃지 */
-    eventBadges?: Array<{ eventId: string; jobId: JobId | null; scope: 'main' | 'surprise'; icon: string; x: number; y: number; k: number; client?: { l: number; t: number; r: number; b: number } }>;
+    eventBadges?: Array<{ eventId: string; jobId: JobId | null; scope: 'main' | 'surprise'; icon: string; marker?: 'available' | 'ready_to_report'; x: number; y: number; k: number; client?: { l: number; t: number; r: number; b: number } }>;
     /** v3 3단계: 광장에 전시 중인 작품 */
     plazaDisplay?: Array<{ workId: string; title: string; x: number; y: number; client?: { l: number; t: number; r: number; b: number } }>;
     /** v3 5단계: 마을 성장으로 열린 광장·마을 풍경(분수·꽃 화단·노점·가로등·무대·배너) */
@@ -169,6 +186,14 @@ interface Props {
   onOpenNews?: () => void;
   /** v3 8단계: 광장에 전시된 작품(악보·오르골)을 누르면 그 작품 소리를 살짝 울린다 */
   onPlazaWorkTap?: (workId: string) => void;
+  /** 라운드9: 주인공이 가게 문 앞에 도착 — 화면이 "OO에 들어갈까요?" 가벼운 확인 바를 띄운다 */
+  onArriveBuilding?: (jobId: JobId) => void;
+  /** 라운드9: 주인공이 빈터 앞에 도착 — 화면이 새 가게 짓기(또는 구형 마을 안내)를 연다 */
+  onArrivePlot?: (plotId: string, futureJob?: JobDefinition) => void;
+  /** 라운드9: 다른 곳을 눌러 확인 바를 닫아 달라는 알림 */
+  onConfirmCancel?: () => void;
+  /** 라운드9: 실내에서 막 나온 가게 — 마을로 돌아오면 주인공이 그 문 앞에 선다 */
+  spawnJobId?: JobId | null;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -208,10 +233,10 @@ interface Rect {
 }
 const overlaps = (a: Rect, b: Rect): boolean => !(a.r <= b.l || a.l >= b.r || a.b <= b.t || a.t >= b.b);
 
-export default function VillageScene({ data, reducedMotion, layoutMode = false, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, bindApi, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap }: Props) {
+export default function VillageScene({ data, reducedMotion, layoutMode = false, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, bindApi, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const latest = useRef({ data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap });
-  latest.current = { data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap };
+  const latest = useRef({ data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId });
+  latest.current = { data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId };
   const bindApiRef = useRef(bindApi);
   bindApiRef.current = bindApi;
   const signSyncRef = useRef<(() => void) | null>(null);
@@ -227,8 +252,8 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
   const plotsKey = data.buildings.map((b) => `${b.id}:${b.plotId}`).join('|');
   // v3 4단계: 이벤트 뱃지 · 방문 손님 · 광장 전시 · 옷 착용이 바뀌면 장면을 부분 동기화한다
   const eventBadgeKey = (data.village.villageEvents?.events ?? [])
-    .filter((e) => e.status === 'active')
-    .map((e) => `${e.eventId}:${e.step}:${e.steps?.[e.step]?.jobId ?? 'plaza'}`)
+    .filter((e) => e.status === 'available' || e.status === 'active' || e.status === 'ready_to_report')
+    .map((e) => `${e.eventId}:${e.status}:${e.step}:${e.steps?.[e.step]?.jobId ?? 'plaza'}:${e.giverJobId ?? ''}`)
     .join('|');
   const guestKey = guestsVisibleInVillage(data)
     .map((g) => `${g.guestId}:${g.eventId}`)
@@ -279,6 +304,32 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
 
   usePixiApp(hostRef, (app: Application, host: HTMLDivElement) => {
     const d0 = latest.current.data;
+    /** 가게 문 앞 좌표 — 건물 장애물 바로 아래(건너뛰지 않고 발을 딛는 길) */
+    const doorFrontOf = (x: number, y: number, obstacles_?: ReturnType<typeof buildObstacles>): { x: number; y: number } => {
+      const obs = obstacles_ ?? buildObstacles(latest.current.data.buildings);
+      const cands: Array<[number, number]> = [
+        [x, y + 42],
+        [x - 26, y + 46],
+        [x + 26, y + 46],
+        [x, y + 60],
+        [x - 56, y + 46],
+        [x + 56, y + 46],
+      ];
+      for (const [cx, cy] of cands) if (isWalkablePoint(cx, cy, obs)) return { x: cx, y: cy };
+      return { x, y: y + 42 };
+    };
+    const plotFrontOf = (x: number, y: number, obstacles_?: ReturnType<typeof buildObstacles>): { x: number; y: number } => {
+      const obs = obstacles_ ?? buildObstacles(latest.current.data.buildings);
+      const cands: Array<[number, number]> = [
+        [x, y + 30],
+        [x, y + 48],
+        [x - 40, y + 30],
+        [x + 40, y + 30],
+        [x, y + 70],
+      ];
+      for (const [cx, cy] of cands) if (isWalkablePoint(cx, cy, obs)) return { x: cx, y: cy };
+      return { x, y: y + 30 };
+    };
     const world = makeLayer('world');
     app.stage.addChild(world);
 
@@ -863,9 +914,21 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     let totoDir = 1;
     toto.x = TOTO_PATH[0][0];
     toto.y = TOTO_PATH[0][1];
-    player.x = PLAYER_HOME.x;
-    player.y = PLAYER_HOME.y;
-    player.facing = -1; // 왼쪽을 바라볼 때도 이름표는 그대로여야 한다
+    // 라운드9: 실내에서 나온 가게가 있으면 그 문 앞에서 시작한다 (광장 한가운데로 순간이동하지 않게)
+    const spawnBuilding = latest.current.spawnJobId
+      ? latest.current.data.buildings.find((b) => b.jobId === latest.current.spawnJobId)
+      : undefined;
+    const spawnDef = spawnBuilding ? PLOT_LAYOUT[spawnBuilding.plotId] : undefined;
+    if (spawnDef) {
+      const sp = doorFrontOf(spawnDef.x, spawnDef.y, buildObstacles(latest.current.data.buildings));
+      player.x = sp.x;
+      player.y = sp.y;
+      player.facing = 1;
+    } else {
+      player.x = PLAYER_HOME.x;
+      player.y = PLAYER_HOME.y;
+      player.facing = -1; // 왼쪽을 바라볼 때도 이름표는 그대로여야 한다
+    }
 
     const actors: Actor[] = [mina, toto, player, ...shopResidentActors];
 
@@ -935,6 +998,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       jobId: JobId | null;
       icon: string;
       scope: 'main' | 'surprise';
+      marker: 'available' | 'ready_to_report';
       sprite: Sprite;
       x: number;
       y: number;
@@ -942,27 +1006,18 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       k: number;
     }
     let eventBadgeViews: EventBadgeView[] = [];
-    const starPath4 = (ctx: CanvasRenderingContext2D, cx: number, cy: number, R: number, r: number) => {
+    /** 라운드9: 부탁 표시 — 새 부탁은 동글동글한 노란 말풍선 안 느낌표(!), 보고 대기는 초록 체크(✓) */
+    const makeQuestMarkerCanvas = (marker: 'available' | 'ready_to_report'): HTMLCanvasElement => {
+      const { canvas, ctx } = makeSurface(52, 62, 2);
+      const yellow = marker === 'available';
+      const c1 = yellow ? '#FFF4B8' : '#D8F3C9';
+      const c2 = yellow ? '#FFD24A' : '#7BC77A';
+      const edge = yellow ? '#E5A21E' : '#4C9F5B';
+      // 말풍선 꼬리
       ctx.beginPath();
-      for (let i = 0; i < 8; i++) {
-        const ang = -Math.PI / 2 + (i * Math.PI) / 4;
-        const rad = i % 2 === 0 ? R : r;
-        const px = cx + Math.cos(ang) * rad;
-        const py = cy + Math.sin(ang) * rad;
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.closePath();
-    };
-    const makeEventBadgeCanvas = (scope: 'main' | 'surprise'): HTMLCanvasElement => {
-      const { canvas, ctx } = makeSurface(44, 52, 2);
-      const c1 = scope === 'main' ? '#FFE08A' : '#FFC2CF';
-      const c2 = scope === 'main' ? '#F2A53C' : '#EE7F9D';
-      // 꼬리 핀
-      ctx.beginPath();
-      ctx.moveTo(11, 36);
-      ctx.lineTo(22, 50);
-      ctx.lineTo(33, 36);
+      ctx.moveTo(16, 42);
+      ctx.lineTo(26, 59);
+      ctx.lineTo(36, 42);
       ctx.closePath();
       ctx.fillStyle = c2;
       ctx.fill();
@@ -970,27 +1025,46 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       ctx.lineJoin = 'round';
       ctx.strokeStyle = '#FFFDF8';
       ctx.stroke();
-      // 동그란 메달
-      const g = ctx.createRadialGradient(17, 15, 3, 22, 22, 22);
-      g.addColorStop(0, '#FFF6D8');
-      g.addColorStop(0.35, c1);
+      // 동글동글 몸통
+      const g = ctx.createRadialGradient(19, 16, 4, 26, 26, 24);
+      g.addColorStop(0, '#FFFFFF');
+      g.addColorStop(0.45, c1);
       g.addColorStop(1, c2);
       ctx.beginPath();
-      ctx.arc(22, 22, 19, 0, Math.PI * 2);
+      rrPath(ctx, 4, 4, 44, 40, 20);
       ctx.fillStyle = g;
       ctx.fill();
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 3.2;
       ctx.strokeStyle = '#FFFDF8';
       ctx.stroke();
-      // 반짝 별
-      starPath4(ctx, 22, 22, 10.5, 4.2);
-      ctx.fillStyle = '#FFFDF8';
-      ctx.fill();
-      starPath4(ctx, 33, 11, 4.2, 1.8);
-      ctx.fill();
-      starPath4(ctx, 10, 30, 3.2, 1.4);
-      ctx.fillStyle = '#FFF6D8';
-      ctx.fill();
+      rrPath(ctx, 4, 4, 44, 40, 20);
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = edge;
+      ctx.stroke();
+      if (yellow) {
+        // 느낌표 (!)
+        ctx.fillStyle = '#B0641A';
+        ctx.beginPath();
+        rrPath(ctx, 23.2, 12, 5.6, 15, 2.8);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(26, 34.5, 3.4, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // 초록 체크 (✓)
+        ctx.beginPath();
+        ctx.moveTo(15, 25);
+        ctx.lineTo(23, 33);
+        ctx.lineTo(38, 16);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 6.4;
+        ctx.strokeStyle = '#FFFDF8';
+        ctx.stroke();
+        ctx.lineWidth = 4.2;
+        ctx.strokeStyle = '#2F7D43';
+        ctx.stroke();
+      }
       return canvas;
     };
 
@@ -1016,13 +1090,13 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           x = def.x + 112;
           y = def.y - SHOP_FOOTPRINT.ROOF_TOP + 100;
         }
-        const sp = canvasSprite(makeEventBadgeCanvas(b.scope), 2);
+        const sp = canvasSprite(makeQuestMarkerCanvas(b.marker), 2);
         sp.anchor.set(0.5, 1);
         sp.position.set(x, y);
         sp.zIndex = 50 + i;
         sp.label = `event-badge-${b.eventId}`;
         eventBadgeLayer.addChild(sp);
-        eventBadgeViews.push({ eventId: b.eventId, jobId: b.jobId, icon: b.icon, scope: b.scope, sprite: sp, x, y, phase: i * 1.3, k: 1 });
+        eventBadgeViews.push({ eventId: b.eventId, jobId: b.jobId, icon: b.icon, scope: b.scope, marker: b.marker, sprite: sp, x, y, phase: i * 1.3, k: 1 });
       });
     };
     eventSyncRef.current = rebuildEventBadges;
@@ -1126,7 +1200,6 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     rebuildGrowthScenery();
 
     // ── 마을 내 주인공 이동: 선택 링 + 목표로 걸어가기 ──
-    const PLAYER_WALK_SPEED = 250; // 월드 px / 초
     let playerSelected = false;
     let playerTarget: { x: number; y: number } | null = null;
     /** 다리 경유 등 여러 구간을 차례로 걷기 위한 남은 경로 */
@@ -1159,6 +1232,10 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         /* ignore */
       }
     };
+    // 라운드9: 다리 건너 장거리 이동도 답답하지 않게 경쾌한 속도로
+    const PLAYER_WALK_SPEED = 430; // 월드 px / 초
+    /** 도착하면 알릴 목적지 — 가게 문 앞(입장 확인) 또는 빈터 앞(짓기) */
+    let pendingArrive: { kind: 'building'; jobId: JobId } | { kind: 'plot'; plotId: string; futureJob?: JobDefinition } | null = null;
     /**
      * 탭한 월드 좌표로 걷는 경로를 만든다.
      * 시냇물·건물 안은 걸을 수 없고, 강 건너편은 나무다리를 경유하며, 막힌 길이면 갈 수 있는 데까지만 걷는다.
@@ -1172,6 +1249,8 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         sound.play('softError');
         return false;
       }
+      // 다른 길·빈터를 누르면 기존 목적(입장 확인·빈터 짓기)은 취소하고 새 방향으로 바로 걷는다
+      pendingArrive = null;
       playerPath = plan.path.map((p) => ({ ...p }));
       playerTarget = playerPath[0];
       player.moving = true;
@@ -1181,6 +1260,79 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       // 선택(이동 모드)은 유지한다 — 한 번 걷고 나서도 이어서 다른 곳을 누르면 바로 걸어간다
       sound.play('tap');
       return true;
+    };
+
+    /** 라운드9: 그 건물 문 앞까지 길/다리를 따라 걸어가게 한다 — 도착하면 onArriveBuilding */
+    const startWalkToBuilding = (jobId: JobId): boolean => {
+      const d = latest.current.data;
+      const b = d.buildings.find((x) => x.jobId === jobId);
+      const def = b ? PLOT_LAYOUT[b.plotId] : undefined;
+      if (!def) return false;
+      const obstacles = buildObstacles(d.buildings);
+      const door = doorFrontOf(def.x, def.y, obstacles);
+      // 이미 문 앞에 서 있으면 바로 확인으로
+      if (Math.hypot(player.x - door.x, player.y - door.y) < 34 && !playerTarget) {
+        setPlayerSelected(true);
+        sound.play('select');
+        latest.current.onArriveBuilding?.(jobId);
+        return true;
+      }
+      const from = isWalkablePoint(player.x, player.y, obstacles) ? { x: player.x, y: player.y } : { x: PLAYER_HOME.x, y: PLAYER_HOME.y };
+      const plan = planWalk(from, door, obstacles);
+      if (plan.path.length === 0) {
+        sound.play('softError');
+        return false;
+      }
+      pendingArrive = { kind: 'building', jobId };
+      playerPath = plan.path.map((p) => ({ ...p }));
+      playerTarget = playerPath[0];
+      player.moving = true;
+      setPlayerSelected(true);
+      setPlayerWalking(true);
+      selectedPlot = null;
+      syncSelectionVisuals();
+      sound.play('tap');
+      return true;
+    };
+
+    /** 라운드9: 빈터 표지판 앞까지 걸어가게 한다 — 도착하면 onArrivePlot */
+    const startWalkToPlot = (plotId: string, futureJob?: JobDefinition): boolean => {
+      const def = PLOT_LAYOUT[plotId];
+      if (!def) return false;
+      const obstacles = buildObstacles(latest.current.data.buildings);
+      const front = plotFrontOf(def.x, def.y, obstacles);
+      if (Math.hypot(player.x - front.x, player.y - front.y) < 30 && !playerTarget) {
+        setPlayerSelected(true);
+        sound.play('select');
+        latest.current.onArrivePlot?.(plotId, futureJob);
+        return true;
+      }
+      const from = isWalkablePoint(player.x, player.y, obstacles) ? { x: player.x, y: player.y } : { x: PLAYER_HOME.x, y: PLAYER_HOME.y };
+      const plan = planWalk(from, front, obstacles);
+      if (plan.path.length === 0) {
+        sound.play('softError');
+        return false;
+      }
+      pendingArrive = { kind: 'plot', plotId, futureJob };
+      playerPath = plan.path.map((p) => ({ ...p }));
+      playerTarget = playerPath[0];
+      player.moving = true;
+      setPlayerSelected(true);
+      setPlayerWalking(true);
+      selectedPlot = null;
+      syncSelectionVisuals();
+      sound.play('tap');
+      return true;
+    };
+
+    /** 라운드9: 걷던 주인공을 그 자리에 멈춘다 (주인공을 한 번 탭했을 때) */
+    const stopPlayerWalk = () => {
+      if (!playerTarget && !player.moving) return;
+      playerTarget = null;
+      playerPath = [];
+      player.moving = false;
+      pendingArrive = null;
+      setPlayerWalking(false);
     };
 
     // ── 말풍선: 한 번에 딱 1개만 (겹침 없음) ──
@@ -1632,13 +1784,15 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         return;
       }
 
+      // 다른 곳을 누르면 열려 있던 확인 바("OO에 들어갈까요?")를 닫는다
+      latest.current.onConfirmCancel?.();
+
       const actor = hitActor(lx, ly);
-      // v3 4단계: 가게 지붕 위 이벤트 뱃지 — 누르면 그 가게로 바로 입장(광장 파티 뱃지는 소식 보드)
+      // 라운드9: 가게 위 부탁 표시(노란 느낌표 ! · 초록 체크 ✓) — 누르면 그 가게 문 앞으로 걸어가 입장 확인(광장 표시는 소식 수첩)
       for (const v of eventBadgeViews) {
-        const halfW = 24 * v.k;
-        if (Math.abs(lx - v.x) < halfW && ly > v.sprite.y - 52 * v.k && ly < v.sprite.y + 6) {
-          setPlayerSelected(false);
-          if (v.jobId) latest.current.onEnterBuilding(v.jobId);
+        const halfW = 26 * v.k;
+        if (Math.abs(lx - v.x) < halfW && ly > v.sprite.y - 60 * v.k && ly < v.sprite.y + 8) {
+          if (v.jobId) startWalkToBuilding(v.jobId);
           else latest.current.onOpenNews?.();
           return;
         }
@@ -1666,6 +1820,14 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       const actorFirst = !!actor && (actor.key === 'mina' || actor.key === 'toto' || actor.key === 'player');
       if (actor && actorFirst) {
         if (actor.key === 'player') {
+          // 라운드9: 걷는 도중 주인공을 한 번 탭하면 그 자리에 멈춘다 (별도 '이동 멈춤' 버튼 없음)
+          if (playerTarget || player.moving) {
+            stopPlayerWalk();
+            sound.play('tap');
+            setPlayerSelected(true);
+            showBubble(actor, '여기서 잠깐 멈췄어요!', 2.0);
+            return;
+          }
           // 내 캐릭터 탭 → 선택(발밑 링) + 인사 말풍선 · 이어서 길/빈 땅을 탭하면 걸어간다
           setPlayerSelected(true);
           sound.play('select');
@@ -1676,16 +1838,13 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         nextLine(actor);
         return;
       }
-      // 열려 있는 가게 건물 누르기 → 그 가게 내부로 (건물 실제 표시 영역: 좌우 ±146 · 지붕 꼭대기 −282 ~ 바닥 +53)
-      // 가게 주민이 문 앞에 서 있어도 건물 중앙을 누르면 그 가게로 정확히 들어간다(주민은 건물 밖에서만 먼저)
+      // 라운드9: 열려 있는 가게 건물 누르기 → 항상 문 앞까지 걸어간 뒤 [들어가기]/[조금 더 볼래요] 확인을 거쳐 입장
+      // (건물 옮기기 레이아웃 편집 모드는 위에서 이미 처리 — 그때는 기존처럼 바로 이동)
       for (const b of data.buildings) {
         const p = PLOT_LAYOUT[b.plotId];
         if (!p) continue;
         if (Math.abs(lx - p.x) < SHOP_FOOTPRINT.HALF_W + 2 && ly > p.y - SHOP_FOOTPRINT.ROOF_TOP - 8 && ly < p.y + SHOP_FOOTPRINT.FOOT + 40) {
-          selectedPlot = null;
-          syncSelectionVisuals();
-          setPlayerSelected(false);
-          latest.current.onEnterBuilding(b.jobId);
+          startWalkToBuilding(b.jobId);
           return;
         }
       }
@@ -1695,22 +1854,19 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         nextLine(actor);
         return;
       }
-      // 빈 부지 누르기 — 빈 마을에서는 (열린 직업의) 새 가게 자리, 예전 마을의 2~4챕터 자리는 직업 안내
+      // 빈 부지 누르기 — 라운드9: 표지판 앞까지 걸어간 뒤 새 가게 짓기(직업 선택 모달) 또는 안내
       // 주인공을 선택한(걸어가기) 동안에는 표지판·배지 부분만 부지로 보고, 그 주변 풀밭은 걸어갈 빈 땅으로 본다
       for (const v of plotViews) {
         const hit = playerSelected
           ? Math.abs(lx - v.def.x) < 58 && ly > v.def.y - 170 && ly < v.def.y - 10
           : Math.abs(lx - v.def.x) < 88 && ly > v.def.y - 122 && ly < v.def.y + 30;
         if (hit) {
-          selectedPlot = v.plotId;
-          syncSelectionVisuals();
-          setPlayerSelected(false);
-          latest.current.onEmptyPlotTap?.(v.plotId, v.futureJob ?? undefined);
+          startWalkToPlot(v.plotId, v.futureJob ?? undefined);
           return;
         }
       }
-      // 주인공을 선택한 뒤 길·빈 땅을 누르면 그 자리로 걸어간다(물·건물은 피하고, 강 건너편은 다리를 경유)
-      if (playerSelected) {
+      // 길·빈 땅을 누르면 그 자리로 걸어간다(물·건물은 피하고, 강 건너편은 다리를 경유) — 걷는 중 다른 길을 눌러도 즉시 방향 전환
+      if (playerSelected || playerTarget || playerWalking) {
         startPlayerWalk(lx, ly);
         return;
       }
@@ -1922,6 +2078,23 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       walkPlayerTo(lx: number, ly: number) {
         return startPlayerWalk(lx, ly);
       },
+      walkToBuilding(jobId: string) {
+        return startWalkToBuilding(jobId as JobId);
+      },
+      walkToPlot(plotId: string) {
+        const v = plotViews.find((pv) => pv.plotId === plotId);
+        return startWalkToPlot(plotId, v?.futureJob ?? undefined);
+      },
+      stopPlayer() {
+        stopPlayerWalk();
+      },
+      getDoorClientPoint(jobId: string) {
+        const b = latest.current.data.buildings.find((x) => x.jobId === jobId);
+        const def = b ? PLOT_LAYOUT[b.plotId] : undefined;
+        if (!def) return null;
+        const door = doorFrontOf(def.x, def.y);
+        return logicalToClient(door.x, door.y - 50);
+      },
       getPlayerClientPoint() {
         return logicalToClient(player.x, player.y - 60);
       },
@@ -1998,6 +2171,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
             moving: playerWalking && !!playerTarget,
             target: playerTarget ? { x: playerTarget.x, y: playerTarget.y } : null,
             ringVisible: playerRing.visible,
+            pendingArrive: pendingArrive ? { ...pendingArrive } : null,
           },
           residents: shopResidentActors.map((a) => ({ id: a.residentId ?? a.key, name: a.name, jobId: a.jobId ?? null, x: a.x, y: a.y, bubble: a.bubble })),
           guests: guestActors.map((a) => ({
@@ -2011,20 +2185,36 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
             client: { l: hostRect.left + ox + (a.x - 30) * S, t: hostRect.top + oy + (a.y - 150) * S, r: hostRect.left + ox + (a.x + 30) * S, b: hostRect.top + oy + (a.y + 12) * S },
           })),
           eventBadges: eventBadgeViews.map((v) => {
-            const top = v.sprite.y - 52 * v.k;
-            const left = v.x - 22 * v.k;
-            const right = v.x + 22 * v.k;
+            const top = v.sprite.y - 62 * v.k;
+            const left = v.x - 26 * v.k;
+            const right = v.x + 26 * v.k;
             return {
               eventId: v.eventId,
               jobId: v.jobId,
               scope: v.scope,
               icon: v.icon,
+              marker: v.marker,
               x: v.x,
               y: v.sprite.y,
               k: v.k,
               client: { l: hostRect.left + ox + left * S, t: hostRect.top + oy + top * S, r: hostRect.left + ox + right * S, b: hostRect.top + oy + v.sprite.y * S },
             };
           }),
+          questMarkers: eventBadgeViews
+            .filter((v) => !!v.jobId)
+            .map((v) => {
+              const top = v.sprite.y - 62 * v.k;
+              const left = v.x - 26 * v.k;
+              const right = v.x + 26 * v.k;
+              return {
+                eventId: v.eventId,
+                jobId: v.jobId,
+                marker: v.marker,
+                x: v.x,
+                y: v.sprite.y,
+                client: { l: hostRect.left + ox + left * S, t: hostRect.top + oy + top * S, r: hostRect.left + ox + right * S, b: hostRect.top + oy + v.sprite.y * S },
+              };
+            }),
           plazaDisplay: plazaSprites.map((c) => {
             const workId = String(c.label ?? '').replace('plaza-work-', '');
             const w = latest.current.data.works.find((x) => x.id === workId);
@@ -2275,6 +2465,11 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
             playerTarget = null;
             player.moving = false;
             setPlayerWalking(false);
+            // 라운드9: 문·빈터 앞에 도착 — 화면에 입장 확인 바 또는 짓기 창을 열어 달라고 알린다
+            const arrived = pendingArrive;
+            pendingArrive = null;
+            if (arrived?.kind === 'building') latest.current.onArriveBuilding?.(arrived.jobId);
+            else if (arrived?.kind === 'plot') latest.current.onArrivePlot?.(arrived.plotId, arrived.futureJob);
           }
         } else {
           player.x += (dx / dist) * stepLen;

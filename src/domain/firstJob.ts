@@ -79,7 +79,11 @@ export function homeJobIdOf(data: GameData): JobId {
   const player = protagonistOf(data);
   const jid = player?.jobId;
   if (jid && (GROWABLE_JOB_IDS as string[]).includes(jid)) return jid;
-  const firstBuilt = data.buildings?.[0]?.jobId;
+  // 라운드9(qa26): IndexedDB 는 건물을 기본키 순서로 돌려줘 개점 순서와 다를 수 있다.
+  // 직업이 없는 새 주인공은 가게를 연 순서(unlockedJobs)에서 실제로 지어진 첫 가게를 찾는다.
+  const firstBuilt = (isFreeProtagonist(data)
+    ? data.village.unlockedJobs?.find((id) => data.buildings?.some((b) => b.jobId === id))
+    : undefined) ?? data.buildings?.[0]?.jobId;
   if (firstBuilt && (GROWABLE_JOB_IDS as string[]).includes(firstBuilt)) return firstBuilt;
   return 'baker';
 }

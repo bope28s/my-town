@@ -18,7 +18,9 @@ import {
   MAX_PLAZA_DISPLAY,
   MAX_SURPRISE_EVENTS,
   REGULAR_STAMP_GOAL,
+  acceptEventQuest,
   activeEventsOf,
+  reportEventQuest,
   advanceEventsForWork,
   applyGuestStamp,
   buildSurpriseEvent,
@@ -297,7 +299,7 @@ describe('v3 3단계 ②: 작품 마을/가게 전시(광장·진열대) · 삭�
     expect(after.buildings.find((b) => b.jobId === 'florist')!.displayedWorkIds).toEqual([]);
     const clearedMain = eventsStateOf(after.village).events.find((e) => e.eventId === main.eventId)!;
     expect(clearedMain.steps.every((s) => !s.workId)).toBe(true);
-    expect(clearedMain.status).toBe('active');
+    expect(clearedMain.status).toBe('available');
     expect(checkInvariants(after)).toEqual([]);
   });
 });
@@ -459,7 +461,14 @@ describe('v3 4단계 ②: 개업 가게 수 맞춤 이벤트(1·2·3·4) · 릴�
     expect(activeEventsOf(again.data).length).toBe(active.length);
     // 오늘 메인을 마치면 다음 날에는 친구 방문 메인으로 번갈아 새 소식이 온다 (seq 증가)
     const firstWork = makeWork(ensured.data, 'w-d1', 'florist', '첫 꽃다발', FLORIST_OK);
-    const done1 = joinEventWithWork({ ...ensured.data, works: [firstWork] }, main[0].eventId, firstWork.id, 6150).data;
+    // 라운드9: 작품을 전하면 먼저 '보고 대기(ready_to_report)'가 되고, 크루에게 보고해야 완료·보상
+    const solved1 = joinEventWithWork({ ...ensured.data, works: [firstWork] }, main[0].eventId, firstWork.id, 6150).data;
+    expect(eventsStateOf(solved1.village).events.find((e) => e.eventId === main[0].eventId)!.status).toBe('ready_to_report');
+    expect(eventBadgesOf(solved1).find((b) => b.jobId === 'florist')?.marker).toBe('ready_to_report');
+    const reported1 = reportEventQuest(solved1, main[0].eventId, 6170);
+    expect(reported1.ok).toBe(true);
+    expect(reported1.completion?.eventId).toBe(main[0].eventId);
+    const done1 = reported1.data;
     expect(eventsStateOf(done1.village).events.find((e) => e.eventId === main[0].eventId)!.status).toBe('done');
     const day2 = ensureVillageEvents({ ...done1, village: { ...done1.village, day: 2 } }, 6200).data;
     const main2 = activeEventsOf(day2).find((e) => e.scope === 'main')!;
@@ -500,24 +509,32 @@ describe('v3 4단계 ②: 개업 가게 수 맞춤 이벤트(1·2·3·4) · 릴�
     // 안 연 가게(부티크)는 등장하지 않는다
     expect(main.steps.some((s) => s.jobId === 'fashion')).toBe(false);
     expect(checkInvariants(d)).toEqual([]);
-    // 뱃지: 1단계는 빵집, 단계가 넘어가면 꽃집 → 광장 파티(광장)로 옮겨 간다
+    // 뱃지: 아직 수락 전인 새 부탁은 의뢰한 빵집 위 노란 느낌표(!)
     expect(eventBadgesOf(d).find((b) => b.scope === 'main')?.jobId).toBe('baker');
+    expect(eventBadgesOf(d).find((b) => b.scope === 'main')?.marker).toBe('available');
     const work = makeWork(d, 'w-bk-r', 'baker', '릴레이 쿠키', BAKER_OK);
     const withWork: GameData = { ...d, works: [work] };
     const step1 = joinEventWithWork(withWork, main.eventId, work.id, 6100);
     expect(step1.ok).toBe(true);
     expect(step1.completion).toBeUndefined();
     const mid = activeEventsOf(step1.data).find((e) => e.eventId === main.eventId)!;
+    expect(mid.status).toBe('active');
     expect(mid.step).toBe(1);
-    expect(eventBadgesOf(step1.data).find((b) => b.scope === 'main')?.jobId).toBe('florist');
+    // 진행 중에는 건물 위 ! 를 내리고, 다음 작업 가게는 '소식' 수첩이 안내한다
+    expect(eventBadgesOf(step1.data).find((b) => b.scope === 'main')).toBeUndefined();
+    expect(eventForJob(step1.data, 'florist')?.event.eventId).toBe(main.eventId);
     const flWork = makeWork(step1.data, 'w-fl-r', 'florist', '릴레이 꽃다발', FLORIST_OK, 5002);
     const step2 = joinEventWithWork({ ...step1.data, works: [...step1.data.works, flWork] }, main.eventId, flWork.id, 6200);
     expect(step2.ok).toBe(true);
     expect(step2.completion).toBeUndefined();
+    expect(step2.readyToReport).toBe(true);
     const finaleReady = activeEventsOf(step2.data).find((e) => e.eventId === main.eventId)!;
+    expect(finaleReady.status).toBe('ready_to_report');
     expect(currentStepOf(finaleReady)?.jobId).toBeNull();
     expect(finaleEventOf(step2.data)?.eventId).toBe(main.eventId);
-    expect(eventBadgesOf(step2.data).find((b) => b.scope === 'main')?.jobId).toBeNull();
+    // 보고 대기(✓) は 의뢰한 빵집 위에 뜬다
+    expect(eventBadgesOf(step2.data).find((b) => b.scope === 'main')?.jobId).toBe('baker');
+    expect(eventBadgesOf(step2.data).find((b) => b.scope === 'main')?.marker).toBe('ready_to_report');
     // 마지막 단계는 광장 파티로 완료
     const party = completeFinaleEvent(step2.data, main.eventId, 6300);
     expect(party.ok).toBe(true);
@@ -576,10 +593,11 @@ describe('v3 4단계 ②: 개업 가게 수 맞춤 이벤트(1·2·3·4) · 릴�
     const main = activeEventsOf(d).find((e) => e.scope === 'main')!;
     const work = makeWork(d, 'w-bk-main', 'baker', '고마운 쿠키', BAKER_OK);
     d = { ...d, works: [work] };
-    const res = joinEventWithWork(d, main.eventId, work.id, 6100);
-    expect(res.ok).toBe(true);
-    expect(res.completion?.eventId).toBe(main.eventId);
-    d = res.data;
+    const solved = joinEventWithWork(d, main.eventId, work.id, 6100);
+    expect(solved.ok).toBe(true);
+    expect(solved.readyToReport).toBe(true);
+    expect(eventsStateOf(solved.data.village).mainDoneDay).toBeUndefined();
+    d = reportEventQuest(solved.data, main.eventId, 6150).data;
     expect(eventsStateOf(d.village).mainDoneDay).toBe(1);
     const mainAfter = activeEventsOf(d).filter((e) => e.scope === 'main');
     expect(mainAfter).toHaveLength(0);
@@ -637,14 +655,21 @@ describe('v3 4단계 ②: 개업 가게 수 맞춤 이벤트(1·2·3·4) · 릴�
 
 // ══════════════════════════════════════════════════════════════
 describe('v3 4단계 ③: 이벤트 해결 — 미니게임(주문)·이미 만든 작품 전달·finale 규칙', () => {
-  it('미니게임 주문 완료(advanceEventsForWork)가 그 가게의 활성 이벤트 단계를 해결하고 보상·단골 도장을 준다', () => {
+  it('미니게임 주문 완료(advanceEventsForWork)는 수락한 부탁 1건씩 진행하고, 보고(reportEventQuest)해야 보상·단골 도장을 준다', () => {
     let d = ensureVillageEvents(gameWithShops(['baker', 'florist']), 6000).data;
     const main = activeEventsOf(d).find((e) => e.scope === 'main')!;
     expect(main.kind).toBe('duo');
     expect(main.steps[0].jobId).toBe('baker');
+    // 수락 전(available)에는 작품을 만들어도 진행되지 않는다
+    const preWork = makeWork(d, 'w-bk-pre', 'baker', '수락 전 쿠키', BAKER_OK, 6400);
+    const preAdv = advanceEventsForWork({ ...d, works: [preWork] }, { id: preWork.id, title: preWork.title, jobId: 'baker' }, 6450);
+    expect(preAdv.completions).toHaveLength(0);
+    expect(eventsStateOf(preAdv.data.village).events.find((e) => e.eventId === main.eventId)!.status).toBe('available');
+    // 수락 → active('소식' 수첩에 등록)
+    d = acceptEventQuest(d, main.eventId, 6500).data;
     const coins0 = d.village.coins;
     const xp0 = d.jobProgress.find((p) => p.jobId === 'baker')!.xp;
-    const work = makeWork(d, 'w-bk-adv', 'baker', '주문 쿠키', BAKER_OK, 6500);
+    const work = makeWork(d, 'w-bk-adv', 'baker', '주문 쿠키', BAKER_OK, 6501);
     d = { ...d, works: [work] };
     // 1) 빵집 작품 → 메인 1단계 완료, 아직 이벤트 완료는 아니다
     const adv1 = advanceEventsForWork(d, { id: work.id, title: work.title, jobId: 'baker' }, 6600);
@@ -657,33 +682,43 @@ describe('v3 4단계 ③: 이벤트 해결 — 미니게임(주문)·이미 만�
     expect(mainMid.steps[0].workId).toBe(work.id);
     expect(mainMid.steps[0].workTitle).toBe('주문 쿠키');
     expect(adv1.data.village.coins).toBe(coins0);
-    // 2) 꽃집 작품 → 남은 단계 + 꽃집 깜짝 손님이 함께 해결된다
+    // 2) 꽃집 작품 하나 → 메인 마지막 단계만 해결하고 '보고 대기'(여러 부탁 동시 완료 없음, 보상도 보고 전에는 없다)
     const flWork = makeWork(adv1.data, 'w-fl-adv', 'florist', '주문 꽃다발', FLORIST_OK, 6601);
     const adv2 = advanceEventsForWork({ ...adv1.data, works: [...adv1.data.works, flWork] }, { id: flWork.id, title: flWork.title, jobId: 'florist' }, 6700);
-    expect(adv2.completions.length).toBeGreaterThanOrEqual(1);
-    const mainDone = adv2.completions.find((c) => c.eventId === main.eventId)!;
-    expect(mainDone).toBeTruthy();
-    expect(mainDone.rewardCoins).toBe(main.reward.coins);
-    expect(mainDone.rewardXp).toBe(main.reward.xp);
+    expect(adv2.completions).toHaveLength(0);
+    expect(adv2.readyEventId).toBe(main.eventId);
     const mainAfter = eventsStateOf(adv2.data.village).events.find((e) => e.eventId === main.eventId)!;
-    expect(mainAfter.status).toBe('done');
+    expect(mainAfter.status).toBe('ready_to_report');
     expect(mainAfter.step).toBe(2);
     expect(mainAfter.steps[1].workId).toBe(flWork.id);
     expect(mainAfter.steps[1].workTitle).toBe('주문 꽃다발');
-    const sumReward = adv2.completions.reduce((sum, c) => sum + c.rewardCoins, 0);
-    expect(adv2.data.village.coins).toBe(coins0 + sumReward);
-    expect(adv2.data.jobProgress.find((p) => p.jobId === 'baker')!.xp).toBe(xp0 + main.reward.xp);
+    expect(adv2.data.village.coins).toBe(coins0);
+    // 깜짝 손님 부탁은 아직 진행되지 않았다 — 작품 1개당 부탁 1건씩
+    const surpriseUntouched = eventsStateOf(adv2.data.village).events.filter((e) => e.scope === 'surprise' && e.status === 'active' && e.step === 0);
+    expect(surpriseUntouched.length).toBe(eventsStateOf(adv2.data.village).events.filter((e) => e.scope === 'surprise' && e.status === 'active').length);
+    // 3) 크루에게 보고 → 완료·보상·단골 도장
+    const rep = reportEventQuest(adv2.data, main.eventId, 6750);
+    expect(rep.ok).toBe(true);
+    expect(rep.completion?.eventId).toBe(main.eventId);
+    const mainDone = rep.completion!;
+    expect(mainDone.rewardCoins).toBe(main.reward.coins);
+    expect(mainDone.rewardXp).toBe(main.reward.xp);
+    const doneData = rep.data;
+    expect(eventsStateOf(doneData.village).events.find((e) => e.eventId === main.eventId)!.status).toBe('done');
+    expect(doneData.village.coins).toBe(coins0 + main.reward.coins);
+    expect(doneData.jobProgress.find((p) => p.jobId === 'baker')!.xp).toBe(xp0 + main.reward.xp);
     // 메인에 손님이 있었다면 단골 도장이 찍히고 마지막 작품을 기억한다
     if (main.guestId) {
-      const stamp = adv2.data.village.guestStamps?.[main.guestId];
+      const stamp = doneData.village.guestStamps?.[main.guestId];
       expect(stamp?.stamps).toBeGreaterThanOrEqual(1);
       expect(stamp?.lastWorkTitle).toBe('주문 꽃다발');
-      expect(adv2.completions.some((c) => c.guestId === main.guestId && c.guestStamps! >= 1)).toBe(true);
+      expect(mainDone.guestId).toBe(main.guestId);
     }
-    expect(checkInvariants(adv2.data)).toEqual([]);
+    expect(checkInvariants(doneData)).toEqual([]);
     // 같은 작품으로 다시 호출해도 이미 끝난 이벤트를 다시 완료하지 않는다
-    const again = advanceEventsForWork(adv2.data, { id: flWork.id, title: flWork.title, jobId: 'florist' }, 6800);
+    const again = advanceEventsForWork(doneData, { id: flWork.id, title: flWork.title, jobId: 'florist' }, 6800);
     expect(again.completions).toHaveLength(0);
+    expect(reportEventQuest(doneData, main.eventId, 6900).ok).toBe(false);
   });
 
   it('이미 만든 작품으로 참여하기: 같은 종류면 단계가 해결되고, 다른 종류·없는 작품은 거절된다', () => {
@@ -705,8 +740,12 @@ describe('v3 4단계 ③: 이벤트 해결 — 미니게임(주문)·이미 만�
     const fl2 = makeWork(d, 'w-exist-fl2', 'florist', '두 번째 꽃', FLORIST_OK, 5002);
     const fin = joinEventWithWork({ ...ok.data, works: [...ok.data.works, fl2] }, main.eventId, fl2.id, 7100);
     expect(fin.ok).toBe(true);
-    expect(fin.completion).toBeTruthy();
-    const again = joinEventWithWork(fin.data, main.eventId, bk.id, 7200);
+    expect(fin.readyToReport).toBe(true);
+    expect(fin.completion).toBeUndefined();
+    const rep = reportEventQuest(fin.data, main.eventId, 7150);
+    expect(rep.ok).toBe(true);
+    expect(rep.completion).toBeTruthy();
+    const again = joinEventWithWork(rep.data, main.eventId, bk.id, 7200);
     expect(again.ok).toBe(false);
     expect(again.reason).toBe('done');
   });
@@ -809,7 +848,7 @@ describe('v3 4단계 ④: 기존 4종 세이브 100% 호환 · 저장 안정성 
     }
   });
 
-  it('store: 마을에 들어오면 ensureEventsToday 가 소식을 보장·저장하고, 주문 완료가 이벤트를 진행하며 축하 카드·코인·단골이 반영된다', async () => {
+  it('store: 마을에 들어오면 ensureEventsToday 가 소식을 보장·저장하고, 부탁 수락 → 주문 완료(보고 대기) → 크루 보고 축하 카드·코인·단골이 반영된다', async () => {
     const base = createInitialGame(1, '꽃소식 마을', 'florist', '하늘이', APP, 1000, '꽃송이 꽃집', { plotId: 'p1', startMode: 'empty' });
     const db = await storeWithSavedGame(base);
     // continueGame 직후에는 아직 소식이 없다(기존 저장 테스트와 격리) → 마을 진입 시 보장
@@ -820,6 +859,10 @@ describe('v3 4단계 ④: 기존 4종 세이브 100% 호환 · 저장 안정성 
     expect(active.length).toBeGreaterThanOrEqual(1);
     expect(active.filter((e) => e.scope === 'main')).toHaveLength(1);
     const main = active.find((e) => e.scope === 'main')!;
+    // 새 부탁은 수락 전(available) — 수락하면 '소식' 수첩에 담긴다
+    expect(main.status).toBe('available');
+    expect(await useGame.getState().acceptQuest(main.eventId)).toBe(true);
+    expect(eventsStateOf(useGame.getState().data!.village).events.find((e) => e.eventId === main.eventId)!.status).toBe('active');
 
     // 첫 주문(플로리스트) 세션을 열고 미니게임 결과를 저장
     await useGame.getState().openBaker('order', null, 'florist');
@@ -834,29 +877,32 @@ describe('v3 4단계 ④: 기존 4종 세이브 100% 호환 · 저장 안정성 
     expect(res.coinsGained).toBeGreaterThanOrEqual(FIRST_FLORIST_ORDER.reward.coins);
     const st2 = useGame.getState();
     const data2 = st2.data!;
-    // 주문 보상 + 이벤트 보상이 마을 코인에 함께 들어간다
-    const completions = activeEventsOf(st1.data!).filter((e) => currentStepOf(e)?.jobId === 'florist');
-    const eventReward = completions.reduce((sum, e) => sum + e.reward.coins, 0);
-    expect(eventReward).toBeGreaterThan(0);
-    expect(data2.village.coins).toBe(coinsBefore + res.coinsGained + eventReward);
-    // 메인 소식이 완료되고 축하 카드가 떠 있다
+    // 주문 보상만 들어가고, 부탁 보상은 보고 전까지 없다 — 주문 결과 창의 보상과 실제 증가량이 일치
+    expect(data2.village.coins).toBe(coinsBefore + res.coinsGained);
+    expect(st2.eventCelebration).toBeNull();
     const mainAfter = eventsStateOf(data2.village).events.find((e) => e.eventId === main.eventId)!;
-    expect(mainAfter.status).toBe('done');
-    expect(st2.eventCelebration?.eventId).toBe(main.eventId);
-    expect(st2.eventCelebration?.title).toBe(main.title);
+    expect(mainAfter.status).toBe('ready_to_report');
+    // 크루에게 보고 → 보상·축하 카드·단골 도장
+    expect(await useGame.getState().reportQuest(main.eventId)).toBe(true);
+    const st3 = useGame.getState();
+    const data3 = st3.data!;
+    expect(data3.village.coins).toBe(coinsBefore + res.coinsGained + main.reward.coins);
+    expect(eventsStateOf(data3.village).events.find((e) => e.eventId === main.eventId)!.status).toBe('done');
+    expect(st3.eventCelebration?.eventId).toBe(main.eventId);
+    expect(st3.eventCelebration?.title).toBe(main.title);
     // 손님 단골 도장·작품 기억
     if (main.guestId) {
-      expect(data2.village.guestStamps?.[main.guestId]?.stamps).toBe(1);
-      expect(data2.village.guestStamps?.[main.guestId]?.lastWorkTitle).toBe('소식 꽃다발');
+      expect(data3.village.guestStamps?.[main.guestId]?.stamps).toBe(1);
+      expect(data3.village.guestStamps?.[main.guestId]?.lastWorkTitle).toBe('소식 꽃다발');
     }
-    expect(checkInvariants(data2)).toEqual([]);
+    expect(checkInvariants(data3)).toEqual([]);
     // 저장소에도 반영되어 있다
     const saved = (await loadGame(db, 1))!;
     expect(saved.village.villageEvents?.events.some((e) => e.eventId === main.eventId && e.status === 'done')).toBe(true);
     // 축하 카드 닫기
     useGame.getState().dismissEventCelebration();
     expect(useGame.getState().eventCelebration).toBeNull();
-    expect(data2.slot.revision).toBeGreaterThan(base.slot.revision ?? 0);
+    expect(data3.slot.revision).toBeGreaterThan(base.slot.revision ?? 0);
   });
 
   it('store: 광장 전시·옷 입히기·건너뛰기·다시 받기·손님 초대·finale 파티가 저장까지 이어진다', async () => {
@@ -910,7 +956,7 @@ describe('v3 4단계 ④: 기존 4종 세이브 100% 호환 · 저장 안정성 
     // finale 이벤트를 직접 세워 열어 본다
     const d2 = useGame.getState().data!;
     const ev = activeEventsOf(d2).find((e) => e.scope === 'main')!;
-    const finaleEvent = { ...ev, steps: [...ev.steps.map((s) => ({ ...s, done: true })), { jobId: null, instruction: '광장 파티!', acceptKind: null, done: false }], step: ev.steps.length };
+    const finaleEvent = { ...ev, status: 'active' as const, steps: [...ev.steps.map((s) => ({ ...s, done: true })), { jobId: null, instruction: '광장 파티!', acceptKind: null, done: false }], step: ev.steps.length };
     await useGame.getState()._saveNow({
       ...d2,
       village: { ...d2.village, villageEvents: { ...eventsStateOf(d2.village), events: eventsStateOf(d2.village).events.map((e) => (e.eventId === ev.eventId ? finaleEvent : e)) } },
@@ -965,7 +1011,10 @@ describe('v3 3+4단계: 화면·소스 연결 확인', () => {
     expect(newsSrc).toContain('news-invite-btn');
     expect(newsSrc).toContain('invite-guest-');
     expect(newsSrc).toContain('event-finale-btn-');
-    expect(newsSrc).toContain('event-go-btn-');
+    // 라운드9: '소식' 창은 수락한 부탁의 진행 상황만 보여 주는 퀘스트 수첩 — 순간이동(가게로 바로 가기) 버튼 없음
+    expect(newsSrc).not.toContain('event-go-btn-');
+    expect(newsSrc).toContain('내 퀘스트 수첩');
+    expect(newsSrc).toContain('acceptedQuestsOf(data)');
     expect(newsSrc).toContain('data-testid="event-celebration"');
     expect(newsSrc).toContain('testId="news-board"');
     expect(appSrc).toContain("modal === 'news' && <NewsBoardModal />");

@@ -25,7 +25,9 @@ import {
 import {
   STAR_FESTIVAL,
   STAR_FESTIVAL_MIN_SHOPS,
+  acceptEventQuest,
   activeEventsOf,
+  reportEventQuest,
   advanceEventsForWork,
   applyGuestStamp,
   buildMainEvent,
@@ -630,16 +632,21 @@ describe('v3 8단계 ③: 앨범 · 광장 전시 · 삭제 보호 · 이벤트 
     expect(main.steps[0].acceptKind).toBe('composer');
     expect(['solo-guest-composer', 'solo-visit-composer']).toContain(main.templateId);
     expect(main.steps[0].instruction).toMatch(/멜로디|음악/);
+    g = acceptEventQuest(g, main.eventId, 5500).data;
     const saved = applyFreeWork(g, COMPOSER_OK, '소식용 멜로디', 6000);
     const adv = advanceEventsForWork(saved.data, { id: saved.result.workId!, title: '소식용 멜로디', jobId: 'composer' }, 6100);
     const after = adv.data;
     const doneMain = eventsStateOf(after.village).events.find((e) => e.eventId === main.eventId)!;
-    expect(doneMain.status).toBe('done');
+    expect(doneMain.status).toBe('ready_to_report');
     expect(doneMain.steps[0].done).toBe(true);
-    expect(memoryBookOf(after.village).some((e) => e.kind === 'event')).toBe(true);
-    expect(growthPointsOf(after)).toBeGreaterThanOrEqual(3);
-    expect(growthInfoOf(after).points).toBe(growthPointsOf(after));
-    expect(checkInvariants(after)).toEqual([]);
+    const rep = reportEventQuest(after, main.eventId, 6200);
+    expect(rep.ok).toBe(true);
+    const doneData = rep.data;
+    expect(eventsStateOf(doneData.village).events.find((e) => e.eventId === main.eventId)!.status).toBe('done');
+    expect(memoryBookOf(doneData.village).some((e) => e.kind === 'event')).toBe(true);
+    expect(growthPointsOf(doneData)).toBeGreaterThanOrEqual(3);
+    expect(growthInfoOf(doneData).points).toBe(growthPointsOf(doneData));
+    expect(checkInvariants(doneData)).toEqual([]);
   });
 
   it('단골 손님 취향(composer) — 음악을 좋아하는 손님 2명이 소개로 풀리고, 음악 소식·단골 도장·작품 기억이 이어진다', () => {
@@ -698,6 +705,9 @@ describe('v3 8단계 ③: 앨범 · 광장 전시 · 삭제 보호 · 이벤트 
     // 릴레이에서 작곡가 단계(예: 5곳에 작곡가만 딱 맞게 들어온 경우)를 진행할 수 있다
     const evActive = {
       ...relay,
+      status: 'active' as const,
+      acceptedAt: 7000,
+      giverJobId: 'composer' as JobId,
       steps: [
         { jobId: 'composer' as JobId, instruction: '음악실에서 작품을 만들어요', acceptKind: 'composer' as WorkKind, done: false },
         { jobId: null, instruction: '광장 파티', acceptKind: null, done: false },
@@ -752,6 +762,8 @@ describe('v3 8단계 ③: 앨범 · 광장 전시 · 삭제 보호 · 이벤트 
       updatedAt: 3000,
       version: 1,
     }));
+    // 라운드9: 별빛 축제 부탁을 수락해야 진행된다
+    g = acceptEventQuest(g, main.eventId, 8050).data;
     let d: GameData = { ...g, works: festWorks };
     for (const jobId of festOrder) {
       const res = advanceEventsForWork(d, { id: `w-fest-${jobId}`, title: `${jobId} 축제 작품`, jobId }, 8100);
@@ -760,7 +772,8 @@ describe('v3 8단계 ③: 앨범 · 광장 전시 · 삭제 보호 · 이벤트 
       expect(res.completions.filter((c) => c.eventId === main.eventId)).toHaveLength(0);
     }
     const cur = eventsStateOf(d.village).events.find((e) => e.eventId === main.eventId)!;
-    expect(cur.status).toBe('active');
+    // 모든 가게 단계를 해결하면 보고 대기(ready_to_report) — 광장 별빛 무대 축하로 마무리
+    expect(cur.status).toBe('ready_to_report');
     expect(cur.step).toBe(7);
     expect(cur.steps.slice(0, 7).every((s) => s.done)).toBe(true);
     expect(currentStepOf(cur)?.jobId).toBeNull();
@@ -803,7 +816,7 @@ describe('v3 8단계 ③: 앨범 · 광장 전시 · 삭제 보호 · 이벤트 
     const seven = addShop(six, 'p7', 'composer', '도레미');
     const upgraded = ensureVillageEvents(seven, 9100).data;
     const evs = eventsStateOf(upgraded.village).events;
-    const newMain = evs.find((e) => e.status === 'active' && e.scope === 'main')!;
+    const newMain = evs.find((e) => (e.status === 'available' || e.status === 'active') && e.scope === 'main')!;
     expect(newMain.title).toBe('마을 별빛 축제');
     expect(isStarFestivalEvent(newMain)).toBe(true);
     expect(evs.find((e) => e.eventId === oldMain.eventId)?.status).toBe('skipped');
@@ -811,7 +824,7 @@ describe('v3 8단계 ③: 앨범 · 광장 전시 · 삭제 보호 · 이벤트 
 
     // 이미 한 단계 진행한 메인 소식은 건드리지 않는다
     const started = ensureVillageEvents(six, 9200).data;
-    const mainStarted = eventsStateOf(started.village).events.map((e) => (e.scope === 'main' && e.status === 'active' ? { ...e, step: 1, steps: e.steps.map((st, i) => (i === 0 ? { ...st, done: true } : st)) } : e));
+    const mainStarted = eventsStateOf(started.village).events.map((e) => (e.scope === 'main' && (e.status === 'available' || e.status === 'active') ? { ...e, status: 'active' as const, acceptedAt: 9250, step: 1, steps: e.steps.map((st, i) => (i === 0 ? { ...st, done: true } : st)) } : e));
     const sixStarted: GameData = { ...started, village: { ...started.village, villageEvents: { ...eventsStateOf(started.village), events: mainStarted } } };
     const sevenStarted = addShop(sixStarted, 'p7', 'composer', '도레미');
     const kept = ensureVillageEvents(sevenStarted, 9300).data;

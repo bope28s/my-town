@@ -23,7 +23,9 @@ import {
   validateBackupObject,
 } from '../src/domain/logic';
 import {
+  acceptEventQuest,
   activeEventsOf,
+  reportEventQuest,
   advanceEventsForWork,
   applyGuestStamp,
   buildMainEvent,
@@ -671,16 +673,22 @@ describe('v3 6단계 ③: 앨범 · 광장 전시 · 삭제 보호 · 이벤트 
     expect(main.steps[0].acceptKind).toBe('artist');
     expect(['solo-guest-artist', 'solo-visit-artist']).toContain(main.templateId);
     expect(main.steps[0].instruction).toMatch(/그림/);
-    // 그림을 그리면(자유 창작) 이 소식 단계가 채워진다
+    // 라운드9: 부탁을 수락하면 진행되고, 그림을 그리면 '보고 대기' → 크루에게 보고해야 완료·기억
+    g = acceptEventQuest(g, main.eventId, 5500).data;
     const saved = applyFreeWork(g, ARTIST_OK, '소식용 그림', 6000);
     const adv = advanceEventsForWork(saved.data, { id: saved.result.workId!, title: '소식용 그림', jobId: 'artist' }, 6100);
     const after = adv.data;
     const doneMain = eventsStateOf(after.village).events.find((e) => e.eventId === main.eventId)!;
-    expect(doneMain.status).toBe('done');
+    expect(doneMain.status).toBe('ready_to_report');
+    expect(adv.readyEventId).toBe(main.eventId);
     expect(doneMain.steps[0].done).toBe(true);
     expect(doneMain.steps[0].workTitle).toBe('소식용 그림');
-    expect(memoryBookOf(after.village).some((e) => e.kind === 'event' && e.jobId === 'artist')).toBe(true);
-    expect(checkInvariants(after)).toEqual([]);
+    const rep = reportEventQuest(after, main.eventId, 6200);
+    expect(rep.ok).toBe(true);
+    const doneData = rep.data;
+    expect(eventsStateOf(doneData.village).events.find((e) => e.eventId === main.eventId)!.status).toBe('done');
+    expect(memoryBookOf(doneData.village).some((e) => e.kind === 'event' && e.jobId === 'artist')).toBe(true);
+    expect(checkInvariants(doneData)).toEqual([]);
   });
 
   it('단골 손님 취향(artist) — 그림을 좋아하는 손님 2명이 소개로 풀리고, 그림 소식·단골 도장·작품 기억이 이어진다', () => {
@@ -733,7 +741,7 @@ describe('v3 6단계 ③: 앨범 · 광장 전시 · 삭제 보호 · 이벤트 
     expect(relay.steps[3].instruction).toContain('그림');
     expect(relay.steps[3].acceptKind).toBe('artist');
     // 소식 이벤트에서 화실 단계를 진행할 수 있다
-    const evActive = { ...relay, step: 3 };
+    const evActive = { ...relay, status: 'active' as const, step: 3 };
     const withEvent = { ...all, village: { ...all.village, villageEvents: { ...eventsStateOf(all.village), events: [evActive] } } };
     const work = makeArtistWork(withEvent, 'w-relay-art', '전시회 그림');
     const adv = advanceEventsForWork({ ...withEvent, works: [work] }, { id: work.id, title: work.title, jobId: 'artist' }, 7000);

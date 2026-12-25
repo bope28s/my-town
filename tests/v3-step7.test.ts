@@ -23,7 +23,9 @@ import {
   validateBackupObject,
 } from '../src/domain/logic';
 import {
+  acceptEventQuest,
   activeEventsOf,
+  reportEventQuest,
   advanceEventsForWork,
   applyGuestStamp,
   buildMainEvent,
@@ -665,16 +667,21 @@ describe('v3 7단계 ③: 앨범 · 광장 전시 · 삭제 보호 · 이벤트 
     expect(main.steps[0].acceptKind).toBe('farmer');
     expect(['solo-guest-farmer', 'solo-visit-farmer']).toContain(main.templateId);
     expect(main.steps[0].instruction).toMatch(/바구니|채소|작물/);
+    g = acceptEventQuest(g, main.eventId, 5500).data;
     const saved = applyFreeWork(g, FARMER_OK, '소식용 바구니', 6000);
     const adv = advanceEventsForWork(saved.data, { id: saved.result.workId!, title: '소식용 바구니', jobId: 'farmer' }, 6100);
     const after = adv.data;
     const doneMain = eventsStateOf(after.village).events.find((e) => e.eventId === main.eventId)!;
-    expect(doneMain.status).toBe('done');
+    expect(doneMain.status).toBe('ready_to_report');
     expect(doneMain.steps[0].done).toBe(true);
-    expect(memoryBookOf(after.village).some((e) => e.kind === 'event')).toBe(true);
-    expect(growthPointsOf(after)).toBeGreaterThanOrEqual(3); // 가게 2점 + 완료한 소식 1점
-    expect(growthInfoOf(after).points).toBe(growthPointsOf(after));
-    expect(checkInvariants(after)).toEqual([]);
+    const rep = reportEventQuest(after, main.eventId, 6200);
+    expect(rep.ok).toBe(true);
+    const doneData = rep.data;
+    expect(eventsStateOf(doneData.village).events.find((e) => e.eventId === main.eventId)!.status).toBe('done');
+    expect(memoryBookOf(doneData.village).some((e) => e.kind === 'event')).toBe(true);
+    expect(growthPointsOf(doneData)).toBeGreaterThanOrEqual(3); // 가게 2점 + 완료한 소식 1점
+    expect(growthInfoOf(doneData).points).toBe(growthPointsOf(doneData));
+    expect(checkInvariants(doneData)).toEqual([]);
   });
 
   it('단골 손님 취향(farmer) — 텃밭을 좋아하는 손님 2명이 소개로 풀리고, 농사 소식·단골 도장·작품 기억이 이어진다', () => {
@@ -729,7 +736,7 @@ describe('v3 7단계 ③: 앨범 · 광장 전시 · 삭제 보호 · 이벤트 
     expect(relay.steps[3].acceptKind).toBe('farmer');
     expect(relay.steps[3].instruction).toMatch(/수확|바구니|작물/);
     // 소식 이벤트에서 농장 단계를 진행할 수 있다
-    const evActive = { ...relay, step: 3 };
+    const evActive = { ...relay, status: 'active' as const, step: 3 };
     const withEvent = { ...five, village: { ...five.village, villageEvents: { ...eventsStateOf(five.village), events: [evActive] } } };
     const work = makeFarmerWork(withEvent, 'w-relay-farm', '전시회 수확 바구니');
     const adv = advanceEventsForWork({ ...withEvent, works: [work] }, { id: work.id, title: work.title, jobId: 'farmer' }, 7000);

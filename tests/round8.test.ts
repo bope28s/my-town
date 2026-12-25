@@ -601,8 +601,8 @@ describe('라운드8 P2-8: 주인공 선택 — 화면 밖이면 카메라 이�
     const walkFn = sceneSrc.slice(sceneSrc.indexOf('const startPlayerWalk = (lx: number, ly: number): boolean => {'), sceneSrc.indexOf('// ── 말풍선: 한 번에 딱 1개만'));
     expect(walkFn).not.toContain('setPlayerSelected(false)');
     expect(sceneSrc).toContain('const hit = playerSelected\n          ? Math.abs(lx - v.def.x) < 58 && ly > v.def.y - 170 && ly < v.def.y - 10\n          : Math.abs(lx - v.def.x) < 88 && ly > v.def.y - 122 && ly < v.def.y + 30;');
-    // 빈 땅을 누르면 경로 판정으로 걸어간다
-    expect(sceneSrc).toContain('if (playerSelected) {\n        startPlayerWalk(lx, ly);\n        return;\n      }');
+    // 빈 땅을 누르면 경로 판정으로 걸어간다 (라운드9: 선택·걷는 중 어느 쪽이든 새 방향으로 전환)
+    expect(sceneSrc).toContain('if (playerSelected || playerTarget || playerWalking) {\n        startPlayerWalk(lx, ly);\n        return;\n      }');
   });
 });
 

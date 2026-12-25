@@ -710,8 +710,10 @@ describe('라운드7 4: 마을 내 주인공 이동 — 선택 링·걸어가기
     expect(sceneSrc).toContain('clearPlayerSelection(): void;');
     expect(sceneSrc).toContain('walkPlayerTo(lx: number, ly: number): boolean;');
     expect(sceneSrc).toContain('getPlayerClientPoint(): { x: number; y: number } | null;');
-    expect(sceneSrc).toContain('playerWalk: { selected: boolean; moving: boolean; target: { x: number; y: number } | null; ringVisible: boolean };');
-    expect(sceneSrc).toContain("const PLAYER_WALK_SPEED = 250;");
+    expect(sceneSrc).toContain('playerWalk: {');
+    expect(sceneSrc).toContain('moving: playerWalking && !!playerTarget,');
+    // 라운드9: 다리 건너 장거리 이동도 경쾌하게 — 걷기 속도 상향(430)
+    expect(sceneSrc).toContain("const PLAYER_WALK_SPEED = 430;");
     expect(sceneSrc).toContain('playerRing.visible = false;');
     // 도착·정지: 목표를 비우고 걷기 표시를 끈다(라운드8: 다리 경유 경로를 차례로 걷는 구조로 바뀜)
     expect(sceneSrc).toContain('player.moving = false;\n            setPlayerWalking(false);');
@@ -721,12 +723,13 @@ describe('라운드7 4: 마을 내 주인공 이동 — 선택 링·걸어가기
   it('VillageScene: 주인공 탭 → 선택(링), 길/빈 땅 탭 → 걸어가기, 건물·NPC·빈 부지는 기존 동작 유지', () => {
     // 내 캐릭터를 탭하면 선택 + 말풍선
     expect(sceneSrc).toContain('setPlayerSelected(true);\n          sound.play(\'select\');');
-    // 건물 입장 전 선택 해제 후 기존 입장
-    expect(sceneSrc).toContain('setPlayerSelected(false);\n          latest.current.onEnterBuilding(b.jobId);');
-    // 빈 부지 탭은 기존 빈터 동작 유지
-    expect(sceneSrc).toContain('setPlayerSelected(false);\n          latest.current.onEmptyPlotTap?.(v.plotId, v.futureJob ?? undefined);');
-    // 맨 마지막: 주인공을 선택했을 때만 목표로 걷는다 (라운드8: 지형·경로 판정 planWalk 사용)
-    expect(sceneSrc).toContain('if (playerSelected) {\n        startPlayerWalk(lx, ly);');
+    // 라운드9: 건물을 누르면 항상 문 앞까지 걸어간 뒤 입장 확인(바로 입장하지 않음)
+    expect(sceneSrc).toContain('startWalkToBuilding(b.jobId);');
+    expect(sceneSrc).toContain('const startWalkToBuilding = (jobId: JobId): boolean => {');
+    // 빈터도 표지판 앞까지 걸어간 뒤 짓기 창·안내를 연다
+    expect(sceneSrc).toContain('startWalkToPlot(v.plotId, v.futureJob ?? undefined);');
+    // 길·빈 땅을 누르면(선택했거나 걷는 중) 새 방향으로 걷는다 (라운드8: 지형·경로 판정 planWalk 사용)
+    expect(sceneSrc).toContain('if (playerSelected || playerTarget || playerWalking) {\n        startPlayerWalk(lx, ly);');
     expect(sceneSrc).toContain('const plan = planWalk(from, { x: lx, y: ly }, obstacles);');
     expect(sceneSrc).toContain('buildObstacles');
   });

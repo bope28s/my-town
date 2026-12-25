@@ -65,6 +65,8 @@ export interface SaveGameOptions {
   expectedRevision?: number;
   /** 저장 직전에 기대하는 마을 인스턴스 ID — 슬롯이 지워졌거나 새 마을로 바뀌었으면 SlotConflictError 를 던진다 */
   expectedVillageInstanceId?: string;
+  /** 저장 직전에 기대하는 마을 ID — 슬롯 레코드가 다른 마을을 가리키면 덮어쓰지 않는다 */
+  expectedVillageId?: string;
   /** 백업 복원 직전에 사용자가 보고 선택한 슬롯 상태 — 빈 슬롯이었는데 새 마을이 생겼거나 다른 마을로 바뀌었으면 덮어쓰지 않는다 */
   expectedSlotState?: SlotExpectation;
 }
@@ -122,6 +124,21 @@ export async function saveGame(db: TownDatabase, data: GameData, opts?: SaveGame
     if (expectedInstanceId !== undefined && expectedInstanceId !== actualInstanceId) {
       throw new SlotConflictError(slotId, opts?.expectedRevision ?? actualRevision, actualRevision, {
         reason: existing ? 'instance' : 'deleted',
+        expectedInstanceId,
+        actualInstanceId,
+      });
+    }
+    // 마을 ID·인스턴스 대조 — 데이터 안의 마을(village.id)과 슬롯 레코드가 다른 마을을 가리키면 거절한다
+    if (existing && opts?.expectedVillageId !== undefined && existing.villageId !== opts.expectedVillageId) {
+      throw new SlotConflictError(slotId, opts?.expectedRevision ?? actualRevision, actualRevision, {
+        reason: 'instance',
+        expectedInstanceId,
+        actualInstanceId,
+      });
+    }
+    if (data.village.id !== (existing?.villageId ?? data.village.id) || (data.slot.villageId && data.slot.villageId !== data.village.id)) {
+      throw new SlotConflictError(slotId, opts?.expectedRevision ?? actualRevision, actualRevision, {
+        reason: 'instance',
         expectedInstanceId,
         actualInstanceId,
       });

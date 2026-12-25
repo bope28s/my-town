@@ -132,7 +132,38 @@ export function unlockedGuestsOf(state: VillageEventsState): GuestDef[] {
 }
 
 export function activeEventsOf(data: GameData): ActiveVillageEvent[] {
+  // 라운드9: 예전 이름은 그대로 두고 '마을에 열려 있는 부탁(미수락·진행중·보고대기)'을 돌려준다
+  return eventsStateOf(data.village).events.filter((e) => e.status === 'available' || e.status === 'active' || e.status === 'ready_to_report');
+}
+
+/** 라운드9: 수락해 진행 중(active)인 부탁만 */
+export function inProgressQuestsOf(data: GameData): ActiveVillageEvent[] {
   return eventsStateOf(data.village).events.filter((e) => e.status === 'active');
+}
+
+/** 라운드9: 아직 수락하지 않은 새 부탁(건물 위 느낌표 !) — available */
+export function availableQuestsOf(data: GameData): ActiveVillageEvent[] {
+  return eventsStateOf(data.village).events.filter((e) => e.status === 'available');
+}
+
+/** 라운드9: 수락해서 '소식' 수첩에 담긴 부탁(진행중 · 보고대기) */
+export function acceptedQuestsOf(data: GameData): ActiveVillageEvent[] {
+  return eventsStateOf(data.village).events.filter((e) => e.status === 'active' || e.status === 'ready_to_report');
+}
+
+/** 라운드9: 마을에 열려 있는 모든 부탁(미수락·진행중·보고대기) — 손님·뱃지·진행 표시용 */
+export function openQuestsOf(data: GameData): ActiveVillageEvent[] {
+  return eventsStateOf(data.village).events.filter((e) => e.status === 'available' || e.status === 'active' || e.status === 'ready_to_report');
+}
+
+export function isOpenQuest(e: { status?: string } | null | undefined): boolean {
+  return !!e && (e.status === 'available' || e.status === 'active' || e.status === 'ready_to_report');
+}
+
+/** 부탁을 전하는 담당 가게(직업) — 예전 세이브처럼 giverJobId 가 없으면 첫 작업 가게 */
+export function giverJobOf(event: ActiveVillageEvent): JobId | null {
+  if (event.giverJobId !== undefined) return event.giverJobId ?? null;
+  return event.steps.find((s) => s.jobId)?.jobId ?? null;
 }
 
 export function currentStepOf(event: ActiveVillageEvent): EventStep | null {
@@ -144,47 +175,95 @@ export function currentStepOf(event: ActiveVillageEvent): EventStep | null {
 export interface EventBadge {
   eventId: string;
   scope: 'main' | 'surprise';
-  /** 현재 단계의 가게 — null 이면 광장 파티(finale) */
+  /** 이 부탁을 전한(수락·보고하는) 가게의 직업 — 광장 파티(finale)는 null */
   jobId: JobId | null;
   icon: string;
   title: string;
   step: number;
   steps: number;
+  /** 라운드9: 'available' = 동그란 노란 말풍선 안 느낌표(!) · 'ready_to_report' = 초록 체크(✓) */
+  marker: 'available' | 'ready_to_report';
 }
 
-/** 마을 지도 가게 지붕 위에 띄울 반짝이는 이벤트 뱃지 목록 */
+/**
+ * 마을 지도 가게 위에 띄울 부탁 표시 — 라운드9.
+ *  · 새 부탁(미수락)이 생긴 건물: 노란 말풍선 안 느낌표(!)
+ *  · 수락한 부탁을 모두 해결하고 보고를 기다리는 건물: 초록 체크(✓) (느낌표보다 우선)
+ *  건물마다 하나만 — 보고 대기 → 미수락 → (진행 중단계가 이 가게인 경우는 표시하지 않음) 순
+ */
 export function eventBadgesOf(data: GameData): EventBadge[] {
+  const open = openQuestsOf(data).sort((a, b) => (a.scope === b.scope ? 0 : a.scope === 'main' ? -1 : 1));
   const out: EventBadge[] = [];
   const seenJobs = new Set<string>();
-  const active = activeEventsOf(data);
-  // 메인 이벤트를 먼저 — 같은 가게에 뱃지가 겹치면 메인 하나만 대표로 띄운다
-  active.sort((a, b) => (a.scope === b.scope ? 0 : a.scope === 'main' ? -1 : 1));
-  for (const ev of active) {
-    const st = currentStepOf(ev);
-    if (!st) continue;
-    const key = st.jobId ?? '__plaza__';
-    if (seenJobs.has(key)) continue;
-    seenJobs.add(key);
-    out.push({ eventId: ev.eventId, scope: ev.scope, jobId: st.jobId, icon: ev.icon, title: ev.title, step: ev.step, steps: ev.steps.length });
+  // 1) 보고 대기(✓) 먼저
+  for (const ev of open) {
+    if (ev.status !== 'ready_to_report') continue;
+    const job = giverJobOf(ev);
+    if (!job || seenJobs.has(job)) continue;
+    seenJobs.add(job);
+    out.push({ eventId: ev.eventId, scope: ev.scope, jobId: job, icon: ev.icon, title: ev.title, step: ev.step, steps: ev.steps.length, marker: 'ready_to_report' });
+  }
+  // 2) 미수락 새 부탁(!)
+  for (const ev of open) {
+    if (ev.status !== 'available') continue;
+    const job = giverJobOf(ev);
+    if (!job || seenJobs.has(job)) continue;
+    seenJobs.add(job);
+    out.push({ eventId: ev.eventId, scope: ev.scope, jobId: job, icon: ev.icon, title: ev.title, step: ev.step, steps: ev.steps.length, marker: 'available' });
   }
   return out;
 }
 
-/** 이 가게(직업)에서 지금 진행 중인 이벤트 — 가게 안 동료 크루가 사정을 설명한다 */
+/** 이 가게(직업)에서 지금 진행 중인 이벤트 — 가게 안 전담 크루가 사정을 설명한다 */
 export function eventForJob(data: GameData, jobId: JobId): { event: ActiveVillageEvent; step: EventStep; stepIndex: number } | null {
-  const active = activeEventsOf(data);
-  const ordered = [...active].sort((a, b) => (a.scope === b.scope ? 0 : a.scope === 'main' ? -1 : 1));
+  const open = openQuestsOf(data);
+  const ordered = [...open].sort((a, b) => (a.scope === b.scope ? 0 : a.scope === 'main' ? -1 : 1));
   for (const event of ordered) {
     const stepIndex = event.step;
     const step = currentStepOf(event);
     if (step && step.jobId === jobId) return { event, step, stepIndex };
   }
+  for (const event of ordered) {
+    if (event.status === 'available' && giverJobOf(event) === jobId) {
+      return { event, step: event.steps[0], stepIndex: 0 };
+    }
+  }
   return null;
 }
 
-/** 광장 파티(finale)를 기다리는 활성 이벤트 */
+export interface InteriorQuestView {
+  /** ready_to_report: 보고하기 · available: 수락하기 · active_work: 이 가게에서 작업 · active_waiting: 다른 가게에서 작업 중 */
+  phase: 'ready_to_report' | 'available' | 'active_work' | 'active_waiting';
+  event: ActiveVillageEvent;
+  step: EventStep | null;
+  stepIndex: number;
+}
+
+/**
+ * 가게 실내에 들어갔을 때 전담 크루가 안내할 부탁 — 라운드9.
+ * 우선순위: 보고 대기(이 가게가 의뢰한 부탁) → 미수락 부탁(이 가게가 의뢰) → 진행중인 부탁의 현재 작업이 이 가게 → 의뢰는 했는데 다른 가게에서 작업 중
+ */
+export function interiorQuestForJob(data: GameData, jobId: JobId): InteriorQuestView | null {
+  const open = [...openQuestsOf(data)].sort((a, b) => (a.scope === b.scope ? 0 : a.scope === 'main' ? -1 : 1));
+  const ready = open.find((e) => e.status === 'ready_to_report' && giverJobOf(e) === jobId);
+  if (ready) return { phase: 'ready_to_report', event: ready, step: currentStepOf(ready), stepIndex: ready.step };
+  const avail = open.find((e) => e.status === 'available' && giverJobOf(e) === jobId);
+  if (avail) return { phase: 'available', event: avail, step: avail.steps[0] ?? null, stepIndex: 0 };
+  const work = open.find((e) => {
+    if (e.status !== 'active') return false;
+    const st = currentStepOf(e);
+    return !!st && st.jobId === jobId;
+  });
+  if (work) return { phase: 'active_work', event: work, step: currentStepOf(work), stepIndex: work.step };
+  const waiting = open.find((e) => e.status === 'active' && giverJobOf(e) === jobId);
+  if (waiting) return { phase: 'active_waiting', event: waiting, step: currentStepOf(waiting), stepIndex: waiting.step };
+  return null;
+}
+
+/** 광장 파티(finale)를 기다리는 활성 이벤트 — 모든 가게 작업을 마쳐 보고 대기(ready_to_report)가 되어도 포함한다 */
 export function finaleEventOf(data: GameData): ActiveVillageEvent | null {
-  for (const event of activeEventsOf(data)) {
+  for (const event of openQuestsOf(data)) {
+    if (event.status === 'available') continue;
     const st = currentStepOf(event);
     if (st && st.jobId === null) return event;
   }
@@ -399,7 +478,8 @@ function buildStarFestivalEvent(
     icon: STAR_FESTIVAL.icon,
     steps,
     step: 0,
-    status: 'active',
+    status: 'available',
+    giverJobId: shopJobs[0],
     guestId: guest?.id ?? null,
     createdDay: day,
     reward: { ...STAR_FESTIVAL.reward },
@@ -438,7 +518,8 @@ export function buildMainEvent(data: GameData, state: VillageEventsState, seq: n
       icon: useVisit ? 'heart' : KIND_ICON[job],
       steps: [{ jobId: job, instruction: tpl.instruction, acceptKind: job, done: false }],
       step: 0,
-      status: 'active',
+      status: 'available',
+      giverJobId: job,
       guestId: useVisit ? null : guest?.id ?? null,
       createdDay: day,
       reward: { coins: 30, xp: 20 },
@@ -471,7 +552,8 @@ export function buildMainEvent(data: GameData, state: VillageEventsState, seq: n
         { jobId: second, instruction: `${SHOP_SHORT[second] ?? '둘째 가게'}에서 ${KIND_ACTION[second] ?? '작품을 만들어요'}`, acceptKind: isWorkKindJob(second) ? second : null, done: false },
       ],
       step: 0,
-      status: 'active',
+      status: 'available',
+      giverJobId: first,
       guestId: guest?.id ?? null,
       createdDay: day,
       reward: { coins: 55, xp: 35 },
@@ -510,7 +592,8 @@ export function buildMainEvent(data: GameData, state: VillageEventsState, seq: n
     icon: theme.icon,
     steps,
     step: 0,
-    status: 'active',
+    status: 'available',
+    giverJobId: steps.find((x) => x.jobId)?.jobId ?? null,
     guestId: guest?.id ?? null,
     createdDay: day,
     reward: { coins: 75, xp: 45 },
@@ -592,7 +675,8 @@ export function buildSurpriseEvent(
     icon: 'gift',
     steps: [{ jobId: job, instruction, acceptKind: job && isWorkKindJob(job) ? job : null, done: false }],
     step: 0,
-    status: 'active',
+    status: 'available',
+    giverJobId: job,
     guestId: guest.id,
     createdDay: data.village.day,
     reward: { coins: 15, xp: 10 },
@@ -616,13 +700,14 @@ export function ensureVillageEvents(data: GameData, now = Date.now()): { data: G
   const shopSig = open.join(',');
 
   let changed = false;
-  let events = st.events.filter((e) => (e && (e.status === 'active' || e.createdDay === day || e.doneDay === day) ? true : false));
+  // 열려 있는 부탁(미수락·진행중·보고대기)은 모두 유지하고, 오늘 만든/끝낸 기록만 함께 남긴다
+  let events = st.events.filter((e) => (e && (isOpenQuest(e) || e.createdDay === day || e.doneDay === day) ? true : false));
   // 활성 이벤트가 없는데 같은 날 이미 구성한 기록만 남은 경우(건너뜀 포함)는 그대로 둔다
   if (events.length !== st.events.length) changed = true;
-  // 어제까지 활성으로 남아 있던 '깜짝 손님'은 오늘 새 손님으로 교체한다 (메인은 완료할 때까지 그대로 유지 — 시간 제한 없음)
+  // 어제까지 아직 수락하지 않은 '깜짝 손님'은 오늘 새 손님으로 교체한다 (메인·수락한 부탁은 그대로 유지 — 시간 제한 없음)
   if (st.generatedDay !== day) {
     const swapped = events.map((e) =>
-      e.status === 'active' && e.scope === 'surprise' && e.createdDay < day ? ({ ...e, status: 'skipped' as const, doneAt: now } as ActiveVillageEvent) : e,
+      e.status === 'available' && e.scope === 'surprise' && e.createdDay < day ? ({ ...e, status: 'skipped' as const, doneAt: now } as ActiveVillageEvent) : e,
     );
     if (swapped.some((e, i) => e !== events[i])) {
       events = swapped;
@@ -644,7 +729,7 @@ export function ensureVillageEvents(data: GameData, now = Date.now()): { data: G
 
     // v3 9단계: 일곱 가게가 모두 모이면, 아직 손대지 않은(fresh) 메인 소식은 「마을 별빛 축제」로 바뀐다
     // (진행 중이던 메인 소식을 이미 시작했다면 그대로 두고, 다음 메인 소식이 별빛 축제가 된다)
-    const openMain = events.find((e) => e.status === 'active' && e.scope === 'main');
+    const openMain = events.find((e) => e.status === 'available' && e.scope === 'main');
     if (open.length >= STAR_FESTIVAL_MIN_SHOPS && openMain && !isStarFestivalEvent(openMain) && (openMain.step ?? 0) === 0) {
       events = events.map((e) => (e === openMain ? ({ ...e, status: 'skipped' as const, doneAt: now } as ActiveVillageEvent) : e));
       working = { ...working, events };
@@ -653,7 +738,7 @@ export function ensureVillageEvents(data: GameData, now = Date.now()): { data: G
     const starFestivalPending = open.length >= STAR_FESTIVAL_MIN_SHOPS && !events.some((e) => isStarFestivalEvent(e) && e.status !== 'skipped');
 
     // 1) 메인 이벤트 1건 — 오늘 이미 완료(mainDoneDay === day)했으면 만들지 않는다 (일곱 가게의 별빛 축제는 예외)
-    if (!events.some((e) => e.status === 'active' && e.scope === 'main') && (mainDoneDay !== day || starFestivalPending)) {
+    if (!events.some((e) => isOpenQuest(e) && e.scope === 'main') && (mainDoneDay !== day || starFestivalPending)) {
       const ev = buildMainEvent(data, working, seq, now);
       if (ev) {
         events = [...events, ev];
@@ -664,7 +749,7 @@ export function ensureVillageEvents(data: GameData, now = Date.now()): { data: G
     }
 
     // 2) 깜짝 손님 1~2건
-    let activeSur = events.filter((e) => e.status === 'active' && e.scope === 'surprise');
+    let activeSur = events.filter((e) => isOpenQuest(e) && e.scope === 'surprise');
     const target = newDay ? Math.min(MAX_SURPRISE_EVENTS, Math.max(1, unlockedGuestsOf(working).length >= 2 ? 2 : 1)) : MAX_SURPRISE_EVENTS;
     let guard = 0;
     let added = 0;
@@ -690,9 +775,9 @@ export function ensureVillageEvents(data: GameData, now = Date.now()): { data: G
   if (!changed && generatedDay === st.generatedDay && stateShopSig === st.shopSig && mainDoneDay === st.mainDoneDay && seq === st.seq) {
     return { data, changed: false };
   }
-  // 이력은 최근 것만 남긴다 (활성 이벤트는 모두 유지)
-  const active = events.filter((e) => e.status === 'active');
-  const history = events.filter((e) => e.status !== 'active').slice(-HISTORY_KEEP);
+  // 이력은 최근 것만 남긴다 (열려 있는 부탁은 모두 유지)
+  const active = events.filter((e) => isOpenQuest(e));
+  const history = events.filter((e) => !isOpenQuest(e)).slice(-HISTORY_KEEP);
   const nextState: VillageEventsState = {
     events: [...active, ...history],
     generatedDay,
@@ -925,11 +1010,29 @@ function finishEvent(
 export interface AdvanceResult {
   data: GameData;
   ok: boolean;
-  reason?: 'no_event' | 'not_active' | 'no_work' | 'wrong_kind' | 'finale' | 'done';
+  reason?: 'no_event' | 'not_active' | 'no_work' | 'wrong_kind' | 'finale' | 'done' | 'not_accepted' | 'not_ready';
   completion?: EventCompletion;
+  /** 라운드9: 이 작품으로 부탁을 모두 해결해 '보고 대기(ready_to_report)'가 되었는지 */
+  readyToReport?: boolean;
 }
 
-/** 한 단계를 완료 처리하고 다음 단계로 — 마지막 단계면 이벤트 완료·보상·단골 도장까지 */
+/** 이 부탁을 수락한다 — available(건물 위 느낌표 !) → active('소식' 수첩에 등록) */
+export function acceptEventQuest(data: GameData, eventId: string, now = Date.now()): AdvanceResult {
+  const st = eventsStateOf(data.village);
+  const event = st.events.find((e) => e.eventId === eventId);
+  if (!event) return { data, ok: false, reason: 'no_event' };
+  if (event.status === 'active' || event.status === 'ready_to_report') return { data, ok: true };
+  if (event.status !== 'available') return { data, ok: false, reason: 'done' };
+  const accepted: ActiveVillageEvent = { ...event, status: 'active', acceptedAt: now, giverJobId: event.giverJobId ?? giverJobOf(event) };
+  const events = st.events.map((e) => (e.eventId === eventId ? accepted : e));
+  const next: GameData = {
+    ...data,
+    village: { ...data.village, villageEvents: { ...st, events }, updatedAt: now },
+  };
+  return { data: next, ok: true };
+}
+
+/** 한 단계를 완료 처리하고 다음 단계로 — 남은 단계가 없거나 마지막이 광장 파티면 '보고 대기'가 된다 */
 function completeStep(
   data: GameData,
   eventId: string,
@@ -939,7 +1042,9 @@ function completeStep(
   const st = eventsStateOf(data.village);
   const event = st.events.find((e) => e.eventId === eventId);
   if (!event) return { data, ok: false, reason: 'no_event' };
-  if (event.status !== 'active') return { data, ok: false, reason: 'done' };
+  if (event.status === 'done' || event.status === 'skipped') return { data, ok: false, reason: 'done' };
+  if (event.status === 'available') return { data, ok: false, reason: 'not_accepted' };
+  if (event.status === 'ready_to_report') return { data, ok: false, reason: 'done' };
   const stepIndex = event.step;
   const step = currentStepOf(event);
   if (!step) return { data, ok: false, reason: 'done' };
@@ -949,62 +1054,102 @@ function completeStep(
     i === stepIndex ? { ...s, done: true, workId: mark.workId ?? null, workTitle: mark.workTitle ?? null, doneAt: now } : s,
   );
   const nextStep = stepIndex + 1;
-  const isFinal = nextStep >= steps.length;
-  const baseEvent: ActiveVillageEvent = { ...event, steps, step: Math.min(nextStep, steps.length) };
-
-  if (!isFinal) {
-    const events = st.events.map((e) => (e.eventId === eventId ? baseEvent : e));
-    const next: GameData = {
-      ...data,
-      village: { ...data.village, villageEvents: { ...st, events }, updatedAt: now },
-    };
-    return { data: next, ok: true };
-  }
-  const finished = finishEvent(data, baseEvent, st.events, now);
-  return { data: finished.data, ok: true, completion: finished.completion };
+  // 남은 단계가 광장 파티(finale)뿐이거나 더 없으면 — 모든 가게 작업을 마쳤으니 보고 대기!
+  const remainingShopSteps = steps.slice(nextStep).filter((s) => s.jobId !== null).length;
+  const allShopDone = steps.every((s) => s.jobId === null || s.done);
+  const ready = allShopDone || remainingShopSteps === 0;
+  const baseEvent: ActiveVillageEvent = ready
+    ? {
+        ...event,
+        steps,
+        step: Math.max(nextStep, steps.findIndex((s) => s.jobId === null)),
+        status: 'ready_to_report',
+        readyAt: now,
+        giverJobId: event.giverJobId ?? giverJobOf(event),
+      }
+    : { ...event, steps, step: nextStep };
+  const events = st.events.map((e) => (e.eventId === eventId ? baseEvent : e));
+  const next: GameData = {
+    ...data,
+    village: { ...data.village, villageEvents: { ...st, events }, updatedAt: now },
+  };
+  return { data: next, ok: true, readyToReport: ready };
 }
 
-/** 미니게임(주문)으로 만든 작품이 현재 단계와 맞으면 이벤트를 진행한다 */
+/**
+ * 미니게임(주문·자유 창작)으로 만든 작품 하나가 수락한 부탁의 현재 단계와 맞으면 그 부탁 하나만 진행한다.
+ * 라운드9: 작품 1개당 부탁 1건씩 — 여러 부탁이 한꺼번에 완료되지 않는다.
+ * 모든 가게 단계를 해결하면 ready_to_report(보고 대기)가 되고, 보상은 의뢰한 가게의 크루에게 보고할 때 받는다.
+ */
 export function advanceEventsForWork(
   data: GameData,
   work: { id: string; title: string; jobId: JobId },
   now = Date.now(),
-): { data: GameData; completions: EventCompletion[] } {
-  let working = data;
+): { data: GameData; completions: EventCompletion[]; readyEventId?: string } {
   const completions: EventCompletion[] = [];
-  if (!working.village.villageEvents) return { data, completions };
-  let guard = 0;
-  while (guard < 4) {
-    guard += 1;
-    const active = activeEventsOf(working);
-    const target = [...active]
-      .sort((a, b) => (a.scope === b.scope ? 0 : a.scope === 'main' ? -1 : 1))
-      .find((e) => {
-        const step = currentStepOf(e);
-        return !!step && step.jobId === work.jobId && step.acceptKind === work.jobId;
-      });
-    if (!target) break;
-    const res = completeStep(working, target.eventId, { workId: work.id, workTitle: work.title }, now);
-    if (!res.ok) break;
-    working = res.data;
-    if (res.completion) completions.push(res.completion);
-  }
-  return { data: working, completions };
+  if (!data.village.villageEvents) return { data, completions };
+  const accepted = activeEventsOf(data);
+  const target = [...accepted]
+    .sort((a, b) => (a.scope === b.scope ? 0 : a.scope === 'main' ? -1 : 1))
+    .find((e) => {
+      const step = currentStepOf(e);
+      return !!step && step.jobId === work.jobId && step.acceptKind === work.jobId;
+    });
+  if (!target) return { data, completions };
+  const res = completeStep(data, target.eventId, { workId: work.id, workTitle: work.title }, now);
+  if (!res.ok) return { data, completions };
+  return { data: res.data, completions, ...(res.readyToReport ? { readyEventId: target.eventId } : {}) };
 }
 
-/** 이미 만든 작품을 전달해 이벤트 단계를 해결한다 */
+/**
+ * 이미 만든 작품을 전달해 부탁 단계를 해결한다.
+ * 아직 수락 전(available)이면 전달과 함께 수락한 것으로 보고 진행한다.
+ */
 export function joinEventWithWork(data: GameData, eventId: string, workId: string, now = Date.now()): AdvanceResult {
-  const event = eventsStateOf(data.village).events.find((e) => e.eventId === eventId);
-  if (!event) return { data, ok: false, reason: 'no_event' };
-  if (event.status !== 'active') return { data, ok: false, reason: 'done' };
+  const ev = eventsStateOf(data.village).events.find((e) => e.eventId === eventId);
+  if (!ev) return { data, ok: false, reason: 'no_event' };
+  if (ev.status === 'done' || ev.status === 'skipped') return { data, ok: false, reason: 'done' };
+  if (ev.status === 'ready_to_report') {
+    const cur = currentStepOf(ev);
+    return { data, ok: false, reason: cur && cur.jobId === null ? 'finale' : 'done' };
+  }
+  let working = data;
+  let event = ev;
+  if (event.status === 'available') {
+    const acc = acceptEventQuest(data, eventId, now);
+    if (!acc.ok) return acc;
+    working = acc.data;
+    event = eventsStateOf(working.village).events.find((e) => e.eventId === eventId)!;
+  }
   const step = currentStepOf(event);
-  if (!step) return { data, ok: false, reason: 'done' };
-  if (step.jobId === null) return { data, ok: false, reason: 'finale' };
-  const work = data.works.find((w) => w.id === workId);
-  if (!work) return { data, ok: false, reason: 'no_work' };
+  if (!step) return { data: working, ok: false, reason: 'done' };
+  if (step.jobId === null) return { data: working, ok: false, reason: 'finale' };
+  const work = working.works.find((w) => w.id === workId);
+  if (!work) return { data: working, ok: false, reason: 'no_work' };
   const kindOk = (step.acceptKind ? work.jobId === step.acceptKind : work.jobId === step.jobId) && (work.payload as { kind?: string })?.kind === work.jobId;
-  if (!kindOk) return { data, ok: false, reason: 'wrong_kind' };
-  return completeStep(data, eventId, { workId: work.id, workTitle: work.title }, now);
+  if (!kindOk) return { data: working, ok: false, reason: 'wrong_kind' };
+  return completeStep(working, eventId, { workId: work.id, workTitle: work.title }, now);
+}
+
+/**
+ * 라운드9: 의뢰한 가게의 크루에게 보고(완료) — 보고 대기(ready_to_report)인 부탁을 마치고 보상·단골 도장·추억을 받는다.
+ * (광장 파티 단계가 남아 있으면 그 단계도 함께 마친다)
+ */
+export function reportEventQuest(data: GameData, eventId: string, now = Date.now()): AdvanceResult {
+  const st = eventsStateOf(data.village);
+  const event = st.events.find((e) => e.eventId === eventId);
+  if (!event) return { data, ok: false, reason: 'no_event' };
+  if (event.status === 'done' || event.status === 'skipped') return { data, ok: false, reason: 'done' };
+  if (event.status === 'available' || event.status === 'active') {
+    const cur = currentStepOf(event);
+    const allShopDone = event.steps.every((s) => s.jobId === null || s.done);
+    // 예전 세이브 호환: 가게 단계는 다 했는데 아직 active 로 남아 있거나, 광장 파티 단계를 직접 마무리하는 경우
+    if (!(allShopDone || (cur && cur.jobId === null))) return { data, ok: false, reason: 'not_ready' };
+  }
+  const steps = event.steps.map((s, i) => (s.jobId === null && !s.done ? { ...s, done: true, doneAt: now } : i === event.step && !s.done ? { ...s, done: true, doneAt: now } : s));
+  const baseEvent: ActiveVillageEvent = { ...event, steps, step: steps.length, status: 'ready_to_report' };
+  const finished = finishEvent(data, baseEvent, st.events, now);
+  return { data: finished.data, ok: true, completion: finished.completion, readyToReport: true };
 }
 
 /** 광장 파티(finale) — 마지막 단계가 광장 파티인 이벤트를 다 함께 축하하며 마무리한다 */
@@ -1012,23 +1157,23 @@ export function completeFinaleEvent(data: GameData, eventId: string, now = Date.
   const st = eventsStateOf(data.village);
   const event = st.events.find((e) => e.eventId === eventId);
   if (!event) return { data, ok: false, reason: 'no_event' };
-  if (event.status !== 'active') return { data, ok: false, reason: 'done' };
+  if (event.status === 'done' || event.status === 'skipped') return { data, ok: false, reason: 'done' };
   const stepIndex = event.step;
   const step = currentStepOf(event);
-  if (!step) return { data, ok: false, reason: 'done' };
-  if (step.jobId !== null) return { data, ok: false, reason: 'wrong_kind' };
+  if (!step || step.jobId !== null) return { data, ok: false, reason: 'wrong_kind' };
+  if (event.status === 'available') return { data, ok: false, reason: 'not_accepted' };
   const steps = event.steps.map((s, i) => (i === stepIndex ? { ...s, done: true, doneAt: now } : s));
-  const baseEvent: ActiveVillageEvent = { ...event, steps, step: stepIndex + 1 };
+  const baseEvent: ActiveVillageEvent = { ...event, steps, step: stepIndex + 1, status: 'ready_to_report' };
   const finished = finishEvent(data, baseEvent, st.events, now);
   return { data: finished.data, ok: true, completion: finished.completion };
 }
 
-/** 오늘의 이벤트 건너뛰기 — 활성 이벤트를 오늘 쉬어 가고, 내일 다시 새 소식이 온다 */
+/** 오늘의 이벤트 건너뛰기 — 아직 하지 않은 부탁(미수락·진행중)은 오늘 쉬어 가고, 내일 다시 새 소식이 온다. 보고 대기 부탁은 남긴다 */
 export function skipTodayEvents(data: GameData, now = Date.now()): { data: GameData; skipped: number } {
   const st = eventsStateOf(data.village);
   let skipped = 0;
   const events = st.events.map((e) => {
-    if (e.status !== 'active') return e;
+    if (e.status !== 'available' && e.status !== 'active') return e;
     skipped += 1;
     return { ...e, status: 'skipped' as const, doneAt: now, doneDay: data.village.day };
   });
@@ -1040,7 +1185,7 @@ export function skipTodayEvents(data: GameData, now = Date.now()): { data: GameD
 /** 건너뛴 오늘의 이벤트를 다시 소식 받기 — 오늘 만든 이벤트를 새로 구성한다 */
 export function restartTodayEvents(data: GameData, now = Date.now()): { data: GameData; changed: boolean } {
   const st = eventsStateOf(data.village);
-  const events = st.events.filter((e) => e.status === 'active');
+  const events = st.events.filter((e) => isOpenQuest(e));
   const cleared: GameData = {
     ...data,
     village: {
@@ -1068,13 +1213,13 @@ export function inviteGuestToday(
   let seq = st.seq ?? 0;
 
   // 같은 손님이 이미 놀러 와 있으면 그 이벤트를 그대로 안내한다
-  const already = events.find((e) => e.status === 'active' && e.scope === 'surprise' && e.guestId === opts.guestId);
+  const already = events.find((e) => isOpenQuest(e) && e.scope === 'surprise' && e.guestId === opts.guestId);
   if (already) return { data, ok: true, event: already };
 
-  let activeSur = events.filter((e) => e.status === 'active' && e.scope === 'surprise');
-  // 최대 2건 — 넘치면 가장 오래된 깜짝 손님을 오늘은 쉬게 한다
+  let activeSur = events.filter((e) => isOpenQuest(e) && e.scope === 'surprise');
+  // 최대 2건 — 넘치면 가장 오래된 아직 수락하지 않은 깜짝 손님을 오늘은 쉬게 한다
   if (activeSur.length >= MAX_SURPRISE_EVENTS) {
-    const oldest = activeSur[0];
+    const oldest = activeSur.find((e) => e.status === 'available') ?? activeSur[0];
     events = events.map((e) => (e.eventId === oldest.eventId ? { ...e, status: 'skipped' as const, doneAt: now, doneDay: data.village.day } : e));
     activeSur = activeSur.slice(1);
   }
@@ -1217,7 +1362,7 @@ export interface VillageGuestView {
 export function guestsVisibleInVillage(data: GameData): VillageGuestView[] {
   const out: VillageGuestView[] = [];
   const seen = new Set<string>();
-  const active = [...activeEventsOf(data)].sort((a, b) => (a.scope === b.scope ? 0 : a.scope === 'main' ? -1 : 1));
+  const active = [...openQuestsOf(data)].sort((a, b) => (a.scope === b.scope ? 0 : a.scope === 'main' ? -1 : 1));
   for (const ev of active) {
     if (!ev.guestId) continue;
     const guest = guestDefOf(ev.guestId);
