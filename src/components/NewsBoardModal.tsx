@@ -74,7 +74,7 @@ export function NewsBoardModal() {
             <div className="news-event-meta">
               <span className="news-scope-chip">{scopeLabel}</span>
               <span className="news-kind-chip">
-                {ev.kind === 'relay' ? '릴레이' : ev.kind === 'duo' ? '두 가게 연계' : ev.scope === 'surprise' ? '깜짝 손님' : '단독 의뢰'}
+                {ev.kind === 'relay' ? '릴레이' : ev.kind === 'duo' ? '두 가게 연계' : ev.scope === 'surprise' ? '손님 방문' : '단독 의뢰'}
               </span>
               {guest && (
                 <span className="news-guest-chip" data-testid={`news-guest-stamp-${ev.eventId}`}>
