@@ -172,6 +172,34 @@ export const GUEST_POOL: GuestDef[] = [
     introduces: 'g_yeppeong',
     pet: 'cat',
   },
+  // ── v3 6단계: 예술가 화실(그림)을 좋아하는 취향 손님 2명 ──
+  {
+    id: 'g_allok',
+    name: '알록이',
+    appearance: { skin: '#FBE3CE', hairStyle: 'bob', hairColor: '#8A5E45', outfitStyle: 'overalls', outfitColor: '#E3CB97', accessory: 'beret', expression: 'bigSmile' },
+    likesKind: 'artist',
+    likesLabel: '알록 그림',
+    greeting: '안녕! 나는 알록이야. 알록달록한 그림이 보고 싶어서 왔어!',
+    memoryTail: '정말 알록달록했어!',
+    thanks: '와아, 물감 냄새가 솔솔~ 정말 멋져! 고마워!',
+    regularLine: '이제 그림 단짝 단골 친구야! 이 화실이 제일 좋아!',
+    starter: false,
+    introduces: 'g_saekdong',
+    pet: null,
+  },
+  {
+    id: 'g_saekdong',
+    name: '색동이',
+    appearance: { skin: '#F1CCA9', hairStyle: 'ponytail', hairColor: '#3F3A38', outfitStyle: 'tee', outfitColor: '#F28FA8', accessory: 'hairpin', expression: 'eyeSmile' },
+    likesKind: 'artist',
+    likesLabel: '반짝 액자 그림',
+    greeting: '나는 색동이야! 알록이가 여기 그림이 멋지다고 알려 줬어!',
+    memoryTail: '정말 반짝반짝했어!',
+    thanks: '이 그림 액자에 걸어 두고 싶어! 고마워!',
+    regularLine: '단골 도장 세 개! 우리 집 화랑에 걸고 싶어!',
+    starter: false,
+    pet: null,
+  },
 ];
 
 export const GUEST_BY_ID: Record<string, GuestDef> = Object.fromEntries(GUEST_POOL.map((g) => [g.id, g]));

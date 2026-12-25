@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { Application, Container, Texture } from 'pixi.js';
 import { usePixiApp, canvasSprite, addTickerFn, Graphics, makeLayer, texFromCanvas, texFromImage, Sprite } from './kit';
 import type { Building, GameData, JobId, Resident } from '../domain/types';
-import { JOB_BY_ID, JOBS, OPEN_JOBS, VILLAGE_PLOT_IDS, type JobDefinition } from '../data/jobs';
+import { JOB_BY_ID, JOBS, GROWABLE_JOBS, VILLAGE_PLOT_IDS, type JobDefinition } from '../data/jobs';
 import {
   VILLAGE_W,
   VILLAGE_H,
@@ -466,7 +466,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     // 2~4챕터 미오픈 직업의 기본 부지(고정) — 그 부지가 비어 있을 때만 "곧 열릴 자리" 표식을 띄운다
     const FUTURE_JOB_BY_PLOT: Record<string, JobDefinition> = {};
     for (const job of JOBS) {
-      if (OPEN_JOBS.some((j) => j.id === job.id)) continue;
+      if (GROWABLE_JOBS.some((j) => j.id === job.id)) continue;
       FUTURE_JOB_BY_PLOT[job.plotId] = job;
     }
 

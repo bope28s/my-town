@@ -36,8 +36,8 @@ export const MAX_SURPRISE_EVENTS = 2;
 export const REGULAR_STAMP_GOAL = 3;
 const HISTORY_KEEP = 40;
 
-/** 릴레이 이벤트에서 먼저 쓰는 가게 순서 — 빵집 → 꽃집 → 부티크 → 동물병원 */
-const RELAY_ORDER: JobId[] = ['baker', 'florist', 'fashion', 'vet'];
+/** 릴레이 이벤트에서 먼저 쓰는 가게 순서 — 빵집 → 꽃집 → 부티크 → 화실(예술가) → 동물병원 */
+const RELAY_ORDER: JobId[] = ['baker', 'florist', 'fashion', 'artist', 'vet'];
 
 export const SHOP_SHORT: Record<string, string> = {
   baker: '빵집',
@@ -57,6 +57,7 @@ const KIND_ICON: Record<WorkKind, string> = {
   florist: 'flower',
   vet: 'paw',
   fashion: 'hanger',
+  artist: 'palette',
 };
 
 const KIND_ACTION: Record<string, string> = {
@@ -64,11 +65,12 @@ const KIND_ACTION: Record<string, string> = {
   florist: '예쁜 꽃다발이나 화분을 만들어요',
   vet: '아픈 동물 친구를 돌봐요',
   fashion: '멋진 옷을 만들어요',
+  artist: '멋진 그림을 그려요',
 };
 
-/** 4개 직업(작품 종류와 같은 값)인지 */
+/** 작품 종류와 직업이 같은 5개 직업(제빵·꽃·동물·옷·그림)인지 */
 export function isWorkKindJob(jobId: string | null | undefined): jobId is WorkKind {
-  return jobId === 'baker' || jobId === 'florist' || jobId === 'vet' || jobId === 'fashion';
+  return jobId === 'baker' || jobId === 'florist' || jobId === 'vet' || jobId === 'fashion' || jobId === 'artist';
 }
 
 function touchVillage(data: GameData, village: Village, now = Date.now()): GameData {
@@ -219,6 +221,12 @@ const SOLO_GUEST_TEMPLATES: Record<WorkKind, { templateId: string; title: string
     summary: '산책길에 입을 멋진 옷을 찾는 손님이 부티크에 왔어요.',
     instruction: '가게에서 옷을 디자인하거나, 이미 만든 옷 작품을 보여 주세요!',
   },
+  artist: {
+    templateId: 'solo-guest-artist',
+    title: '새 그림을 기다리는 손님',
+    summary: '화실 벽에 걸 멋진 그림을 찾는 손님이 알록 화실에 왔어요.',
+    instruction: '가게에서 그림을 그리거나, 이미 만든 그림 작품을 보여 주세요!',
+  },
 };
 
 const SOLO_VISIT_TEMPLATES: Record<WorkKind, { templateId: string; title: string; summary: string; instruction: string }> = {
@@ -246,6 +254,12 @@ const SOLO_VISIT_TEMPLATES: Record<WorkKind, { templateId: string; title: string
     summary: '토토가 예쁜 옷을 구경하러 부티크에 놀러 왔어요.',
     instruction: '가게에서 옷을 디자인해 친구에게 보여 주세요!',
   },
+  artist: {
+    templateId: 'solo-visit-artist',
+    title: '친구가 그림 구경에 왔어요',
+    summary: '미나가 화실에 걸린 그림을 구경하러 놀러 왔어요.',
+    instruction: '가게에서 그림을 그려 친구에게 보여 주세요!',
+  },
 };
 
 const DUO_TEMPLATES: Record<string, { templateId: string; title: string; summary: string }> = {
@@ -255,6 +269,11 @@ const DUO_TEMPLATES: Record<string, { templateId: string; title: string; summary
   'florist|fashion': { templateId: 'duo-florist-fashion', title: '봄 소풍 패션쇼', summary: '꽃다발과 예쁜 옷으로 봄 소풍 패션쇼를 열어요!' },
   'florist|vet': { templateId: 'duo-florist-vet', title: '동물 친구의 꽃밭 산책', summary: '꽃다발과 케어 카드로 동물 친구의 산책을 함께 챙겨요!' },
   'fashion|vet': { templateId: 'duo-fashion-vet', title: '동물 친구의 멋진 산책 옷', summary: '산책에 어울리는 옷과 건강 카드를 함께 준비해요!' },
+  // v3 6단계: 예술가(화실)가 낀 두 가게 합동 소식
+  'artist|baker': { templateId: 'duo-baker-artist', title: '빵집의 그림 같은 케이크', summary: '빵집의 달콤한 디저트와 화실의 그림을 함께 준비해요!' },
+  'artist|florist': { templateId: 'duo-florist-artist', title: '꽃과 그림의 봄 전시회', summary: '꽃다발과 꽃 그림으로 봄 전시회를 열어요!' },
+  'artist|fashion': { templateId: 'duo-fashion-artist', title: '패션쇼 무대 배경 그림', summary: '멋진 옷과 무대를 빛낼 그림을 함께 준비해요!' },
+  'artist|vet': { templateId: 'duo-vet-artist', title: '동물 친구 초상화 액자', summary: '건강 카드와 동물 친구 그림으로 병원을 꾸며요!' },
 };
 
 const RELAY_THEMES = [
@@ -264,7 +283,7 @@ const RELAY_THEMES = [
     title: '미나의 생일 파티',
     summary: '가게마다 하나씩 선물을 모아 광장에서 생일 파티를 열어요!',
     finale: '광장에 모여 다 함께 생일 파티를 열어요!',
-    actions: { baker: '생일 케이크를 만들어요', florist: '축하 꽃다발을 만들어요', fashion: '파티 의상을 만들어요', vet: '파티에 올 아기 동물을 돌봐요' } as Record<string, string>,
+    actions: { baker: '생일 케이크를 만들어요', florist: '축하 꽃다발을 만들어요', fashion: '파티 의상을 만들어요', vet: '파티에 올 아기 동물을 돌봐요', artist: '파티 초대 그림을 그려요' } as Record<string, string>,
     doneLine: '광장에 풍선이 둥실둥실! 다 같이 생일 축하 노래를 불러요!',
   },
   {
@@ -273,7 +292,7 @@ const RELAY_THEMES = [
     title: '마을 알록 전시회',
     summary: '가게의 멋진 작품을 모아 광장에서 전시회를 열어요!',
     finale: '광장에 작품을 모아 알록 전시회를 열어요!',
-    actions: { baker: '전시회에 놓을 과자 작품을 만들어요', florist: '전시회 꽃 장식을 만들어요', fashion: '전시회 패션쇼 옷을 만들어요', vet: '동물 친구 케어 카드를 만들어요' } as Record<string, string>,
+    actions: { baker: '전시회에 놓을 과자 작품을 만들어요', florist: '전시회 꽃 장식을 만들어요', fashion: '전시회 패션쇼 옷을 만들어요', vet: '동물 친구 케어 카드를 만들어요', artist: '전시회에 걸 그림을 그려요' } as Record<string, string>,
     doneLine: '광장이 알록달록 작품으로 가득해요! 다 같이 구경하고 박수쳐요!',
   },
 ] as const;

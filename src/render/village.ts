@@ -124,6 +124,12 @@ export const SHOP_SPRITES: Record<string, ShopSpriteDef> = {
     signQuad: [[35.5, 201], [111.5, 201], [111.5, 247], [35.5, 247]],
     defaultName: '반짝 부티크',
   },
+  // v3 6단계: 예술가 아뜰리에 — 왼쪽 처마에 매달린 빈 나무 명판을 실측(554×560 논리 좌표)
+  artist: {
+    img: 'img/shop-artist.png',
+    signQuad: [[106, 243], [158, 240], [158, 280], [106, 284]],
+    defaultName: '알록 화실',
+  },
 };
 
 /** 4점 대응(p[0..3] → q[0..3]) 호모그래피 3×3(마지막 1)의 앞 8개 계수 */

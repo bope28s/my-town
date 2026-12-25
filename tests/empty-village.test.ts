@@ -61,13 +61,15 @@ describe('빈 마을 시작 & 성장 해금', () => {
     expect(migrateGameData(legacy, 2_000).buildings).toHaveLength(4);
   });
 
-  it('첫 가게는 무료 · 이후 100 → 150 → 200 코인, 남은 직업에서만 고를 수 있다', () => {
-    expect(SHOP_BUILD_COSTS).toEqual([0, 100, 150, 200]);
+  it('첫 가게는 무료 · 이후 100 → 150 → 200 → 250 코인, 남은 직업에서만 고를 수 있다', () => {
+    // v3 6단계: 예술가가 더해져 지을 수 있는 가게가 5곳(비용 5단계)이 됐다
+    expect(SHOP_BUILD_COSTS).toEqual([0, 100, 150, 200, 250]);
     expect(nextShopCost(1)).toBe(100);
     expect(nextShopCost(2)).toBe(150);
     expect(nextShopCost(3)).toBe(200);
-    expect(nextShopCost(4)).toBeNull();
-    expect(remainingShopJobs(['vet'])).toEqual(['baker', 'florist', 'fashion']);
+    expect(nextShopCost(4)).toBe(250);
+    expect(nextShopCost(5)).toBeNull();
+    expect(remainingShopJobs(['vet'])).toEqual(['baker', 'florist', 'fashion', 'artist']);
 
     let g = emptyGame('p4', 'vet');
     const info0 = shopGrowthInfo(g);
@@ -115,7 +117,19 @@ describe('빈 마을 시작 & 성장 해금', () => {
     expect(r3.data.buildings).toHaveLength(4);
     expect(r3.data.residents.filter((r) => !r.isGuide)).toHaveLength(4);
     expect(checkInvariants(r3.data)).toEqual([]);
-    expect(shopGrowthInfo(r3.data).canGrow).toBe(false);
+    // v3 6단계: 4개 가게 뒤에도 예술가(5번째, 250코인)가 남아 있다
+    expect(shopGrowthInfo(r3.data).canGrow).toBe(true);
+    expect(shopGrowthInfo(r3.data).cost).toBe(250);
+    expect(shopGrowthInfo(r3.data).remainingJobs).toEqual(['artist']);
+    let g4 = { ...r3.data, village: { ...r3.data.village, coins: 250 } };
+    const r4 = buildShopOnPlot(g4, 'p2', 'artist', undefined, { name: '그림이', appearance: APP }, 7_000);
+    expect(r4.ok).toBe(true);
+    expect(r4.cost).toBe(250);
+    expect(r4.data.buildings).toHaveLength(5);
+    expect(r4.data.residents.filter((r) => !r.isGuide)).toHaveLength(5);
+    expect(checkInvariants(r4.data)).toEqual([]);
+    expect(shopGrowthInfo(r4.data).canGrow).toBe(false);
+    expect(nextShopCost(5)).toBeNull();
   });
 
   it('빈 마을에서는 아직 지을 가게가 남아 있으면 주문 완성에 성장 응원 보너스 코인이 붙는다', () => {

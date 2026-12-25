@@ -6,6 +6,7 @@ import type { MemoryWorkToken } from '../domain/types';
 import { CREAM_BY_ID, DISH_COLOR_BY_ID, DOUGH_BY_ID, SHAPE_BY_ID } from '../data/baker';
 import { FLOWER_BY_ID } from '../data/florist';
 import { BASE_BY_ID, COLOR_BY_ID } from '../data/fashion';
+import { ARTIST_COLOR_BY_ID, TOPIC_BY_ID as ARTIST_TOPIC_BY_ID } from '../data/artist';
 
 const FLORIST_TOKEN_HEX: Record<string, string> = {
   // 포장지
@@ -44,6 +45,7 @@ export function memoryWorkView(token: MemoryWorkToken): MemoryWorkView {
       if (token.jobId === 'baker') return DOUGH_BY_ID[c]?.base ?? CREAM_BY_ID[c]?.base ?? DISH_COLOR_BY_ID[c]?.base;
       if (token.jobId === 'florist') return FLORIST_TOKEN_HEX[c];
       if (token.jobId === 'vet') return VET_CARD_HEX[c];
+      if (token.jobId === 'artist') return ARTIST_COLOR_BY_ID[c]?.hex;
       return COLOR_BY_ID[c]?.hex;
     })
     .filter((c): c is string => !!c)
@@ -54,6 +56,7 @@ export function memoryWorkView(token: MemoryWorkToken): MemoryWorkView {
   else if (token.jobId === 'florist') lookLabel = FLOWER_BY_ID[token.look]?.name ?? '꽃';
   else if (token.jobId === 'vet') lookLabel = token.look === 'cat' ? '고양이' : token.look === 'rabbit' ? '토끼' : '강아지';
   else if (token.jobId === 'fashion') lookLabel = BASE_BY_ID[token.look]?.name ?? '의상';
+  else if (token.jobId === 'artist') lookLabel = ARTIST_TOPIC_BY_ID[token.look]?.noun ?? '그림';
 
   return { swatches, lookLabel };
 }

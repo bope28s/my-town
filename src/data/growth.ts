@@ -41,7 +41,12 @@ export const JOB_GROWTH_REWARDS: Record<JobId, Record<number, JobGrowthReward>> 
     5: { level: 5, xpNeeded: 480, recipe: { name: '축제 의상', thumb: 'fashion/base-hat.png' }, furniture: { name: '벽 거울', itemId: 'wall_mirror' }, outfit: { name: '리본 브로치', accessory: 'ribbon_brooch' } },
   },
   farmer: {},
-  artist: {},
+  artist: {
+    2: { level: 2, xpNeeded: 60, recipe: { name: '별 스탬프 그림', thumb: 'artist/stamp-star.png' }, furniture: { name: '물감 진열대', itemId: 'paint_shelf' }, outfit: { name: '베레모', accessory: 'beret' } },
+    3: { level: 3, xpNeeded: 160, recipe: { name: '나뭇잎 풍경화', thumb: 'artist/stamp-leaf.png' }, furniture: { name: '그림 작업대', itemId: 'art_table' }, outfit: { name: '머리핀', accessory: 'hairpin' } },
+    4: { level: 4, xpNeeded: 300, recipe: { name: '반짝이 별밤 그림', thumb: 'artist/stamp-sparkle.png' }, furniture: { name: '물감 수레', itemId: 'paint_cart' }, outfit: { name: '작은 가방', accessory: 'bag' } },
+    5: { level: 5, xpNeeded: 480, recipe: { name: '축제 전시회 그림', thumb: 'artist/stamp-star.png' }, furniture: { name: '이젤', itemId: 'easel' }, outfit: { name: '리본 브로치', accessory: 'ribbon_brooch' } },
+  },
   composer: {},
   firefighter: {},
   teacher: {},

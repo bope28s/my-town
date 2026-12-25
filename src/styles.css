@@ -9202,3 +9202,193 @@ body,
     padding: 3px 9px;
   }
 }
+
+/* ══════════════════════════════════════════════════════════════
+   v3 6단계 — 예술가 (알록 화실) 3단계 미니게임
+   밑그림·캔버스 비율 고르기 → 물감 색칠·꾸미기 → 액자·사인 완성
+   ══════════════════════════════════════════════════════════════ */
+.artist-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+/* 캔버스는 무대 안에서 비율을 지키며 가장 크게 — 도구판 아래에 가리지 않는다 */
+.artist-canvas-wrap {
+  position: absolute;
+  inset: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  z-index: 1;
+}
+.artist-canvas {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+  border-radius: 14px;
+  background: rgba(255, 253, 248, 0.5);
+  filter: drop-shadow(0 5px 8px rgba(85, 75, 69, 0.22));
+}
+.artist-canvas[data-tool='stamp'],
+.artist-canvas[data-tool='bleed'] {
+  cursor: copy;
+}
+.artist-canvas[data-step='1'],
+.artist-canvas[data-step='3'] {
+  cursor: default;
+}
+.artist-tool-badge {
+  z-index: 2;
+}
+.artist-summary {
+  font-size: 13px;
+  z-index: 2;
+}
+.artist-topic-chip,
+.artist-ratio-chip,
+.artist-frame-chip,
+.artist-seal-chip {
+  min-height: 30px;
+}
+.artist-tools .artist-row-full {
+  flex: 1 1 100%;
+  width: 100%;
+}
+.artist-tools .artist-row-full > .h-scroll-wrap {
+  width: 100%;
+}
+.artist-ratio-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 5px;
+}
+.artist-seal-row {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px 5px;
+}
+.artist-ratio-shape {
+  display: inline-block;
+  border-radius: 4px;
+  border: 2px solid var(--ink-soft);
+  background: rgba(255, 253, 248, 0.9);
+  flex: none;
+}
+.artist-ratio-chip.on .artist-ratio-shape {
+  border-color: #46563e;
+  background: #fffdf8;
+}
+.artist-frame-swatch {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.55), 0 0 0 1px rgba(85, 75, 69, 0.35);
+  flex: none;
+}
+.artist-frame-swatch-wood {
+  background: linear-gradient(135deg, #e6c39a, #c99a6b 55%, #946a43);
+}
+.artist-frame-swatch-gold {
+  background: linear-gradient(135deg, #f8e29e, #e5bc5e 55%, #b4862d);
+}
+.artist-frame-swatch-mint {
+  background: linear-gradient(135deg, #cddcc7, #a8bca1 55%, #7c947e);
+}
+.artist-frame-swatch-cream {
+  background: linear-gradient(135deg, #fffdf8, #efe6d6 55%, #c6b8a2);
+}
+.artist-stamp-card {
+  width: clamp(44px, 9.5vh, 56px);
+  min-height: 46px;
+}
+.artist-stamp-card .pick-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.artist-seal-color {
+  width: clamp(22px, 3.2vh, 26px) !important;
+  height: clamp(22px, 3.2vh, 26px) !important;
+  min-width: 22px;
+}
+.artist-tools .activity-tool-scroll {
+  max-height: 100%;
+}
+@media (max-height: 380px) {
+  .artist-summary {
+    font-size: 11.5px;
+    padding: 0 6px;
+  }
+  .artist-tools .tool-chip {
+    min-height: 28px;
+    padding: 0 7px;
+  }
+}
+/* 예술가 도구판은 낮은 화면에서도 두 줄로 쌓고, 각 재료 줄(HScroll)만 좌우로 넘긴다 */
+@media (max-height: 480px) {
+  .artist-tools .activity-tool-scroll {
+    flex-wrap: wrap;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  .artist-tools .activity-tool-scroll > .tool-group {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  .artist-tools .h-scroll {
+    overflow-x: auto;
+  }
+}
+
+/* 예술가 도구판: 낮은 화면에서도 액션 줄(되돌리기·전체 지우기·빠른 완성·다음)이 한 줄에 들어가게 */
+@media (max-height: 480px) {
+  .artist-actions {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  .artist-actions .btn {
+    font-size: 13px;
+    padding-left: 8px;
+    padding-right: 8px;
+    white-space: nowrap;
+    flex: none;
+  }
+  .artist-actions .btn-lg {
+    padding-top: 4px;
+    padding-bottom: 4px;
+    font-size: 13.5px;
+  }
+  .artist-tools .tool-chip {
+    min-height: 28px;
+    padding: 0 7px;
+  }
+  .artist-tools .tool-label {
+    font-size: 12.5px;
+  }
+  .artist-tools .artist-color {
+    width: 25px !important;
+    height: 25px !important;
+    min-width: 25px;
+  }
+  .artist-tools .artist-seal-color {
+    width: 22px !important;
+    height: 22px !important;
+    min-width: 22px;
+  }
+}
+@media (max-height: 340px) {
+  .artist-tools .tool-label small {
+    display: none;
+  }
+  .artist-tools .artist-stamp-card {
+    min-height: 40px;
+  }
+}

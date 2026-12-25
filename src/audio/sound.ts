@@ -32,7 +32,7 @@ export type SfxName =
   | 'brush'
   | 'stamp';
 
-export type MusicTheme = 'village' | 'interior' | 'baker' | 'florist' | 'vet' | 'fashion' | 'title';
+export type MusicTheme = 'village' | 'interior' | 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'title';
 
 interface ToneOpts {
   freq: number;
@@ -150,6 +150,19 @@ const MUSIC: Record<MusicTheme, MusicDef> = {
       [N.B3 + 12, N.D4 + 12, N.F4 + 12],
     ],
     bass: [N.E2, N.C3, N.A2, N.B2],
+  },
+  // v3 6단계 예술가(화실) — 사뿐사뿐 물감을 찍는 듯한 경쾌한 멜로디
+  artist: {
+    bpm: 100,
+    voice: 'musicbox',
+    steps: [N.F5, N.A5, N.C6, N.A5, N.G5, N.F5, N.D5, 0, N.G5, N.Bb5, N.D6, N.C6, N.A5, N.G5, N.F5, 0],
+    chords: [
+      [N.F3, N.A3, N.C4],
+      [N.D3, N.F3, N.A3],
+      [N.Bb4 - 24, N.D4, N.F4],
+      [N.C4, N.E4, N.G4],
+    ],
+    bass: [N.F2, N.D2, N.D3 - 12 + 10, N.C3 - 12 + 10],
   },
 };
 

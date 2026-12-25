@@ -18,6 +18,8 @@ export const FURNITURE_IDS = [
   'florist_table', 'flower_display', 'watering_can', 'blossom_stand',
   'exam_table', 'medicine_shelf', 'pet_bed', 'cat_tree',
   'sewing_table', 'outfit_display', 'mannequin', 'wall_mirror',
+  // v3 6단계 예술가 화실 전용 가구
+  'easel', 'paint_shelf', 'art_table', 'paint_cart',
 ] as const;
 
 // ── 2단계 직업 3종 에셋 (플로리스트·수의사·패션디자이너) ───────
@@ -33,6 +35,8 @@ export const VET_CLUE_IDS = ['fever', 'paw', 'tummy', 'ear', 'thirsty', 'tired']
 export const VET_CARD_IDS = ['heart', 'star', 'paw', 'rainbow'] as const;
 export const FASHION_BASE_IDS = ['dress', 'tee', 'jacket', 'hat'] as const;
 export const FASHION_DECO_IDS = ['ribbon', 'button', 'star', 'flower', 'heart', 'pearl'] as const;
+// v3 6단계 예술가 3단계 스탬프 도장 (3D 점토 PNG)
+export const ARTIST_STAMP_IDS = ['star', 'leaf', 'sparkle'] as const;
 
 /** 앉는 가구의 반대 방향(뒷모습) 에셋 — 4방향 회전(180/270도)에 쓴다 */
 export const FURNITURE_BACK_IDS = ['chair_pink', 'chair_mint', 'stool', 'sofa', 'bench'] as const;
@@ -61,14 +65,17 @@ export const ASSET_PATHS: string[] = [
   'img/shop-florist.png',
   'img/shop-vet.png',
   'img/shop-fashion.png',
+  'img/shop-artist.png',
   'img/plot.png',
   'img/stage-florist.jpg',
   'img/stage-vet.jpg',
   'img/stage-fashion.jpg',
+  'img/stage-artist.jpg',
   'room/room-shell.jpg',
   'room/room-florist.jpg',
   'room/room-vet.jpg',
   'room/room-fashion.jpg',
+  'room/room-artist.jpg',
   'baker/bench-bg.jpg',
   'baker/plate.png',
   'baker/cream.png',
@@ -89,6 +96,7 @@ export const ASSET_PATHS: string[] = [
   ...VET_CARD_IDS.map((id) => `vet/card-${id}.png`),
   ...FASHION_BASE_IDS.map((id) => `fashion/base-${id}.png`),
   ...FASHION_DECO_IDS.map((id) => `fashion/deco-${id}.png`),
+  ...ARTIST_STAMP_IDS.map((id) => `artist/stamp-${id}.png`),
   ...CHAR_BASE_IDS.flatMap((b) => [`char-v032/${b}.png`, `char-v032/${b}.mask.png`, `char-v032/${b}.pe.png`, `char-v032/${b}.pm.png`]),
   ...CHAR_ACC_IDS.map((a) => `char-v032/acc-${a}.png`),
   'char-v032/acc-bag-strap.png',

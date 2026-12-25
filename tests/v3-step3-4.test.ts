@@ -316,13 +316,16 @@ describe('v3 4단계 ①: 방문 손님 풀 · 취향 손님 · 단골 도장(�
     for (const g of GUEST_POOL) {
       expect(hair.has(g.appearance.hairStyle), g.id).toBe(true);
       expect(outfit.has(g.appearance.outfitStyle), g.id).toBe(true);
-      // 네 가지 취향(빵·꽃·동물·옷)이 모두 손님 풀에 있다
-      expect(['baker', 'florist', 'vet', 'fashion']).toContain(g.likesKind);
+      // 다섯 가지 취향(빵·꽃·동물·옷·그림)이 모두 손님 풀에 있다 (v3 6단계 예술가 취향 추가)
+      expect(['baker', 'florist', 'vet', 'fashion', 'artist']).toContain(g.likesKind);
     }
     for (const kind of ['baker', 'florist', 'vet', 'fashion'] as const) {
       expect(GUEST_POOL.some((g) => g.likesKind === kind)).toBe(true);
       expect(GUEST_POOL.filter((g) => g.likesKind === kind && g.starter).length).toBeGreaterThan(0);
     }
+    // 예술가(그림) 취향 손님은 기본 손님이 아니라 단골 소개로 만난다 (2명)
+    expect(GUEST_POOL.filter((g) => g.likesKind === 'artist').length).toBe(2);
+    expect(GUEST_POOL.filter((g) => g.likesKind === 'artist' && g.starter).length).toBe(0);
     // 소개 체인이 실제 손님을 가리킨다
     for (const g of GUEST_POOL) if (g.introduces) expect(guestDefOf(g.introduces)).toBeTruthy();
   });

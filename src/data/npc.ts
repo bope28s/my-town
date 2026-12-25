@@ -220,7 +220,7 @@ export function buildGuideLines(data: GameData): Record<'mina' | 'toto', string[
   }
 
   if (!firstDone && !hasAnyWork) {
-    const placeName = firstJobId === 'vet' ? '동물병원' : firstJobId === 'fashion' ? '부티크' : firstJobId === 'florist' ? '꽃집' : '빵집';
+    const placeName = firstJobId === 'vet' ? '동물병원' : firstJobId === 'fashion' ? '부티크' : firstJobId === 'florist' ? '꽃집' : firstJobId === 'artist' ? '화실' : '빵집';
     mina.push(
       firstJobId === 'fashion'
         ? `${homeShopName}${josa(homeShopName, '을/를')} 눌러 봐! 부티크에 들어가 볼까?`

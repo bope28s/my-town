@@ -3,7 +3,7 @@ import { activityDraftKey, useGame } from '../store/gameStore';
 import { CoinPill, Modal, TopBar, WorkImg, XpPill, AvatarImg, formatShortDate } from '../components/common';
 import { Icon, jobIcon } from '../components/Icon';
 import type { FashionWorkPayload, JobId, Work } from '../domain/types';
-import { JOB_BY_ID, OPEN_JOB_IDS } from '../data/jobs';
+import { JOB_BY_ID, GROWABLE_JOB_IDS } from '../data/jobs';
 import { hasShopForJob, primaryShopJobId } from '../domain/logic';
 import { MAX_PLAZA_DISPLAY, plazaDisplayIdsOf, wearingResidentsOf } from '../domain/villageEvents';
 import { workPayloadOf } from '../render/works';
@@ -217,7 +217,7 @@ export default function AlbumScreen() {
               >
                 전체 {works.length}
               </button>
-              {OPEN_JOB_IDS.map((jid) => {
+              {GROWABLE_JOB_IDS.map((jid) => {
                 const n = works.filter((w) => w.jobId === jid).length;
                 return (
                   <button

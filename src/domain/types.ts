@@ -359,7 +359,7 @@ export type BakerShapeId = 'cookie' | 'star' | 'heart' | 'toast';
 export type BakeLevel = 'soft' | 'perfect' | 'toasty';
 
 // ── 2단계 직업 3종 작품 데이터 (플로리스트·수의사·패션디자이너) ──────
-export type WorkKind = 'baker' | 'florist' | 'vet' | 'fashion';
+export type WorkKind = 'baker' | 'florist' | 'vet' | 'fashion' | 'artist';
 
 export type FloristStyleId = 'bouquet' | 'pot';
 export type FloristFlowerId = 'rose' | 'tulip' | 'sunflower' | 'daisy';
@@ -442,7 +442,59 @@ export interface FashionWorkPayload {
   decos: FashionDecoPlacement[];
 }
 
-export type AnyWorkPayload = BakerWorkPayload | FloristWorkPayload | VetWorkPayload | FashionWorkPayload;
+// ── v3 6단계: 예술가(화실) 작품 데이터 ──────────────────────────
+/** 밑그림 주제 — 풍경 · 꽃 · 동물 · 자유 캔버스 */
+export type ArtistTopicId = 'landscape' | 'flower' | 'animal' | 'free';
+/** 캔버스 비율 — 정사각(1:1) · 가로(4:3) · 세로(3:4) */
+export type ArtistRatioId = 'square' | 'wide' | 'tall';
+/** 3단계 액자 테두리 */
+export type ArtistFrameId = 'wood' | 'gold' | 'mint' | 'cream';
+/** 화가 사인 도장 */
+export type ArtistSealId = 'heart' | 'star' | 'flower' | 'paw';
+
+/** 붓·지우개 획 — 정규화 좌표(0~1) 기준 */
+export interface ArtistStrokeMark {
+  kind: 'stroke';
+  color: string;
+  size: number;
+  erase?: boolean;
+  pts: Array<[number, number]>;
+}
+
+/** 물감 번짐 — 동그랗게 번지는 반투명 물감 얼룩 (size = 지름, 캔버스 폭 기준) */
+export interface ArtistBleedMark {
+  kind: 'bleed';
+  color: string;
+  x: number;
+  y: number;
+  size: number;
+}
+
+/** 스탬프 도장 — 별 · 나뭇잎 · 반짝이 (3D 점토 스탬프 PNG) */
+export interface ArtistStampMark {
+  kind: 'stamp';
+  id: 'star' | 'leaf' | 'sparkle';
+  x: number;
+  y: number;
+  color: string;
+  size?: number;
+  rot?: number;
+}
+
+export type ArtistMark = ArtistStrokeMark | ArtistBleedMark | ArtistStampMark;
+
+export interface ArtistWorkPayload {
+  kind: 'artist';
+  topic: ArtistTopicId;
+  ratio: ArtistRatioId;
+  /** 그린 순서대로 저장한 획·번짐·스탬프 (되돌리기·지우개 순서 그대로) */
+  marks: ArtistMark[];
+  frame: ArtistFrameId;
+  seal: ArtistSealId | null;
+  sealColor?: string;
+}
+
+export type AnyWorkPayload = BakerWorkPayload | FloristWorkPayload | VetWorkPayload | FashionWorkPayload | ArtistWorkPayload;
 
 export interface Work {
   id: string;

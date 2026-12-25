@@ -20,7 +20,7 @@ const PRESET_LOOKS: Record<string, { name: string; hairStyle: HairStyleId; hairC
   vet: { name: '보리', hairStyle: 'short', hairColor: '#5A463C' },
   fashion: { name: '별이', hairStyle: 'long', hairColor: '#3F3A38' },
   farmer: { name: '단비', hairStyle: 'bob', hairColor: '#D9B577' },
-  artist: { name: '하늘이', hairStyle: 'bob', hairColor: '#93AFC8' },
+  artist: { name: '그림이', hairStyle: 'bob', hairColor: '#93AFC8' },
   composer: { name: '단비', hairStyle: 'long', hairColor: '#93AFC8' },
   firefighter: { name: '보리', hairStyle: 'short', hairColor: '#3F3A38' },
   teacher: { name: '하늘이', hairStyle: 'ponytail', hairColor: '#8A5E45' },
@@ -47,7 +47,7 @@ export function crewPresetFor(jobId: JobId, avoidNames: string[] = []): CrewPres
     ...jobAppearance,
     hairStyle: look.hairStyle,
     hairColor: look.hairColor,
-    expression: jobId === 'fashion' ? 'eyeSmile' : 'smile',
+    expression: jobId === 'fashion' || jobId === 'artist' ? 'eyeSmile' : 'smile',
   };
   return { name, appearance };
 }

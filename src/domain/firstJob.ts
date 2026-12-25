@@ -1,5 +1,5 @@
 import type { GameData, JobId, Resident } from './types';
-import { OPEN_JOB_IDS } from '../data/jobs';
+import { GROWABLE_JOB_IDS } from '../data/jobs';
 
 /** 주민 이름을 비워 두었을 때 쓰는 기본 이름 — 주민 만들기 화면과 저장 함수가 같은 값을 쓴다 */
 export const DEFAULT_RESIDENT_NAME = '하늘이';
@@ -78,9 +78,9 @@ export function orderedGiftResidents(data: GameData): Resident[] {
 export function homeJobIdOf(data: GameData): JobId {
   const player = protagonistOf(data);
   const jid = player?.jobId;
-  if (jid && (OPEN_JOB_IDS as string[]).includes(jid)) return jid;
+  if (jid && (GROWABLE_JOB_IDS as string[]).includes(jid)) return jid;
   const firstBuilt = data.buildings?.[0]?.jobId;
-  if (firstBuilt && (OPEN_JOB_IDS as string[]).includes(firstBuilt)) return firstBuilt;
+  if (firstBuilt && (GROWABLE_JOB_IDS as string[]).includes(firstBuilt)) return firstBuilt;
   return 'baker';
 }
 

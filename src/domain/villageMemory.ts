@@ -23,6 +23,7 @@ import type {
 } from './types';
 import { JOB_BY_ID } from '../data/jobs';
 import { guestDefOf } from '../data/guests';
+import { FRAME_BY_ID } from '../data/artist';
 import { josa } from './josa';
 import { crewOfShop, greeterOfShop, protagonistOf } from './firstJob';
 import { GROWTH_LEVELS, clampGrowthLevel, growthInfoOf, MAX_GROWTH_LEVEL } from './villageGrowth';
@@ -38,7 +39,7 @@ export const MEMORY_RESIDENTS_MAX = 4;
 export const MEMORY_STICKERS = ['⭐', '💖', '🌈', '🌸', '🎀', '✨'] as const;
 
 const MEMORY_KINDS: MemoryKind[] = ['start', 'shop', 'event', 'growth', 'first-work', 'regular'];
-const WORK_KINDS: WorkKind[] = ['baker', 'florist', 'vet', 'fashion'];
+const WORK_KINDS: WorkKind[] = ['baker', 'florist', 'vet', 'fashion', 'artist'];
 
 function cleanText(v: unknown, fallback: string, max: number): string {
   const t = typeof v === 'string' ? v.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim() : '';
@@ -211,6 +212,40 @@ export function workTokenOf(work: Pick<Work, 'jobId' | 'title' | 'payload'>): Me
       look: typeof p.animal === 'string' ? p.animal : 'dog',
       colors: typeof p.card === 'string' ? [p.card] : [],
       note: `돌봄 ${pairs}가지`,
+    };
+  }
+  if (jobId === 'artist') {
+    const marks = Array.isArray(p.marks) ? p.marks : [];
+    const colorIds: string[] = [];
+    let strokes = 0;
+    let bleeds = 0;
+    let stamps = 0;
+    for (const m of marks) {
+      if (!isObj(m)) continue;
+      if (m.kind === 'stroke') {
+        if (!m.erase) {
+          strokes += 1;
+          if (typeof m.color === 'string') colorIds.push(m.color);
+        }
+      } else if (m.kind === 'bleed') {
+        bleeds += 1;
+        if (typeof m.color === 'string') colorIds.push(m.color);
+      } else if (m.kind === 'stamp') {
+        stamps += 1;
+      }
+    }
+    const frameName = FRAME_BY_ID[typeof p.frame === 'string' ? p.frame : 'wood']?.name ?? '액자';
+    const noteParts = [
+      strokes + bleeds > 0 ? `물감 ${strokes + bleeds}번` : null,
+      stamps > 0 ? `스탬프 ${stamps}개` : null,
+      frameName,
+    ].filter(Boolean);
+    return {
+      jobId: 'artist',
+      title,
+      look: typeof p.topic === 'string' ? p.topic : 'landscape',
+      colors: Array.from(new Set(colorIds)).slice(0, MEMORY_COLORS_MAX),
+      note: noteParts.join(' · ') || undefined,
     };
   }
   // fashion

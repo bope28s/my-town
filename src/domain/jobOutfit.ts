@@ -27,6 +27,8 @@ export function defaultAppearanceForJob(jobId: string): ResidentAppearance {
   if (jobId === 'baker') return { ...base, outfitStyle: 'baker_apron', outfitColor: '#E0B394' };
   if (jobId === 'florist') return { ...base, outfitStyle: 'dress', outfitColor: '#E8B6B5' };
   if (jobId === 'fashion') return { ...base, outfitStyle: 'dress', outfitColor: '#C2B1DA' };
+  // v3 6단계 예술가 — 화실 작업복(멜빵 옷)에 물감이 묻은 듯한 살구빛, 베레모
+  if (jobId === 'artist') return { ...base, outfitStyle: 'overalls', outfitColor: '#E3CB97', accessory: 'beret' };
   return base;
 }
 
