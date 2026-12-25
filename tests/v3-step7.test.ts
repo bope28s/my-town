@@ -186,9 +186,9 @@ afterEach(() => {
 
 // ══════════════════════════════════════════════════════════════
 describe('v3 7단계 ①: 직업·크루·가게 등록 (농부 / 햇살 농장)', () => {
-  it('지을 수 있는 직업이 6종(제빵사·플로리스트·수의사·패션디자이너·예술가·농부)이 됐다', () => {
-    expect(GROWABLE_JOB_IDS).toEqual(['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer']);
-    expect(GROWABLE_JOB_IDS).toHaveLength(6);
+  it('지을 수 있는 직업이 7종(제빵사·플로리스트·수의사·패션디자이너·예술가·농부·작곡가)이 됐다', () => {
+    expect(GROWABLE_JOB_IDS).toEqual(['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer']);
+    expect(GROWABLE_JOB_IDS).toHaveLength(7);
     for (const jid of GROWABLE_JOB_IDS) {
       expect(JOB_BY_ID[jid].playable, jid).toBe(true);
       expect(isOpenJob(jid), jid).toBe(true);
@@ -200,14 +200,15 @@ describe('v3 7단계 ①: 직업·크루·가게 등록 (농부 / 햇살 농장)
     expect(farmer.engine).toBe('B');
     expect(farmer.unlockLabel).toBe('영업 중');
     expect(farmer.futureNote).toBeUndefined();
-    // 비용 6단계 · 남은 직업 목록
-    expect(SHOP_BUILD_COSTS).toEqual([0, 100, 150, 200, 250, 300]);
+    // 비용 7단계 · 남은 직업 목록
+    expect(SHOP_BUILD_COSTS).toEqual([0, 100, 150, 200, 250, 300, 350]);
     expect(nextShopCost(4)).toBe(250);
     expect(nextShopCost(5)).toBe(300);
-    expect(nextShopCost(6)).toBeNull();
-    expect(remainingShopJobs(['baker', 'florist', 'vet', 'fashion', 'artist'])).toEqual(['farmer']);
-    expect(remainingShopJobs(['farmer'])).toEqual(['baker', 'florist', 'vet', 'fashion', 'artist']);
-    // 잠긴 직업(작곡가·소방관·교사·호텔리어)은 여전히 지을 수 없다
+    expect(nextShopCost(6)).toBe(350);
+    expect(nextShopCost(7)).toBeNull();
+    expect(remainingShopJobs(['baker', 'florist', 'vet', 'fashion', 'artist'])).toEqual(['farmer', 'composer']);
+    expect(remainingShopJobs(['farmer'])).toEqual(['baker', 'florist', 'vet', 'fashion', 'artist', 'composer']);
+    // 잠긴 직업(소방관·교사·호텔리어)은 여전히 지을 수 없다
     expect((JOBS as Array<{ id: string; playable: boolean }>).filter((j) => !GROWABLE_JOB_IDS.includes(j.id as JobId)).every((j) => !j.playable)).toBe(true);
   });
 
@@ -324,7 +325,7 @@ describe('v3 7단계 ①: 직업·크루·가게 등록 (농부 / 햇살 농장)
 
     const info = shopGrowthInfo(migrated);
     expect(info.canGrow).toBe(true);
-    expect(info.remainingJobs).toEqual(['farmer']);
+    expect(info.remainingJobs).toEqual(['farmer', 'composer']);
     expect(info.cost).toBe(300);
     const res = buildShopOnPlot(rich(migrated, 300), 'p6', 'farmer', '햇살 농장', { name: '단비', appearance: OTHER_APP }, 4000);
     expect(res.ok).toBe(true);
@@ -334,7 +335,10 @@ describe('v3 7단계 ①: 직업·크루·가게 등록 (농부 / 햇살 농장)
     expect(crewOfShop(res.data, 'farmer')?.name).toBe('단비');
     expect(greeterOfShop(res.data, 'farmer')?.id).toBe(crewOfShop(res.data, 'farmer')?.id);
     expect(checkInvariants(res.data)).toEqual([]);
-    expect(shopGrowthInfo(res.data).canGrow).toBe(false);
+    // v3 8단계: 농부를 지은 뒤에도 작곡가(7번째, 350코인)가 남아 있다
+    expect(shopGrowthInfo(res.data).canGrow).toBe(true);
+    expect(shopGrowthInfo(res.data).remainingJobs).toEqual(['composer']);
+    expect(shopGrowthInfo(res.data).cost).toBe(350);
 
     // 예전 방식(처음부터 4개 가게) 세이브는 4개 그대로이고 농부를 몰래 지어 주지 않는다
     const legacy = createInitialGame(1, '초록빛 마을', 'baker', '하늘이', APP, 1000);
@@ -674,7 +678,7 @@ describe('v3 7단계 ③: 앨범 · 광장 전시 · 삭제 보호 · 이벤트 
   });
 
   it('단골 손님 취향(farmer) — 텃밭을 좋아하는 손님 2명이 소개로 풀리고, 농사 소식·단골 도장·작품 기억이 이어진다', () => {
-    expect(GUEST_POOL).toHaveLength(14);
+    expect(GUEST_POOL).toHaveLength(16);
     expect(STARTER_GUEST_IDS).toHaveLength(4);
     const farmerGuests = GUEST_POOL.filter((g) => g.likesKind === 'farmer');
     expect(farmerGuests.map((g) => g.id)).toEqual(['g_ssakssak', 'g_yeolmae']);
@@ -847,7 +851,7 @@ describe('v3 7단계 ⑤: 화면 · 에셋 연결 확인', () => {
     const store = read('src/store/gameStore.ts');
     expect(store).toContain("| 'farmer'");
     expect(store).toContain('farmer: { first: FIRST_FARMER_ORDER, pool: FARMER_ORDER_POOL }');
-    expect(store).toContain("['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer']");
+    expect(store).toContain("['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer']");
     const modals = read('src/components/Modals.tsx');
     expect(modals).toContain('GROWABLE_JOB_IDS.map');
     expect(modals).toContain('farmer: { first: FIRST_FARMER_ORDER, pool: FARMER_ORDER_POOL }');

@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useRef, useEffect } from 'react';
 import { activityDraftKey, useGame } from '../store/gameStore';
 import { CoinPill, Modal, TopBar, WorkImg, XpPill, AvatarImg, formatShortDate } from '../components/common';
 import { Icon, jobIcon } from '../components/Icon';
-import type { FashionWorkPayload, JobId, Work } from '../domain/types';
+import type { ComposerWorkPayload, FashionWorkPayload, JobId, Work } from '../domain/types';
 import { JOB_BY_ID, GROWABLE_JOB_IDS } from '../data/jobs';
 import { hasShopForJob, primaryShopJobId } from '../domain/logic';
 import { MAX_PLAZA_DISPLAY, plazaDisplayIdsOf, wearingResidentsOf } from '../domain/villageEvents';
@@ -10,6 +10,7 @@ import { workPayloadOf } from '../render/works';
 import { memoryCountOf } from '../domain/villageMemory';
 import MemoryBook from '../components/MemoryBook';
 import { sound } from '../audio/sound';
+import { playComposerMelody, type PlayComposerMelodyResult } from '../audio/composerMelody';
 import { josa } from '../domain/josa';
 
 type Filter = 'all' | JobId;
@@ -38,6 +39,36 @@ export default function AlbumScreen() {
   const [filter, setFilter] = useState<Filter>('all');
   // v3 5단계: 앨범 탭 — 내 작품 / 마을 추억첩
   const [albumTab, setAlbumTab] = useState<'works' | 'memory'>('works');
+  // v3 8단계: 작곡가 작품 [▶ 곡 들어보기] 재생 상태
+  const [playingId, setPlayingId] = useState<string | null>(null);
+  const playHandleRef = useRef<PlayComposerMelodyResult | null>(null);
+  const stopAlbumMelody = () => {
+    playHandleRef.current?.stop();
+    playHandleRef.current = null;
+    sound.stopMelody();
+    setPlayingId(null);
+  };
+  useEffect(() => () => {
+    playHandleRef.current?.stop();
+  }, []);
+  const toggleAlbumMelody = (w: Work, cp: ComposerWorkPayload) => {
+    if (playingId === w.id) {
+      stopAlbumMelody();
+      sound.play('tap');
+      return;
+    }
+    stopAlbumMelody();
+    sound.play('select');
+    setPlayingId(w.id);
+    const handle = playComposerMelody(cp, {
+      onEnd: () => {
+        playHandleRef.current = null;
+        setPlayingId((cur) => (cur === w.id ? null : cur));
+      },
+    });
+    playHandleRef.current = handle;
+    if (handle.notes === 0) setPlayingId(null);
+  };
 
   const works = useMemo(() => (data ? [...data.works].sort((a, b) => b.createdAt - a.createdAt) : []), [data]);
   if (!data) return null;
@@ -64,6 +95,7 @@ export default function AlbumScreen() {
   const wearTargets = data ? data.residents.filter((r) => !r.isGuide) : [];
 
   const openDetail = (w: Work) => {
+    stopAlbumMelody();
     sound.play('page');
     setOpenId(w.id);
     setNameDraft(w.title);
@@ -263,10 +295,30 @@ export default function AlbumScreen() {
       </main>
 
       {opened && openedPayload && (
-        <Modal title="내가 만든 작품" icon="palette" onClose={() => setOpenId(null)} className="work-detail-card" testId="work-detail-modal">
+        <Modal
+          title="내가 만든 작품"
+          icon="palette"
+          onClose={() => {
+            stopAlbumMelody();
+            setOpenId(null);
+          }}
+          className="work-detail-card"
+          testId="work-detail-modal"
+        >
           <div className="work-detail-layout">
             <div className="work-detail-preview">
               <WorkImg payload={openedPayload} size={196} />
+              {openedPayload.kind === 'composer' && (
+                <button
+                  type="button"
+                  className={`btn btn-sm composer-play-btn work-detail-listen ${playingId === opened.id ? 'playing' : ''}`}
+                  data-testid="work-listen-btn"
+                  aria-pressed={playingId === opened.id}
+                  onClick={() => toggleAlbumMelody(opened, openedPayload as ComposerWorkPayload)}
+                >
+                  <Icon name={playingId === opened.id ? 'close' : 'play'} size={14} /> {playingId === opened.id ? '멈추기' : '곡 들어보기'}
+                </button>
+              )}
             </div>
             <div className="work-detail-info">
               <div className="work-detail-meta">
@@ -398,6 +450,7 @@ export default function AlbumScreen() {
                       data-testid="work-delete-confirm"
                       onClick={async () => {
                         sound.play('remove');
+                        stopAlbumMelody();
                         await deleteWork(opened.id);
                         setOpenId(null);
                         setConfirmDelete(false);

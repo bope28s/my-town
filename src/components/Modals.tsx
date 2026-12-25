@@ -9,6 +9,7 @@ import { FIRST_VET_ORDER, VET_ORDER_POOL } from '../data/vet';
 import { FIRST_FASHION_ORDER, FASHION_ORDER_POOL } from '../data/fashion';
 import { FIRST_ARTIST_ORDER, ARTIST_ORDER_POOL } from '../data/artist';
 import { FIRST_FARMER_ORDER, FARMER_ORDER_POOL } from '../data/farmer';
+import { FIRST_COMPOSER_ORDER, COMPOSER_ORDER_POOL } from '../data/composer';
 import { JOB_BY_ID, GROWABLE_JOB_IDS } from '../data/jobs';
 import { sound } from '../audio/sound';
 
@@ -19,6 +20,7 @@ const TODAY_POOLS: Record<string, { first: typeof FIRST_BAKER_ORDER; pool: typeo
   fashion: { first: FIRST_FASHION_ORDER, pool: FASHION_ORDER_POOL },
   artist: { first: FIRST_ARTIST_ORDER, pool: ARTIST_ORDER_POOL },
   farmer: { first: FIRST_FARMER_ORDER, pool: FARMER_ORDER_POOL },
+  composer: { first: FIRST_COMPOSER_ORDER, pool: COMPOSER_ORDER_POOL },
 };
 
 export function TodayModal() {
@@ -198,7 +200,7 @@ export function HelpModal() {
               <b>마을 둘러보기</b>: 화면을 끌면 이동해요. 휠(마우스)이나 두 손가락으로 확대·축소할 수 있어요.
             </li>
             <li>
-              <b>가게 들어가기</b>: 마을 지도에서 빵집·꽃집·동물병원·부티크·화실·농장 건물을 누르면 안으로 들어가요.
+              <b>가게 들어가기</b>: 마을 지도에서 빵집·꽃집·동물병원·부티크·화실·농장·음악실 건물을 누르면 안으로 들어가요.
             </li>
             <li>
               <b>가구 놓기</b>: 오른쪽 가구 목록에서 <b>끌어다 방에 놓거나</b>, 가구를 누른 뒤 방 칸을 눌러도 돼요.

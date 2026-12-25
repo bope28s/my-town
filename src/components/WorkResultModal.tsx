@@ -1,12 +1,13 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useGame } from '../store/gameStore';
 import { Modal, WorkImg, AvatarImg } from './common';
 import { Icon, conditionIcon, jobIcon } from './Icon';
-import type { AnyWorkPayload, JobId, Mission, OrderCheck, Resident, RewardResult } from '../domain/types';
+import type { AnyWorkPayload, ComposerWorkPayload, JobId, Mission, OrderCheck, Resident, RewardResult } from '../domain/types';
 import { JOB_BY_ID } from '../data/jobs';
 import { growthBonusFor } from '../domain/logic';
 import { orderedGiftResidents, protagonistNameOf } from '../domain/firstJob';
 import { sound } from '../audio/sound';
+import { playComposerMelody, type PlayComposerMelodyResult } from '../audio/composerMelody';
 
 /**
  * 2단계 직업 3종(플로리스트·수의사·패션디자이너) 공통 결과 모달.
@@ -70,6 +71,39 @@ export default function WorkResultModal({
   const [giftMsg, setGiftMsg] = useState<{ name: string; line: string } | null>(null);
   const [displayedNow, setDisplayedNow] = useState(false);
   const [displayCount, setDisplayCount] = useState(0);
+  // v3 8단계: 작곡가 결과 창에서 완성한 곡 미리 듣기
+  const [listenPlaying, setListenPlaying] = useState(false);
+  const listenRef = useRef<PlayComposerMelodyResult | null>(null);
+  const stopListen = () => {
+    listenRef.current?.stop();
+    listenRef.current = null;
+    sound.stopMelody();
+    setListenPlaying(false);
+  };
+  useEffect(() => {
+    if (!open) stopListen();
+    return () => {
+      listenRef.current?.stop();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  const toggleListen = () => {
+    if (listenPlaying) {
+      stopListen();
+      sound.play('tap');
+      return;
+    }
+    sound.play('select');
+    setListenPlaying(true);
+    const handle = playComposerMelody(payload as ComposerWorkPayload, {
+      onEnd: () => {
+        listenRef.current = null;
+        setListenPlaying(false);
+      },
+    });
+    listenRef.current = handle;
+    if (handle.notes === 0) setListenPlaying(false);
+  };
 
   if (!open || !data) return null;
   const jobDef = JOB_BY_ID[jobId];
@@ -128,6 +162,17 @@ export default function WorkResultModal({
       <div className="result-layout">
         <div className="result-preview">
           <WorkImg payload={payload} size={172} />
+          {jobId === 'composer' && (
+            <button
+              type="button"
+              className={`btn btn-sm composer-play-btn result-listen-btn ${listenPlaying ? 'playing' : ''}`}
+              data-testid="result-listen-btn"
+              aria-pressed={listenPlaying}
+              onClick={toggleListen}
+            >
+              <Icon name={listenPlaying ? 'close' : 'play'} size={14} /> {listenPlaying ? '멈추기' : '곡 들어보기'}
+            </button>
+          )}
           <div className="result-artist">
             <Icon name="palette" size={13} /> {protagonistNameOf(data)}의 작품
           </div>

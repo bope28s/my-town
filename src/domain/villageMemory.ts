@@ -21,11 +21,13 @@ import type {
   Work,
   WorkKind,
   FarmerWorkPayload,
+  ComposerWorkPayload,
 } from './types';
 import { JOB_BY_ID } from '../data/jobs';
 import { guestDefOf } from '../data/guests';
 import { FRAME_BY_ID } from '../data/artist';
 import { BASKET_BY_ID, dominantFarmerCrop, sanitizeFarmerPayload } from '../data/farmer';
+import { COVER_BY_ID as COMPOSER_COVER_BY_ID, INSTRUMENT_BY_ID as COMPOSER_INSTRUMENT_BY_ID, MOOD_BY_ID as COMPOSER_MOOD_BY_ID, composerNoteCount, composerTopPitchIds, sanitizeComposerPayload } from '../data/composer';
 import { josa } from './josa';
 import { crewOfShop, greeterOfShop, protagonistOf } from './firstJob';
 import { GROWTH_LEVELS, clampGrowthLevel, growthInfoOf, MAX_GROWTH_LEVEL } from './villageGrowth';
@@ -41,7 +43,7 @@ export const MEMORY_RESIDENTS_MAX = 4;
 export const MEMORY_STICKERS = ['⭐', '💖', '🌈', '🌸', '🎀', '✨'] as const;
 
 const MEMORY_KINDS: MemoryKind[] = ['start', 'shop', 'event', 'growth', 'first-work', 'regular'];
-const WORK_KINDS: WorkKind[] = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer'];
+const WORK_KINDS: WorkKind[] = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer'];
 
 function cleanText(v: unknown, fallback: string, max: number): string {
   const t = typeof v === 'string' ? v.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim() : '';
@@ -262,6 +264,21 @@ export function workTokenOf(work: Pick<Work, 'jobId' | 'title' | 'payload'>): Me
       // 작물 종류 id (대표 색은 memoryToken 이 CROP_BY_ID 로 풀어 칠한다)
       colors: Array.from(new Set(fp.harvested)).slice(0, MEMORY_COLORS_MAX),
       note: `수확 ${fp.harvested.length}개 · ${basketName}`,
+    };
+  }
+  if (jobId === 'composer') {
+    // v3 8단계 — 작곡가: 악기·음표 색·분위기를 작은 토큰으로 남긴다 (원본을 지워도 카드가 남음)
+    const cp = sanitizeComposerPayload(p as Partial<ComposerWorkPayload>);
+    const instName = COMPOSER_INSTRUMENT_BY_ID[cp.instrument]?.name ?? '피아노';
+    const moodName = COMPOSER_MOOD_BY_ID[cp.mood]?.name ?? '포근한';
+    const coverName = COMPOSER_COVER_BY_ID[cp.cover]?.name ?? '레코드판';
+    return {
+      jobId: 'composer',
+      title,
+      look: cp.instrument,
+      // 음계 번호를 문자열로 남기고 memoryToken 이 PITCH_BY_INDEX 로 색을 풀어 칠한다
+      colors: composerTopPitchIds(cp).slice(0, MEMORY_COLORS_MAX),
+      note: `${instName} · ${moodName} · ${coverName} · 음표 ${composerNoteCount(cp)}개`,
     };
   }
   // fashion

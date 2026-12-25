@@ -10,6 +10,7 @@ import VetScreen from './screens/VetScreen';
 import FashionScreen from './screens/FashionScreen';
 import ArtistScreen from './screens/ArtistScreen';
 import FarmerScreen from './screens/FarmerScreen';
+import ComposerScreen from './screens/ComposerScreen';
 import AlbumScreen from './screens/AlbumScreen';
 import ShopModal from './components/ShopModal';
 import BuildShopModal from './components/BuildShopModal';
@@ -41,7 +42,7 @@ export default function App() {
   const baker = useGame((s) => s.baker);
   const data = useGame((s) => s.data);
 
-  const needsData = screen === 'village' || screen === 'interior' || screen === 'baker' || screen === 'florist' || screen === 'vet' || screen === 'fashion' || screen === 'artist' || screen === 'farmer' || screen === 'album';
+  const needsData = screen === 'village' || screen === 'interior' || screen === 'baker' || screen === 'florist' || screen === 'vet' || screen === 'fashion' || screen === 'artist' || screen === 'farmer' || screen === 'composer' || screen === 'album';
   const effectiveScreen = needsData && !data ? 'title' : screen;
 
   return (
@@ -72,6 +73,9 @@ export default function App() {
           )}
           {effectiveScreen === 'farmer' && baker && (
             <FarmerScreen key={`${baker.mode}-${baker.missionId ?? 'free'}-${baker.seedWorkId ?? ''}`} />
+          )}
+          {effectiveScreen === 'composer' && baker && (
+            <ComposerScreen key={`${baker.mode}-${baker.missionId ?? 'free'}-${baker.seedWorkId ?? ''}`} />
           )}
           {effectiveScreen === 'album' && <AlbumScreen />}
         </>

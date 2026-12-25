@@ -12,6 +12,8 @@ import { playerJobIdOf, isFirstOrderDone, isFreeProtagonist, protagonistOf } fro
 import { growthInfoOf } from '../domain/villageGrowth';
 import { activeEventsOf, finaleEventOf } from '../domain/villageEvents';
 import { sound } from '../audio/sound';
+import { playComposerMelody } from '../audio/composerMelody';
+import { workPayloadOf } from '../render/works';
 
 export default function VillageScreen() {
   const data = useGame((s) => s.data);
@@ -233,6 +235,20 @@ export default function VillageScreen() {
           onMoveBuilding={(jobId, plotId) => void onMoveBuilding(jobId, plotId)}
           onEmptyPlotTap={onEmptyPlotTap}
           onOpenNews={() => openModal('news')}
+          onPlazaWorkTap={(workId) => {
+            const w = data.works.find((x) => x.id === workId);
+            if (!w) return;
+            const p = workPayloadOf(w);
+            if (p && p.kind === 'composer') {
+              // 마을 광장에 전시된 악보·오르골 작품 탭 → 멜로디를 살짝 울린다
+              sound.stopMelody();
+              playComposerMelody(p, { maxNotes: 8, gain: 0.8 });
+              setToast(`「${w.title}」 멜로디가 살짝 울려 퍼져요!`, 'music', 'good');
+            } else {
+              sound.play('sparkle');
+              setToast(`광장에 전시된 「${w.title}」 — 멋져요!`, 'sparkle', 'info');
+            }
+          }}
           onViewChange={(whole) => setWholeView(whole)}
           onPlayerSelectChange={(sel) => {
             setPlayerSelected(sel);

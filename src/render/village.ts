@@ -136,6 +136,12 @@ export const SHOP_SPRITES: Record<string, ShopSpriteDef> = {
     signQuad: [[93, 325], [126, 319], [126, 343], [93, 348]],
     defaultName: '햇살 농장',
   },
+  // v3 8단계: 작곡가 별빛 음악실 — 문 위 처마에 매달린 빈 나무 명판을 실측(554×560 논리 좌표)
+  composer: {
+    img: 'img/shop-composer.png',
+    signQuad: [[115.5, 266], [180.5, 276], [180, 302.5], [113.5, 291.5]],
+    defaultName: '별빛 음악실',
+  },
 };
 
 /** 4점 대응(p[0..3] → q[0..3]) 호모그래피 3×3(마지막 1)의 앞 8개 계수 */

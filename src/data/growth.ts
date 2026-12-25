@@ -52,7 +52,12 @@ export const JOB_GROWTH_REWARDS: Record<JobId, Record<number, JobGrowthReward>> 
     4: { level: 4, xpNeeded: 300, recipe: { name: '반짝이 별밤 그림', thumb: 'artist/stamp-sparkle.png' }, furniture: { name: '물감 수레', itemId: 'paint_cart' }, outfit: { name: '작은 가방', accessory: 'bag' } },
     5: { level: 5, xpNeeded: 480, recipe: { name: '축제 전시회 그림', thumb: 'artist/stamp-star.png' }, furniture: { name: '이젤', itemId: 'easel' }, outfit: { name: '리본 브로치', accessory: 'ribbon_brooch' } },
   },
-  composer: {},
+  composer: {
+    2: { level: 2, xpNeeded: 60, recipe: { name: '별빛 레코드 앨범', thumb: 'furniture/gramophone.png' }, furniture: { name: '악보 진열대', itemId: 'music_shelf' }, outfit: { name: '음표 머리핀', accessory: 'hairpin' } },
+    3: { level: 3, xpNeeded: 160, recipe: { name: '포근한 오르골 자장가', thumb: 'furniture/piano.png' }, furniture: { name: '작곡 책상', itemId: 'composing_desk' }, outfit: { name: '베레모', accessory: 'beret' } },
+    4: { level: 4, xpNeeded: 300, recipe: { name: '신나는 실로폰 행진곡', thumb: 'furniture/music_shelf.png' }, furniture: { name: '축음기 스탠드', itemId: 'gramophone' }, outfit: { name: '작은 가방', accessory: 'bag' } },
+    5: { level: 5, xpNeeded: 480, recipe: { name: '별빛 축제 피날레 곡', thumb: 'furniture/composing_desk.png' }, furniture: { name: '피아노', itemId: 'piano' }, outfit: { name: '꽃 화관', accessory: 'flower_crown' } },
+  },
   firefighter: {},
   teacher: {},
   hotelier: {},

@@ -79,6 +79,12 @@ const SEEDS: ItemSeed[] = [
   { id: 'sprout_stand', name: '모종 진열대', category: 'equipment', description: '싱그러운 모종 화분을 두 줄로 올려 놓아요', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
   { id: 'harvest_table', name: '수확 작업대', category: 'equipment', description: '완성한 수확 바구니를 놓고 보여 줘요', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
   { id: 'watering_cart', name: '물뿌리개 수레', category: 'decor', description: '물뿌리개와 영양 흙, 장갑을 실어 나르는 수레', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 35, shop: true, blocks: true },
+  // ── v3 8단계 전용: 작곡가 별빛 음악실 ───────────────────────
+  // 아이소메트릭 시트(shop-iso-composer)에서 왼쪽 위=피아노 · 오른쪽 위=악보 진열대 · 왼쪽 아래=작곡 책상 · 오른쪽 아래=축음기·오르골 스탠드
+  { id: 'piano', name: '피아노', category: 'equipment', description: '딩동댕 멜로디를 만드는 업라이트 피아노', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
+  { id: 'music_shelf', name: '악보 진열대', category: 'equipment', description: '알록달록 악보와 음악 책을 정리해요', w: 1, h: 1, layer: 'object', surfaces: ['floor'], blocks: true },
+  { id: 'composing_desk', name: '작곡 책상', category: 'equipment', description: '완성한 곡 악보를 펼쳐 놓고 보여 줘요', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
+  { id: 'gramophone', name: '축음기 스탠드', category: 'decor', description: '황금 나팔 축음기와 작은 오르골 상자', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 35, shop: true, blocks: true },
   { id: 'plant_monstera', name: '몬스테라 화분', category: 'plant', description: '싱그러운 초록 잎', w: 1, h: 1, layer: 'object', surfaces: ['floor'], blocks: true },
   { id: 'plant_tulip', name: '튤립 화분', category: 'plant', description: '봄 햇살 같은 튤립', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 25, shop: true, blocks: true },
   { id: 'plant_cactus', name: '선인장', category: 'plant', description: '동글동글 가시 없는 선인장', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 20, shop: true, blocks: true },
@@ -267,6 +273,23 @@ export const DEFAULT_FARMER_LAYOUT: DefaultPlacementSeed[] = [
   { itemId: 'plant_monstera', x: 0, y: 4, rotation: 0, surfaceId: 'floor' },
 ];
 
+/** 별빛 음악실 기본 방 배치 (벽지 wp_cream · 바닥 fl_wood — room-composer.jpg)
+ *  피아노·악보 진열대·작곡 책상과 별무늬 러그·분홍 의자·스탠드 조명이 있는 포근한 음악실. */
+export const DEFAULT_COMPOSER_LAYOUT: DefaultPlacementSeed[] = [
+  { itemId: 'window_round', x: 1, y: 0, rotation: 0, surfaceId: 'wall' },
+  { itemId: 'bunting', x: 4, y: 0, rotation: 0, surfaceId: 'wall' },
+  { itemId: 'music_shelf', x: 0, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'piano', x: 2, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'composing_desk', x: 5, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'plant_tulip', x: 8, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'rug_star', x: 0, y: 2, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'chair_pink', x: 2, y: 2, rotation: 90, surfaceId: 'floor' },
+  { itemId: 'table_round', x: 4, y: 2, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'chair_mint', x: 7, y: 2, rotation: 270, surfaceId: 'floor' },
+  { itemId: 'lamp', x: 8, y: 2, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'plant_monstera', x: 0, y: 4, rotation: 0, surfaceId: 'floor' },
+];
+
 export const DEFAULT_LAYOUTS: Record<string, DefaultPlacementSeed[]> = {
   baker: DEFAULT_BAKERY_LAYOUT,
   florist: DEFAULT_FLORIST_LAYOUT,
@@ -274,6 +297,7 @@ export const DEFAULT_LAYOUTS: Record<string, DefaultPlacementSeed[]> = {
   fashion: DEFAULT_FASHION_LAYOUT,
   artist: DEFAULT_ARTIST_LAYOUT,
   farmer: DEFAULT_FARMER_LAYOUT,
+  composer: DEFAULT_COMPOSER_LAYOUT,
 };
 
 export function defaultLayoutFor(jobId: string): DefaultPlacementSeed[] {
@@ -310,6 +334,7 @@ export const DEFAULT_THEME_BY_JOB: Record<string, { wallpaper: string; floor: st
   fashion: { wallpaper: 'wp_peach', floor: 'fl_pink' },
   artist: { wallpaper: 'wp_cream', floor: 'fl_wood' },
   farmer: { wallpaper: 'wp_mint', floor: 'fl_wood' },
+  composer: { wallpaper: 'wp_cream', floor: 'fl_wood' },
 };
 
 /** 직업별 가게 내부 빈 방 셸 배경 — 모두 room-shell.jpg 와 같은 1005×655 좌표계/원근 */
@@ -320,6 +345,7 @@ export const ROOM_SHELL_BY_JOB: Record<string, string> = {
   fashion: 'room/room-fashion.jpg',
   artist: 'room/room-artist.jpg',
   farmer: 'room/room-farmer.jpg',
+  composer: 'room/room-composer.jpg',
 };
 export function roomShellPath(jobId: string): string {
   return ROOM_SHELL_BY_JOB[jobId] ?? ROOM_SHELL_BY_JOB.baker;
@@ -333,6 +359,7 @@ export const JOB_DISPLAY_ITEM: Record<string, string> = {
   fashion: 'outfit_display',
   artist: 'easel',
   farmer: 'harvest_table',
+  composer: 'composing_desk',
 };
 
 /** 직업별 '설비' 탭 전용 설비 (가게 내부 설비 탭의 기본 필터) */
@@ -343,4 +370,5 @@ export const JOB_EQUIPMENT_IDS: Record<string, string[]> = {
   fashion: ['sewing_table', 'outfit_display'],
   artist: ['easel', 'paint_shelf', 'art_table'],
   farmer: ['seed_shelf', 'sprout_stand', 'harvest_table'],
+  composer: ['piano', 'music_shelf', 'composing_desk'],
 };

@@ -9593,3 +9593,216 @@ body,
     min-height: 40px;
   }
 }
+
+/* ══════════════════════════════════════════════════════════════
+   v3 8단계 — 작곡가 (별빛 음악실) 3단계 미니게임
+   악기·분위기 고르기 → 컬러 음표 블록 찍기·미리 듣기 → 앨범 표지·스티커·도장
+   ══════════════════════════════════════════════════════════════ */
+.composer-tools .composer-row-full {
+  flex: 1 1 100%;
+  width: 100%;
+}
+.composer-tools .composer-row-full > .h-scroll-wrap {
+  width: 100%;
+}
+.composer-chip-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px 5px;
+}
+.composer-instrument-chip,
+.composer-mood-chip,
+.composer-sticker-chip,
+.composer-seal-chip {
+  min-height: 30px;
+  white-space: nowrap;
+}
+.composer-pitch-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 2px;
+}
+.composer-pitch-btn {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.8);
+  color: #fffdf6;
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 2px 0 rgba(60, 44, 32, 0.22);
+  text-shadow: 0 1px 1px rgba(60, 44, 32, 0.35);
+  transition: transform 0.08s ease;
+}
+.composer-pitch-btn.on,
+.composer-pitch-btn:active {
+  transform: translateY(1px) scale(1.1);
+  box-shadow: 0 0 0 3px rgba(255, 224, 130, 0.9), 0 2px 0 rgba(60, 44, 32, 0.22);
+}
+.composer-cover-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+.composer-cover-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: clamp(62px, 11.5vh, 76px);
+  min-height: 60px;
+  padding: 3px 3px 4px;
+  border-radius: 12px;
+  border: 2px solid transparent;
+  background: rgba(255, 253, 248, 0.72);
+  color: #5b4b55;
+  font-family: inherit;
+  cursor: pointer;
+  flex: none;
+}
+.composer-cover-card.on {
+  border-color: #8e7bd6;
+  background: #fffdf8;
+  box-shadow: 0 2px 6px rgba(90, 70, 104, 0.2);
+}
+.composer-cover-card .work-img {
+  width: 48px !important;
+  height: 48px !important;
+  border-radius: 8px;
+}
+.composer-cover-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.composer-sticker-glyph {
+  font-size: 16px;
+  line-height: 1;
+  font-weight: 700;
+}
+.composer-seal-dot {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  flex: none;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.65), 0 0 0 1px rgba(85, 75, 69, 0.25);
+}
+.composer-tip {
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--ink-soft, #6b5d55);
+  padding: 2px 4px;
+}
+.composer-tip b {
+  color: #5a4668;
+}
+.composer-play-btn {
+  background: #6c5fb8;
+  color: #fffdf8;
+  border: 1px solid #5a4d9e;
+  font-weight: 700;
+  min-height: 30px;
+}
+.composer-play-btn.playing {
+  background: #e8757f;
+  border-color: #cf626c;
+}
+.composer-play-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.composer-tools .activity-tool-scroll {
+  max-height: 100%;
+}
+.composer-summary {
+  font-size: 13px;
+  z-index: 2;
+}
+@media (max-height: 380px) {
+  .composer-summary {
+    font-size: 11.5px;
+    padding: 0 6px;
+  }
+  .composer-tools .tool-chip {
+    min-height: 28px;
+    padding: 0 7px;
+  }
+  .composer-pitch-btn {
+    width: 30px;
+    height: 30px;
+    font-size: 12px;
+  }
+  .composer-tip {
+    font-size: 11.5px;
+  }
+  .composer-cover-card {
+    width: 56px;
+    min-height: 50px;
+  }
+  .composer-cover-card .work-img {
+    width: 38px !important;
+    height: 38px !important;
+  }
+}
+
+/* 작곡가 주문 패널의 단계 탭 — 세 단계가 한 줄에 들어가게(「악기·음표·앨범」) */
+.composer-order .baker-steps.step-tabs {
+  flex-wrap: nowrap;
+  gap: 2px;
+}
+.composer-order .step-tabs .step-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-left: 3px;
+  padding-right: 3px;
+  letter-spacing: -0.5px;
+  white-space: nowrap;
+  justify-content: center;
+}
+@media (max-width: 800px) {
+  .composer-order .step-tabs .step-tab {
+    flex: 1 1 100%;
+  }
+}
+
+/* 낮은 화면(667×320 등)에서는 작곡가 도구판을 줄여 컬러 음표 무대에 높이를 더 준다 */
+@media (max-height: 480px) {
+  .baker-stage-wrap > .baker-tools.composer-tools.fashion-tools {
+    max-height: 46%;
+  }
+  .composer-stage {
+    min-height: 118px;
+  }
+  .composer-tools .composer-tip {
+    display: none;
+  }
+  .composer-tools .activity-tool-scroll {
+    gap: 2px 8px;
+  }
+  .composer-tools .tool-label {
+    font-size: 12px;
+  }
+  .composer-tools .composer-actions {
+    gap: 3px;
+  }
+  .composer-tools .composer-actions .btn {
+    min-height: 28px;
+    padding: 2px 7px;
+    font-size: 12.5px;
+  }
+  .composer-tools .composer-actions .btn-lg {
+    padding-top: 2px;
+    padding-bottom: 2px;
+    font-size: 13px;
+  }
+}

@@ -22,6 +22,8 @@ export const FURNITURE_IDS = [
   'easel', 'paint_shelf', 'art_table', 'paint_cart',
   // v3 7단계 농부 햇살 농장 전용 가구
   'seed_shelf', 'sprout_stand', 'harvest_table', 'watering_cart',
+  // v3 8단계 작곡가 별빛 음악실 전용 가구
+  'piano', 'music_shelf', 'composing_desk', 'gramophone',
 ] as const;
 
 // ── 2단계 직업 3종 에셋 (플로리스트·수의사·패션디자이너) ───────
@@ -72,18 +74,21 @@ export const ASSET_PATHS: string[] = [
   'img/shop-fashion.png',
   'img/shop-artist.png',
   'img/shop-farmer.png',
+  'img/shop-composer.png',
   'img/plot.png',
   'img/stage-florist.jpg',
   'img/stage-vet.jpg',
   'img/stage-fashion.jpg',
   'img/stage-artist.jpg',
   'img/stage-farmer.jpg',
+  'img/stage-composer.jpg',
   'room/room-shell.jpg',
   'room/room-florist.jpg',
   'room/room-vet.jpg',
   'room/room-fashion.jpg',
   'room/room-artist.jpg',
   'room/room-farmer.jpg',
+  'room/room-composer.jpg',
   'baker/bench-bg.jpg',
   'baker/plate.png',
   'baker/cream.png',

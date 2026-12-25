@@ -31,6 +31,8 @@ export function defaultAppearanceForJob(jobId: string): ResidentAppearance {
   if (jobId === 'artist') return { ...base, outfitStyle: 'overalls', outfitColor: '#E3CB97', accessory: 'beret' };
   // v3 7단계 농부 — 텃밭 멜빵 옷(세이지빛)에 밀짚모자
   if (jobId === 'farmer') return { ...base, outfitStyle: 'overalls', outfitColor: '#A8BCA1', accessory: 'straw_hat' };
+  // v3 8단계 작곡가 — 라벤더빛 음악회 드레스에 베레모
+  if (jobId === 'composer') return { ...base, outfitStyle: 'dress', outfitColor: '#C2B1DA', accessory: 'beret' };
   return base;
 }
 

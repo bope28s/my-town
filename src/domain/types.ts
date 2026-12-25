@@ -361,7 +361,7 @@ export type BakerShapeId = 'cookie' | 'star' | 'heart' | 'toast';
 export type BakeLevel = 'soft' | 'perfect' | 'toasty';
 
 // ── 2단계 직업 3종 작품 데이터 (플로리스트·수의사·패션디자이너) ──────
-export type WorkKind = 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer';
+export type WorkKind = 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer' | 'composer';
 
 export type FloristStyleId = 'bouquet' | 'pot';
 export type FloristFlowerId = 'rose' | 'tulip' | 'sunflower' | 'daisy';
@@ -531,7 +531,37 @@ export interface FarmerWorkPayload {
   tagColor?: string;
 }
 
-export type AnyWorkPayload = BakerWorkPayload | FloristWorkPayload | VetWorkPayload | FashionWorkPayload | ArtistWorkPayload | FarmerWorkPayload;
+// ── v3 8단계: 작곡가(별빛 음악실) 작품 데이터 ────────────────────────
+/** 1단계 악기 4종 — 피아노 · 실로폰(마림바) · 오르골 · 어쿠스틱 기타 */
+export type ComposerInstrumentId = 'piano' | 'xylophone' | 'musicbox' | 'guitar';
+/** 1단계 분위기 3종 — 경쾌한 · 포근한 · 반짝이는 */
+export type ComposerMoodId = 'bright' | 'cozy' | 'sparkly';
+/** 3단계 앨범 표지 3종 — 레코드판 · 악보 · 별빛 무대 */
+export type ComposerCoverId = 'record' | 'sheet' | 'starlight';
+/** 3단계 음표 스티커 — 없음 · 음표 · 쌍음표 · 별 · 하트 · 반짝 · 달 */
+export type ComposerStickerId = 'none' | 'note' | 'notes' | 'star' | 'heart' | 'sparkle' | 'moon';
+/** 3단계 도장 4종 — 별 · 하트 · 음표 · 달 */
+export type ComposerSealId = 'star' | 'heart' | 'note' | 'moon';
+
+/** 컬러 음표 하나 — beat(0~COMPOSER_BEATS-1) 칸에 pitch(0 도 ~ 7 높은 도) 음 */
+export interface ComposerNote {
+  beat: number;
+  pitch: number;
+}
+
+export interface ComposerWorkPayload {
+  kind: 'composer';
+  instrument: ComposerInstrumentId;
+  mood: ComposerMoodId;
+  /** 멜로디 — 같은 beat 에는 음표 하나만 (오름차순 정리) */
+  notes: ComposerNote[];
+  cover: ComposerCoverId;
+  sticker: ComposerStickerId;
+  seal: ComposerSealId | null;
+  sealColor?: string;
+}
+
+export type AnyWorkPayload = BakerWorkPayload | FloristWorkPayload | VetWorkPayload | FashionWorkPayload | ArtistWorkPayload | FarmerWorkPayload | ComposerWorkPayload;
 
 export interface Work {
   id: string;

@@ -61,16 +61,17 @@ describe('빈 마을 시작 & 성장 해금', () => {
     expect(migrateGameData(legacy, 2_000).buildings).toHaveLength(4);
   });
 
-  it('첫 가게는 무료 · 이후 100 → 150 → 200 → 250 → 300 코인, 남은 직업에서만 고를 수 있다', () => {
-    // v3 7단계: 농부가 더해져 지을 수 있는 가게가 6곳(비용 6단계)이 됐다
-    expect(SHOP_BUILD_COSTS).toEqual([0, 100, 150, 200, 250, 300]);
+  it('첫 가게는 무료 · 이후 100 → 150 → 200 → 250 → 300 → 350 코인, 남은 직업에서만 고를 수 있다', () => {
+    // v3 8단계: 작곡가가 더해져 지을 수 있는 가게가 7곳(비용 7단계)이 됐다
+    expect(SHOP_BUILD_COSTS).toEqual([0, 100, 150, 200, 250, 300, 350]);
     expect(nextShopCost(1)).toBe(100);
     expect(nextShopCost(2)).toBe(150);
     expect(nextShopCost(3)).toBe(200);
     expect(nextShopCost(4)).toBe(250);
     expect(nextShopCost(5)).toBe(300);
-    expect(nextShopCost(6)).toBeNull();
-    expect(remainingShopJobs(['vet'])).toEqual(['baker', 'florist', 'fashion', 'artist', 'farmer']);
+    expect(nextShopCost(6)).toBe(350);
+    expect(nextShopCost(7)).toBeNull();
+    expect(remainingShopJobs(['vet'])).toEqual(['baker', 'florist', 'fashion', 'artist', 'farmer', 'composer']);
 
     let g = emptyGame('p4', 'vet');
     const info0 = shopGrowthInfo(g);
@@ -104,7 +105,7 @@ describe('빈 마을 시작 & 성장 해금', () => {
     // 같은 부지·이미 지은 직업은 거절
     expect(buildShopOnPlot(g1, 'p6', 'florist', undefined, { name: '루루', appearance: APP }).reason).toBe('not_empty');
     expect(buildShopOnPlot(g1, 'p1', 'baker', undefined, { name: '루루', appearance: APP }).reason).toBe('already_built');
-    expect(buildShopOnPlot(g1, 'p1', 'composer', undefined, { name: '루루', appearance: APP }).reason).toBe('not_open_job');
+    expect(buildShopOnPlot(g1, 'p1', 'firefighter', undefined, { name: '루루', appearance: APP }).reason).toBe('not_open_job');
 
     // 3번째 150 · 4번째 200
     let g2 = { ...g1, village: { ...g1.village, coins: 150 } };
@@ -118,10 +119,10 @@ describe('빈 마을 시작 & 성장 해금', () => {
     expect(r3.data.buildings).toHaveLength(4);
     expect(r3.data.residents.filter((r) => !r.isGuide)).toHaveLength(4);
     expect(checkInvariants(r3.data)).toEqual([]);
-    // v3 7단계: 4개 가게 뒤에는 예술가(5번째, 250코인)·농부(6번째, 300코인)가 남아 있다
+    // v3 8단계: 4개 가게 뒤에는 예술가(5번째, 250코인)·농부(6번째, 300코인)·작곡가(7번째, 350코인)가 남아 있다
     expect(shopGrowthInfo(r3.data).canGrow).toBe(true);
     expect(shopGrowthInfo(r3.data).cost).toBe(250);
-    expect(shopGrowthInfo(r3.data).remainingJobs).toEqual(['artist', 'farmer']);
+    expect(shopGrowthInfo(r3.data).remainingJobs).toEqual(['artist', 'farmer', 'composer']);
     let g4 = { ...r3.data, village: { ...r3.data.village, coins: 250 } };
     const r4 = buildShopOnPlot(g4, 'p2', 'artist', undefined, { name: '그림이', appearance: APP }, 7_000);
     expect(r4.ok).toBe(true);
@@ -129,10 +130,10 @@ describe('빈 마을 시작 & 성장 해금', () => {
     expect(r4.data.buildings).toHaveLength(5);
     expect(r4.data.residents.filter((r) => !r.isGuide)).toHaveLength(5);
     expect(checkInvariants(r4.data)).toEqual([]);
-    // v3 7단계: 5개 가게 뒤에도 농부(6번째, 300코인)가 남아 있다
+    // v3 8단계: 5개 가게 뒤에도 농부(6번째, 300코인)·작곡가(7번째, 350코인)가 남아 있다
     expect(shopGrowthInfo(r4.data).canGrow).toBe(true);
     expect(shopGrowthInfo(r4.data).cost).toBe(300);
-    expect(shopGrowthInfo(r4.data).remainingJobs).toEqual(['farmer']);
+    expect(shopGrowthInfo(r4.data).remainingJobs).toEqual(['farmer', 'composer']);
     let g5 = { ...r4.data, village: { ...r4.data.village, coins: 300 } };
     const r5 = buildShopOnPlot(g5, 'p10', 'farmer', undefined, { name: '단비', appearance: APP }, 8_000);
     expect(r5.ok).toBe(true);
@@ -140,8 +141,19 @@ describe('빈 마을 시작 & 성장 해금', () => {
     expect(r5.data.buildings).toHaveLength(6);
     expect(r5.data.residents.filter((r) => !r.isGuide)).toHaveLength(6);
     expect(checkInvariants(r5.data)).toEqual([]);
-    expect(shopGrowthInfo(r5.data).canGrow).toBe(false);
-    expect(nextShopCost(6)).toBeNull();
+    // v3 8단계: 6개 가게 뒤에도 작곡가(7번째, 350코인)가 남아 있다
+    expect(shopGrowthInfo(r5.data).canGrow).toBe(true);
+    expect(shopGrowthInfo(r5.data).cost).toBe(350);
+    expect(shopGrowthInfo(r5.data).remainingJobs).toEqual(['composer']);
+    let g6 = { ...r5.data, village: { ...r5.data.village, coins: 350 } };
+    const r6 = buildShopOnPlot(g6, 'p7', 'composer', undefined, { name: '도레미', appearance: APP }, 9_000);
+    expect(r6.ok).toBe(true);
+    expect(r6.cost).toBe(350);
+    expect(r6.data.buildings).toHaveLength(7);
+    expect(r6.data.residents.filter((r) => !r.isGuide)).toHaveLength(7);
+    expect(checkInvariants(r6.data)).toEqual([]);
+    expect(shopGrowthInfo(r6.data).canGrow).toBe(false);
+    expect(nextShopCost(7)).toBeNull();
   });
 
   it('빈 마을에서는 아직 지을 가게가 남아 있으면 주문 완성에 성장 응원 보너스 코인이 붙는다', () => {

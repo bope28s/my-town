@@ -13,6 +13,7 @@ import {
   type FashionWorkPayload,
   type ArtistWorkPayload,
   type FarmerWorkPayload,
+  type ComposerWorkPayload,
   type Building,
   type GameData,
   type GuestStamp,
@@ -42,6 +43,7 @@ import { FIRST_VET_ORDER, validateVetConditions, evaluateVetOrder } from '../dat
 import { FIRST_FASHION_ORDER, validateFashionConditions, evaluateFashionOrder, sanitizeFashionPayload } from '../data/fashion';
 import { FIRST_ARTIST_ORDER, validateArtistConditions, evaluateArtistOrder, sanitizeArtistPayload } from '../data/artist';
 import { FIRST_FARMER_ORDER, validateFarmerConditions, evaluateFarmerOrder, sanitizeFarmerPayload } from '../data/farmer';
+import { FIRST_COMPOSER_ORDER, validateComposerConditions, evaluateComposerOrder, sanitizeComposerPayload } from '../data/composer';
 import { canMeasureFashionPixels, measureFashionEvidence } from '../render/fashionCoverage';
 import { canMeasureArtistPixels, measureArtistEvidence } from '../render/artistCoverage';
 import { makeGuideResidents } from '../data/npc';
@@ -185,6 +187,7 @@ export function defaultJobProgress(slotId: SlotId, villageId: string, jobId: Job
   if (jobId === 'fashion') return { ...base, unlockedRecipes: ['dress', 'tee', 'jacket', 'hat'], unlockedTools: ['brush', 'eraser', 'pattern', 'deco'] };
   if (jobId === 'artist') return { ...base, unlockedRecipes: ['landscape', 'flower', 'animal', 'free'], unlockedTools: ['brush', 'eraser', 'bleed', 'stamp'] };
   if (jobId === 'farmer') return { ...base, unlockedRecipes: ['strawberry', 'carrot', 'tomato', 'corn', 'herb', 'sunflower'], unlockedTools: ['sun', 'water', 'fertilizer', 'harvest'] };
+  if (jobId === 'composer') return { ...base, unlockedRecipes: ['bright', 'cozy', 'sparkly', 'piano', 'xylophone', 'musicbox', 'guitar'], unlockedTools: ['note', 'listen', 'cover', 'seal'] };
   return { ...base, unlockedRecipes: [], unlockedTools: [] };
 }
 
@@ -192,8 +195,8 @@ function makeBuildingFor(slotId: SlotId, villageId: string, jobId: JobId, shopNa
   const jobDef = JOB_BY_ID[jobId];
   const shopName = cleanName(shopNameRaw ?? '', jobDef.buildingName, 16);
   const theme = DEFAULT_THEME_BY_JOB[jobId] ?? { wallpaper: 'wp_cream', floor: 'fl_wood' };
-  const roofColor = jobId === 'baker' ? '#ff9a76' : jobId === 'florist' ? '#9fbf95' : jobId === 'vet' ? '#8fb8d8' : jobId === 'artist' ? '#e0a36b' : jobId === 'farmer' ? '#c77b52' : '#d8a7c4';
-  const awning = jobId === 'baker' ? '#ffb4a2' : jobId === 'florist' ? '#f2b8c6' : jobId === 'vet' ? '#c2dcf0' : jobId === 'artist' ? '#f3d9a4' : jobId === 'farmer' ? '#b9d3a8' : '#efc0cf';
+  const roofColor = jobId === 'baker' ? '#ff9a76' : jobId === 'florist' ? '#9fbf95' : jobId === 'vet' ? '#8fb8d8' : jobId === 'artist' ? '#e0a36b' : jobId === 'farmer' ? '#c77b52' : jobId === 'composer' ? '#9d8fd6' : '#d8a7c4';
+  const awning = jobId === 'baker' ? '#ffb4a2' : jobId === 'florist' ? '#f2b8c6' : jobId === 'vet' ? '#c2dcf0' : jobId === 'artist' ? '#f3d9a4' : jobId === 'farmer' ? '#b9d3a8' : jobId === 'composer' ? '#d6c8f0' : '#efc0cf';
   return {
     id: `b-s${slotId}-${jobId}`,
     villageId,
@@ -663,6 +666,7 @@ export function makeFirstMissionForJob(villageId: string, slotId: SlotId, jobId:
   if (jobId === 'fashion') return makeJobMissionFromTemplate(villageId, slotId, 'fashion', FIRST_FASHION_ORDER, 1, now);
   if (jobId === 'artist') return makeJobMissionFromTemplate(villageId, slotId, 'artist', FIRST_ARTIST_ORDER, 1, now);
   if (jobId === 'farmer') return makeJobMissionFromTemplate(villageId, slotId, 'farmer', FIRST_FARMER_ORDER, 1, now);
+  if (jobId === 'composer') return makeJobMissionFromTemplate(villageId, slotId, 'composer', FIRST_COMPOSER_ORDER, 1, now);
   return makeFirstBakerMission(villageId, slotId);
 }
 
@@ -757,6 +761,8 @@ export function validateConditionsForJob(jobId: JobId, conditions: MissionCondit
       return validateArtistConditions(conditions);
     case 'farmer':
       return validateFarmerConditions(conditions);
+    case 'composer':
+      return validateComposerConditions(conditions);
     default:
       return false;
   }
@@ -787,6 +793,8 @@ export function evaluateConditionsForJob(jobId: JobId, conditions: MissionCondit
     }
     case 'farmer':
       return evaluateFarmerOrder(conditions, payload as FarmerWorkPayload);
+    case 'composer':
+      return evaluateComposerOrder(conditions, payload as ComposerWorkPayload);
     default:
       return conditions.map((c) => ({ key: c.key, label: c.label, icon: c.icon, hint: c.hint, met: false }));
   }
@@ -821,6 +829,7 @@ export function sanitizeWorkPayload(p: AnyWorkPayload): AnyWorkPayload {
   }
   if (p.kind === 'artist') return sanitizeArtistPayload(p);
   if (p.kind === 'farmer') return sanitizeFarmerPayload(p);
+  if (p.kind === 'composer') return sanitizeComposerPayload(p);
   return sanitizeFashionPayload(p);
 }
 
@@ -1201,6 +1210,11 @@ const GIFT_LINES_BY_KIND: Record<string, Record<string, string[]>> = {
     mina: ['우와, 방금 수확한 채소 바구니야? 정말 싱싱하다!', '우리 집 식탁에 올리고 싶어! 고마워 ♥'],
     toto: ['최고야! 알록달록 채소가 가득해!', '와아, 냄새부터 싱그러워! 고마워!'],
     player: ['내가 키운 작물 바구니! 뿌듯해!', '다음엔 어떤 씨앗을 심을까?'],
+  },
+  composer: {
+    mina: ['우와, 직접 만든 멜로디야? 정말 신나!', '머릿속에 계속 맴돌아! 고마워 ♥'],
+    toto: ['최고야! 리듬이 통통 튀어!', '와아, 이 노래 들으니 기분이 좋아져! 고마워!'],
+    player: ['내가 만든 멜로디! 뿌듯해!', '다음엔 어떤 노래를 만들까?'],
   },
 };
 
@@ -1627,9 +1641,16 @@ export const COMPACT_BACKUP_FASHION = { strokes: 24, pointsPerStroke: 48, patter
 export const COMPACT_BACKUP_ARTIST = { marks: 60, pointsPerStroke: 48 } as const;
 /** 가벼운 백업(작물 축소)에서 남기는 농부 작업 상한 */
 export const COMPACT_BACKUP_FARMER = { harvested: 12 } as const;
+/** 가벼운 백업(음표 축소)에서 남기는 작곡가 작업 상한 */
+export const COMPACT_BACKUP_COMPOSER = { notes: 12 } as const;
 
 export function buildCompactBackup(data: GameData, now = Date.now()): BackupFile {
   const works = data.works.map((w) => {
+    if (w.jobId === 'composer' && w.payload) {
+      const cp = w.payload as unknown as Partial<ComposerWorkPayload>;
+      const notes = (Array.isArray(cp.notes) ? cp.notes : []).slice(0, COMPACT_BACKUP_COMPOSER.notes);
+      return { ...w, payload: { ...cp, notes } as unknown as Record<string, unknown> };
+    }
     if (w.jobId === 'farmer' && w.payload) {
       const fp = w.payload as unknown as Partial<FarmerWorkPayload>;
       const harvested = (Array.isArray(fp.harvested) ? fp.harvested : []).slice(0, COMPACT_BACKUP_FARMER.harvested);
@@ -1930,6 +1951,20 @@ export function validateBackupObject(raw: unknown, opts?: { targetSlotId?: SlotI
           break;
         }
       }
+      if (w.jobId === 'composer') {
+        const p = w.payload as Record<string, unknown>;
+        if (
+          typeof p.instrument !== 'string' ||
+          typeof p.mood !== 'string' ||
+          !Array.isArray(p.notes) ||
+          typeof p.cover !== 'string' ||
+          typeof p.sticker !== 'string' ||
+          (p.seal !== null && p.seal !== undefined && typeof p.seal !== 'string')
+        ) {
+          errors.push('음악 작품 내용이 잘못됐어요.');
+          break;
+        }
+      }
       if (w.giftedTo !== undefined && w.giftedTo !== null && typeof w.giftedTo !== 'string') {
         errors.push('작품 선물 정보가 잘못됐어요.');
         break;
@@ -2096,7 +2131,7 @@ export function validateBackupObject(raw: unknown, opts?: { targetSlotId?: SlotI
           break;
         }
       }
-      if (['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer'].includes(m.jobId) && !validateConditionsForJob(m.jobId as JobId, m.concreteConditions as MissionCondition[])) {
+      if (['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer'].includes(m.jobId) && !validateConditionsForJob(m.jobId as JobId, m.concreteConditions as MissionCondition[])) {
         errors.push('주문 조건이 레시피와 맞지 않아요.');
         break;
       }
@@ -2396,7 +2431,7 @@ export function checkInvariants(data: GameData): string[] {
   for (const w of data.works) {
     if (w.giftedTo && !data.residents.some((r) => r.id === w.giftedTo)) issues.push('선물한 주민이 없어요');
     const kind = (w.payload as { kind?: string }).kind;
-    if (['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer'].includes(w.jobId) && kind !== w.jobId) issues.push('작품 종류가 직업과 맞지 않아요');
+    if (['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer'].includes(w.jobId) && kind !== w.jobId) issues.push('작품 종류가 직업과 맞지 않아요');
   }
   // v3 3+4단계 선택 필드 — 있을 때만 검사해 기존 세이브를 막지 않는다
   const plaza = data.village.plazaDisplay;

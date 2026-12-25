@@ -36,6 +36,7 @@ export const SHOP_NAME_SUGGESTIONS: Record<string, string[]> = {
   fashion: ['반짝 부티크', '별빛 옷가게', '몽글 스튜디오', '알록 패션하우스'],
   artist: ['알록 화실', '무지개 아뜰리에', '몽글 그림공방', '별빛 화실'],
   farmer: ['햇살 농장', '싱싱 텃밭', '해님 농장', '초록 들판 농장'],
+  composer: ['별빛 음악실', '도레미 음악실', '반짝 멜로디하우스', '달빛 작곡실'],
 };
 
 /** 직업별 주문 버튼 이름 */
@@ -46,6 +47,7 @@ export const JOB_ORDER_CTA: Record<string, string> = {
   fashion: '디자인 주문',
   artist: '그림 주문 받기',
   farmer: '농사 주문 받기',
+  composer: '작곡 주문 받기',
 };
 
 const REASON_TEXT: Record<string, string> = {

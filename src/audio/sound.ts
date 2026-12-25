@@ -32,7 +32,22 @@ export type SfxName =
   | 'brush'
   | 'stamp';
 
-export type MusicTheme = 'village' | 'interior' | 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer' | 'title';
+export type MusicTheme = 'village' | 'interior' | 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer' | 'composer' | 'title';
+
+/** v3 8단계 작곡가 — Web Audio 로 합성하는 악기 4종 */
+export type MelodyInstrument = 'piano' | 'xylophone' | 'musicbox' | 'guitar';
+
+export interface MelodyState {
+  tapCount: number;
+  playCount: number;
+  lastInstrument: MelodyInstrument | null;
+  lastMidi: number | null;
+  lastNotes: number;
+  lastDurationMs: number;
+  playing: boolean;
+  startedAt: number;
+  stoppedAt: number;
+}
 
 interface ToneOpts {
   freq: number;
@@ -177,6 +192,19 @@ const MUSIC: Record<MusicTheme, MusicDef> = {
     ],
     bass: [N.G2, N.C3, N.D3, N.G2],
   },
+  // v3 8단계 작곡가(별빛 음악실) — 별처럼 반짝이는 오르골 왈츠 멜로디
+  composer: {
+    bpm: 104,
+    voice: 'musicbox',
+    steps: [N.C5, N.E5, N.G5, N.C6, N.B5, N.G5, N.E5, 0, N.A5, N.G5, N.F5, N.E5, N.D5, N.E5, N.C5, 0],
+    chords: [
+      [N.C4, N.E4, N.G4],
+      [N.A3, N.C4, N.E4],
+      [N.F3, N.A3, N.C4],
+      [N.G3, N.B3, N.D4],
+    ],
+    bass: [N.C3, N.A2, N.F2, N.G2],
+  },
 };
 
 export class SoundEngine {
@@ -195,6 +223,20 @@ export class SoundEngine {
   sfxHistory: SfxName[] = [];
   musicTheme: MusicTheme | null = null;
   private desiredTheme: MusicTheme | null = null;
+  /** v3 8단계 작곡가 — 음표 톡톡·내 곡 들어보기 상태 (검증·UI 표시용) */
+  melodyState: MelodyState = {
+    tapCount: 0,
+    playCount: 0,
+    lastInstrument: null,
+    lastMidi: null,
+    lastNotes: 0,
+    lastDurationMs: 0,
+    playing: false,
+    startedAt: 0,
+    stoppedAt: 0,
+  };
+  private melodyToken = 0;
+  private melodyStopTimer: ReturnType<typeof setTimeout> | null = null;
 
   private bgmTimer: ReturnType<typeof setInterval> | null = null;
   private nextStepTime = 0;
@@ -320,6 +362,103 @@ export class SoundEngine {
       this.tone({ freq: freq * ratio, type: 'sine', dur: dur * decay, gain: gain * amp, attack: 0.004, when, bus });
     }
     this.tone({ freq: freq * 0.5, type: 'triangle', dur: dur * 0.5, gain: gain * 0.25, attack: 0.006, when, bus });
+  }
+
+  /**
+   * v3 8단계 작곡가 — 악기별 음 하나를 Web Audio 로 합성한다.
+   *  · piano: 삼각파 + 2·3배 배음, 부드러운 해머 어택
+   *  · xylophone(마림바): 사인파 + 4배·9배 막대 배음의 짧은 통통 소리
+   *  · musicbox(오르골): 사인파 + 비화성 배음의 긴 반짝 종소리
+   *  · guitar: 삼각파 + 2배 배음 + 짧은 플럭 노이즈
+   */
+  private synthNote(instrument: MelodyInstrument, midi: number, when = 0, dur = 0, gain = 1, bus: 'sfx' | 'music' = 'sfx'): void {
+    const f = midi <= 0 ? 440 : 440 * Math.pow(2, (midi - 69) / 12);
+    const g = Math.max(0.02, Math.min(1.5, gain));
+    if (instrument === 'piano') {
+      const d = dur || 0.62;
+      this.tone({ freq: f, type: 'triangle', dur: d, gain: 0.2 * g, attack: 0.006, when, bus });
+      this.tone({ freq: f * 2, type: 'sine', dur: d * 0.62, gain: 0.065 * g, attack: 0.004, when, bus });
+      this.tone({ freq: f * 3.01, type: 'sine', dur: d * 0.3, gain: 0.022 * g, when, bus });
+      this.noise({ dur: 0.022, gain: 0.022 * g, freq: 2200, type: 'bandpass', when, bus });
+    } else if (instrument === 'xylophone') {
+      const d = dur || 0.3;
+      this.tone({ freq: f, type: 'sine', dur: d, gain: 0.27 * g, attack: 0.002, when, bus });
+      this.tone({ freq: f * 3.93, type: 'sine', dur: d * 0.42, gain: 0.075 * g, when, bus });
+      this.tone({ freq: f * 9.2, type: 'sine', dur: d * 0.16, gain: 0.022 * g, when, bus });
+      this.noise({ dur: 0.02, gain: 0.02 * g, freq: 3600, type: 'bandpass', when, bus });
+    } else if (instrument === 'musicbox') {
+      const d = dur || 0.95;
+      this.tone({ freq: f, type: 'sine', dur: d, gain: 0.17 * g, attack: 0.003, when, bus });
+      this.tone({ freq: f * 2.01, type: 'sine', dur: d * 0.66, gain: 0.062 * g, when, bus });
+      this.tone({ freq: f * 3.01, type: 'sine', dur: d * 0.4, gain: 0.024 * g, when, bus });
+      this.tone({ freq: f * 5.4, type: 'sine', dur: d * 0.22, gain: 0.011 * g, when, bus });
+      this.tone({ freq: f * 0.5, type: 'triangle', dur: d * 0.42, gain: 0.03 * g, when, bus });
+    } else {
+      // 어쿠스틱 기타 — 나일론 줄을 톡 뜯는 소리
+      const d = dur || 0.6;
+      this.tone({ freq: f, type: 'triangle', dur: d, gain: 0.21 * g, attack: 0.005, when, bus });
+      this.tone({ freq: f * 2, type: 'sine', dur: d * 0.5, gain: 0.06 * g, when, bus });
+      this.tone({ freq: f * 0.5, type: 'sine', dur: d * 0.7, gain: 0.05 * g, when, bus });
+      this.noise({ dur: 0.03, gain: 0.045 * g, freq: 1700, type: 'bandpass', q: 1.4, when, bus });
+    }
+  }
+
+  /** 음표 하나를 바로 울린다 (그리드 톡톡 · 음계 미리 듣기) — 잠금 전이어도 상태는 기록 */
+  playPitch(instrument: MelodyInstrument, midi: number, opts: { gain?: number; dur?: number } = {}): void {
+    this.melodyState.tapCount += 1;
+    this.melodyState.lastInstrument = instrument;
+    this.melodyState.lastMidi = midi;
+    if (!this.ctx || this.ctx.state === 'closed') return;
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    this.synthNote(instrument, midi, 0, opts.dur ?? 0, opts.gain ?? 1, 'sfx');
+  }
+
+  /**
+   * 멜로디 전체 연주 — notes[i].when 은 지금부터의 초 단위 오프셋.
+   *  모든 음을 한 번에 예약해 박자 흔들림 없이 연주하고, 끝날 때 playing 을 내린다.
+   */
+  playMelody(spec: {
+    instrument: MelodyInstrument;
+    notes: Array<{ midi: number; when: number; gain?: number }>;
+    durationMs: number;
+    gain?: number;
+  }): { durationMs: number; notes: number } {
+    const durationMs = Math.max(200, Math.round(spec.durationMs));
+    this.melodyState.playCount += 1;
+    this.melodyState.lastInstrument = spec.instrument;
+    this.melodyState.lastNotes = spec.notes.length;
+    this.melodyState.lastDurationMs = durationMs;
+    this.melodyState.playing = true;
+    this.melodyState.startedAt = Date.now();
+    this.melodyToken += 1;
+    const token = this.melodyToken;
+    if (this.melodyStopTimer) clearTimeout(this.melodyStopTimer);
+    this.melodyStopTimer = setTimeout(() => {
+      if (token === this.melodyToken) {
+        this.melodyState.playing = false;
+        this.melodyState.stoppedAt = Date.now();
+      }
+    }, durationMs);
+    if (!this.ctx || this.ctx.state === 'closed') return { durationMs, notes: spec.notes.length };
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    const masterGain = spec.gain ?? 1;
+    for (const n of spec.notes) {
+      this.synthNote(spec.instrument, n.midi, Math.max(0, n.when), 0, (n.gain ?? 1) * masterGain, 'sfx');
+    }
+    return { durationMs, notes: spec.notes.length };
+  }
+
+  /** 연주를 멈추기만 하고 상태를 내린다 (화면 전환·다시 누르기) */
+  stopMelody(): void {
+    this.melodyToken += 1;
+    if (this.melodyStopTimer) {
+      clearTimeout(this.melodyStopTimer);
+      this.melodyStopTimer = null;
+    }
+    if (this.melodyState.playing) {
+      this.melodyState.playing = false;
+      this.melodyState.stoppedAt = Date.now();
+    }
   }
 
   play(name: SfxName): void {
@@ -531,7 +670,7 @@ export class SoundEngine {
     }
   }
 
-  getState(): { unlocked: boolean; contextState: string; sfxCount: number; lastSfx: SfxName | null; musicTheme: MusicTheme | null; musicVolume: number; sfxVolume: number; muted: boolean } {
+  getState(): { unlocked: boolean; contextState: string; sfxCount: number; lastSfx: SfxName | null; musicTheme: MusicTheme | null; musicVolume: number; sfxVolume: number; muted: boolean; melody: MelodyState } {
     return {
       unlocked: this.unlocked,
       contextState: this.ctx?.state ?? 'none',
@@ -541,6 +680,7 @@ export class SoundEngine {
       musicVolume: this.musicVolume,
       sfxVolume: this.sfxVolume,
       muted: this.muted,
+      melody: { ...this.melodyState },
     };
   }
 }

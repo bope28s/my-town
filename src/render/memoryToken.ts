@@ -8,6 +8,7 @@ import { FLOWER_BY_ID } from '../data/florist';
 import { BASE_BY_ID, COLOR_BY_ID } from '../data/fashion';
 import { ARTIST_COLOR_BY_ID, TOPIC_BY_ID as ARTIST_TOPIC_BY_ID } from '../data/artist';
 import { CROP_BY_ID as FARMER_CROP_BY_ID } from '../data/farmer';
+import { INSTRUMENT_BY_ID as COMPOSER_INSTRUMENT_BY_ID, PITCH_BY_INDEX as COMPOSER_PITCH_BY_INDEX } from '../data/composer';
 
 const FLORIST_TOKEN_HEX: Record<string, string> = {
   // 포장지
@@ -48,6 +49,7 @@ export function memoryWorkView(token: MemoryWorkToken): MemoryWorkView {
       if (token.jobId === 'vet') return VET_CARD_HEX[c];
       if (token.jobId === 'artist') return ARTIST_COLOR_BY_ID[c]?.hex;
       if (token.jobId === 'farmer') return FARMER_CROP_BY_ID[c]?.hex;
+      if (token.jobId === 'composer') return COMPOSER_PITCH_BY_INDEX[Number(c)]?.hex ?? c;
       return COLOR_BY_ID[c]?.hex;
     })
     .filter((c): c is string => !!c)
@@ -60,6 +62,7 @@ export function memoryWorkView(token: MemoryWorkToken): MemoryWorkView {
   else if (token.jobId === 'fashion') lookLabel = BASE_BY_ID[token.look]?.name ?? '의상';
   else if (token.jobId === 'artist') lookLabel = ARTIST_TOPIC_BY_ID[token.look]?.noun ?? '그림';
   else if (token.jobId === 'farmer') lookLabel = FARMER_CROP_BY_ID[token.look]?.lookLabel ?? '작물';
+  else if (token.jobId === 'composer') lookLabel = COMPOSER_INSTRUMENT_BY_ID[token.look]?.name ?? '피아노';
 
   return { swatches, lookLabel };
 }

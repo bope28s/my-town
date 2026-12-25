@@ -86,6 +86,8 @@ export interface VillageApi {
   getBuildingClientPoint(jobId: string): { x: number; y: number } | null;
   /** 해당 가게 건물이 화면 가운데 오도록 카메라를 옮긴다 */
   focusBuilding(jobId: string): void;
+  /** 테스트·검증용 — 지정한 월드 좌표를 화면 가운데 두고 지정 배율(최대 확대까지)로 비춘다 */
+  centerOn(lx: number, ly: number, scale: number): void;
   getPlotClientPoint(plotId: string): { x: number; y: number } | null;
   selectPlot(plotId: string | null): void;
   /** 건물 옮기기 모드에서 고른 가게(없으면 null) — 하이라이트·스냅삿에 즉시 반영 */
@@ -162,6 +164,8 @@ interface Props {
   onPlayerWalkChange?: (walking: boolean) => void;
   /** 광장 파티 이벤트 뱃지를 누르면 '오늘의 마을 소식' 보드를 연다 */
   onOpenNews?: () => void;
+  /** v3 8단계: 광장에 전시된 작품(악보·오르골)을 누르면 그 작품 소리를 살짝 울린다 */
+  onPlazaWorkTap?: (workId: string) => void;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -201,10 +205,10 @@ interface Rect {
 }
 const overlaps = (a: Rect, b: Rect): boolean => !(a.r <= b.l || a.l >= b.r || a.b <= b.t || a.t >= b.b);
 
-export default function VillageScene({ data, reducedMotion, layoutMode = false, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, bindApi, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews }: Props) {
+export default function VillageScene({ data, reducedMotion, layoutMode = false, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, bindApi, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const latest = useRef({ data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews });
-  latest.current = { data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews };
+  const latest = useRef({ data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap });
+  latest.current = { data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap };
   const bindApiRef = useRef(bindApi);
   bindApiRef.current = bindApi;
   const signSyncRef = useRef<(() => void) | null>(null);
@@ -1508,6 +1512,62 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     const pointers = new Map<number, { x: number; y: number }>();
     let dragStart: { x: number; y: number; cx: number; cy: number; moved: boolean; pinchDist: number; pinchZ: number } | null = null;
 
+    // v3 8단계: 광장 전시 작품을 눌렀을 때 — 음표 · 반짝 스프라이트가 살짝 떠오르고 작품이 톡 튄다
+    const spawnPlazaNote = (c: Container, glyph: string, color: string) => {
+      try {
+        const cv = document.createElement('canvas');
+        cv.width = 96;
+        cv.height = 96;
+        const g2 = cv.getContext('2d');
+        if (g2) {
+          g2.font = '64px "Jua", "Noto Sans KR", sans-serif';
+          g2.textAlign = 'center';
+          g2.textBaseline = 'middle';
+          g2.lineWidth = 10;
+          g2.strokeStyle = '#FFFDF8';
+          g2.strokeText(glyph, 48, 52);
+          g2.fillStyle = color;
+          g2.fillText(glyph, 48, 52);
+        }
+        const sp = canvasSprite(cv, 2);
+        sp.anchor.set(0.5, 1);
+        sp.width = 46;
+        sp.height = 46;
+        sp.position.set(c.x + (Math.random() - 0.5) * 18, c.y - 44);
+        sp.zIndex = c.zIndex + 1;
+        depthLayer.addChild(sp);
+        const t0 = performance.now();
+        const tickNote = (now: number) => {
+          const t = Math.min(1, (now - t0) / 1150);
+          sp.y = c.y - 44 - t * 46;
+          sp.x = c.x + Math.sin(t * Math.PI * 2) * 10;
+          sp.alpha = 1 - t * t;
+          sp.scale.set(sp.scale.x * 1.0);
+          if (t < 1) requestAnimationFrame(tickNote);
+          else {
+            try {
+              sp.parent?.removeChild(sp);
+              sp.destroy();
+            } catch {
+              /* noop */
+            }
+          }
+        };
+        requestAnimationFrame(tickNote);
+        const s0 = c.scale.x;
+        c.scale.set(s0 * 1.16);
+        window.setTimeout(() => {
+          try {
+            c.scale.set(s0);
+          } catch {
+            /* noop */
+          }
+        }, 190);
+      } catch {
+        /* 시각 효과는 실패해도 소리·토스트는 그대로 */
+      }
+    };
+
     // NPC(미나·토토·플레이어·가게 주민)는 건물보다 항상 먼저 판정한다 — 빵집 문 앞에 서 있을 때도 NPC 대화가 열리도록
     const hitActor = (lx: number, ly: number): Actor | null => {
       let best: Actor | null = null;
@@ -1582,6 +1642,25 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           setPlayerSelected(false);
           if (v.jobId) latest.current.onEnterBuilding(v.jobId);
           else latest.current.onOpenNews?.();
+          return;
+        }
+      }
+      // v3 8단계: 광장에 전시된 작품(악보·오르골·그림·꽃·바구니 등) 누르기 → 그 자리에서 소리·반짝 피드백
+      // (광장 자리는 p5 건물 판정과 겹칠 수 있어 건물보다 먼저 — 광장 전시를 누르면 소리가 나야 한다)
+      for (const c of plazaSprites) {
+        if (Math.abs(lx - c.x) < 38 && ly > c.y - 72 && ly < c.y + 16) {
+          const workId = String(c.label ?? '').replace('plaza-work-', '');
+          const w = data.works.find((x) => x.id === workId);
+          if (!w) continue;
+          setPlayerSelected(false);
+          const pk = (w.payload as { kind?: string }) ?? {};
+          if (pk.kind === 'composer') {
+            spawnPlazaNote(c, '♪', '#E8B84C');
+            window.setTimeout(() => spawnPlazaNote(c, '♫', '#8E7BD6'), 140);
+          } else {
+            spawnPlazaNote(c, '✦', '#F0C84B');
+          }
+          latest.current.onPlazaWorkTap?.(w.id);
           return;
         }
       }
@@ -1794,6 +1873,12 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         const cx = def.x + (view.vw / 2 - targetX) / S;
         const cy = def.y - 60 + (view.vh / 2 - targetY) / S;
         setCam(false, 1, cx, cy, true);
+      },
+      centerOn(lx: number, ly: number, scale: number) {
+        matchMediaInsets();
+        const fo = computeFocus(computeFit());
+        const z = Math.max(0.5, Math.min(2.4, scale / Math.max(0.05, fo.scale)));
+        setCam(false, z, lx, ly, true);
       },
       logicalToClient(lx: number, ly: number) {
         return logicalToClient(lx, ly);

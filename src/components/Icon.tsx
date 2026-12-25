@@ -218,6 +218,19 @@ export function conditionIcon(key: string, value: unknown): IconName {
   if (key === 'basket' || key.startsWith('basket:')) return 'pot';
   if (key === 'count') return 'stars';
   if (key === 'tag' || key.startsWith('tag:')) return 'frame';
+  // ── v3 8단계 작곡가(별빛 음악실) 조건 아이콘 ──
+  if (key === 'instrument' || key.startsWith('instrument:')) return 'music';
+  if (key === 'mood' || key.startsWith('mood:')) {
+    const mv = key.includes(':') ? key.slice(key.indexOf(':') + 1) : String(value);
+    switch (mv) {
+      case 'bright': return 'sun';
+      case 'cozy': return 'heart';
+      default: return 'sparkle';
+    }
+  }
+  if (key === 'pitch' || key.startsWith('pitch:')) return 'music';
+  if (key === 'cover' || key.startsWith('cover:')) return 'book';
+  if (key === 'sticker' || key.startsWith('sticker:')) return 'star';
   if (key === 'dough') {
     switch (value) {
       case 'cocoa': return 'chocochip';
