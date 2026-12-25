@@ -240,54 +240,59 @@ export const DEFAULT_FASHION_LAYOUT: DefaultPlacementSeed[] = [
 ];
 
 /** 알록 화실 기본 방 배치 (벽지 wp_cream · 바닥 fl_wood — room-artist.jpg)
- *  그림 작업대·물감 진열대·이젤과 별무늬 러그·분홍 의자·스탠드 조명이 있는 포근한 화실. */
+ *  2026-12-25 차별화: 다른 가게와 같은 좌표 복사본을 버리고 화실답게 재구성.
+ *  뒤쪽 벽면에는 그림 작업대·물감 진열대·이젤을 한 줄로(이젤이 창가 앞 주인공), 오른쪽에는 1인 휴식석
+ *  (분홍 의자 + 작은 탁자 + 스탠드 조명)만 작게 둔다. 별무늬 러그는 이젤 앞 중앙에 깐다. */
 export const DEFAULT_ARTIST_LAYOUT: DefaultPlacementSeed[] = [
-  { itemId: 'window_round', x: 1, y: 0, rotation: 0, surfaceId: 'wall' },
-  { itemId: 'bunting', x: 4, y: 0, rotation: 0, surfaceId: 'wall' },
+  { itemId: 'wall_shelf', x: 1, y: 0, rotation: 0, surfaceId: 'wall' },
+  { itemId: 'clock', x: 7, y: 0, rotation: 0, surfaceId: 'wall' },
   { itemId: 'art_table', x: 0, y: 0, rotation: 0, surfaceId: 'floor' },
   { itemId: 'paint_shelf', x: 2, y: 0, rotation: 0, surfaceId: 'floor' },
   { itemId: 'easel', x: 5, y: 0, rotation: 0, surfaceId: 'floor' },
-  { itemId: 'plant_sunflower', x: 7, y: 0, rotation: 0, surfaceId: 'floor' },
-  { itemId: 'rug_star', x: 0, y: 2, rotation: 0, surfaceId: 'floor' },
-  { itemId: 'chair_pink', x: 2, y: 2, rotation: 90, surfaceId: 'floor' },
-  { itemId: 'table_round', x: 4, y: 2, rotation: 0, surfaceId: 'floor' },
-  { itemId: 'chair_mint', x: 6, y: 2, rotation: 270, surfaceId: 'floor' },
+  { itemId: 'paint_cart', x: 8, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'plant_sunflower', x: 7, y: 1, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'rug_star', x: 4, y: 2, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'chair_pink', x: 7, y: 2, rotation: 270, surfaceId: 'floor' },
+  { itemId: 'table_round', x: 7, y: 3, rotation: 0, surfaceId: 'floor' },
   { itemId: 'lamp', x: 8, y: 2, rotation: 0, surfaceId: 'floor' },
   { itemId: 'plant_monstera', x: 0, y: 4, rotation: 0, surfaceId: 'floor' },
 ];
 
 /** 햇살 농장 기본 방 배치 (벽지 wp_mint · 바닥 fl_wood — room-farmer.jpg)
- *  수확 작업대·씨앗 선반·모종 진열대와 꽃무늬 러그·민트 의자·스탠드 조명이 있는 포근한 농장. */
+ *  2026-12-25 차별화: 햇살 창가(왼쪽 벽 온실 창) 쪽에 모종 진열대·씨앗 선반을 붙이고 수확 작업대는
+ *  가운데 뒤쪽에, 해바라기는 오른쪽 구석에 둔다. 꽃무늬 러그 옆에는 민트 의자 + 작은 탁자의 1인 휴식석. */
 export const DEFAULT_FARMER_LAYOUT: DefaultPlacementSeed[] = [
-  { itemId: 'window_round', x: 1, y: 0, rotation: 0, surfaceId: 'wall' },
-  { itemId: 'bunting', x: 4, y: 0, rotation: 0, surfaceId: 'wall' },
-  { itemId: 'harvest_table', x: 0, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'wall_shelf', x: 0, y: 0, rotation: 0, surfaceId: 'wall' },
+  { itemId: 'bunting', x: 5, y: 0, rotation: 0, surfaceId: 'wall' },
+  { itemId: 'sprout_stand', x: 0, y: 0, rotation: 0, surfaceId: 'floor' },
   { itemId: 'seed_shelf', x: 2, y: 0, rotation: 0, surfaceId: 'floor' },
-  { itemId: 'sprout_stand', x: 5, y: 0, rotation: 0, surfaceId: 'floor' },
-  { itemId: 'plant_sunflower', x: 7, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'harvest_table', x: 5, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'plant_sunflower', x: 8, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'watering_cart', x: 8, y: 1, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'plant_tulip', x: 4, y: 2, rotation: 0, surfaceId: 'floor' },
   { itemId: 'rug_flower', x: 0, y: 2, rotation: 0, surfaceId: 'floor' },
-  { itemId: 'chair_mint', x: 2, y: 2, rotation: 90, surfaceId: 'floor' },
-  { itemId: 'table_round', x: 4, y: 2, rotation: 0, surfaceId: 'floor' },
-  { itemId: 'chair_pink', x: 6, y: 2, rotation: 270, surfaceId: 'floor' },
-  { itemId: 'lamp', x: 8, y: 2, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'chair_mint', x: 2, y: 3, rotation: 90, surfaceId: 'floor' },
+  { itemId: 'table_round', x: 3, y: 3, rotation: 0, surfaceId: 'floor' },
   { itemId: 'plant_monstera', x: 0, y: 4, rotation: 0, surfaceId: 'floor' },
 ];
 
 /** 별빛 음악실 기본 방 배치 (벽지 wp_cream · 바닥 fl_wood — room-composer.jpg)
- *  피아노·악보 진열대·작곡 책상과 별무늬 러그·분홍 의자·스탠드 조명이 있는 포근한 음악실. */
+ *  2026-12-25 차별화: 뒤쪽 구석 단상(피아노 연주 코너)에 피아노를 두고 악보 진열대·작곡 책상·축음기가
+ *  한 줄로 이어진다. 중앙 별무늬 러그 옆에는 감상용 분홍 의자 + 작은 탁자 — 포근한 연주홀. */
 export const DEFAULT_COMPOSER_LAYOUT: DefaultPlacementSeed[] = [
-  { itemId: 'window_round', x: 1, y: 0, rotation: 0, surfaceId: 'wall' },
-  { itemId: 'bunting', x: 4, y: 0, rotation: 0, surfaceId: 'wall' },
-  { itemId: 'music_shelf', x: 0, y: 0, rotation: 0, surfaceId: 'floor' },
-  { itemId: 'piano', x: 2, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'clock', x: 1, y: 0, rotation: 0, surfaceId: 'wall' },
+  { itemId: 'window_round', x: 6, y: 0, rotation: 0, surfaceId: 'wall' },
+  { itemId: 'piano', x: 0, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'music_shelf', x: 3, y: 0, rotation: 0, surfaceId: 'floor' },
   { itemId: 'composing_desk', x: 5, y: 0, rotation: 0, surfaceId: 'floor' },
-  { itemId: 'plant_tulip', x: 8, y: 0, rotation: 0, surfaceId: 'floor' },
-  { itemId: 'rug_star', x: 0, y: 2, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'gramophone', x: 8, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'chair_pink', x: 6, y: 1, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'rug_star', x: 3, y: 2, rotation: 0, surfaceId: 'floor' },
   { itemId: 'chair_pink', x: 2, y: 2, rotation: 90, surfaceId: 'floor' },
-  { itemId: 'table_round', x: 4, y: 2, rotation: 0, surfaceId: 'floor' },
-  { itemId: 'chair_mint', x: 7, y: 2, rotation: 270, surfaceId: 'floor' },
+  { itemId: 'table_round', x: 5, y: 2, rotation: 0, surfaceId: 'floor' },
   { itemId: 'lamp', x: 8, y: 2, rotation: 0, surfaceId: 'floor' },
-  { itemId: 'plant_monstera', x: 0, y: 4, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'plant_tulip', x: 8, y: 3, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'plant_cactus', x: 0, y: 4, rotation: 0, surfaceId: 'floor' },
 ];
 
 export const DEFAULT_LAYOUTS: Record<string, DefaultPlacementSeed[]> = {

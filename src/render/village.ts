@@ -124,22 +124,24 @@ export const SHOP_SPRITES: Record<string, ShopSpriteDef> = {
     signQuad: [[35.5, 201], [111.5, 201], [111.5, 247], [35.5, 247]],
     defaultName: '반짝 부티크',
   },
-  // v3 6단계: 예술가 아뜰리에 — 왼쪽 처마에 매달린 빈 나무 명판을 실측(554×560 논리 좌표)
+  // 2026-12-25 재디자인: 세 건물 외관을 완전히 새 실루엣으로 다시 생성(빵집과 다른 아틀리에·아치 연주홀·잡초 없는 농장)하고
+  // 각 건물의 빈 나무 명판 위치를 554×560 논리 좌표에서 다시 실측했다(06b 확대컷에서 간판 글씨 확인).
+  // 예술가 아뜰리에 — 문 위 왼쪽 벽면에 두 고리로 매달린 가로로 긴 나무 명판
   artist: {
     img: 'img/shop-artist.png',
-    signQuad: [[106, 243], [158, 240], [158, 280], [106, 284]],
+    signQuad: [[113, 330], [182, 327], [182, 356], [113, 359]],
     defaultName: '알록 화실',
   },
-  // v3 7단계: 농부 햇살 농장 — 문 왼쪽에 매달린 빈 나무 명판을 실측(554×560 논리 좌표)
+  // 농부 햇살 농장 — 문 왼쪽에 비스듬히 매달린 나무 명판(오른쪽이 높은 사다리꼴)
   farmer: {
     img: 'img/shop-farmer.png',
-    signQuad: [[93, 325], [126, 319], [126, 343], [93, 348]],
+    signQuad: [[27, 338], [66, 329], [66, 355], [27, 365]],
     defaultName: '햇살 농장',
   },
-  // v3 8단계: 작곡가 별빛 음악실 — 문 위 처마에 매달린 빈 나무 명판을 실측(554×560 논리 좌표)
+  // 작곡가 별빛 음악실 — 발코니 아치문 위 두 고리에 매달린 나무 명판
   composer: {
     img: 'img/shop-composer.png',
-    signQuad: [[115.5, 266], [180.5, 276], [180, 302.5], [113.5, 291.5]],
+    signQuad: [[197, 225], [264, 223], [264, 256], [197, 258]],
     defaultName: '별빛 음악실',
   },
 };
@@ -566,6 +568,155 @@ export function getShopSprite(jobId: string, facade: { roofColor: string; signTe
 
 export function getBakerySprite(facade: { roofColor: string; signText: string; awningColor: string }): HTMLCanvasElement {
   return getShopSprite('baker', facade);
+}
+
+// ── 가게 지면 접지 그림자 (7개 건물 공통) ────────────────────────────────────
+const groundShadowCache = new Map<string, HTMLCanvasElement>();
+
+/**
+ * 건물 스프라이트의 실제 밑단 실루엣(알파)에서 지면 접지 그림자를 만든다.
+ *  · 밑단 앰비언트 오클루전: 각 열의 맨 아래 픽셀(yBot) 밑으로 짧고 짙은 띠(끝은 부드럽게 사라짐)
+ *  · 방향성 그림자: 빛이 왼쪽 위 → 오른쪽 아래로, 밑단 곡선을 (dx, dy)만큼 민 부드러운 그림자 3겹
+ * 캔버스는 건물 스프라이트와 같은 554×620 논리 좌표(GROUND_Y=520)라 같은 anchor·scale 로 얹으면
+ * 건물 밑단 모양 그대로 지면에 그림자가 깔린다.
+ */
+export function getShopGroundShadow(jobId: string): HTMLCanvasElement {
+  const hit = groundShadowCache.get(jobId);
+  if (hit) return hit;
+  const W = SHOP_SPRITE.W;
+  const H = SHOP_SPRITE.H;
+  const out = document.createElement('canvas');
+  out.width = W;
+  out.height = H;
+  const octx = out.getContext('2d') as CanvasRenderingContext2D | null;
+  const spec = SHOP_SPRITES[jobId] ?? SHOP_SPRITES.baker;
+  const size = assetSize(spec.img);
+  if (!octx || size.w <= 1) return out;
+
+  // 1) getShopSprite 와 똑같은 배치(554×560 박스, 아래 맞춤)로 알파 실루엣을 읽는다
+  const tmp = document.createElement('canvas');
+  tmp.width = W;
+  tmp.height = H;
+  const tctx = tmp.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+  const fit = Math.min(554 / size.w, 560 / size.h);
+  const dw = size.w * fit;
+  const dh = size.h * fit;
+  tctx.drawImage(getImage(spec.img), (554 - dw) / 2, 560 - dh, dw, dh);
+  let data: Uint8ClampedArray;
+  try {
+    data = tctx.getImageData(0, 0, W, H).data;
+  } catch {
+    return out;
+  }
+
+  // 2) 열마다 건물의 맨 아래 픽셀(yBot)
+  const yBot = new Int16Array(W).fill(-1);
+  for (let x = 0; x < W; x++) {
+    for (let y = H - 1; y >= 0; y--) {
+      if (data[(y * W + x) * 4 + 3] >= 128) {
+        yBot[x] = y;
+        break;
+      }
+    }
+  }
+  let xa = -1;
+  let xb = -1;
+  for (let x = 0; x < W; x++) {
+    if (yBot[x] >= 0) {
+      if (xa < 0) xa = x;
+      xb = x;
+    }
+  }
+  if (xa < 0 || xb - xa < 40) return out;
+
+  // 빈 열(문틈·장식 사이)은 이웃 값으로 채우고, 7px 이동평균으로 밑단 곡선을 다듬는다
+  const curve = new Float32Array(W);
+  let prev = -1;
+  for (let x = xa; x <= xb; x++) {
+    if (yBot[x] >= 0) prev = yBot[x];
+    curve[x] = prev >= 0 ? prev : 0;
+  }
+  let nxt = -1;
+  for (let x = xb; x >= xa; x--) {
+    if (yBot[x] >= 0) nxt = yBot[x];
+    if (curve[x] === 0) curve[x] = nxt;
+  }
+  const ys = new Float32Array(W);
+  for (let x = xa; x <= xb; x++) {
+    let s = 0;
+    for (let k = -3; k <= 3; k++) s += curve[Math.min(xb, Math.max(xa, x + k))];
+    ys[x] = s / 7;
+  }
+
+  // 3) 그림자 색 — 따뜻한 짙은 흙색. 층을 겹칠수록 밑단이 짙어진다.
+  const SH = (a: number) => `rgba(44, 36, 26, ${a})`;
+
+  /** 저해상도 캔버스에 도형을 그린 뒤 늘여 그려 부드러운 블러(≈ blur px)를 만든다 — 모든 브라우저 공통 */
+  const paintSoft = (ds: number, draw: (c: CanvasRenderingContext2D) => void) => {
+    const sc = document.createElement('canvas');
+    sc.width = Math.ceil(W / ds);
+    sc.height = Math.ceil(H / ds);
+    const sctx = sc.getContext('2d') as CanvasRenderingContext2D;
+    sctx.scale(1 / ds, 1 / ds);
+    draw(sctx);
+    octx.imageSmoothingEnabled = true;
+    octx.imageSmoothingQuality = 'high';
+    octx.drawImage(sc, 0, 0, W, H);
+  };
+
+  /** 밑단 앰비언트 오클루전: yBot 아래 thick px 띠 */
+  const paintAmbient = (thick: number, alpha: number, blur: number) => {
+    paintSoft(blur, (c) => {
+      const g = c.createLinearGradient(xa, 0, xb, 0);
+      g.addColorStop(0, 'rgba(44, 36, 26, 0)');
+      g.addColorStop(0.045, SH(alpha));
+      g.addColorStop(0.955, SH(alpha));
+      g.addColorStop(1, 'rgba(44, 36, 26, 0)');
+      c.fillStyle = g;
+      c.beginPath();
+      c.moveTo(xa, ys[xa] - 2);
+      for (let x = xa + 1; x <= xb; x++) c.lineTo(x, ys[x] - 2);
+      for (let x = xb; x >= xa; x--) c.lineTo(x, ys[x] + thick);
+      c.closePath();
+      c.fill();
+    });
+  };
+
+  /** 방향성 그림자: 밑단 곡선을 오른쪽 아래로 (dx, dy)만큼 민 띠 */
+  const paintDirectional = (dx: number, dy: number, alpha: number, blur: number) => {
+    paintSoft(blur, (c) => {
+      const xr = Math.min(W - 1, xb + dx);
+      const g = c.createLinearGradient(xa, 0, xr, 0);
+      g.addColorStop(0, 'rgba(44, 36, 26, 0)');
+      g.addColorStop(0.05, SH(alpha));
+      g.addColorStop(0.7, SH(alpha));
+      g.addColorStop(1, 'rgba(44, 36, 26, 0)');
+      c.fillStyle = g;
+      c.beginPath();
+      // 윗변: 건물 밑단 곡선 → 오른쪽 모서리 밖으로 수평 연장
+      c.moveTo(xa, ys[xa] - 1);
+      for (let x = xa + 1; x <= xb; x++) c.lineTo(x, ys[x] - 1);
+      c.lineTo(xr, ys[xb] - 1);
+      // 아랫변: (x - dx) 열의 밑단 + dy — 오른쪽으로 갈수록 밑단을 따라 내려간다
+      for (let x = xr; x >= xa; x--) {
+        const sx = Math.min(xb, Math.max(xa, x - dx));
+        c.lineTo(x, ys[sx] + dy);
+      }
+      c.closePath();
+      c.fill();
+    });
+  };
+
+  // 먼 그림자 → 가까운 그림자 → 접지 AO 순서로 겹쳐 쌓는다
+  paintDirectional(34, 15, 0.1, 8); // 아주 부드러운 먼 그림자(오른쪽 아래로 길게)
+  paintDirectional(20, 9, 0.16, 5); // 중간 방향성 그림자
+  paintDirectional(9, 4, 0.22, 3); // 밑단에 붙은 짧은 방향성 그림자
+  paintAmbient(17, 0.2, 4); // 넓게 퍼지는 접지 AO
+  paintAmbient(9, 0.34, 2); // 밑단에 짙게 붙는 핵심 접지 그림자
+  paintAmbient(4, 0.3, 1); // 맨 밑단 짙은 접점
+
+  groundShadowCache.set(jobId, out);
+  return out;
 }
 
 // ── 빈 부지 표지판 스프라이트 (직업 이름표는 기본 숨김) ────

@@ -28,6 +28,7 @@ import {
   getEmptyPlotLabelSprite,
   getLayoutPillSprite,
   getBubbleSprite,
+  getShopGroundShadow,
   jobAccent,
   SHOP_SPRITE,
   SHOP_FOOTPRINT,
@@ -620,19 +621,23 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         iconSp.label = `sign-icon-${b.jobId}`;
         signLabelLayer.addChild(iconSp);
 
-        let shadow: Graphics | null = null;
+        // 모든 가게(7종) 발밑 접지 그림자 — 건물 밑단 실루엣(알파)에 맞춘 밑단 앰비언트 오클루전 +
+        // 오른쪽 아래 방향성 그림자(getShopGroundShadow). 건물 스프라이트와 같은 554×620 논리 좌표를
+        // 같은 anchor·scale 로 깔아 밑단 곡선 그대로 그림자가 지면에 깔린다(기존 둥근 타원 2겹 대체).
+        const shadowSp = canvasSprite(getShopGroundShadow(b.jobId), 1);
+        shadowSp.anchor.set(0.5, SHOP_SPRITE.GROUND_Y / SHOP_SPRITE.H);
+        shadowSp.scale.set(BAKERY_SCALE);
+        shadowSp.position.set(def.x, def.y);
+        shadowSp.label = `shop-ground-shadow-${b.jobId}`;
+        groundLayer.addChild(shadowSp);
+        dynSprites.push(shadowSp);
+
         if (b.jobId === pulseRingJobId) {
           pulseRing = new Graphics();
           pulseRing.position.set(def.x, def.y + 18);
           pulseRing.ellipse(0, 0, 152, 46).stroke({ width: 3, color: 0xe8b6b5, alpha: 0.9 });
           groundLayer.addChild(pulseRing);
           dynSprites.push(pulseRing);
-        } else {
-          // 가게 발밑에 넓고 옅은 접지 그림자 타원 (2겹으로 부드럽게)
-          shadow = new Graphics();
-          shadow.ellipse(def.x, def.y + 14, 172, 46).fill({ color: 0x3a3528, alpha: 0.13 });
-          shadow.ellipse(def.x, def.y + 14, 126, 28).fill({ color: 0x3a3528, alpha: 0.13 });
-          groundLayer.addChild(shadow);
         }
 
         // 건물 옮기기 모드 하이라이트 링(중심 기준 상대 그리기) + 선택된 가게 표식
@@ -667,7 +672,6 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           iconH: icon.h,
         });
         dynSprites.push(sp, signSp, layoutRing, layoutPill, labelSp, iconSp);
-        if (shadow) dynSprites.push(shadow);
       }
       syncSelectionVisuals();
       // 건물이 옮겨진 뒤에는 카메라를 새 배치에 맞춰 다시 잡는다
@@ -2054,6 +2058,10 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
             }),
           },
           bakery: bakeryPos,
+          // 2026-12-25: 7개 가게 발밑 접지 그림자 스프라이트 목록(검수용) — 건물 밑단 실루엣에 맞춘 알파 그림자
+          groundShadows: groundLayer.children
+            .filter((c) => String(c.label ?? '').startsWith('shop-ground-shadow-'))
+            .map((c) => ({ jobId: String(c.label ?? '').replace('shop-ground-shadow-', ''), x: c.x, y: c.y })),
           pulse: { jobId: pulseRingJobId, visible: pulseRing?.visible ?? false },
           bakerySignText: latest.current.data.buildings.find((b) => b.jobId === 'baker')?.facade.signText ?? '',
           buildings: latest.current.data.buildings.map((b) => {

@@ -4,8 +4,8 @@ import path from 'node:path';
 import { FARMER_STAGE_ASSET, farmerStageAsset } from '../src/render/farmer';
 import { ASSET_PATHS, FARMER_STAGE_COMMON_IDS, FARMER_STAGE_FLOWER_IDS } from '../src/assets';
 
-const ROOT = path.resolve(__dirname, '..');
-const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const ROOT = path.resolve(process.cwd());
+const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel)).toString('utf8');
 const exists = (rel: string) => fs.existsSync(path.join(ROOT, rel));
 
 /**
@@ -52,9 +52,10 @@ describe('v3 step8 fix — 농부 텃밭 성장 0~2단계 3D 점토 에셋', () 
     const files = ['public/assets/farmer/stage-seed.png', 'public/assets/farmer/stage-sprout.png', ...FARMER_STAGE_FLOWER_IDS.map((id) => `public/assets/farmer/stage-flower-${id}.png`)];
     for (const f of files) expect(exists(f), f).toBe(true);
     for (const f of files) {
-      const buf = fs.readFileSync(path.join(ROOT, f));
-      expect(buf.toString('ascii', 1, 4), f).toBe('PNG');
-      expect(buf[25], `${f} colorType=RGBA`).toBe(6);
+      const head = fs.readFileSync(path.join(ROOT, f)).subarray(0, 32);
+      expect(String.fromCharCode(head[1], head[2], head[3]), f).toBe('PNG');
+      // IHDR color type 6 = RGBA (바이트 25)
+      expect(head[25], `${f} colorType=RGBA`).toBe(6);
     }
   });
 

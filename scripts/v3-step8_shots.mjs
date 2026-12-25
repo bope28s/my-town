@@ -295,7 +295,7 @@ async function runViewport(cfg) {
         JSON.stringify({ buildings: d.buildings.map((x) => `${x.jobId}@${x.plotId}`), crew: crew && [crew.name, crew.appearance.outfitStyle, crew.appearance.outfitColor, crew.appearance.accessory], growthLevel: d.village.growthLevel }),
       );
       const defPl = d.placements.filter((p) => p.buildingId === b.id);
-      ok('④ 별빛 음악실 기본 가구(피아노·악보 진열대·작곡 책상)가 배치됐다', ['piano', 'music_shelf', 'composing_desk'].every((id) => defPl.some((p) => p.itemId === id)) && defPl.length === 12, JSON.stringify({ n: defPl.length, items: defPl.map((p) => p.itemId) }));
+      ok('④ 별빛 음악실 기본 가구(피아노·악보 진열대·작곡 책상)가 배치됐다', ['piano', 'music_shelf', 'composing_desk'].every((id) => defPl.some((p) => p.itemId === id)) && defPl.length === 13, JSON.stringify({ n: defPl.length, items: defPl.map((p) => p.itemId) }));
       const snap = await vsnap();
       const vb = (snap.buildings ?? []).find((x) => x.jobId === 'composer');
       ok('④ 마을 지도 스냅샷에 별빛 음악실 건물(간판 「별빛 음악실」)이 있다', !!vb && vb.plotId === 'p7' && vb.signText === '별빛 음악실', JSON.stringify(vb));
