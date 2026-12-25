@@ -9392,3 +9392,204 @@ body,
     min-height: 40px;
   }
 }
+
+/* ══════════════════════════════════════════════════════════════
+   v3 7단계 — 농부 (햇살 농장) 3단계 미니게임
+   씨앗 심기 → 햇빛·물·영양 흙 가꾸기 → 수확·바구니 담기
+   ══════════════════════════════════════════════════════════════ */
+.farmer-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+/* 텃밭 캔버스는 무대 안에서 비율을 지키며 가장 크게 — 도구판 아래에 가리지 않는다 */
+.farmer-canvas-wrap {
+  position: absolute;
+  inset: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  z-index: 1;
+}
+.farmer-canvas {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  display: block;
+  touch-action: manipulation;
+  cursor: pointer;
+  border-radius: 16px;
+  background: rgba(255, 253, 248, 0.35);
+  filter: drop-shadow(0 5px 8px rgba(85, 75, 69, 0.22));
+}
+.farmer-tool-badge {
+  z-index: 2;
+}
+.farmer-summary {
+  font-size: 13px;
+  z-index: 2;
+}
+.farmer-tools .farmer-row-full {
+  flex: 1 1 100%;
+  width: 100%;
+}
+.farmer-tools .farmer-row-full > .h-scroll-wrap {
+  width: 100%;
+}
+.farmer-layout-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 5px;
+}
+.farmer-layout-chip {
+  min-height: 30px;
+}
+.farmer-layout-shape {
+  display: inline-grid;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 4px;
+  background: rgba(255, 253, 248, 0.9);
+  box-shadow: inset 0 0 0 1.5px rgba(85, 75, 69, 0.35);
+  flex: none;
+}
+.farmer-layout-beds4 {
+  grid-template-columns: repeat(2, 7px);
+}
+.farmer-layout-beds6 {
+  grid-template-columns: repeat(3, 6px);
+}
+.farmer-layout-shape i {
+  display: block;
+  width: 100%;
+  height: 6px;
+  border-radius: 2px;
+  background: #a9744f;
+}
+.farmer-layout-chip.on .farmer-layout-shape {
+  box-shadow: inset 0 0 0 1.5px #46563e;
+  background: #fffdf8;
+}
+.farmer-seed-card {
+  width: clamp(50px, 10.5vh, 64px);
+  min-height: 56px;
+  padding: 3px 4px 4px;
+}
+.farmer-seed-card .pick-thumb {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+}
+.farmer-seed-card .pick-thumb img,
+.farmer-basket-card .pick-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.farmer-basket-card {
+  width: clamp(58px, 12vh, 74px);
+  min-height: 56px;
+  padding: 3px 4px 4px;
+}
+.farmer-basket-card .pick-thumb {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+}
+.farmer-care-chip {
+  min-height: 30px;
+}
+.farmer-ribbon-chip,
+.farmer-tag-chip {
+  min-height: 30px;
+}
+.farmer-ribbon-swatch {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.6), 0 0 0 1px rgba(85, 75, 69, 0.28);
+  flex: none;
+}
+.farmer-care-tip {
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--ink-soft, #6b5d55);
+  padding: 2px 4px;
+}
+.farmer-care-tip b {
+  color: #46563e;
+}
+.farmer-tools .activity-tool-scroll {
+  max-height: 100%;
+}
+@media (max-height: 380px) {
+  .farmer-summary {
+    font-size: 11.5px;
+    padding: 0 6px;
+  }
+  .farmer-tools .tool-chip {
+    min-height: 28px;
+    padding: 0 7px;
+  }
+  .farmer-care-tip {
+    font-size: 11.5px;
+  }
+}
+/* 농부 도구판은 낮은 화면에서도 줄을 쌓고, 각 재료 줄(HScroll)만 좌우로 넘긴다 */
+@media (max-height: 480px) {
+  .farmer-tools .activity-tool-scroll {
+    flex-wrap: wrap;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  .farmer-tools .activity-tool-scroll > .tool-group {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  .farmer-tools .h-scroll {
+    overflow-x: auto;
+  }
+  .farmer-actions {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  .farmer-actions .btn {
+    font-size: 13px;
+    padding-left: 8px;
+    padding-right: 8px;
+    white-space: nowrap;
+    flex: none;
+  }
+  .farmer-actions .btn-lg {
+    padding-top: 4px;
+    padding-bottom: 4px;
+    font-size: 13.5px;
+  }
+  .farmer-tools .tool-label {
+    font-size: 12.5px;
+  }
+  .farmer-tools .farmer-seed-card,
+  .farmer-tools .farmer-basket-card {
+    min-height: 46px;
+  }
+  .farmer-tools .farmer-seed-card .pick-thumb,
+  .farmer-tools .farmer-basket-card .pick-thumb {
+    width: 34px;
+    height: 34px;
+  }
+  .farmer-tools .farmer-care-tip {
+    display: none;
+  }
+}
+@media (max-height: 340px) {
+  .farmer-tools .tool-label small {
+    display: none;
+  }
+  .farmer-tools .farmer-seed-card,
+  .farmer-tools .farmer-basket-card {
+    min-height: 40px;
+  }
+}

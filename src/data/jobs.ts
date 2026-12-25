@@ -94,14 +94,13 @@ export const JOBS: JobDefinition[] = [
     emoji: '🌱',
     color: '#7fc96b',
     colorSoft: '#e2f6da',
-    tagline: '텃밭에 씨앗을 심고 수확해요!',
-    buildingName: '해님 텃밭',
+    tagline: '텃밭에 씨앗을 심고 바구니에 수확해요!',
+    buildingName: '햇살 농장',
     firstJob: false,
-    playable: false,
+    playable: true,
     plotId: 'p5',
-    futureNote: '2챕터에서 열려요',
-    unlockLabel: 'Lv.5',
-    unlockDetail: '제빵사 Lv.5를 달성하면 열려요 · 다음 업데이트',
+    unlockLabel: '영업 중',
+    unlockDetail: '빈터를 눌러 농부 가게를 지어요!',
   },
   {
     id: 'artist',
@@ -193,13 +192,13 @@ export const FIRST_JOBS = JOBS.filter((j) => j.firstJob);
 export const OPEN_JOB_IDS: JobId[] = ['baker', 'florist', 'vet', 'fashion'];
 export const OPEN_JOBS = JOBS.filter((j) => OPEN_JOB_IDS.includes(j.id));
 /**
- * v3 6단계 — 빈 마을 성장 해금으로 지을 수 있는 직업 5종 (기본 4종 + 예술가).
+ * v3 7단계 — 빈 마을 성장 해금으로 지을 수 있는 직업 6종 (기본 4종 + 예술가 + 농부).
  *  새 마을·빈 마을(성장 해금) 세이브의 남은 가게 목록은 이 목록을 쓰고,
  *  예전 4개 가게 시작 세이브(OPEN_JOB_IDS)는 그대로 둔다.
  */
-export const GROWABLE_JOB_IDS: JobId[] = ['baker', 'florist', 'vet', 'fashion', 'artist'];
+export const GROWABLE_JOB_IDS: JobId[] = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer'];
 export const GROWABLE_JOBS = JOBS.filter((j) => GROWABLE_JOB_IDS.includes(j.id));
-/** 화면 라우팅·가게 입장에 쓸 수 있는 플레이 가능 직업 (5종) */
+/** 화면 라우팅·가게 입장에 쓸 수 있는 플레이 가능 직업 (6종) */
 export function isOpenJob(jobId: string): boolean {
   return (GROWABLE_JOB_IDS as string[]).includes(jobId);
 }
@@ -207,14 +206,14 @@ export function isOpenJob(jobId: string): boolean {
 export const LEGACY_OPEN_JOB_IDS: JobId[] = ['baker', 'florist', 'vet', 'fashion'];
 export const VILLAGE_PLOT_IDS = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10'] as const;
 
-/** 빈 마을 성장 해금: 가게를 지을 때 드는 코인 — 첫 가게는 무료, 2번째 100 → 3번째 150 → 4번째 200 → 5번째 250 */
-export const SHOP_BUILD_COSTS = [0, 100, 150, 200, 250] as const;
+/** 빈 마을 성장 해금: 가게를 지을 때 드는 코인 — 첫 가게는 무료, 2번째 100 → 3번째 150 → 4번째 200 → 5번째 250 → 6번째 300 */
+export const SHOP_BUILD_COSTS = [0, 100, 150, 200, 250, 300] as const;
 /** 빈 마을 시작 코인 — 첫 주문 1~2판을 하면 두 번째 가게를 지을 수 있는 정도의 가벼운 시작 */
 export const EMPTY_START_COINS = 40;
 /** 빈 마을에서 아직 지을 가게가 남아 있을 때 주문을 완성하면 주는 ‘가게 성장 응원 보너스’ 코인 — 1~2판이면 다음 가게를 지을 수 있다 */
 export const GROWTH_ORDER_BONUS = 80;
 
-/** 지금까지 지은 가게 수 기준으로 다음 가게 비용 (5개를 다 지었으면 null) */
+/** 지금까지 지은 가게 수 기준으로 다음 가게 비용 (6개를 다 지었으면 null) */
 export function nextShopCost(builtCount: number): number | null {
   if (builtCount >= GROWABLE_JOB_IDS.length) return null;
   return SHOP_BUILD_COSTS[Math.max(0, builtCount)] ?? null;

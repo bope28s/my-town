@@ -36,8 +36,8 @@ export const MAX_SURPRISE_EVENTS = 2;
 export const REGULAR_STAMP_GOAL = 3;
 const HISTORY_KEEP = 40;
 
-/** 릴레이 이벤트에서 먼저 쓰는 가게 순서 — 빵집 → 꽃집 → 부티크 → 화실(예술가) → 동물병원 */
-const RELAY_ORDER: JobId[] = ['baker', 'florist', 'fashion', 'artist', 'vet'];
+/** 릴레이 이벤트에서 먼저 쓰는 가게 순서 — 빵집 → 꽃집 → 부티크 → 농장(농부) → 화실(예술가) → 동물병원 */
+const RELAY_ORDER: JobId[] = ['baker', 'florist', 'fashion', 'farmer', 'artist', 'vet'];
 
 export const SHOP_SHORT: Record<string, string> = {
   baker: '빵집',
@@ -58,6 +58,7 @@ const KIND_ICON: Record<WorkKind, string> = {
   vet: 'paw',
   fashion: 'hanger',
   artist: 'palette',
+  farmer: 'sprout',
 };
 
 const KIND_ACTION: Record<string, string> = {
@@ -66,11 +67,12 @@ const KIND_ACTION: Record<string, string> = {
   vet: '아픈 동물 친구를 돌봐요',
   fashion: '멋진 옷을 만들어요',
   artist: '멋진 그림을 그려요',
+  farmer: '텃밭을 가꾸어 수확 바구니를 만들어요',
 };
 
-/** 작품 종류와 직업이 같은 5개 직업(제빵·꽃·동물·옷·그림)인지 */
+/** 작품 종류와 직업이 같은 6개 직업(제빵·꽃·동물·옷·그림·농장)인지 */
 export function isWorkKindJob(jobId: string | null | undefined): jobId is WorkKind {
-  return jobId === 'baker' || jobId === 'florist' || jobId === 'vet' || jobId === 'fashion' || jobId === 'artist';
+  return jobId === 'baker' || jobId === 'florist' || jobId === 'vet' || jobId === 'fashion' || jobId === 'artist' || jobId === 'farmer';
 }
 
 function touchVillage(data: GameData, village: Village, now = Date.now()): GameData {
@@ -227,6 +229,12 @@ const SOLO_GUEST_TEMPLATES: Record<WorkKind, { templateId: string; title: string
     summary: '화실 벽에 걸 멋진 그림을 찾는 손님이 알록 화실에 왔어요.',
     instruction: '가게에서 그림을 그리거나, 이미 만든 그림 작품을 보여 주세요!',
   },
+  farmer: {
+    templateId: 'solo-guest-farmer',
+    title: '싱싱한 채소를 찾는 손님',
+    summary: '오늘 먹을 싱싱한 채소를 찾는 손님이 햇살 농장에 왔어요.',
+    instruction: '가게에서 수확 바구니를 만들거나, 이미 만든 농산물 작품을 보여 주세요!',
+  },
 };
 
 const SOLO_VISIT_TEMPLATES: Record<WorkKind, { templateId: string; title: string; summary: string; instruction: string }> = {
@@ -260,6 +268,12 @@ const SOLO_VISIT_TEMPLATES: Record<WorkKind, { templateId: string; title: string
     summary: '미나가 화실에 걸린 그림을 구경하러 놀러 왔어요.',
     instruction: '가게에서 그림을 그려 친구에게 보여 주세요!',
   },
+  farmer: {
+    templateId: 'solo-visit-farmer',
+    title: '친구가 텃밭 구경에 왔어요',
+    summary: '토토가 싱싱한 작물을 구경하러 햇살 농장에 놀러 왔어요.',
+    instruction: '가게에서 수확 바구니를 만들어 친구에게 보여 주세요!',
+  },
 };
 
 const DUO_TEMPLATES: Record<string, { templateId: string; title: string; summary: string }> = {
@@ -274,6 +288,12 @@ const DUO_TEMPLATES: Record<string, { templateId: string; title: string; summary
   'artist|florist': { templateId: 'duo-florist-artist', title: '꽃과 그림의 봄 전시회', summary: '꽃다발과 꽃 그림으로 봄 전시회를 열어요!' },
   'artist|fashion': { templateId: 'duo-fashion-artist', title: '패션쇼 무대 배경 그림', summary: '멋진 옷과 무대를 빛낼 그림을 함께 준비해요!' },
   'artist|vet': { templateId: 'duo-vet-artist', title: '동물 친구 초상화 액자', summary: '건강 카드와 동물 친구 그림으로 병원을 꾸며요!' },
+  // v3 7단계: 농부(텃밭)가 낀 두 가게 합동 소식 (pairKey 는 알파벳 순 정렬)
+  'artist|farmer': { templateId: 'duo-artist-farmer', title: '그림 같은 텃밭 풍경', summary: '화실의 그림과 텃밭의 싱싱한 채소로 마을 풍경 전시회를 열어요!' },
+  'baker|farmer': { templateId: 'duo-baker-farmer', title: '빵집의 싱싱한 채소 샌드위치', summary: '따뜻한 빵과 방금 수확한 채소로 싱싱한 샌드위치를 만들어요!' },
+  'farmer|fashion': { templateId: 'duo-farmer-fashion', title: '텃밭 소풍 패션쇼', summary: '싱싱한 채소 바구니와 멋진 옷으로 텃밭 소풍을 즐겨요!' },
+  'farmer|florist': { templateId: 'duo-farmer-florist', title: '꽃과 채소의 봄 바구니', summary: '꽃다발과 싱싱한 채소 바구니로 봄 선물 세트를 만들어요!' },
+  'farmer|vet': { templateId: 'duo-farmer-vet', title: '동물 친구의 건강 채소 간식', summary: '건강 카드와 싱싱한 채소 간식으로 동물 친구를 기쁘게 해요!' },
 };
 
 const RELAY_THEMES = [
@@ -283,7 +303,7 @@ const RELAY_THEMES = [
     title: '미나의 생일 파티',
     summary: '가게마다 하나씩 선물을 모아 광장에서 생일 파티를 열어요!',
     finale: '광장에 모여 다 함께 생일 파티를 열어요!',
-    actions: { baker: '생일 케이크를 만들어요', florist: '축하 꽃다발을 만들어요', fashion: '파티 의상을 만들어요', vet: '파티에 올 아기 동물을 돌봐요', artist: '파티 초대 그림을 그려요' } as Record<string, string>,
+    actions: { baker: '생일 케이크를 만들어요', florist: '축하 꽃다발을 만들어요', fashion: '파티 의상을 만들어요', vet: '파티에 올 아기 동물을 돌봐요', artist: '파티 초대 그림을 그려요', farmer: '파티에 올 싱싱한 과일 바구니를 수확해요' } as Record<string, string>,
     doneLine: '광장에 풍선이 둥실둥실! 다 같이 생일 축하 노래를 불러요!',
   },
   {
@@ -292,7 +312,7 @@ const RELAY_THEMES = [
     title: '마을 알록 전시회',
     summary: '가게의 멋진 작품을 모아 광장에서 전시회를 열어요!',
     finale: '광장에 작품을 모아 알록 전시회를 열어요!',
-    actions: { baker: '전시회에 놓을 과자 작품을 만들어요', florist: '전시회 꽃 장식을 만들어요', fashion: '전시회 패션쇼 옷을 만들어요', vet: '동물 친구 케어 카드를 만들어요', artist: '전시회에 걸 그림을 그려요' } as Record<string, string>,
+    actions: { baker: '전시회에 놓을 과자 작품을 만들어요', florist: '전시회 꽃 장식을 만들어요', fashion: '전시회 패션쇼 옷을 만들어요', vet: '동물 친구 케어 카드를 만들어요', artist: '전시회에 걸 그림을 그려요', farmer: '전시회에 놓을 수확 바구니를 만들어요' } as Record<string, string>,
     doneLine: '광장이 알록달록 작품으로 가득해요! 다 같이 구경하고 박수쳐요!',
   },
 ] as const;

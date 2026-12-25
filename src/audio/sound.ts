@@ -32,7 +32,7 @@ export type SfxName =
   | 'brush'
   | 'stamp';
 
-export type MusicTheme = 'village' | 'interior' | 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'title';
+export type MusicTheme = 'village' | 'interior' | 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer' | 'title';
 
 interface ToneOpts {
   freq: number;
@@ -163,6 +163,19 @@ const MUSIC: Record<MusicTheme, MusicDef> = {
       [N.C4, N.E4, N.G4],
     ],
     bass: [N.F2, N.D2, N.D3 - 12 + 10, N.C3 - 12 + 10],
+  },
+  // v3 7단계 농부(햇살 농장) — 싱그럽게 통통 튀는 햇살 가득 텃밭 멜로디
+  farmer: {
+    bpm: 110,
+    voice: 'musicbox',
+    steps: [N.G5, N.A5, N.B5, N.D6, N.B5, N.A5, N.G5, 0, N.E5, N.G5, N.A5, N.B5, N.A5, N.G5, N.E5, 0],
+    chords: [
+      [N.G3, N.B3, N.D4],
+      [N.C4, N.E4, N.G4],
+      [N.D3, N.F4 + 1, N.A3 + 12],
+      [N.G3, N.B3, N.D4],
+    ],
+    bass: [N.G2, N.C3, N.D3, N.G2],
   },
 };
 

@@ -106,8 +106,8 @@ describe('v0.3.2 통짜 v2 인형 메타 & 의자 4방향', () => {
 
   it('인형 에셋은 캐시 버스팅된 char-v032/ 경로만 쓴다 (옛 char/ 238×400 캐시 히트 차단)', () => {
     const charPaths = ASSET_PATHS.filter((p) => p.startsWith('char'));
-    // 통짜 인형 35×4(본체·마스크·눈패치·입패치) + 소품 8 + 가방 끈 1 + 표정 3 = 152
-    expect(charPaths).toHaveLength(152);
+    // 통짜 인형 35×4(본체·마스크·눈패치·입패치) + 소품 9(v3 7단계 밀짚모자 포함) + 가방 끈 1 + 표정 3 = 153
+    expect(charPaths).toHaveLength(153);
     expect(charPaths.every((p) => p.startsWith('char-v032/'))).toBe(true);
     expect(ASSET_PATHS.some((p) => p.startsWith('char/'))).toBe(false);
     expect(residentImagePath(APP)).toBe('char-v032/char-bob-dress.png');

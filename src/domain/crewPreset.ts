@@ -47,7 +47,7 @@ export function crewPresetFor(jobId: JobId, avoidNames: string[] = []): CrewPres
     ...jobAppearance,
     hairStyle: look.hairStyle,
     hairColor: look.hairColor,
-    expression: jobId === 'fashion' || jobId === 'artist' ? 'eyeSmile' : 'smile',
+    expression: jobId === 'fashion' || jobId === 'artist' || jobId === 'farmer' ? 'eyeSmile' : 'smile',
   };
   return { name, appearance };
 }

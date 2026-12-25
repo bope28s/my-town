@@ -130,6 +130,12 @@ export const SHOP_SPRITES: Record<string, ShopSpriteDef> = {
     signQuad: [[106, 243], [158, 240], [158, 280], [106, 284]],
     defaultName: '알록 화실',
   },
+  // v3 7단계: 농부 햇살 농장 — 문 왼쪽에 매달린 빈 나무 명판을 실측(554×560 논리 좌표)
+  farmer: {
+    img: 'img/shop-farmer.png',
+    signQuad: [[93, 325], [126, 319], [126, 343], [93, 348]],
+    defaultName: '햇살 농장',
+  },
 };
 
 /** 4점 대응(p[0..3] → q[0..3]) 호모그래피 3×3(마지막 1)의 앞 8개 계수 */

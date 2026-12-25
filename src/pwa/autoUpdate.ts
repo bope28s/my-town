@@ -222,7 +222,7 @@ export function clearAutoReloadFlag(storage?: StorageLike | null): void {
 }
 
 /** 지금 저장 안 된 작업이 있어 자동 새로고침을 미뤄야 하는지 판정한다. */
-export const BUSY_CREATION_SCREENS = ['baker', 'florist', 'vet', 'fashion', 'artist', 'create-village', 'create-resident'] as const;
+export const BUSY_CREATION_SCREENS = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'create-village', 'create-resident'] as const;
 
 /** 열려 있으면 새로고침을 미루는 편집 모달/입력 상태 */
 export const BUSY_EDIT_MODALS = ['settings', 'build', 'shop', 'today', 'help'] as const;

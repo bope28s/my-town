@@ -20,10 +20,12 @@ import type {
   Resident,
   Work,
   WorkKind,
+  FarmerWorkPayload,
 } from './types';
 import { JOB_BY_ID } from '../data/jobs';
 import { guestDefOf } from '../data/guests';
 import { FRAME_BY_ID } from '../data/artist';
+import { BASKET_BY_ID, dominantFarmerCrop, sanitizeFarmerPayload } from '../data/farmer';
 import { josa } from './josa';
 import { crewOfShop, greeterOfShop, protagonistOf } from './firstJob';
 import { GROWTH_LEVELS, clampGrowthLevel, growthInfoOf, MAX_GROWTH_LEVEL } from './villageGrowth';
@@ -39,7 +41,7 @@ export const MEMORY_RESIDENTS_MAX = 4;
 export const MEMORY_STICKERS = ['⭐', '💖', '🌈', '🌸', '🎀', '✨'] as const;
 
 const MEMORY_KINDS: MemoryKind[] = ['start', 'shop', 'event', 'growth', 'first-work', 'regular'];
-const WORK_KINDS: WorkKind[] = ['baker', 'florist', 'vet', 'fashion', 'artist'];
+const WORK_KINDS: WorkKind[] = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer'];
 
 function cleanText(v: unknown, fallback: string, max: number): string {
   const t = typeof v === 'string' ? v.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim() : '';
@@ -248,6 +250,20 @@ export function workTokenOf(work: Pick<Work, 'jobId' | 'title' | 'payload'>): Me
       note: noteParts.join(' · ') || undefined,
     };
   }
+  if (jobId === 'farmer') {
+    // v3 7단계 — 농부: 대표 작물·수확 색·바구니 종류를 작은 토큰으로 남긴다
+    const fp = sanitizeFarmerPayload(p as Partial<FarmerWorkPayload>);
+    const crop = dominantFarmerCrop(fp) ?? 'strawberry';
+    const basketName = BASKET_BY_ID[fp.basket]?.name ?? '바구니';
+    return {
+      jobId: 'farmer',
+      title,
+      look: crop,
+      // 작물 종류 id (대표 색은 memoryToken 이 CROP_BY_ID 로 풀어 칠한다)
+      colors: Array.from(new Set(fp.harvested)).slice(0, MEMORY_COLORS_MAX),
+      note: `수확 ${fp.harvested.length}개 · ${basketName}`,
+    };
+  }
   // fashion
   const strokes = Array.isArray(p.strokes) ? p.strokes : [];
   const patterns = Array.isArray(p.patterns) ? p.patterns : [];
@@ -448,11 +464,13 @@ export function recordRegularMemory(data: GameData, guestId: string, now = Date.
 export function recordFirstWorkMemory(data: GameData, work: Work, now = Date.now()): GameData {
   const jobName = JOB_BY_ID[work.jobId]?.name ?? '가게';
   const title = cleanText(work.title, '작품', 24);
+  // v3 7단계 — 농부의 첫 작품은 '첫 농작물 바구니' 카드로 남긴다
+  const cardTitle = work.jobId === 'farmer' ? `첫 농작물 바구니 「${title}」 완성!` : `첫 ${jobName} 작품 「${title}」 완성!`;
   return addMemoryEntry(
     data,
     {
       kind: 'first-work',
-      title: `첫 ${jobName} 작품 「${title}」 완성!`,
+      title: cardTitle,
       summary: `「${shopNameOf(data, work.jobId) ?? jobName}」의 첫 작품을 만들었어요. 앨범에 차곡차곡 모여요!`,
       jobId: work.jobId,
       shopName: shopNameOf(data, work.jobId),

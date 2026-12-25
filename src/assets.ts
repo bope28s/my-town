@@ -20,6 +20,8 @@ export const FURNITURE_IDS = [
   'sewing_table', 'outfit_display', 'mannequin', 'wall_mirror',
   // v3 6단계 예술가 화실 전용 가구
   'easel', 'paint_shelf', 'art_table', 'paint_cart',
+  // v3 7단계 농부 햇살 농장 전용 가구
+  'seed_shelf', 'sprout_stand', 'harvest_table', 'watering_cart',
 ] as const;
 
 // ── 2단계 직업 3종 에셋 (플로리스트·수의사·패션디자이너) ───────
@@ -37,6 +39,9 @@ export const FASHION_BASE_IDS = ['dress', 'tee', 'jacket', 'hat'] as const;
 export const FASHION_DECO_IDS = ['ribbon', 'button', 'star', 'flower', 'heart', 'pearl'] as const;
 // v3 6단계 예술가 3단계 스탬프 도장 (3D 점토 PNG)
 export const ARTIST_STAMP_IDS = ['star', 'leaf', 'sparkle'] as const;
+// v3 7단계 농부 3단계 수확 작물 6종 · 완성 바구니 3종 (3D 점토 PNG)
+export const FARMER_CROP_IDS = ['strawberry', 'carrot', 'tomato', 'corn', 'herb', 'sunflower'] as const;
+export const FARMER_BASKET_IDS = ['wicker', 'crate', 'cloth'] as const;
 
 /** 앉는 가구의 반대 방향(뒷모습) 에셋 — 4방향 회전(180/270도)에 쓴다 */
 export const FURNITURE_BACK_IDS = ['chair_pink', 'chair_mint', 'stool', 'sofa', 'bench'] as const;
@@ -47,8 +52,8 @@ export const TOPPING_IDS = ['strawberry', 'blueberry', 'candle', 'chocochip', 's
 
 /** 통짜 v2 인형 베이스 35종 (char-v032/char-{hair}-{outfit}.png) + 마스크·표정 패치 — v0.2의 238×400 `char/` 캐시와 URL을 분리한다 */
 export const CHAR_BASE_IDS: string[] = CHAR_HAIRS.flatMap((h) => CHAR_OUTFITS.map((o) => `char-${h}-${o}`));
-/** 소품 8종 레이어 (공용 5종 + 2단계 직업 소품 3종) */
-export const CHAR_ACC_IDS = ['baker_hat', 'beret', 'hairpin', 'glasses', 'bag', 'flower_crown', 'stethoscope', 'ribbon_brooch'] as const;
+/** 소품 9종 레이어 (공용 5종 + 2단계 직업 소품 3종 + v3 7단계 농부 밀짚모자) */
+export const CHAR_ACC_IDS = ['baker_hat', 'beret', 'hairpin', 'glasses', 'bag', 'flower_crown', 'stethoscope', 'ribbon_brooch', 'straw_hat'] as const;
 /** 표정 오버레이 스프라이트 */
 export const CHAR_EXPR_IDS = ['expr-eyes-happy', 'expr-mouth-cat'] as const;
 export const BIG_SMILE_ASSET = 'char-v032/expr-mouth-soft.svg';
@@ -66,16 +71,19 @@ export const ASSET_PATHS: string[] = [
   'img/shop-vet.png',
   'img/shop-fashion.png',
   'img/shop-artist.png',
+  'img/shop-farmer.png',
   'img/plot.png',
   'img/stage-florist.jpg',
   'img/stage-vet.jpg',
   'img/stage-fashion.jpg',
   'img/stage-artist.jpg',
+  'img/stage-farmer.jpg',
   'room/room-shell.jpg',
   'room/room-florist.jpg',
   'room/room-vet.jpg',
   'room/room-fashion.jpg',
   'room/room-artist.jpg',
+  'room/room-farmer.jpg',
   'baker/bench-bg.jpg',
   'baker/plate.png',
   'baker/cream.png',
@@ -97,6 +105,8 @@ export const ASSET_PATHS: string[] = [
   ...FASHION_BASE_IDS.map((id) => `fashion/base-${id}.png`),
   ...FASHION_DECO_IDS.map((id) => `fashion/deco-${id}.png`),
   ...ARTIST_STAMP_IDS.map((id) => `artist/stamp-${id}.png`),
+  ...FARMER_CROP_IDS.map((id) => `farmer/crop-${id}.png`),
+  ...FARMER_BASKET_IDS.map((id) => `farmer/basket-${id}.png`),
   ...CHAR_BASE_IDS.flatMap((b) => [`char-v032/${b}.png`, `char-v032/${b}.mask.png`, `char-v032/${b}.pe.png`, `char-v032/${b}.pm.png`]),
   ...CHAR_ACC_IDS.map((a) => `char-v032/acc-${a}.png`),
   'char-v032/acc-bag-strap.png',

@@ -126,9 +126,10 @@ describe('라운드4: 가게 외관과 맞춘 직업별 방 배경 셸', () => {
     expect(roomShellPath('vet')).toBe('room/room-vet.jpg');
     expect(roomShellPath('fashion')).toBe('room/room-fashion.jpg');
     expect(roomShellPath('artist')).toBe('room/room-artist.jpg');
+    expect(roomShellPath('farmer')).toBe('room/room-farmer.jpg');
     expect(new Set(paths).size).toBe(4);
-    // v3 6단계: 예술가 화실 배경(room-artist.jpg)이 더해져 5개가 됐다
-    expect(Object.keys(ROOM_SHELL_BY_JOB).length).toBe(5);
+    // v3 7단계: 예술가 화실·농부 농장 배경이 더해져 6개가 됐다
+    expect(Object.keys(ROOM_SHELL_BY_JOB).length).toBe(6);
     // 기본 벽지·바닥 테마는 직업별로 그대로 유지된다
     expect(DEFAULT_LAYOUTS.florist.length).toBeGreaterThan(0);
   });

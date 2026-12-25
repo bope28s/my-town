@@ -217,7 +217,9 @@ export type AccessoryId =
   // 2단계 직업 소품 3종 — 플로리스트 꽃 화관 · 수의사 청진기 · 패션디자이너 리본 브로치
   | 'flower_crown'
   | 'stethoscope'
-  | 'ribbon_brooch';
+  | 'ribbon_brooch'
+  // v3 7단계 농부 밀짚모자
+  | 'straw_hat';
 export type ExpressionId = 'smile' | 'eyeSmile' | 'bigSmile';
 export type HairStyleId = 'bob' | 'short' | 'ponytail' | 'bun' | 'long';
 export type OutfitStyleId = 'dress' | 'overalls' | 'tee' | 'hoodie' | 'baker_apron' | 'baker_chef' | 'vet_coat';
@@ -359,7 +361,7 @@ export type BakerShapeId = 'cookie' | 'star' | 'heart' | 'toast';
 export type BakeLevel = 'soft' | 'perfect' | 'toasty';
 
 // ── 2단계 직업 3종 작품 데이터 (플로리스트·수의사·패션디자이너) ──────
-export type WorkKind = 'baker' | 'florist' | 'vet' | 'fashion' | 'artist';
+export type WorkKind = 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer';
 
 export type FloristStyleId = 'bouquet' | 'pot';
 export type FloristFlowerId = 'rose' | 'tulip' | 'sunflower' | 'daisy';
@@ -494,7 +496,42 @@ export interface ArtistWorkPayload {
   sealColor?: string;
 }
 
-export type AnyWorkPayload = BakerWorkPayload | FloristWorkPayload | VetWorkPayload | FashionWorkPayload | ArtistWorkPayload;
+// ── v3 7단계: 농부(햇살 농장) 작품 데이터 ────────────────────────
+/** 심을 수 있는 작물 6종 — 딸기 · 당근 · 방울토마토 · 옥수수 · 허브 · 해바라기 */
+export type FarmerCropId = 'strawberry' | 'carrot' | 'tomato' | 'corn' | 'herb' | 'sunflower';
+/** 텃밭 구획 — 4칸(아담) · 6칸(넓음) */
+export type FarmerLayoutId = 'beds4' | 'beds6';
+/** 2단계 가꾸기 도구 — 햇빛 · 물뿌리개 · 영양 흙 */
+export type FarmerCareId = 'sun' | 'water' | 'fertilizer';
+/** 3단계 완성 바구니 종류 — 고리 바구니 · 나무 상자 · 천 바구니 */
+export type FarmerBasketId = 'wicker' | 'crate' | 'cloth';
+/** 3단계 리본 색 — 분홍 · 버터 · 세이지 · 하늘 */
+export type FarmerRibbonId = 'pink' | 'butter' | 'sage' | 'sky';
+/** 3단계 라벨 태그 — 하트 · 별 · 잎 · 해 */
+export type FarmerTagId = 'heart' | 'star' | 'leaf' | 'sun';
+
+/** 텃밭 한 칸 — 심은 작물과 성장 단계(0 씨앗 · 1 새싹 · 2 꽃 · 3 열매) */
+export interface FarmerPlant {
+  crop: FarmerCropId | null;
+  growth: 0 | 1 | 2 | 3;
+  /** 3단계에서 수확해 바구니에 담았는지 (다 자란 열매 칸만 true) */
+  harvested?: boolean;
+}
+
+export interface FarmerWorkPayload {
+  kind: 'farmer';
+  layout: FarmerLayoutId;
+  /** 텃밭 구획 칸 목록 (4칸 또는 6칸) — 작물 순서 그대로 */
+  plants: FarmerPlant[];
+  /** 3단계에서 수확해 바구니에 담은 작물 (담은 순서) */
+  harvested: FarmerCropId[];
+  basket: FarmerBasketId;
+  ribbon: FarmerRibbonId;
+  tag: FarmerTagId;
+  tagColor?: string;
+}
+
+export type AnyWorkPayload = BakerWorkPayload | FloristWorkPayload | VetWorkPayload | FashionWorkPayload | ArtistWorkPayload | FarmerWorkPayload;
 
 export interface Work {
   id: string;

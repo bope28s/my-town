@@ -201,6 +201,23 @@ export function conditionIcon(key: string, value: unknown): IconName {
       default: return 'sparkle';
     }
   }
+  // ── v3 7단계 농부(햇살 농장) 조건 아이콘 ──
+  if (key === 'crop' || key === 'harvest' || key.startsWith('crop:') || key.startsWith('harvest:')) {
+    const v = key.includes(':') ? key.slice(key.indexOf(':') + 1) : String(value);
+    switch (v) {
+      case 'strawberry': return 'strawberry';
+      case 'carrot': return 'sprout';
+      case 'tomato': return 'heart';
+      case 'corn': return 'sun';
+      case 'herb': return 'leaf';
+      case 'sunflower': return 'flower';
+      default: return 'sprout';
+    }
+  }
+  if (key === 'layout') return 'map';
+  if (key === 'basket' || key.startsWith('basket:')) return 'pot';
+  if (key === 'count') return 'stars';
+  if (key === 'tag' || key.startsWith('tag:')) return 'frame';
   if (key === 'dough') {
     switch (value) {
       case 'cocoa': return 'chocochip';

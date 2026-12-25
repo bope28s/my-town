@@ -4,12 +4,13 @@ import { renderFloristCanvas, renderFloristDataUrl, renderFloristTransparentCanv
 import { renderVetCanvas, renderVetDataUrl, renderVetTransparentCanvas } from './vet';
 import { renderFashionCanvas, renderFashionDataUrl, renderFashionTransparentCanvas } from './fashion';
 import { renderArtistCanvas, renderArtistDataUrl, renderArtistTransparentCanvas } from './artist';
+import { renderFarmerCanvas, renderFarmerDataUrl, renderFarmerTransparentCanvas } from './farmer';
 
 /** 모든 직업 작품을 한 곳에서 렌더링한다 (앨범·결과·진열장·선물 미리보기 공통) */
 export function isWorkPayload(p: unknown): p is AnyWorkPayload {
   if (!p || typeof p !== 'object') return false;
   const k = (p as { kind?: unknown }).kind;
-  return k === 'baker' || k === 'florist' || k === 'vet' || k === 'fashion' || k === 'artist';
+  return k === 'baker' || k === 'florist' || k === 'vet' || k === 'fashion' || k === 'artist' || k === 'farmer';
 }
 
 export function renderWorkCanvas(payload: AnyWorkPayload, size: number): HTMLCanvasElement {
@@ -24,6 +25,8 @@ export function renderWorkCanvas(payload: AnyWorkPayload, size: number): HTMLCan
       return renderFashionCanvas(payload, size);
     case 'artist':
       return renderArtistCanvas(payload, size);
+    case 'farmer':
+      return renderFarmerCanvas(payload, size);
   }
 }
 
@@ -39,6 +42,8 @@ export function renderWorkTransparentCanvas(payload: AnyWorkPayload, size: numbe
       return renderFashionTransparentCanvas(payload, size);
     case 'artist':
       return renderArtistTransparentCanvas(payload, size);
+    case 'farmer':
+      return renderFarmerTransparentCanvas(payload, size);
   }
 }
 
@@ -54,6 +59,8 @@ export function renderWorkDataUrl(payload: AnyWorkPayload, size: number): string
       return renderFashionDataUrl(payload, size);
     case 'artist':
       return renderArtistDataUrl(payload, size);
+    case 'farmer':
+      return renderFarmerDataUrl(payload, size);
   }
 }
 

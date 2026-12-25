@@ -40,7 +40,12 @@ export const JOB_GROWTH_REWARDS: Record<JobId, Record<number, JobGrowthReward>> 
     4: { level: 4, xpNeeded: 300, recipe: { name: '와펜 재킷', thumb: 'fashion/base-jacket.png' }, furniture: { name: '마네킹', itemId: 'mannequin' }, outfit: { name: '작은 가방', accessory: 'bag' } },
     5: { level: 5, xpNeeded: 480, recipe: { name: '축제 의상', thumb: 'fashion/base-hat.png' }, furniture: { name: '벽 거울', itemId: 'wall_mirror' }, outfit: { name: '리본 브로치', accessory: 'ribbon_brooch' } },
   },
-  farmer: {},
+  farmer: {
+    2: { level: 2, xpNeeded: 60, recipe: { name: '딸기 씨앗 봉지', thumb: 'farmer/crop-strawberry.png' }, furniture: { name: '씨앗 선반', itemId: 'seed_shelf' }, outfit: { name: '밀짚모자', accessory: 'straw_hat' } },
+    3: { level: 3, xpNeeded: 160, recipe: { name: '당근 씨앗 봉지', thumb: 'farmer/crop-carrot.png' }, furniture: { name: '모종 진열대', itemId: 'sprout_stand' }, outfit: { name: '머리핀', accessory: 'hairpin' } },
+    4: { level: 4, xpNeeded: 300, recipe: { name: '옥수수 씨앗 봉지', thumb: 'farmer/crop-corn.png' }, furniture: { name: '물뿌리개 수레', itemId: 'watering_cart' }, outfit: { name: '작은 가방', accessory: 'bag' } },
+    5: { level: 5, xpNeeded: 480, recipe: { name: '축제 수확 바구니', thumb: 'farmer/crop-sunflower.png' }, furniture: { name: '수확 작업대', itemId: 'harvest_table' }, outfit: { name: '꽃 화관', accessory: 'flower_crown' } },
+  },
   artist: {
     2: { level: 2, xpNeeded: 60, recipe: { name: '별 스탬프 그림', thumb: 'artist/stamp-star.png' }, furniture: { name: '물감 진열대', itemId: 'paint_shelf' }, outfit: { name: '베레모', accessory: 'beret' } },
     3: { level: 3, xpNeeded: 160, recipe: { name: '나뭇잎 풍경화', thumb: 'artist/stamp-leaf.png' }, furniture: { name: '그림 작업대', itemId: 'art_table' }, outfit: { name: '머리핀', accessory: 'hairpin' } },

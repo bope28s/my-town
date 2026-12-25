@@ -200,6 +200,34 @@ export const GUEST_POOL: GuestDef[] = [
     starter: false,
     pet: null,
   },
+  // ── v3 7단계: 농부 햇살 농장(채소·작물)을 좋아하는 취향 손님 2명 ──
+  {
+    id: 'g_ssakssak',
+    name: '새싹이',
+    appearance: { skin: '#FBE3CE', hairStyle: 'bob', hairColor: '#6B4F3A', outfitStyle: 'overalls', outfitColor: '#A8BCA1', accessory: 'straw_hat', expression: 'bigSmile' },
+    likesKind: 'farmer',
+    likesLabel: '싱싱한 채소 바구니',
+    greeting: '안녕! 나는 새싹이야. 싱싱한 채소 냄새가 솔솔 나서 왔어!',
+    memoryTail: '정말 싱싱했어!',
+    thanks: '와아, 방금 딴 것처럼 싱싱해! 고마워!',
+    regularLine: '이제 텃밭 단짝 단골 친구야! 매일 아침 들르고 싶어!',
+    starter: false,
+    introduces: 'g_yeolmae',
+    pet: null,
+  },
+  {
+    id: 'g_yeolmae',
+    name: '열매',
+    appearance: { skin: '#F1CCA9', hairStyle: 'ponytail', hairColor: '#5A463C', outfitStyle: 'tee', outfitColor: '#F0D58C', accessory: 'hairpin', expression: 'eyeSmile' },
+    likesKind: 'farmer',
+    likesLabel: '알찬 수확 바구니',
+    greeting: '나는 열매야! 새싹이가 여기 채소가 맛있다고 알려 줬어!',
+    memoryTail: '정말 탐스러웠어!',
+    thanks: '이 바구니 시장에 내놓고 싶어! 고마워!',
+    regularLine: '단골 도장 세 개! 우리 집 식탁에 올리고 싶어!',
+    starter: false,
+    pet: null,
+  },
 ];
 
 export const GUEST_BY_ID: Record<string, GuestDef> = Object.fromEntries(GUEST_POOL.map((g) => [g.id, g]));

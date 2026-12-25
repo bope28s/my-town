@@ -113,7 +113,7 @@ export type NormalizedAppearance = ResidentAppearance & {
 
 const HAIR_IDS: HairStyleId[] = ['bob', 'short', 'ponytail', 'bun', 'long'];
 const OUTFIT_IDS: OutfitStyleId[] = ['dress', 'overalls', 'tee', 'hoodie', 'baker_apron', 'baker_chef', 'vet_coat'];
-const ACC_IDS: AccessoryId[] = ['none', 'baker_hat', 'beret', 'hairpin', 'glasses', 'bag', 'flower_crown', 'stethoscope', 'ribbon_brooch'];
+const ACC_IDS: AccessoryId[] = ['none', 'baker_hat', 'beret', 'hairpin', 'glasses', 'bag', 'flower_crown', 'stethoscope', 'ribbon_brooch', 'straw_hat'];
 const EXPR_IDS: ExpressionId[] = ['smile', 'eyeSmile', 'bigSmile'];
 
 const pickIn = <T extends string>(value: unknown, list: T[], fallback: T): T =>
@@ -610,6 +610,8 @@ const ACC_DRAW: Record<string, AccCfg> = {
   stethoscope: { anchor: 'neck', w: 0.68, dx: 0.0, dy: 0.08, h: 0.98 },
   // 리본 브로치: 왼쪽 가슴(화면 오른쪽) 옷깃 위에 딱 붙게
   ribbon_brooch: { anchor: 'eyes', w: 0.5, dx: 0.3, dy: 1.05 },
+  // v3 7단계 농부 밀짚모자: 넓은 챙이 머리 위에 살짝 덮이도록 (baker_hat 과 같은 top 앵커)
+  straw_hat: { anchor: 'top', w: 1.52, dx: 0.0, bottom: 0.5 },
 };
 
 // ── 소품 가림용 마스크 채널 (얼굴·턱 뒤로 청진기 아치를, 머리카락 뒤로 가방 끈을 숨긴다) ──

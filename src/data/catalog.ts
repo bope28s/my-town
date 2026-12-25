@@ -73,6 +73,12 @@ const SEEDS: ItemSeed[] = [
   { id: 'paint_shelf', name: '물감 진열대', category: 'equipment', description: '알록달록 물감 단지를 정리해요', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
   { id: 'art_table', name: '그림 작업대', category: 'equipment', description: '캔버스를 펼쳐 놓고 그리는 곳', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
   { id: 'paint_cart', name: '물감 수레', category: 'decor', description: '물감 단지와 붓을 실어 나르는 수레', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 35, shop: true, blocks: true },
+  // ── v3 7단계 전용: 농부 햇살 농장 ───────────────────────────
+  // 아이소메트릭 시트(shop-iso-farmer)에서 왼쪽 위=씨앗 선반 · 오른쪽 위=모종 진열대 · 왼쪽 아래=수확 작업대 · 오른쪽 아래=물뿌리개 수레
+  { id: 'seed_shelf', name: '씨앗 선반', category: 'equipment', description: '알록달록 씨앗 봉지와 씨앗 단지를 정리해요', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
+  { id: 'sprout_stand', name: '모종 진열대', category: 'equipment', description: '싱그러운 모종 화분을 두 줄로 올려 놓아요', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
+  { id: 'harvest_table', name: '수확 작업대', category: 'equipment', description: '완성한 수확 바구니를 놓고 보여 줘요', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
+  { id: 'watering_cart', name: '물뿌리개 수레', category: 'decor', description: '물뿌리개와 영양 흙, 장갑을 실어 나르는 수레', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 35, shop: true, blocks: true },
   { id: 'plant_monstera', name: '몬스테라 화분', category: 'plant', description: '싱그러운 초록 잎', w: 1, h: 1, layer: 'object', surfaces: ['floor'], blocks: true },
   { id: 'plant_tulip', name: '튤립 화분', category: 'plant', description: '봄 햇살 같은 튤립', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 25, shop: true, blocks: true },
   { id: 'plant_cactus', name: '선인장', category: 'plant', description: '동글동글 가시 없는 선인장', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 20, shop: true, blocks: true },
@@ -244,12 +250,30 @@ export const DEFAULT_ARTIST_LAYOUT: DefaultPlacementSeed[] = [
   { itemId: 'plant_monstera', x: 0, y: 4, rotation: 0, surfaceId: 'floor' },
 ];
 
+/** 햇살 농장 기본 방 배치 (벽지 wp_mint · 바닥 fl_wood — room-farmer.jpg)
+ *  수확 작업대·씨앗 선반·모종 진열대와 꽃무늬 러그·민트 의자·스탠드 조명이 있는 포근한 농장. */
+export const DEFAULT_FARMER_LAYOUT: DefaultPlacementSeed[] = [
+  { itemId: 'window_round', x: 1, y: 0, rotation: 0, surfaceId: 'wall' },
+  { itemId: 'bunting', x: 4, y: 0, rotation: 0, surfaceId: 'wall' },
+  { itemId: 'harvest_table', x: 0, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'seed_shelf', x: 2, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'sprout_stand', x: 5, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'plant_sunflower', x: 7, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'rug_flower', x: 0, y: 2, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'chair_mint', x: 2, y: 2, rotation: 90, surfaceId: 'floor' },
+  { itemId: 'table_round', x: 4, y: 2, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'chair_pink', x: 6, y: 2, rotation: 270, surfaceId: 'floor' },
+  { itemId: 'lamp', x: 8, y: 2, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'plant_monstera', x: 0, y: 4, rotation: 0, surfaceId: 'floor' },
+];
+
 export const DEFAULT_LAYOUTS: Record<string, DefaultPlacementSeed[]> = {
   baker: DEFAULT_BAKERY_LAYOUT,
   florist: DEFAULT_FLORIST_LAYOUT,
   vet: DEFAULT_VET_LAYOUT,
   fashion: DEFAULT_FASHION_LAYOUT,
   artist: DEFAULT_ARTIST_LAYOUT,
+  farmer: DEFAULT_FARMER_LAYOUT,
 };
 
 export function defaultLayoutFor(jobId: string): DefaultPlacementSeed[] {
@@ -285,6 +309,7 @@ export const DEFAULT_THEME_BY_JOB: Record<string, { wallpaper: string; floor: st
   vet: { wallpaper: 'wp_sky', floor: 'fl_checker' },
   fashion: { wallpaper: 'wp_peach', floor: 'fl_pink' },
   artist: { wallpaper: 'wp_cream', floor: 'fl_wood' },
+  farmer: { wallpaper: 'wp_mint', floor: 'fl_wood' },
 };
 
 /** 직업별 가게 내부 빈 방 셸 배경 — 모두 room-shell.jpg 와 같은 1005×655 좌표계/원근 */
@@ -294,6 +319,7 @@ export const ROOM_SHELL_BY_JOB: Record<string, string> = {
   vet: 'room/room-vet.jpg',
   fashion: 'room/room-fashion.jpg',
   artist: 'room/room-artist.jpg',
+  farmer: 'room/room-farmer.jpg',
 };
 export function roomShellPath(jobId: string): string {
   return ROOM_SHELL_BY_JOB[jobId] ?? ROOM_SHELL_BY_JOB.baker;
@@ -306,6 +332,7 @@ export const JOB_DISPLAY_ITEM: Record<string, string> = {
   vet: 'exam_table',
   fashion: 'outfit_display',
   artist: 'easel',
+  farmer: 'harvest_table',
 };
 
 /** 직업별 '설비' 탭 전용 설비 (가게 내부 설비 탭의 기본 필터) */
@@ -315,4 +342,5 @@ export const JOB_EQUIPMENT_IDS: Record<string, string[]> = {
   vet: ['exam_table', 'medicine_shelf'],
   fashion: ['sewing_table', 'outfit_display'],
   artist: ['easel', 'paint_shelf', 'art_table'],
+  farmer: ['seed_shelf', 'sprout_stand', 'harvest_table'],
 };
