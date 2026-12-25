@@ -908,7 +908,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         else bottom = Math.max(bottom, hr.bottom - r.top);
       };
       controlsRect = null;
-      for (const q of ['.village-screen .hud', '.village-player-chip', '.village-growth', '.village-hint-wrap', '.map-controls', '.layout-banner']) {
+      for (const q of ['.village-screen .hud', '.village-player-bar', '.village-player-chip', '.village-growth', '.village-hint-wrap', '.map-controls', '.layout-banner']) {
         const el = document.querySelector(q) as HTMLElement | null;
         if (!el) continue;
         const cs = getComputedStyle(el);

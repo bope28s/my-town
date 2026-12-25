@@ -1,11 +1,26 @@
 import { useEffect, useRef } from 'react';
 import type { Application, Container } from 'pixi.js';
 import { usePixiApp, addTickerFn, canvasSprite, Graphics, makeLayer, texFromCanvas, texFromImage, Sprite } from './kit';
-import type { Building, GameData, ItemDefinition, Placement, Rotation, SurfaceId } from '../domain/types';
+import type { Building, GameData, ItemDefinition, JobId, Placement, Resident, Rotation, SurfaceId } from '../domain/types';
 import { ITEM_BY_ID, JOB_DISPLAY_ITEM, DEFAULT_THEME_BY_JOB, roomShellPath, INITIAL_PLAYER_SPOT_PREF } from '../data/catalog';
 import { ROOM_COLS, ROOM_ROWS } from '../data/baker';
 import { canPlace, footprintOf } from '../domain/logic';
 import { protagonistOf } from '../domain/firstJob';
+import {
+  VISITOR_FIRST_DELAY,
+  VISITOR_GAP_MIN,
+  VISITOR_GAP_MAX,
+  VISITOR_STAY,
+  VISITOR_BUBBLE_FIRST,
+  VISITOR_BUBBLE_EVERY,
+  VISITOR_BUBBLE_DUR,
+  VISITOR_SPOT_SLOTS,
+  buildVisitorLines,
+  pickVisitorFor,
+  pickVisitorSlot,
+  visitorAccentColor,
+  visitorKindOf,
+} from '../domain/interiorVisit';
 import { getItemArtCanvas, wallpaperColors, floorColors } from '../render/items';
 import { renderWorkTransparentCanvas, workPayloadOf } from '../render/works';
 import type { Work } from '../domain/types';
@@ -178,7 +193,38 @@ export interface InteriorApi {
   getSnapshot(): {
     placements: Array<{ placementId: string; itemId: string | null; x: number; y: number; rotation: Rotation; surfaceId: SurfaceId }>;
     player: { col: number; row: number; x: number; y: number; moving: boolean; selected: boolean; bob: number; reaction: boolean } | null;
+    visitor: VisitorSnapshot | null;
   };
+  /** 방문 크루를 지금 바로 불러온다(검증·테스트용) — residentId 를 주면 그 주민을 데려온다 */
+  forceVisit(residentId?: string | null): boolean;
+  /** 방문 크루를 지금 내보낸다 */
+  endVisit(): void;
+  /** 방문 크루·손님이 설 수 있는 고정 자리 목록 */
+  getVisitorSlots(): ReadonlyArray<readonly [number, number]>;
+}
+
+export interface VisitorScreenRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export interface VisitorSnapshot {
+  residentId: string;
+  name: string;
+  kind: 'crew' | 'guide';
+  jobId: JobId | null;
+  col: number;
+  row: number;
+  slot: [number, number];
+  x: number;
+  y: number;
+  state: 'entering' | 'staying' | 'leaving';
+  moving: boolean;
+  /** 방문 크루 몸(화면 좌표) — 주인공·가구와 겹침 검증용 */
+  bodyClient: VisitorScreenRect;
+  bubble: { text: string; life: number; dur: number; client: VisitorScreenRect } | null;
 }
 
 interface Props {
@@ -254,6 +300,92 @@ function getReactionCanvas(kind: number): HTMLCanvasElement {
   ctx.fillText(conf.g, w / 2, (h - 12) / 2 + 2);
   reactionCache[kind] = c;
   return c;
+}
+
+// ── 방문 크루 칭찬 말풍선 캔버스 (이름표 + 1~3줄 문장) — 화면 좌표 레이어에 고정 크기로 띄운다 ──
+const visitorBubbleCache = new Map<string, { canvas: HTMLCanvasElement; pxW: number; pxH: number }>();
+const VISITOR_BUBBLE_FONT_NAME = '700 12px "Jua", "Noto Sans KR", sans-serif';
+const VISITOR_BUBBLE_FONT_MSG = '700 16px "Jua", "Noto Sans KR", sans-serif';
+const VISITOR_BUBBLE_MAX_W = 172; // 논리 px (2x 캔버스에서 344px)
+const VISITOR_BUBBLE_PAD = 11;
+const VISITOR_BUBBLE_LINE_H = 21;
+
+function getVisitorBubbleCanvas(name: string, text: string, accent: string): { canvas: HTMLCanvasElement; pxW: number; pxH: number } {
+  const key = `${name}|${accent}|${text}`;
+  const hit = visitorBubbleCache.get(key);
+  if (hit) return hit;
+  const measure = document.createElement('canvas').getContext('2d') as CanvasRenderingContext2D;
+  measure.font = VISITOR_BUBBLE_FONT_MSG;
+  const lines: string[] = [];
+  let cur = '';
+  for (const word of text.split(' ')) {
+    const trial = cur ? `${cur} ${word}` : word;
+    if (!cur || measure.measureText(trial).width <= VISITOR_BUBBLE_MAX_W) cur = trial;
+    else {
+      lines.push(cur);
+      cur = word;
+    }
+  }
+  if (cur) lines.push(cur);
+  measure.font = VISITOR_BUBBLE_FONT_NAME;
+  const nameW = measure.measureText(name).width;
+  measure.font = VISITOR_BUBBLE_FONT_MSG;
+  const msgW = Math.max(...lines.map((l) => measure.measureText(l).width), 40);
+  const w = Math.ceil(Math.min(VISITOR_BUBBLE_MAX_W + VISITOR_BUBBLE_PAD * 2, Math.max(nameW, msgW) + VISITOR_BUBBLE_PAD * 2 + 6));
+  const h = Math.ceil(VISITOR_BUBBLE_PAD + 15 + lines.length * VISITOR_BUBBLE_LINE_H + VISITOR_BUBBLE_PAD + 8);
+  const canvas = document.createElement('canvas');
+  canvas.width = w * 2;
+  canvas.height = h * 2;
+  const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
+  ctx.scale(2, 2);
+  const rr = (x: number, y: number, ww: number, hh: number, r: number) => {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + ww, y, x + ww, y + hh, r);
+    ctx.arcTo(x + ww, y + hh, x, y + hh, r);
+    ctx.arcTo(x, y + hh, x, y, r);
+    ctx.arcTo(x, y, x + ww, y, r);
+    ctx.closePath();
+  };
+  ctx.save();
+  ctx.shadowColor = 'rgba(85,75,69,0.22)';
+  ctx.shadowBlur = 6;
+  ctx.shadowOffsetY = 2;
+  rr(2, 2, w - 4, h - 10, 13);
+  ctx.fillStyle = 'rgba(255, 253, 248, 0.97)';
+  ctx.fill();
+  ctx.restore();
+  // 말풍선 꼬리
+  ctx.beginPath();
+  ctx.moveTo(w / 2 - 6, h - 10);
+  ctx.lineTo(w / 2, h - 1);
+  ctx.lineTo(w / 2 + 6, h - 10);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(255, 253, 248, 0.97)';
+  ctx.fill();
+  rr(2, 2, w - 4, h - 10, 13);
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  // 이름표
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.font = VISITOR_BUBBLE_FONT_NAME;
+  ctx.fillStyle = accent;
+  ctx.fillText(name, VISITOR_BUBBLE_PAD, VISITOR_BUBBLE_PAD - 2);
+  // 칭찬 문장
+  ctx.textAlign = 'center';
+  ctx.font = VISITOR_BUBBLE_FONT_MSG;
+  ctx.fillStyle = '#554B45';
+  const startY = VISITOR_BUBBLE_PAD + 15;
+  lines.forEach((l, i) => ctx.fillText(l, w / 2, startY + i * VISITOR_BUBBLE_LINE_H));
+  const result = { canvas, pxW: canvas.width, pxH: canvas.height };
+  visitorBubbleCache.set(key, result);
+  if (visitorBubbleCache.size > 60) {
+    const first = visitorBubbleCache.keys().next().value;
+    if (first !== undefined) visitorBubbleCache.delete(first);
+  }
+  return result;
 }
 
 // ── 테마 덧칠 오버레이 캔버스 ──────────────────────────────
@@ -501,6 +633,9 @@ export default function InteriorScene({
 
     const stageRoot = makeLayer('room-root');
     app.stage.addChild(stageRoot);
+    // 방문 크루 말풍선 — 방 배율과 무관하게 화면 좌표에 고정 크기로 띄우는 맨 위 레이어
+    const bubbleLayer = makeLayer('visitor-bubble-layer');
+    app.stage.addChild(bubbleLayer);
 
     // ── 방 배경(직업별 2:1 아이소메트릭 빈 방 셸) — 네 가게 모두 같은 1005×655 좌표계/원근 ──
     const roomLayer = makeLayer('room-shell');
@@ -689,6 +824,13 @@ export default function InteriorScene({
       return { floor, wall };
     };
 
+    /** 주인공이 설 수 있는 칸 계산용 — 가구가 차지한 칸 + 방문 크루가 머무는 칸(겹침 방지) */
+    const occupiedFloorForPlayer = (): Set<string> => {
+      const occ = new Set(occupancy().floor);
+      if (visitor && visitor.phase === 'staying') occ.add(`${visitor.col},${visitor.row}`);
+      return occ;
+    };
+
     // ── 격자 하이라이트 미리보기 (초록=배치 가능 / 빨강=이미 가구가 있어 불가) ──
     const GREEN = 0x6f9d67;
     const RED = 0xcf7c78;
@@ -758,7 +900,7 @@ export default function InteriorScene({
     // ── 플레이어 캐릭터 직접 옮기기 안내(초록/빨강 바닥 칸) ──
     const drawPlayerGuide = (target: { col: number; row: number; valid: boolean; surface: 'floor' | 'wall' | 'outside' } | null) => {
       guideGfx.clear();
-      const occ = occupancy().floor;
+      const occ = occupiedFloorForPlayer();
       let green = 0;
       let red = 0;
       let targetGreen = 0;
@@ -869,7 +1011,8 @@ export default function InteriorScene({
       if (!playerAnim) return;
       latest.current.onPlayerSelectChange(false);
       if (col < 0 || col >= ROOM.COLS || row < 0 || row >= ROOM.ROWS) return;
-      const occ = occupancy().floor;
+      // 방문 크루가 머무는 칸에는 주인공이 겹쳐 설 수 없다(초록 칸 안내에서는 막힌 칸으로 보인다)
+      const occ = occupiedFloorForPlayer();
       if (occ.has(`${col},${row}`)) {
         sound.play('softError');
         return;
@@ -884,6 +1027,273 @@ export default function InteriorScene({
       playerAnim.moving = true;
       stepPlayerTo(path[0]);
       sound.play('tap');
+    };
+
+    // ── 방문 크루(동료 크루·안내 친구) 실내 자율 방문 ───────────────────
+    interface VisitorBubble {
+      sprite: Sprite;
+      text: string;
+      pxW: number;
+      pxH: number;
+      life: number;
+      dur: number;
+      screen: VisitorScreenRect | null;
+    }
+    interface VisitorAnim {
+      resident: Resident;
+      kind: 'crew' | 'guide';
+      accent: string;
+      slot: [number, number];
+      col: number;
+      row: number;
+      x: number;
+      y: number;
+      fromX: number;
+      fromY: number;
+      toX: number;
+      toY: number;
+      t: number;
+      dur: number;
+      moving: boolean;
+      facing: 1 | -1;
+      phase: 'entering' | 'staying' | 'leaving';
+      path: Array<{ col: number; row: number }>;
+      stayLeft: number;
+      bubbleTimer: number;
+      lineIdx: number;
+      lines: string[];
+      bubble: VisitorBubble | null;
+    }
+    let visitor: VisitorAnim | null = null;
+    let visitorView: { cont: Container; body: Container; sprite: Sprite; shadow: Sprite } | null = null;
+    let visitorCooldown = VISITOR_FIRST_DELAY;
+    let visitBuildingId = latest.current.building.id;
+    const VISITOR_BUBBLE_SCALE = 0.4; // 말풍선 캔버스(2x)를 화면에서 약 0.8배 논리 크기로 — 글자 13px 안팍
+
+    const destroyVisitorBubble = () => {
+      if (!visitor?.bubble) return;
+      const sp = visitor.bubble.sprite;
+      try {
+        if (sp.parent) sp.parent.removeChild(sp);
+        sp.destroy();
+      } catch {
+        /* noop */
+      }
+      visitor.bubble = null;
+    };
+
+    const removeVisitorView = () => {
+      if (!visitorView) return;
+      try {
+        if (visitorView.cont.parent) visitorView.cont.parent.removeChild(visitorView.cont);
+        if (!visitorView.cont.destroyed) visitorView.cont.destroy({ children: true });
+      } catch {
+        /* noop */
+      }
+      visitorView = null;
+    };
+
+    /** 방문을 끝낸다 — 말풍선·캐릭터를 치우고 다음 방문까지 잠시 쉬다 */
+    const finishVisit = () => {
+      destroyVisitorBubble();
+      removeVisitorView();
+      visitor = null;
+      visitorCooldown = VISITOR_GAP_MIN + Math.random() * (VISITOR_GAP_MAX - VISITOR_GAP_MIN);
+    };
+
+    const stepVisitorTo = (cell: { col: number; row: number }, dur = 0.17) => {
+      if (!visitor) return;
+      const target = isoPoint(cell.col + 0.5, cell.row + 0.5);
+      visitor.fromX = visitor.x;
+      visitor.fromY = visitor.y;
+      visitor.toX = target.x;
+      visitor.toY = target.y;
+      visitor.t = 0;
+      visitor.dur = dur;
+      visitor.col = cell.col;
+      visitor.row = cell.row;
+      visitor.facing = target.x >= visitor.fromX ? 1 : -1;
+    };
+
+    const showVisitorBubble = () => {
+      if (!visitor || visitor.bubble) return;
+      const text = visitor.lines[visitor.lineIdx % Math.max(1, visitor.lines.length)] ?? '구경하고 갈게!';
+      visitor.lineIdx += 1;
+      const built = getVisitorBubbleCanvas(visitor.resident.name, text, visitor.accent);
+      const sp = new Sprite(texFromCanvas(built.canvas));
+      sp.anchor.set(0.5, 1);
+      sp.scale.set(VISITOR_BUBBLE_SCALE);
+      sp.alpha = 0;
+      sp.label = 'visitor-bubble';
+      bubbleLayer.addChild(sp);
+      visitor.bubble = {
+        sprite: sp,
+        text,
+        pxW: built.pxW,
+        pxH: built.pxH,
+        life: VISITOR_BUBBLE_DUR,
+        dur: VISITOR_BUBBLE_DUR,
+        screen: null,
+      };
+    };
+
+    /** 방문 크루를 문(앞줄 가운데) 밖에서 방문 자리까지 걸어오게 한다 */
+    const startVisit = (forceResidentId?: string | null): boolean => {
+      if (visitor) return false;
+      const d = latest.current.data;
+      const bld = latest.current.building;
+      const resident = forceResidentId
+        ? d.residents.find((r) => r.id === forceResidentId) ?? null
+        : pickVisitorFor(d, bld);
+      if (!resident) return false;
+      const occ = occupancy().floor;
+      const playerCell: [number, number] | null = playerAnim ? [playerAnim.col, playerAnim.row] : null;
+      const slot = pickVisitorSlot(occ, playerCell);
+      if (!slot) return false;
+      const lines = buildVisitorLines(d, bld, resident, latest.current.placements);
+      // 문(앞줄 가운데 칸)에서 방문 자리까지 — 가구와 주인공을 피해 걷는다
+      const doorCell = { col: 4, row: 4 };
+      const blockedForPath = new Set(occ);
+      if (playerCell) blockedForPath.add(`${playerCell[0]},${playerCell[1]}`);
+      let cells = findPath(doorCell.col, doorCell.row, slot[0], slot[1], blockedForPath);
+      if (!cells) cells = findPath(doorCell.col, doorCell.row, slot[0], slot[1], new Set(occ));
+      if (!cells) cells = [{ col: slot[0], row: slot[1] }];
+      const door = isoPoint(4.5, 5.55);
+      const first = cells[0] ?? { col: slot[0], row: slot[1] };
+      visitor = {
+        resident,
+        kind: visitorKindOf(resident),
+        accent: visitorAccentColor(resident),
+        slot,
+        col: doorCell.col,
+        row: doorCell.row,
+        x: door.x,
+        y: door.y,
+        fromX: door.x,
+        fromY: door.y,
+        toX: door.x,
+        toY: door.y,
+        t: 0,
+        dur: 0.26,
+        moving: true,
+        facing: 1,
+        phase: 'entering',
+        path: cells.slice(1),
+        stayLeft: VISITOR_STAY,
+        bubbleTimer: VISITOR_BUBBLE_FIRST,
+        lineIdx: 0,
+        lines,
+        bubble: null,
+      };
+      stepVisitorTo(first, 0.26);
+      renderItems();
+      return true;
+    };
+
+    const startLeaving = () => {
+      if (!visitor) return;
+      visitor.phase = 'leaving';
+      visitor.moving = true;
+      destroyVisitorBubble();
+      const occ = occupancy().floor;
+      let cells = findPath(visitor.col, visitor.row, 4, 4, occ);
+      if (!cells) {
+        // 길이 막혔으면 문 밖으로 곧장 나간다
+        cells = [{ col: 4, row: 5 }];
+      } else {
+        cells = [...cells, { col: 4, row: 5 }];
+      }
+      visitor.path = cells.slice(1);
+      stepVisitorTo(cells[0], 0.15);
+    };
+
+    /** 매 프레임 방문 크루 애니메이션·말풍선·다음 방문 예약 */
+    const updateVisitor = (dt: number, t: number, calm: boolean) => {
+      const bld = latest.current.building;
+      if (bld.id !== visitBuildingId) {
+        // 다른 가게로 옮기면 방문 상태를 정리하고 새 가게에서 다시 기다린다
+        visitBuildingId = bld.id;
+        if (visitor) finishVisit();
+        visitorCooldown = VISITOR_FIRST_DELAY;
+      }
+      if (!visitor) {
+        visitorCooldown -= dt;
+        if (visitorCooldown <= 0) startVisit();
+        return;
+      }
+      const v = visitor;
+      // 말풍선 — 화면 좌표에 고정 크기로, 주인공 머리 위쯤에 띄운다
+      if (v.bubble) {
+        const b = v.bubble;
+        b.life -= dt;
+        const k = 1 - Math.max(0, b.life) / b.dur;
+        const fade = k < 0.8 ? 1 : Math.max(0, 1 - (k - 0.8) / 0.2);
+        const screenW = b.pxW * VISITOR_BUBBLE_SCALE;
+        const screenH = b.pxH * VISITOR_BUBBLE_SCALE;
+        const sx = view.ox + v.x * view.scale;
+        let sy = view.oy + (v.y - 118) * view.scale - 3;
+        sy = Math.max(6 + screenH, Math.min(view.vh - 4, sy));
+        const left = Math.max(4, Math.min(Math.max(4, view.vw - screenW - 4), sx - screenW / 2));
+        b.sprite.position.set(left + screenW / 2, sy);
+        b.sprite.alpha = Math.min(1, k * 6) * fade;
+        b.screen = { left, top: sy - screenH, width: screenW, height: screenH };
+        if (b.life <= 0) destroyVisitorBubble();
+      }
+      if (v.moving) {
+        v.t += dt;
+        const k = Math.min(1, v.t / v.dur);
+        v.x = v.fromX + (v.toX - v.fromX) * k;
+        v.y = v.fromY + (v.toY - v.fromY) * k;
+        const hop = calm ? 0 : Math.sin(Math.PI * k) * 13;
+        if (visitorView) {
+          visitorView.cont.position.set(v.x, v.y - hop);
+          visitorView.body.scale.set(v.facing, 1 + (calm ? 0 : Math.sin(Math.PI * k) * 0.05));
+          visitorView.body.rotation = calm ? 0 : Math.sin(v.t * 26) * 0.045 * v.facing;
+          visitorView.shadow.position.set(0, 3 + hop);
+          visitorView.shadow.scale.set(1 - hop * 0.012);
+        }
+        if (k >= 1) {
+          if (visitorView) {
+            visitorView.cont.position.set(v.x, v.y);
+            visitorView.body.scale.set(v.facing, 1);
+            visitorView.body.rotation = 0;
+            visitorView.shadow.position.set(0, 3);
+            visitorView.shadow.scale.set(1);
+          }
+          const next = v.path.shift();
+          if (next) {
+            stepVisitorTo(next);
+          } else if (v.phase === 'entering') {
+            v.moving = false;
+            v.col = v.slot[0];
+            v.row = v.slot[1];
+            const c = isoPoint(v.col + 0.5, v.row + 0.5);
+            v.x = c.x;
+            v.y = c.y;
+            v.phase = 'staying';
+            v.stayLeft = VISITOR_STAY;
+            v.bubbleTimer = VISITOR_BUBBLE_FIRST;
+            // 도착한 자리에서 깊이 정렬이 맞도록 다시 그린다
+            renderItems();
+          } else {
+            finishVisit();
+          }
+        }
+      } else if (v.phase === 'staying') {
+        v.stayLeft -= dt;
+        if (visitorView && !calm) {
+          const breathe = Math.sin(t * 2.2 + 1.3);
+          visitorView.cont.position.set(v.x, v.y - 1 - breathe * 1.0);
+          visitorView.body.scale.set(v.facing, 1 + breathe * 0.014);
+          visitorView.shadow.position.set(0, 4 + breathe);
+        }
+        v.bubbleTimer -= dt;
+        if (v.bubbleTimer <= 0 && !v.bubble) {
+          showVisitorBubble();
+          v.bubbleTimer = VISITOR_BUBBLE_EVERY;
+        }
+        if (v.stayLeft <= 0) startLeaving();
+      }
     };
 
     // ── 배치된 아이템 그리기 ──
@@ -901,6 +1311,7 @@ export default function InteriorScene({
       refreshTheme();
       itemsLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
       playerBubble = null;
+      visitorView = null;
       const list = latest.current.placements;
       const selectedId = latest.current.selectedPlacementId;
       const draggingId = dragState?.placementId ?? null;
@@ -1093,6 +1504,32 @@ export default function InteriorScene({
           built.push({ cont, z: feet.y + 4, px: spot[0] + 0.5 });
           playerView = { cont, body, sprite: pSp, shadow: pShadow, col: spot[0], row: spot[1] };
         }
+      }
+      // 방문 크루 — 주인공과 다른 자리(방문 자리)에 서고, 가구와 앞뒤 깊이대로 함께 정렬된다
+      if (visitor) {
+        const v = visitor;
+        const vc = makeLayer('resident-visitor');
+        vc.position.set(v.x, v.y);
+        const vShadow = new Sprite(shadowTex);
+        vShadow.anchor.set(0.5, 0.5);
+        vShadow.width = 58;
+        vShadow.height = 29;
+        vShadow.position.set(0, 3);
+        vShadow.alpha = 0.7;
+        vc.addChild(vShadow);
+        const vBody = makeLayer('visitor-body');
+        vBody.scale.x = v.facing;
+        const vrs = getResidentSprite(v.resident.appearance, false);
+        const vSp = new Sprite(texFromCanvas(vrs.canvas));
+        vSp.anchor.set(0.5, 1);
+        const vh = 128;
+        vSp.height = vh;
+        vSp.width = vh * (vrs.canvas.width / Math.max(1, vrs.canvas.height));
+        vSp.position.set(0, 5);
+        vBody.addChild(vSp);
+        vc.addChild(vBody);
+        built.push({ cont: vc, z: v.y + 3, px: v.col + 0.5 + 0.01 });
+        visitorView = { cont: vc, body: vBody, sprite: vSp, shadow: vShadow };
       }
       built.sort((a, b) => a.z - b.z || a.px - b.px);
       for (const b of built) itemsLayer.addChild(b.cont);
@@ -1370,7 +1807,7 @@ export default function InteriorScene({
           playerCellTap = { col: cell.col, row: cell.row, surface: cell.surface, pointerId: e.pointerId };
           return;
         }
-        const occ = occupancy().floor;
+        const occ = occupiedFloorForPlayer();
         if (!occ.has(`${cell.col},${cell.row}`)) {
           playerCellTap = { col: cell.col, row: cell.row, surface: 'floor', pointerId: e.pointerId };
           return;
@@ -1461,7 +1898,7 @@ export default function InteriorScene({
         hostRect = host.getBoundingClientRect();
         const { lx, ly } = logicalFromClient(e.clientX, e.clientY);
         const cell = cellAtLogical(lx, ly);
-        const occ = occupancy().floor;
+        const occ = occupiedFloorForPlayer();
         const valid = cell.surface === 'floor' && !occ.has(`${cell.col},${cell.row}`);
         playerDragTarget = { col: cell.col, row: cell.row, valid, surface: cell.surface };
         drawPlayerGuide(playerDragTarget);
@@ -1566,7 +2003,7 @@ export default function InteriorScene({
       // 플레이어가 선택된 상태에서 바닥 칸을 탭한 경우
       if (pct) {
         if (pct.surface === 'floor') {
-          const occ = occupancy().floor;
+          const occ = occupiedFloorForPlayer();
           if (!occ.has(`${pct.col},${pct.row}`)) {
             startPlayerMove(pct.col, pct.row);
             return;
@@ -1729,7 +2166,60 @@ export default function InteriorScene({
                 reaction: !!playerBubble,
               }
             : null,
+          visitor: (() => {
+            if (!visitor) return null;
+            hostRect = host.getBoundingClientRect();
+            const v = visitor;
+            const bw = 90 * view.scale;
+            const bh = 128 * view.scale;
+            const bodyClient: VisitorScreenRect = {
+              left: hostRect.left + view.ox + v.x * view.scale - bw / 2,
+              top: hostRect.top + view.oy + (v.y - 128) * view.scale,
+              width: bw,
+              height: bh,
+            };
+            const bub = v.bubble?.screen;
+            return {
+              residentId: v.resident.id,
+              name: v.resident.name,
+              kind: v.kind,
+              jobId: v.resident.jobId,
+              col: v.col,
+              row: v.row,
+              slot: [v.slot[0], v.slot[1]] as [number, number],
+              x: Math.round(v.x * 10) / 10,
+              y: Math.round(v.y * 10) / 10,
+              state: v.phase,
+              moving: v.moving,
+              bodyClient,
+              bubble:
+                v.bubble && bub
+                  ? {
+                      text: v.bubble.text,
+                      life: v.bubble.life,
+                      dur: v.bubble.dur,
+                      client: {
+                        left: hostRect.left + bub.left,
+                        top: hostRect.top + bub.top,
+                        width: bub.width,
+                        height: bub.height,
+                      },
+                    }
+                  : null,
+            };
+          })(),
         };
+      },
+      forceVisit(residentId) {
+        if (visitor) finishVisit();
+        visitorCooldown = VISITOR_FIRST_DELAY;
+        return startVisit(residentId ?? null);
+      },
+      endVisit() {
+        if (visitor) finishVisit();
+      },
+      getVisitorSlots() {
+        return VISITOR_SPOT_SLOTS;
       },
     };
     resetViewRef.current = () => {
@@ -1750,6 +2240,8 @@ export default function InteriorScene({
       elapsed += dt;
       const t = elapsed;
       const calm = latest.current.reducedMotion;
+      // 방문 크루는 주인공 표시와 별개로 언제나 시간이 흐른다
+      updateVisitor(dt, t, calm);
       if (!playerView || !playerAnim) return;
       const pv = playerView;
       if (playerAnim.moving) {
@@ -1774,8 +2266,8 @@ export default function InteriorScene({
           pv.shadow.position.set(0, 3);
           pv.shadow.scale.set(1);
           pv.shadow.alpha = 0.8;
-          // 경로의 다음 칸으로 계속 걷는다 (그 사이 가구가 놓인 칸은 건너뛴다)
-          const blocked = occupancy().floor;
+          // 경로의 다음 칸으로 계속 걷는다 (그 사이 가구·방문 크루가 놓인 칸은 건너뛴다)
+          const blocked = occupiedFloorForPlayer();
           let nextCell = playerAnim.path.shift();
           while (nextCell && blocked.has(`${nextCell.col},${nextCell.row}`)) nextCell = playerAnim.path.shift();
           if (nextCell) {

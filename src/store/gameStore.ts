@@ -27,6 +27,7 @@ import {
   rotatePlacement as domRotatePlacement,
   unlockItem as domUnlockItem,
   renameShop as domRenameShop,
+  updateProtagonistProfile as domUpdateProtagonistProfile,
   displayWorkInCase as domDisplayWork,
   removeDisplayedWork as domRemoveDisplayedWork,
   giftWorkToResident as domGiftWork,
@@ -86,8 +87,11 @@ export interface CreationDraft {
   shopName?: string;
   /** 새 마을 시작 시 첫 가게를 지을 빈터(p1~p10) */
   plotId?: string;
-  /** 'new-village' = 새 마을의 첫 가게·내 주민 만들기 / 'new-shop' = 빈터에 지는 새 가게·새 주민 만들기 */
-  mode?: 'new-village' | 'new-shop';
+  /** 'new-village' = 새 마을의 첫 가게·내 주민 만들기 / 'new-shop' = 빈터에 지는 새 가게·새 주민 만들기
+   *  / 'edit-protagonist' = 주인공 상시 꾸미기(이름·외형만 바꾸고 직업은 그대로) */
+  mode?: 'new-village' | 'new-shop' | 'edit-protagonist';
+  /** 주인공 꾸미기를 마치고 돌아갈 화면 */
+  returnScreen?: 'village' | 'interior';
 }
 
 export interface BakerSession {
@@ -155,6 +159,12 @@ export interface GameStore {
   beginBuildShop: (jobId: JobId, shopName: string) => void;
   /** 새 주민 생성 확인 → 빈터에 새 가게·새 주민을 실제로 만들고 마을로 */
   confirmBuildShop: () => Promise<boolean>;
+  /** 주인공 상시 꾸미기 열기 — 기존 주민 꾸미기 화면(CreateResidentScreen)을 주인공 편집 모드로 연다 */
+  beginProtagonistEdit: (returnScreen?: 'village' | 'interior') => void;
+  /** 주인공 꾸미기 취소 — 바꾸지 않고 원래 화면으로 돌아간다 */
+  cancelProtagonistEdit: () => void;
+  /** 주인공 꾸미기 저장 — 이름·외형을 주인공 주민에 반영하고 saveGame(revision 검사)으로 저장 */
+  confirmProtagonistEdit: () => Promise<boolean>;
   requestNewVillage: () => Promise<void>;
   consumeTitleSlotPick: () => void;
 
@@ -524,6 +534,11 @@ export const useGame = create<GameStore>()((set, get) => {
 
     backToVillageStep() {
       const d = get().draft;
+      if (d?.mode === 'edit-protagonist') {
+        // 주인공 꾸미기에서 뒤로 — 바꾸지 않고 원래 화면으로 돌아간다
+        get().cancelProtagonistEdit();
+        return;
+      }
       if (d?.mode === 'new-shop') {
         // 새 가게 짓기를 그만두고 마을로 돌아간다
         set({ screen: 'village', draft: null, modal: null });
@@ -534,6 +549,86 @@ export const useGame = create<GameStore>()((set, get) => {
 
     clearDraft() {
       set({ draft: null });
+    },
+
+    beginProtagonistEdit(returnScreen) {
+      const cur = get().data;
+      if (!cur) return;
+      const protagonist = protagonistOf(cur);
+      if (!protagonist) return;
+      sound.play('select');
+      set({
+        screen: 'create-resident',
+        modal: null,
+        draft: {
+          slotId: cur.slot.slotId,
+          villageName: cur.village.name,
+          jobId: protagonist.jobId ?? 'baker',
+          residentName: protagonist.name,
+          appearance: { ...protagonist.appearance },
+          shopName: cur.buildings.find((b) => b.jobId === protagonist.jobId)?.customName ?? '',
+          mode: 'edit-protagonist',
+          returnScreen: returnScreen ?? (get().screen === 'interior' ? 'interior' : 'village'),
+        },
+      });
+    },
+
+    cancelProtagonistEdit() {
+      const d = get().draft;
+      const cur = get().data;
+      const back: Screen = d?.returnScreen === 'interior' && cur ? 'interior' : 'village';
+      sound.play('tap');
+      set({ draft: null, screen: cur ? back : 'title', modal: null });
+      if (cur) playScreenMusic(back);
+    },
+
+    async confirmProtagonistEdit() {
+      const cur = get().data;
+      const d = get().draft;
+      if (!cur || !d || d.mode !== 'edit-protagonist') return false;
+      if (get().busy) return false;
+      set({ busy: true });
+      const res = domUpdateProtagonistProfile(cur, { name: d.residentName, appearance: d.appearance });
+      if (!res.ok) {
+        set({ busy: false });
+        sound.play('softError');
+        get().setToast('주인공을 찾지 못했어요. 다시 한 번 눌러 주세요.', 'info', 'soft');
+        return false;
+      }
+      const issues = checkInvariants(res.data);
+      if (issues.length > 0) set({ dbError: issues.join(', ') });
+      // 저장(IndexedDB)이 실제로 끝난 뒤에만 화면을 넘긴다 — revision 이 다르면 saveGame 이 SlotConflictError 로 막고 최신을 다시 불러온다
+      // (실내에 들어가며 예약된 자동 저장이 아직 남아 있을 수 있어, 먼저 비운 뒤의 revision 을 기준으로 삼는다)
+      await flushPersist();
+      const baseRevision = slotRevision;
+      const outcome = await commitWithOutcome(res.data, baseRevision);
+      set({ busy: false });
+      if (outcome.ok) {
+        const committed: GameData = { ...res.data, slot: { ...res.data.slot, revision: slotRevision } };
+        const back: Screen = d.returnScreen === 'interior' ? 'interior' : 'village';
+        set({
+          data: committed,
+          screen: back,
+          draft: null,
+          modal: null,
+          saveError: null,
+          saveErrorKind: null,
+          saveConflict: false,
+          saveConflictMissing: false,
+        });
+        sound.play('fanfare');
+        playScreenMusic(back);
+        get().setToast(`주인공을 「${res.name}」 새 모습으로 바꿨어요!`, 'sparkle', 'good');
+        return true;
+      }
+      if (outcome.conflict) {
+        sound.play('softError');
+        get().setToast('다른 창에서 먼저 저장했어요. 최신 모습을 불러왔으니 다시 한 번 저장해 주세요.', 'info', 'soft');
+        return false;
+      }
+      sound.play('softError');
+      get().setToast(outcome.error ?? '저장하지 못했어요. 잠시 뒤 다시 눌러 주세요.', 'info', 'soft');
+      return false;
     },
 
     async createGame() {

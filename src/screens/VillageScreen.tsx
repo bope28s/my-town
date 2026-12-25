@@ -20,6 +20,7 @@ export default function VillageScreen() {
   const setToast = useGame((s) => s.setToast);
   const moveBuilding = useGame((s) => s.moveBuilding);
   const openBuildShop = useGame((s) => s.openBuildShop);
+  const beginProtagonistEdit = useGame((s) => s.beginProtagonistEdit);
   const apiRef = useRef<VillageApi | null>(null);
   const [hintClosed, setHintClosed] = useState(false);
   // 전체 보기에서는 안내 배너를 잠시 감춘다 — 지도 전체가 화면을 꽉 채우고 간판과 겹치지 않게
@@ -200,7 +201,8 @@ export default function VillageScreen() {
         />
 
         {player && (
-          <button
+          <div className="village-player-bar" data-testid="village-player-bar">
+            <button
             type="button"
             className={`village-player-chip ${playerSelected ? 'is-selected' : ''} ${playerSelected && playerWalking ? 'is-walking' : ''}`}
             data-testid="player-chip"
@@ -215,6 +217,24 @@ export default function VillageScreen() {
           >
             <Icon name="user" size={14} /> {player.name} · {shopJob?.name ?? '주민'}
           </button>
+            {/* 칩과 기능 분리(v3 §1·§2): 칩은 카메라 이동·걷기 선택, 옆의 거울(연필) 버튼은 주인공 외형·이름 꾸미기만 담당 */}
+            <button
+              type="button"
+              className="village-player-edit-btn"
+              data-testid="edit-protagonist-btn"
+              aria-label="내 캐릭터 꾸미기 (외형·이름 바꾸기)"
+              title="내 캐릭터 꾸미기"
+              onClick={() => {
+                sound.play('tap');
+                apiRef.current?.clearPlayerSelection();
+                setLayoutMode(false);
+                beginProtagonistEdit('village');
+              }}
+            >
+              <Icon name="mirror" size={16} />
+              <span className="village-player-edit-label">꾸미기</span>
+            </button>
+          </div>
         )}
 
         <GrowthGoal xp={activeJob?.xp ?? 0} jobId={activeJobId} compact collapsible defaultOpen={false} className="village-growth" testId="growth-goal" />

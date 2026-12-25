@@ -37,6 +37,8 @@ export default function CreateResidentScreen() {
   const backToTitle = useGame((s) => s.backToTitle);
   const createGame = useGame((s) => s.createGame);
   const confirmBuildShop = useGame((s) => s.confirmBuildShop);
+  const confirmProtagonistEdit = useGame((s) => s.confirmProtagonistEdit);
+  const cancelProtagonistEdit = useGame((s) => s.cancelProtagonistEdit);
   const setToast = useGame((s) => s.setToast);
   const busy = useGame((s) => s.busy);
   const [happy, setHappy] = useState(false);
@@ -58,6 +60,8 @@ export default function CreateResidentScreen() {
   const name = draft.residentName.trim() || DEFAULT_RESIDENT_NAME;
   // 새 가게 짓기 모드: 빈터에 지을 가게의 새 주민 — 이미 지은 가게는 다시 고를 수 없다
   const isNewShop = draft.mode === 'new-shop';
+  // 주인공 상시 꾸미기 모드(v3 2단계): 이름·외형만 바꾸고 직업은 그대로 — 저장하면 마을/실내로 돌아간다
+  const isEdit = draft.mode === 'edit-protagonist';
 
   const setApp = (patch: Partial<ResidentAppearance>) => {
     updateDraft({ appearance: { ...app, ...patch } });
@@ -104,6 +108,11 @@ export default function CreateResidentScreen() {
   const enter = async () => {
     if (busy) return;
     sound.play('whoosh');
+    if (isEdit) {
+      // 주인공 꾸미기 저장 — store 가 saveGame(revision 검사) 결과까지 확인하고 성공하면 화면을 넘긴다
+      await confirmProtagonistEdit();
+      return;
+    }
     const ok = isNewShop ? await confirmBuildShop() : await createGame();
     if (!ok) setToast(isNewShop ? '가게를 짓지 못했어요. 다시 한 번 눌러 주세요.' : '마을을 만들지 못했어요. 다시 한 번 눌러 주세요.', 'info', 'soft');
   };
@@ -112,15 +121,33 @@ export default function CreateResidentScreen() {
     residentThumbUrl(app, part, 112, patch);
 
   return (
-    <div className="screen create-screen create-resident" data-testid="create-resident-screen">
+    <div
+      className={`screen create-screen create-resident ${isEdit ? 'is-protagonist-edit' : ''}`}
+      data-testid="create-resident-screen"
+      data-mode={draft.mode ?? 'new-village'}
+    >
       <header className="hud">
         <div className="hud-left">
-          <button className="btn btn-ghost btn-sm back-btn" onClick={() => { sound.play('tap'); backToVillageStep(); }} data-testid="back-to-village-step">
-            <Icon name="arrowLeft" size={15} /> <span>이전</span>
+          <button
+            className="btn btn-ghost btn-sm back-btn"
+            onClick={() => {
+              sound.play('tap');
+              if (isEdit) cancelProtagonistEdit();
+              else backToVillageStep();
+            }}
+            data-testid={isEdit ? 'protagonist-edit-cancel' : 'back-to-village-step'}
+          >
+            <Icon name="arrowLeft" size={15} /> <span>{isEdit ? '그만두기' : '이전'}</span>
           </button>
         </div>
         <div className="hud-center">
-          <StepDots step={2} />
+          {isEdit ? (
+            <span className="hud-badge edit-mode-badge" data-testid="protagonist-edit-badge">
+              <Icon name="mirror" size={14} /> 내 캐릭터 꾸미기
+            </span>
+          ) : (
+            <StepDots step={2} />
+          )}
         </div>
         <div className="hud-right">
           <span className="hud-badge">
@@ -171,7 +198,7 @@ export default function CreateResidentScreen() {
               <Icon name={jobIcon(job.id)} size={15} /> {job.name}
             </span>
             <span className="dress-job-fixed" data-testid="dress-job-fixed">
-              {job.buildingName} · 앞에서 고른 가게예요
+              {isEdit ? '내 주인공의 가게예요 · 직업은 그대로 유지돼요' : `${job.buildingName} · 앞에서 고른 가게예요`}
             </span>
           </div>
           <div className="dress-namebar">
@@ -407,10 +434,20 @@ export default function CreateResidentScreen() {
 
       <footer className="create-foot">
         <span className="foot-note">
-          <Icon name="info" size={15} /> {isNewShop ? '새 가게와 주민을 마음에 드는지 잘 살펴보고 정해요 · 나중에 바꿀 수 없어요' : '이름과 외모는 마음에 드는지 잘 살펴보고 정해요 · 나중에 바꿀 수 없어요'}
+          <Icon name="info" size={15} />{' '}
+          {isEdit
+            ? '이름과 외모는 마을·가게·앨범에 바로 나타나요 · 언제든 다시 바꿀 수 있어요'
+            : isNewShop
+              ? '새 가게와 주민을 마음에 드는지 잘 살펴보고 정해요 · 나중에 바꿀 수 없어요'
+              : '이름과 외모는 마음에 드는지 잘 살펴보고 정해요 · 나중에 바꿀 수 없어요'}
         </span>
-        <button className="btn btn-primary btn-lg" data-testid="enter-village-btn" onClick={enter} disabled={busy}>
-          <Icon name="home" size={17} /> {isNewShop ? '새 가게 열기!' : '마을에 입장!'}
+        <button
+          className="btn btn-primary btn-lg"
+          data-testid={isEdit ? 'save-protagonist-btn' : 'enter-village-btn'}
+          onClick={enter}
+          disabled={busy}
+        >
+          <Icon name={isEdit ? 'check' : 'home'} size={17} /> {isEdit ? '이 모습으로 저장!' : isNewShop ? '새 가게 열기!' : '마을에 입장!'}
         </button>
       </footer>
     </div>

@@ -1823,6 +1823,66 @@ button {
   padding: 1px 6px;
   margin-left: 2px;
 }
+/* v3 2단계: 주인공 칩과 꾸미기(거울) 버튼을 나란히 묶는다 —
+   칩(.village-player-chip)은 카메라 이동·걷기 선택, 거울 버튼(.village-player-edit-btn)은 외형·이름 꾸미기 전용 */
+.village-player-bar {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  z-index: 6;
+  pointer-events: none;
+  max-width: calc(100% - 20px);
+}
+.village-player-bar .village-player-chip {
+  position: static;
+  top: auto;
+  left: auto;
+  pointer-events: auto;
+  white-space: nowrap;
+}
+.village-player-edit-btn {
+  pointer-events: auto;
+  cursor: pointer;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255, 253, 248, 0.92);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: clamp(12px, 1.45vh, 14px);
+  box-shadow: var(--shadow-sm);
+  transition: background 0.12s, border-color 0.12s;
+}
+.village-player-edit-btn:hover {
+  border-color: var(--wood);
+  background: #ffffff;
+}
+.village-player-edit-btn:active {
+  transform: translateY(1px);
+}
+.village-player-edit-label {
+  white-space: nowrap;
+}
+.edit-mode-badge {
+  background: #eef6e7;
+  color: #2f4d2b;
+  border-color: #b9d3b0;
+}
+@media (max-width: 520px) {
+  .village-player-edit-label {
+    display: none;
+  }
+}
 /* 마을에서 주인공을 선택했을 때 띄우는 이동 안내 — 상단 칩·성장 배지 줄 아래 가운데 */
 .player-move-banner.village-player-banner {
   top: 50px;

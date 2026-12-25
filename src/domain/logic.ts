@@ -39,7 +39,7 @@ import { FIRST_VET_ORDER, validateVetConditions, evaluateVetOrder } from '../dat
 import { FIRST_FASHION_ORDER, validateFashionConditions, evaluateFashionOrder, sanitizeFashionPayload } from '../data/fashion';
 import { canMeasureFashionPixels, measureFashionEvidence } from '../render/fashionCoverage';
 import { makeGuideResidents } from '../data/npc';
-import { DEFAULT_RESIDENT_NAME, findLegacyPlayerResident } from './firstJob';
+import { DEFAULT_RESIDENT_NAME, findLegacyPlayerResident, protagonistOf } from './firstJob';
 
 /** 주문 기록 보관 상한 — 넘으면 오래된 완료 주문부터 정리하고 누적 수는 village.orderCounts 에 남긴다 */
 export const MAX_STORED_MISSIONS = 150;
@@ -960,6 +960,29 @@ export function renameShop(
     ),
   };
   return { data: touch(next, now), ok: true, name };
+}
+
+/**
+ * 주인공 상시 꾸미기(v3 2단계) — 주인공의 이름과 외형만 바꾼다.
+ * 직업(jobId)·다른 주민·진행도·건물은 그대로 두어 기존 4종 세이브와 첫 가게 정체성이 깨지지 않게 한다.
+ * protagonistId 가 없는 예전 저장이면 이번에 주인공 ID를 명시해 둔다(이후 주민 순서가 바뀌어도 주인공이 유지된다).
+ */
+export function updateProtagonistProfile(
+  data: GameData,
+  patch: { name?: string; appearance?: ResidentAppearance },
+  now = Date.now(),
+): { data: GameData; ok: boolean; residentId?: string; name: string } {
+  const protagonist = protagonistOf(data);
+  if (!protagonist) return { data, ok: false, name: '' };
+  const name = cleanName(patch.name ?? protagonist.name, protagonist.name || DEFAULT_RESIDENT_NAME, 10);
+  const appearance = patch.appearance ? { ...patch.appearance } : protagonist.appearance;
+  const updated = { ...protagonist, name, appearance };
+  const next: GameData = {
+    ...data,
+    village: { ...data.village, protagonistId: protagonist.id },
+    residents: data.residents.map((r) => (r.id === protagonist.id ? updated : r)),
+  };
+  return { data: touch(next, now), ok: true, residentId: protagonist.id, name };
 }
 
 export function displayedWorkIdsOf(building: Building | undefined | null): string[] {

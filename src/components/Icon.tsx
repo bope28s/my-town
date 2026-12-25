@@ -11,7 +11,7 @@ export type IconName =
   | 'music' | 'bell' | 'soundOff' | 'leaf' | 'palette' | 'pencil' | 'heart' | 'clock' | 'bread' | 'flower' | 'chair'
   | 'gift' | 'theme' | 'plus' | 'minus' | 'map' | 'tap' | 'info' | 'warn' | 'celebrate' | 'dice' | 'cake' | 'cookie'
   | 'user' | 'play' | 'eye' | 'sprout' | 'timer' | 'search' | 'flame' | 'paw' | 'hanger' | 'hotel' | 'drop'
-  | 'strawberry' | 'blueberry' | 'candle' | 'chocochip' | 'toast' | 'pot' | 'stars' | 'chef' | 'move';
+  | 'strawberry' | 'blueberry' | 'candle' | 'chocochip' | 'toast' | 'pot' | 'stars' | 'chef' | 'move' | 'mirror';
 
 const ICONS: Record<IconName, ReactNode> = {
   home: <><path d="M4 11.5L12 4.5l8 7" /><path d="M6 10v9.5h12V10" /><path d="M10 19.5v-5h4v5" /></>,
@@ -78,6 +78,7 @@ const ICONS: Record<IconName, ReactNode> = {
   stars: <><path d="M9 4l1.3 2.8L13.3 8 10.3 9.2 9 12 7.7 9.2 4.7 8l3-1.2z" /><path d="M16.5 12l.9 2 2 .8-2 .8-.9 2-.9-2-2-.8 2-.8z" /><path d="M10.5 15.5l.7 1.5 1.5.6-1.5.6-.7 1.5-.7-1.5-1.5-.6 1.5-.6z" /></>,
   move: <><path d="M4 11.5L12 4.5l8 7" /><path d="M6 10v4.5" /><path d="M18 10v4.5" /><path d="M12 12.5v7" /><path d="M9.3 16.8L12 19.5l2.7-2.7" /></>,
   chef: <><path d="M7 13.5c-1.8-.6-3-2.2-3-4 0-2.3 2-4 4.3-4 .5 0 1 .1 1.4.3C10.7 4.7 12.2 4 14 4c3 0 5.5 2.2 5.5 5 0 .6-.1 1.2-.3 1.7 1.2.8 1.8 2 1.8 3.3 0 2.2-1.8 3.8-4 3.5" /><path d="M7 13.5V19h10v-5.5" /><path d="M7 16h10" /></>,
+  mirror: <><ellipse cx="12" cy="9.5" rx="5.2" ry="6.2" /><path d="M9.5 7.5l4.5 4" /><path d="M12 15.7V20M9 20h6" /></>,
 };
 
 export function Icon({
