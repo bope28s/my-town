@@ -28,6 +28,8 @@ export default function VillageScreen() {
   const [layoutMode, setLayoutMode] = useState(false);
   // 내 캐릭터(주인공)를 선택해 발밑 링을 띄운 상태 — 다음 길/빈 땅 탭으로 걸어간다
   const [playerSelected, setPlayerSelected] = useState(false);
+  // 실제로 목적지를 향해 걷고 있는 동안에만 true — 선택만 했을 때는 '걷는 중'을 띄우지 않는다
+  const [playerWalking, setPlayerWalking] = useState(false);
 
   const activeJobId = useGame((s) => s.activeJobId);
   const activeJob = data?.jobProgress.find((p) => p.jobId === activeJobId) ?? data?.jobProgress[0];
@@ -187,7 +189,11 @@ export default function VillageScreen() {
           onMoveBuilding={(jobId, plotId) => void onMoveBuilding(jobId, plotId)}
           onEmptyPlotTap={onEmptyPlotTap}
           onViewChange={(whole) => setWholeView(whole)}
-          onPlayerSelectChange={setPlayerSelected}
+          onPlayerSelectChange={(sel) => {
+            setPlayerSelected(sel);
+            if (!sel) setPlayerWalking(false);
+          }}
+          onPlayerWalkChange={setPlayerWalking}
           bindApi={(api) => {
             apiRef.current = api;
           }}
@@ -196,7 +202,7 @@ export default function VillageScreen() {
         {player && (
           <button
             type="button"
-            className={`village-player-chip ${playerSelected ? 'is-selected' : ''}`}
+            className={`village-player-chip ${playerSelected ? 'is-selected' : ''} ${playerSelected && playerWalking ? 'is-walking' : ''}`}
             data-testid="player-chip"
             data-selected={playerSelected ? 'true' : 'false'}
             aria-pressed={playerSelected}
@@ -305,8 +311,17 @@ export default function VillageScreen() {
 
         {playerSelected && !layoutMode && player && (
           <div className="player-move-banner village-player-banner" data-testid="village-player-move-banner">
-            <Icon name="tap" size={16} /> 걸어갈 <b>길이나 빈 땅</b>을 눌러 주세요!{' '}
-            <span className="pending-name">{player.name}</span>
+            <Icon name="tap" size={16} />{' '}
+            {playerWalking ? (
+              <>
+                걷는 중… <b>{player.name}</b>이(가) 걸어가고 있어요!
+              </>
+            ) : (
+              <>
+                걸어갈 <b>길이나 빈 땅</b>을 눌러 주세요!{' '}
+                <span className="pending-name">{player.name}</span>
+              </>
+            )}
             <button
               className="btn btn-ghost btn-xs"
               data-testid="village-player-move-cancel"

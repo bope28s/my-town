@@ -32,6 +32,8 @@ export default function TitleScreen() {
   const refreshSlots = useGame((s) => s.refreshSlots);
   const [slotOpen, setSlotOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<SlotSummary | null>(null);
+  /** 삭제 확인창을 연 뒤 다른 탭에서 슬롯이 바뀌어 삭제를 멈췄을 때의 안내 */
+  const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
   const titleSlotPick = useGame((s) => s.titleSlotPick);
   const consumeTitleSlotPick = useGame((s) => s.consumeTitleSlotPick);
 
@@ -189,6 +191,7 @@ export default function TitleScreen() {
                       onClick={(e) => {
                         e.stopPropagation();
                         sound.play('tap');
+                        setDeleteNotice(null);
                         setDeleteTarget(sum!);
                       }}
                     >
@@ -248,8 +251,13 @@ export default function TitleScreen() {
             <b>{deleteTarget.villageName}</b> 마을과 만든 작품 {deleteTarget.workCount}개가 모두 사라져요. 되돌릴 수 없어요.
           </p>
           <p className="modal-text soft">필요하면 먼저 그 마을에 들어가 설정에서 백업 파일을 내려받아 두세요.</p>
+          {deleteNotice && (
+            <div className="import-warn" role="alert" data-testid="delete-slot-changed-notice">
+              <Icon name="warn" size={15} /> {deleteNotice}
+            </div>
+          )}
           <div className="modal-actions">
-            <button className="btn btn-ghost" onClick={() => setDeleteTarget(null)} data-testid="cancel-delete-slot">
+            <button className="btn btn-ghost" onClick={() => { setDeleteTarget(null); setDeleteNotice(null); }} data-testid="cancel-delete-slot">
               그만두기
             </button>
             <button
@@ -257,8 +265,32 @@ export default function TitleScreen() {
               data-testid="confirm-delete-slot"
               onClick={async () => {
                 sound.play('remove');
-                await deleteSaveSlot(deleteTarget.slotId);
-                setDeleteTarget(null);
+                // 확인창을 연 당시의 마을(villageId·revision·인스턴스)을 기준으로 대조한다 —
+                // 그사이 다른 탭에서 새 마을로 바뀌었으면 지우지 않는다
+                const res = await deleteSaveSlot(deleteTarget.slotId, {
+                  slotId: deleteTarget.slotId,
+                  exists: true,
+                  villageId: deleteTarget.villageId,
+                  revision: deleteTarget.revision,
+                  villageInstanceId: deleteTarget.villageInstanceId,
+                });
+                if (res.ok) {
+                  setDeleteTarget(null);
+                  setDeleteNotice(null);
+                  return;
+                }
+                sound.play('softError');
+                const latest = useGame.getState().slots.find((s) => s.slotId === deleteTarget.slotId);
+                if (latest?.exists) {
+                  setDeleteTarget(latest);
+                  setDeleteNotice(
+                    `다른 곳에서 슬롯 ${deleteTarget.slotId}이(가) 바뀌었어요. 지금은 「${latest.villageName}」 마을이에요. 내용을 확인한 뒤 다시 골라 주세요.`,
+                  );
+                } else {
+                  setDeleteTarget(null);
+                  setDeleteNotice(null);
+                  useGame.getState().setToast(`슬롯 ${deleteTarget.slotId}은(는) 이미 비어 있어요.`, 'info', 'info');
+                }
               }}
             >
               <Icon name="trash" size={15} /> 정말 지우기

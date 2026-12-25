@@ -65,6 +65,31 @@ export interface SaveGameOptions {
   expectedRevision?: number;
   /** 저장 직전에 기대하는 마을 인스턴스 ID — 슬롯이 지워졌거나 새 마을로 바뀌었으면 SlotConflictError 를 던진다 */
   expectedVillageInstanceId?: string;
+  /** 백업 복원 직전에 사용자가 보고 선택한 슬롯 상태 — 빈 슬롯이었는데 새 마을이 생겼거나 다른 마을로 바뀌었으면 덮어쓰지 않는다 */
+  expectedSlotState?: SlotExpectation;
+}
+
+/** 삭제·복원 확인창을 연 당시 사용자가 보고 있던 슬롯 상태 */
+export interface SlotExpectation {
+  slotId: SlotId;
+  /** 그때 슬롯이 비어 있었는지 */
+  exists: boolean;
+  villageId?: string;
+  revision?: number;
+  villageInstanceId?: string;
+}
+
+/** 현재 저장소의 슬롯이 사용자가 보고 있던 상태와 같은지 비교한다(확인창을 연 뒤 다른 탭에서 바뀌었으면 false) */
+function slotMatchesExpectation(
+  slot: { slotId: SlotId; villageId: string; updatedAt: number; revision?: number; villageInstanceId?: string } | undefined,
+  expected: SlotExpectation,
+): boolean {
+  if (!expected.exists) return !slot;
+  if (!slot) return false;
+  if (expected.villageId !== undefined && slot.villageId !== expected.villageId) return false;
+  if (expected.villageInstanceId !== undefined && instanceIdOfSlot(slot) !== expected.villageInstanceId) return false;
+  if (expected.revision !== undefined && (slot.revision ?? 0) !== expected.revision) return false;
+  return true;
 }
 
 /** 슬롯에 저장된 마을 인스턴스 ID — 예전 저장(villageInstanceId 없음)은 레코드에서 안정적으로 파생한다 */
@@ -84,6 +109,14 @@ export async function saveGame(db: TownDatabase, data: GameData, opts?: SaveGame
     const existing = await db.slots.get(slotId);
     const actualRevision = existing ? (existing.revision ?? 0) : 0;
     const actualInstanceId = existing ? instanceIdOfSlot(existing) : null;
+    // 백업 복원: 확인창을 연 뒤 다른 탭에서 빈 슬롯에 새 마을을 만들거나 마을이 바뀌었으면 덮어쓰지 않는다
+    if (opts?.expectedSlotState && !slotMatchesExpectation(existing, opts.expectedSlotState)) {
+      throw new SlotConflictError(slotId, opts.expectedSlotState.revision ?? 0, actualRevision, {
+        reason: existing ? 'instance' : 'deleted',
+        expectedInstanceId: opts.expectedSlotState.villageInstanceId,
+        actualInstanceId,
+      });
+    }
     const expectedInstanceId = opts?.expectedVillageInstanceId;
     // 슬롯 삭제·새 마을 생성으로 revision 이 1부터 다시 시작해도 마을 인스턴스 ID 가 다르면 덮어쓰지 않는다
     if (expectedInstanceId !== undefined && expectedInstanceId !== actualInstanceId) {
@@ -182,14 +215,36 @@ export async function listSlotSummaries(db: TownDatabase): Promise<SlotSummary[]
       workCount: game.works.length,
       updatedAt: game.slot.updatedAt,
       jobId: player?.jobId ?? null,
+      villageId: game.slot.villageId,
+      revision: game.slot.revision ?? 0,
+      villageInstanceId: game.slot.villageInstanceId,
     });
   }
   return out;
 }
 
-export async function deleteSlot(db: TownDatabase, slotId: SlotId): Promise<void> {
+export type DeleteSlotResult =
+  | { ok: true }
+  | { ok: false; reason: 'changed' | 'missing' };
+
+/**
+ * 슬롯을 지운다. expected 를 주면 그 트랜잭션 안에서 현재 슬롯 상태가 확인창을 연 당시와 같은지 대조하고,
+ * 다른 마을로 바뀌었거나 이미 지워졌으면 아무것도 지우지 않고 실패를 돌려준다(다중 탭 삭제 레이스 방지).
+ */
+export async function deleteSlot(db: TownDatabase, slotId: SlotId, expected?: SlotExpectation): Promise<DeleteSlotResult> {
+  let result: DeleteSlotResult = { ok: true };
   await db.transaction('rw', ALL_TABLES(db), async () => {
     const slot = await db.slots.get(slotId);
+    if (expected) {
+      if (!slot) {
+        result = { ok: false, reason: 'missing' };
+        return;
+      }
+      if (!slotMatchesExpectation(slot, expected)) {
+        result = { ok: false, reason: 'changed' };
+        return;
+      }
+    }
     if (slot) {
       const villageId = slot.villageId;
       await Promise.all([
@@ -205,6 +260,7 @@ export async function deleteSlot(db: TownDatabase, slotId: SlotId): Promise<void
     }
     await Promise.all([db.settings.delete(slotId), db.slots.delete(slotId)]);
   });
+  return result;
 }
 
 export async function exportBackupText(db: TownDatabase, slotId: SlotId): Promise<string> {
@@ -218,15 +274,24 @@ export interface ImportResult {
   ok: boolean;
   errors: string[];
   data?: GameData;
+  /** 복원 직전에 대상 슬롯이 확인창을 연 당시와 달라서 중단함 */
+  conflict?: boolean;
 }
 
-export async function importBackupText(db: TownDatabase, text: string, targetSlotId: SlotId, opts?: { legacySize?: boolean }): Promise<ImportResult> {
+export async function importBackupText(db: TownDatabase, text: string, targetSlotId: SlotId, opts?: { legacySize?: boolean; expectedSlotState?: SlotExpectation }): Promise<ImportResult> {
   const parsed = parseBackupText(text, { targetSlotId, legacySize: opts?.legacySize });
   if (!parsed.ok || !parsed.backup) return { ok: false, errors: parsed.errors };
   const data = migrateGameData(importBackupToData(parsed.backup, targetSlotId));
   try {
-    await saveGame(db, data);
+    await saveGame(db, data, { expectedSlotState: opts?.expectedSlotState });
   } catch (err) {
+    if (isSlotConflictError(err)) {
+      return {
+        ok: false,
+        conflict: true,
+        errors: ['선택한 슬롯이 그 사이에 바뀌었어요. 새로 만들어진 마을은 그대로 두었어요. 최신 내용을 확인한 뒤 다시 불러와 주세요.'],
+      };
+    }
     return { ok: false, errors: [err instanceof Error ? err.message : '저장에 실패했어요.'] };
   }
   // 저장 완료 검증 — 작품 수는 바뀌지 않지만, 주문 기록은 요약 후 저장되므로 누적 수로 확인한다

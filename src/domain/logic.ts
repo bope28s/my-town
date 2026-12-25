@@ -721,6 +721,8 @@ export interface CompleteMissionOptions {
     payload: AnyWorkPayload;
     createdAt?: number;
   };
+  /** 같은 저장 시도(충돌 후 재시도 포함)가 쓰는 고정 작품 ID — 실제로 커밋됐는지 대조할 수 있게 한다 */
+  workId?: string;
   now?: number;
 }
 
@@ -778,7 +780,7 @@ export function applyMissionCompletion(
     };
   }
 
-  const workId = makeWorkId(data.village.slotId, now);
+  const workId = opts.workId ?? makeWorkId(data.village.slotId, now);
   const title = cleanName(opts.work.title, '이름 없는 작품', 24);
   const work: Work = {
     id: workId,
@@ -896,6 +898,11 @@ export function applyFreeWork(
 function makeWorkId(slotId: SlotId, now: number): string {
   const rnd = Math.floor(Math.random() * 0xfffff).toString(36);
   return `w-s${slotId}-${now.toString(36)}-${rnd}`;
+}
+
+/** 같은 주문 저장 시도(충돌 뒤 재시도 포함)에 고정으로 쓸 작품 ID를 새로 만든다 */
+export function newAttemptWorkId(slotId: SlotId, now = Date.now()): string {
+  return makeWorkId(slotId, now);
 }
 
 export function sanitizeBakerPayload(p: BakerWorkPayload): BakerWorkPayload {

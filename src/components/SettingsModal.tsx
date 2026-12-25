@@ -4,6 +4,7 @@ import { Modal } from './common';
 import { Icon } from './Icon';
 import type { GameData, SlotId } from '../domain/types';
 import { parseBackupText, BACKUP_LEGACY_MAX_BYTES, checkBackupTextSize } from '../domain/logic';
+import type { SlotExpectation } from '../db/repository';
 import { protagonistOf } from '../domain/firstJob';
 import { sound } from '../audio/sound';
 
@@ -15,6 +16,16 @@ interface PendingImport {
   works: number;
   sourceSlotId: SlotId;
   legacy?: boolean;
+  /** 복원 전에 사용자가 보고 선택한 대상 슬롯 상태 — 실행 직전 최신 상태와 대조한다 */
+  expected?: SlotExpectation;
+}
+
+/** 지금 화면에 보이는 슬롯 목록 기준으로 선택 당시의 슬롯 상태를 기록한다 */
+function snapshotOfSlot(id: SlotId, slots: Array<{ slotId: SlotId; exists: boolean; villageId?: string; revision?: number; villageInstanceId?: string }>): SlotExpectation {
+  const s = slots.find((x) => x.slotId === id);
+  return s?.exists
+    ? { slotId: id, exists: true, villageId: s.villageId, revision: s.revision, villageInstanceId: s.villageInstanceId }
+    : { slotId: id, exists: false };
 }
 
 export default function SettingsModal() {
@@ -133,6 +144,17 @@ export default function SettingsModal() {
     }
     const b = res.backup;
     const player = protagonistOf({ village: b.data.village, residents: b.data.residents } as GameData);
+    const slotList = useGame.getState().slots;
+    const defaultSlot: SlotId = data ? data.slot.slotId : ((b.slotId as SlotId) || 1);
+    const expected: SlotExpectation = data
+      ? {
+          slotId: data.slot.slotId,
+          exists: true,
+          villageId: data.slot.villageId ?? data.village.id,
+          revision: data.slot.revision ?? 0,
+          villageInstanceId: data.slot.villageInstanceId,
+        }
+      : snapshotOfSlot(defaultSlot, slotList);
     setPending({
       text,
       villageName: b.data.village.name,
@@ -141,6 +163,7 @@ export default function SettingsModal() {
       works: b.data.works.length,
       sourceSlotId: b.slotId,
       legacy,
+      expected,
     });
     setLegacyText(null);
     if (!data) setTargetSlot((b.slotId as SlotId) || 1);
@@ -177,7 +200,8 @@ export default function SettingsModal() {
     if (!pending || importing) return;
     setImporting(true);
     const slotId: SlotId = data ? data.slot.slotId : targetSlot;
-    const res = await importBackup(pending.text, slotId, { legacySize: pending.legacy });
+    const expected = pending.expected ?? snapshotOfSlot(slotId, useGame.getState().slots);
+    const res = await importBackup(pending.text, slotId, { legacySize: pending.legacy, expected });
     setImporting(false);
     if (res.ok) {
       sound.play('fanfare');
@@ -185,6 +209,11 @@ export default function SettingsModal() {
       setPending(null);
       setImportErrors([]);
       closeModal();
+    } else if (res.conflict) {
+      // 그사이 다른 탭에서 슬롯이 바뀌었다 — 덮어쓰지 않고 멈춤 · 최신 목록으로 다시 확인하게 한다
+      sound.play('softError');
+      setImportErrors(res.errors.length > 0 ? res.errors : ['선택한 슬롯이 그 사이에 바뀌었어요.']);
+      setPending({ ...pending, expected: snapshotOfSlot(slotId, useGame.getState().slots) });
     } else {
       sound.play('softError');
       setImportErrors(res.errors.length > 0 ? res.errors : ['가져오지 못했어요.']);
@@ -321,7 +350,10 @@ export default function SettingsModal() {
                     key={id}
                     className={`chip sm ${targetSlot === id ? 'on' : ''}`}
                     data-testid={`import-slot-${id}`}
-                    onClick={() => setTargetSlot(id)}
+                    onClick={() => {
+                      setTargetSlot(id);
+                      setPending((p) => (p ? { ...p, expected: snapshotOfSlot(id, useGame.getState().slots) } : p));
+                    }}
                   >
                     슬롯 {id}: {slotSummaryLine(id)}
                   </button>
@@ -376,10 +408,22 @@ export default function SettingsModal() {
                   className="btn btn-rose btn-sm"
                   data-testid="settings-delete-confirm-btn"
                   onClick={async () => {
-                    await deleteSaveSlot(data.slot.slotId);
+                    const res = await deleteSaveSlot(data.slot.slotId, {
+                      slotId: data.slot.slotId,
+                      exists: true,
+                      villageId: data.slot.villageId ?? data.village.id,
+                      revision: data.slot.revision ?? 0,
+                      villageInstanceId: data.slot.villageInstanceId,
+                    });
                     setConfirmDeleteSlot(false);
-                    closeModal();
-                    setToast('슬롯을 지웠어요.', 'trash', 'info');
+                    if (res.ok) {
+                      closeModal();
+                      setToast('슬롯을 지웠어요.', 'trash', 'info');
+                    } else {
+                      sound.play('softError');
+                      closeModal();
+                      setToast('다른 곳에서 이 슬롯이 바뀌어서 지우지 않았어요. 최신 내용을 확인해 주세요.', 'info', 'soft');
+                    }
                   }}
                 >
                   <Icon name="trash" size={14} /> 정말 지우기

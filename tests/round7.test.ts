@@ -713,7 +713,8 @@ describe('라운드7 4: 마을 내 주인공 이동 — 선택 링·걸어가기
     expect(sceneSrc).toContain('playerWalk: { selected: boolean; moving: boolean; target: { x: number; y: number } | null; ringVisible: boolean };');
     expect(sceneSrc).toContain("const PLAYER_WALK_SPEED = 250;");
     expect(sceneSrc).toContain('playerRing.visible = false;');
-    expect(sceneSrc).toContain('playerTarget = null;\n          player.moving = false;');
+    // 도착·정지: 목표를 비우고 걷기 표시를 끈다(라운드8: 다리 경유 경로를 차례로 걷는 구조로 바뀜)
+    expect(sceneSrc).toContain('player.moving = false;\n            setPlayerWalking(false);');
     expect(sceneSrc).toContain("player.phase += dt * (player.moving ? 1.7 : 0.8);");
   });
 
@@ -724,15 +725,16 @@ describe('라운드7 4: 마을 내 주인공 이동 — 선택 링·걸어가기
     expect(sceneSrc).toContain('setPlayerSelected(false);\n          latest.current.onEnterBuilding(b.jobId);');
     // 빈 부지 탭은 기존 빈터 동작 유지
     expect(sceneSrc).toContain('setPlayerSelected(false);\n          latest.current.onEmptyPlotTap?.(v.plotId, v.futureJob ?? undefined);');
-    // 맨 마지막: 주인공을 선택했을 때만 목표로 걷는다
-    expect(sceneSrc).toContain('if (playerSelected) {\n        startPlayerWalk(clampWalkTarget(lx, ly));');
-    expect(sceneSrc).toContain('const clampWalkTarget = (lx: number, ly: number)');
+    // 맨 마지막: 주인공을 선택했을 때만 목표로 걷는다 (라운드8: 지형·경로 판정 planWalk 사용)
+    expect(sceneSrc).toContain('if (playerSelected) {\n        startPlayerWalk(lx, ly);');
+    expect(sceneSrc).toContain('const plan = planWalk(from, { x: lx, y: ly }, obstacles);');
+    expect(sceneSrc).toContain('buildObstacles');
   });
 
   it('VillageScreen: 좌상단 내 이름·직업 칩이 선택 버튼이고, 선택 시 이동 안내 배너·취소가 뜬다', () => {
     expect(screenSrc).toContain('const [playerSelected, setPlayerSelected] = useState(false);');
-    expect(screenSrc).toContain('onPlayerSelectChange={setPlayerSelected}');
-    expect(screenSrc).toContain('<button\n            type="button"\n            className={`village-player-chip ${playerSelected ? \'is-selected\' : \'\'}`}\n            data-testid="player-chip"');
+    expect(screenSrc).toContain('onPlayerSelectChange={(sel) => {');
+    expect(screenSrc).toContain('<button\n            type="button"\n            className={`village-player-chip ${playerSelected ? \'is-selected\' : \'\'} ${playerSelected && playerWalking ? \'is-walking\' : \'\'}`}\n            data-testid="player-chip"');
     expect(screenSrc).toContain('if (playerSelected) apiRef.current?.clearPlayerSelection();\n              else apiRef.current?.selectPlayer();');
     expect(screenSrc).toContain('data-testid="village-player-move-banner"');
     expect(screenSrc).toContain('data-testid="village-player-move-cancel"');

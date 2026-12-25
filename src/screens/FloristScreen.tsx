@@ -54,10 +54,12 @@ const STEPS: Array<{ id: Step; label: string }> = [
 // 시든 잎은 꽃다발(512×512 캔버스) 줄기·포장지 쪽 좌표(%)에 붙인다 — 공중에 뜬 스티커처럼 보이지 않게.
 // 2026-12-24(라운드5): 가운데에 몰려 있던 3장을 왼쪽 아래·오른쪽 아래·가운데 포장지 위로 넓게 벌려
 // 작은 화면(740×360)에서도 탭 영역이 겹치지 않고 한 장씩 정확히 눌리게 한다.
+// 2026-12-24(라운드8): 3번째 시든 잎이 흰 포장지(50%, 77%) 위에 생성되던 것을 포장지 왼쪽 바깥
+// 줄기·잎 끝자락(34%, 70%)으로 옮겼다 — 꽃다발 콘(포장지) 밖이라 흰 포장지를 가리지 않는다.
 const WILTED_POS = [
   { left: '25%', top: '56%', rot: -34 },
   { left: '75%', top: '54%', rot: 28 },
-  { left: '50%', top: '77%', rot: 4 },
+  { left: '34%', top: '70%', rot: -18 },
 ];
 
 export default function FloristScreen() {
@@ -114,7 +116,8 @@ export default function FloristScreen() {
   const [workName, setWorkName] = useState('');
   const [savingNow, setSavingNow] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
-  const [limitTried, setLimitTried] = useState(false);
+  // 라운드8: 결과 모달도 저장 전에 닫아 편집·뒤로가기로 돌아갈 수 있다(꽃집·동물병원)
+  const [, setLimitTried] = useState(false);
 
   const meterRef = useRef(meter);
   const pouringRef = useRef(false);
@@ -351,10 +354,13 @@ export default function FloristScreen() {
       sound.play('fanfare');
       setTimeout(() => sound.play('coin'), 340);
       if (res.leveledUp) setTimeout(() => sound.play('levelUp'), 950);
-    } else if (res.reason === 'already_completed') {
-      useGame.getState().clearActivityDraft(draftKey);
-      setSaved(true);
-      setToast('이미 저장한 작품이에요! 앨범에서 다시 볼 수 있어요.', 'info', 'info');
+    } else if (res.reason === 'order_taken' || res.reason === 'already_completed') {
+      // 다른 창이 같은 주문을 먼저 끝내 이 작품은 실제로 저장되지 않았다 — 성공으로 안내하지 않는다
+      sound.play('softError');
+      setSaved(false);
+      setReward(null);
+      setCheckOpen(false);
+      setToast('이 주문은 다른 곳에서 먼저 마무리돼서 이 작품은 저장되지 않았어요.', 'info', 'soft');
     } else if (res.reason === 'works_limit') {
       sound.play('softError');
       setLimitTried(true);
@@ -1026,7 +1032,7 @@ export default function FloristScreen() {
           const wid = reward?.workId;
           if (wid) void openBaker('free', wid, 'florist');
         }}
-        allowClose={limitTried}
+        allowClose
         onEditClose={() => setCheckOpen(false)}
       />
 

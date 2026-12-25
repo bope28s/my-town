@@ -379,10 +379,13 @@ export default function BakerScreen() {
       sound.play('fanfare');
       setTimeout(() => sound.play('coin'), 340);
       if (res.leveledUp) setTimeout(() => sound.play('levelUp'), 950);
-    } else if (res.reason === 'already_completed') {
-      useGame.getState().clearActivityDraft(draftKey);
-      setSaved(true);
-      setToast('이미 저장한 작품이에요! 앨범에서 다시 볼 수 있어요.', 'info', 'info');
+    } else if (res.reason === 'order_taken' || res.reason === 'already_completed') {
+      // 다른 창이 같은 주문을 먼저 끝내 이 작품은 실제로 저장되지 않았다 — 성공으로 안내하지 않는다
+      sound.play('softError');
+      setSaved(false);
+      setReward(null);
+      setCheckOpen(false);
+      setToast('이 주문은 다른 곳에서 먼저 마무리돼서 이 작품은 저장되지 않았어요.', 'info', 'soft');
     } else if (res.reason === 'works_limit') {
       sound.play('softError');
       setLimitTried(true);
@@ -759,6 +762,12 @@ export default function BakerScreen() {
                   쿠키 위 토핑을 누르면 선택돼요 · 크기·각도 조절 후 빼기 · {toppings.length}개 올림
                 </div>
               )}
+            </div>
+          )}
+          {/* 667×320 같은 아주 낮은 화면: 긴 안내 알약이 쿠키·딸기를 가리지 않도록 무대 왼쪽 아래에 짧은 안내만 띄운다 */}
+          {step === 'decorate' && toppings.length > 0 && (
+            <div className="decorate-hint decorate-hint-compact" data-testid="decorate-hint-compact">
+              토핑 누르면 선택 · {toppings.length}개 올림
             </div>
           )}
           {step === 'dough' && (

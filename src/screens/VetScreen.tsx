@@ -87,7 +87,8 @@ export default function VetScreen() {
   const [workName, setWorkName] = useState('');
   const [savingNow, setSavingNow] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
-  const [limitTried, setLimitTried] = useState(false);
+  // 라운드8: 결과 모달도 저장 전에 닫아 편집·뒤로가기로 돌아갈 수 있다(꽃집·동물병원)
+  const [, setLimitTried] = useState(false);
 
   const stateRef = useRef({ step, animal, matched, autoFilled, selectedClue, card, attempts });
   stateRef.current = { step, animal, matched, autoFilled, selectedClue, card, attempts };
@@ -266,10 +267,13 @@ export default function VetScreen() {
       sound.play('fanfare');
       setTimeout(() => sound.play('coin'), 340);
       if (res.leveledUp) setTimeout(() => sound.play('levelUp'), 950);
-    } else if (res.reason === 'already_completed') {
-      useGame.getState().clearActivityDraft(draftKey);
-      setSaved(true);
-      setToast('이미 저장한 작품이에요! 앨범에서 다시 볼 수 있어요.', 'info', 'info');
+    } else if (res.reason === 'order_taken' || res.reason === 'already_completed') {
+      // 다른 창이 같은 주문을 먼저 끝내 이 작품은 실제로 저장되지 않았다 — 성공으로 안내하지 않는다
+      sound.play('softError');
+      setSaved(false);
+      setReward(null);
+      setCheckOpen(false);
+      setToast('이 주문은 다른 곳에서 먼저 마무리돼서 이 작품은 저장되지 않았어요.', 'info', 'soft');
     } else if (res.reason === 'works_limit') {
       sound.play('softError');
       setLimitTried(true);
@@ -711,7 +715,7 @@ export default function VetScreen() {
           const wid = reward?.workId;
           if (wid) void openBaker('free', wid, 'vet');
         }}
-        allowClose={limitTried}
+        allowClose
         onEditClose={() => setCheckOpen(false)}
       />
 

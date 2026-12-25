@@ -465,10 +465,13 @@ export default function FashionScreen() {
       sound.play('fanfare');
       setTimeout(() => sound.play('coin'), 340);
       if (res.leveledUp) setTimeout(() => sound.play('levelUp'), 950);
-    } else if (res.reason === 'already_completed') {
-      useGame.getState().clearActivityDraft(draftKey);
-      setSaved(true);
-      setToast('이미 저장한 작품이에요! 앨범에서 다시 볼 수 있어요.', 'info', 'info');
+    } else if (res.reason === 'order_taken' || res.reason === 'already_completed') {
+      // 다른 창이 같은 주문을 먼저 끝내 이 작품은 실제로 저장되지 않았다 — 성공으로 안내하지 않는다
+      sound.play('softError');
+      setSaved(false);
+      setReward(null);
+      setCheckOpen(false);
+      setToast('이 주문은 다른 곳에서 먼저 마무리돼서 이 작품은 저장되지 않았어요.', 'info', 'soft');
     } else if (res.reason === 'works_limit') {
       // 앨범 200개 만석: 갇히지 않도록 선택지 창을 띄운다 (임시 초안은 activityDrafts 에 남아 있다)
       sound.play('softError');

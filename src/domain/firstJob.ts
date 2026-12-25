@@ -9,8 +9,12 @@ export function legacyPlayerResidentId(slotId: number): string {
   return `r-s${slotId}-player`;
 }
 
-/** 예전 저장의 첫 주민 ID 패턴 — 구버전에서 다른 슬롯으로 옮긴 저장은 슬롯 번호가 달라도 이 패턴을 찾는다 */
-export const LEGACY_PLAYER_ID_PATTERN = /^r-s\d+-player$/;
+/** 예전 저장의 첫 주민 ID 패턴 — 구버전에서 다른 슬롯으로 옮긴 저장은 슬롯 번호가 달라도 이 패턴을 찾는다.
+ *  라운드8: 구버전(라운드5 이전)의 '다른 슬롯으로 백업 복원'은 주민 ID를 `r-s{대상}-{원래ID}` 로 다시 만들어
+ *  `r-s3-r-s2-r-s1-player` 처럼 슬롯 접두어가 여러 겹으로 쌓인다. 한 겹(`r-s1-player`)만 보던 정규식은
+ *  이런 저장을 못 찾아, IndexedDB 키 정렬 순서상 알파벳이 앞선 새 가게 주민(`r-s2-r-s1-fashion` 등)을
+ *  주인공으로 골랐다(192조합 중 171조합 재현). 여러 겹의 `r-s{n}-` 접두어 뒤 `player` 인 ID를 모두 찾는다. */
+export const LEGACY_PLAYER_ID_PATTERN = /^(?:r-s\d+-)+player$/;
 
 export function isLegacyPlayerResidentId(id: string): boolean {
   return LEGACY_PLAYER_ID_PATTERN.test(id);

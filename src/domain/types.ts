@@ -402,6 +402,10 @@ export interface SlotSummary {
   workCount: number;
   updatedAt: number;
   jobId: JobId | null;
+  /** 슬롯 식별 정보 — 삭제 확인창을 연 뒤 다른 탭에서 슬롯이 바뀌었는지 대조할 때 쓴다 */
+  villageId?: string;
+  revision?: number;
+  villageInstanceId?: string;
 }
 
 export interface OrderCheck {
@@ -416,7 +420,7 @@ export interface OrderCheck {
 
 export interface RewardResult {
   ok: boolean;
-  reason?: 'already_completed' | 'conditions_not_met' | 'mission_not_found' | 'not_open' | 'works_limit' | 'save_failed' | 'slot_conflict' | 'no_shop';
+  reason?: 'already_completed' | 'conditions_not_met' | 'mission_not_found' | 'not_open' | 'works_limit' | 'save_failed' | 'slot_conflict' | 'no_shop' | 'order_taken';
   checks: OrderCheck[];
   coinsGained: number;
   /** 주문 기본 보상 코인 (성장 보너스 제외) */

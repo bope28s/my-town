@@ -40,6 +40,7 @@ import {
   hasShopForJob,
   primaryShopJobId,
   completedOrderCount,
+  newAttemptWorkId,
   type GiftResult,
 } from '../domain/logic';
 import {
@@ -50,6 +51,8 @@ import {
   listSlotSummaries,
   loadGame,
   saveGame,
+  type DeleteSlotResult,
+  type SlotExpectation,
 } from '../db/repository';
 import { buildBackup, buildCompactBackupForExport } from '../domain/logic';
 import { protagonistOf } from '../domain/firstJob';
@@ -91,6 +94,8 @@ export interface BakerSession {
   mode: 'order' | 'free';
   missionId: string | null;
   seedWorkId: string | null;
+  /** 같은 주문 저장 시도(충돌 뒤 재시도 포함)에 고정으로 쓰는 작품 ID — 실제로 커밋됐는지 대조할 때 쓴다 */
+  attemptWorkId?: string | null;
 }
 
 /** 화면을 잠깐 벗어나도(앨범·설정 왕복) 만들던 작품이 사라지지 않도록 메모리에만 보관하는 작업 초안 */
@@ -163,7 +168,7 @@ export interface GameStore {
   createGame: () => Promise<boolean>;
   continueGame: (slotId: SlotId) => Promise<boolean>;
   backToTitle: () => Promise<void>;
-  deleteSaveSlot: (slotId: SlotId) => Promise<void>;
+  deleteSaveSlot: (slotId: SlotId, expected?: SlotExpectation) => Promise<DeleteSlotResult>;
   goVillage: () => void;
   enterInterior: (jobId?: JobId) => void;
   leaveInterior: () => void;
@@ -208,7 +213,7 @@ export interface GameStore {
   updateSettings: (partial: Partial<GameData['settings']>) => Promise<void>;
 
   exportBackup: (opts?: { compact?: boolean }) => Promise<string | null>;
-  importBackup: (text: string, slotId: SlotId, opts?: { legacySize?: boolean }) => Promise<{ ok: boolean; errors: string[] }>;
+  importBackup: (text: string, slotId: SlotId, opts?: { legacySize?: boolean; expected?: SlotExpectation }) => Promise<{ ok: boolean; errors: string[]; conflict?: boolean }>;
   /** 저장 실패 뒤 현재 데이터를 다시 저장해 본다 */
   retrySave: () => Promise<boolean>;
   /** 충돌 뒤 저장소의 최신 저장을 다시 불러온다 */
@@ -271,6 +276,10 @@ export const useGame = create<GameStore>()((set, get) => {
   let slotRevision = 0;
   let activeSlotId: SlotId | null = null;
   let slotInstanceId: string | null = null;
+  /** 저장 실패 상태로 타이틀로 돌아갈 때 버리지 않은 최신 메모리 상태 — 다시 저장하거나 이어하기 할 때 쓴다 */
+  let unsavedTitleCache: { slotId: SlotId; data: GameData } | null = null;
+  /** 이번 시도의 작품이 실제로 커밋됐을 때 보여 줄 보상(재시도 성공 확인용) */
+  const committedOrderResults = new Map<string, RewardResult>();
 
   const setRevisionFromData = (data: GameData | null) => {
     if (!data) return;
@@ -330,6 +339,7 @@ export const useGame = create<GameStore>()((set, get) => {
     try {
       const newRev = await saveGame(getDb(), stamped, { expectedRevision, expectedVillageInstanceId: instanceId });
       slotRevision = newRev;
+      if (unsavedTitleCache && unsavedTitleCache.slotId === stamped.slot.slotId) unsavedTitleCache = null;
       activeSlotId = stamped.slot.slotId;
       if (instanceId) slotInstanceId = instanceId;
       set((st) => {
@@ -410,7 +420,29 @@ export const useGame = create<GameStore>()((set, get) => {
 
   const refreshSlotsInternal = async () => {
     try {
-      const slots = await listSlotSummaries(getDb());
+      let slots = await listSlotSummaries(getDb());
+      // 저장에 실패해 타이틀로 돌아온 경우, 디스크의 옛 요약 대신 보관한 최신 메모리 상태를 보여 준다
+      const cached = unsavedTitleCache;
+      if (cached) {
+        const cData = cached.data;
+        const cInst = cData.slot.villageInstanceId;
+        const cPlayer = protagonistOf(cData);
+        slots = slots.map((s) =>
+          s.slotId === cached.slotId && s.exists && (!cInst || s.villageInstanceId === cInst)
+            ? {
+                ...s,
+                villageName: cData.village.name,
+                residentName: cPlayer?.name ?? s.residentName,
+                day: cData.village.day,
+                coins: cData.village.coins,
+                tier: cData.village.tier,
+                workCount: cData.works.length,
+                updatedAt: cData.village.updatedAt ?? s.updatedAt,
+                jobId: cPlayer?.jobId ?? s.jobId,
+              }
+            : s,
+        );
+      }
       set({ slots });
     } catch (err) {
       set({ dbError: err instanceof Error ? err.message : '저장소를 읽지 못했어요' });
@@ -521,6 +553,7 @@ export const useGame = create<GameStore>()((set, get) => {
         activeSlotId = d.slotId;
         slotRevision = 0;
         slotInstanceId = data.slot.villageInstanceId ?? null;
+        if (unsavedTitleCache && unsavedTitleCache.slotId === d.slotId) unsavedTitleCache = null;
         const newRev = await saveGame(getDb(), data, { expectedRevision: 0 });
         slotRevision = newRev;
         const savedData: GameData = { ...data, slot: { ...data.slot, revision: newRev } };
@@ -555,14 +588,27 @@ export const useGame = create<GameStore>()((set, get) => {
     async continueGame(slotId) {
       set({ busy: true });
       try {
-        const data = await loadGame(getDb(), slotId);
-        if (!data) {
+        const loaded = await loadGame(getDb(), slotId);
+        if (!loaded) {
           set({ busy: false, dbError: '저장된 마을을 찾지 못했어요.' });
           await refreshSlotsInternal();
           return false;
         }
+        // 저장에 실패한 채 타이틀로 돌아왔던 같은 마을이면, 디스크의 옛 상태 대신 보관해 둔 최신 메모리 상태로 이어 간다
+        let data = loaded;
+        let restoredUnsaved = false;
+        const cached = unsavedTitleCache;
+        if (
+          cached &&
+          cached.slotId === slotId &&
+          cached.data.village.id === loaded.village.id &&
+          cached.data.slot.villageInstanceId === loaded.slot.villageInstanceId
+        ) {
+          data = { ...cached.data, slot: { ...loaded.slot } };
+          restoredUnsaved = true;
+        }
         applyAudioSettings(data);
-        setRevisionFromData(data);
+        setRevisionFromData(loaded);
         const playerJob = protagonistOf(data)?.jobId ?? 'baker';
         set({
           data,
@@ -575,8 +621,8 @@ export const useGame = create<GameStore>()((set, get) => {
           history: { past: [], future: [] },
           selectedPlacementId: null,
           busy: false,
-          saveError: null,
-          saveErrorKind: null,
+          saveError: restoredUnsaved ? get().saveError : null,
+          saveErrorKind: restoredUnsaved ? get().saveErrorKind : null,
           saveConflict: false,
           saveConflictMissing: false,
         });
@@ -594,6 +640,12 @@ export const useGame = create<GameStore>()((set, get) => {
       if (data) {
         queuePersist(data);
         await flushPersist();
+        const st = get();
+        // 저장이 실패한 채로 나가면 최신 메모리 상태(예: 2일차)를 버리지 않고 보관한다 —
+        // 타이틀의 [다시 저장]이나 다시 이어하기로 이어 쓸 수 있다(예전엔 1일차 저장만 남아 진행이 되돌아갔다)
+        if (st.saveError && !st.saveConflict && st.saveErrorKind !== 'work' && st.data) {
+          unsavedTitleCache = { slotId: data.slot.slotId, data: st.data };
+        }
       }
       await refreshSlotsInternal();
       set({ screen: 'title', modal: null, data: null, baker: null, activityDrafts: {}, lastReward: null, selectedPlacementId: null, saveConflict: false, saveConflictMissing: false });
@@ -601,11 +653,33 @@ export const useGame = create<GameStore>()((set, get) => {
       playScreenMusic('title');
     },
 
-    async deleteSaveSlot(slotId) {
+    async deleteSaveSlot(slotId, expected) {
       try {
         await flushPersist();
         pendingSave = null;
-        await repoDeleteSlot(getDb(), slotId);
+        // 설정에서 지금 슬롯을 지우는 경우: flush 뒤의 현재 데이터를 기준으로 대조한다
+        const activeData = get().data;
+        const exp: SlotExpectation | undefined =
+          expected ??
+          (activeData?.slot.slotId === slotId
+            ? {
+                slotId,
+                exists: true,
+                villageId: activeData.slot.villageId ?? activeData.village.id,
+                revision: activeData.slot.revision ?? 0,
+                villageInstanceId: activeData.slot.villageInstanceId,
+              }
+            : undefined);
+        const res = await repoDeleteSlot(getDb(), slotId, exp);
+        if (!res.ok) {
+          // 확인창을 연 뒤 다른 탭에서 그 슬롯이 바뀌거나 지워졌다 — 지우지 않고 최신 상태를 반영한다
+          await refreshSlotsInternal();
+          if (get().data?.slot.slotId === slotId) {
+            await reloadLatestInternal(slotId);
+          }
+          return res;
+        }
+        if (unsavedTitleCache && unsavedTitleCache.slotId === slotId) unsavedTitleCache = null;
         if (get().data?.slot.slotId === slotId || activeSlotId === slotId) {
           activeSlotId = null;
           slotRevision = 0;
@@ -613,8 +687,10 @@ export const useGame = create<GameStore>()((set, get) => {
           set({ data: null, screen: 'title', saveConflict: false, saveConflictMissing: false, saveError: null, saveErrorKind: null });
         }
         await refreshSlotsInternal();
+        return res;
       } catch (err) {
         set({ dbError: err instanceof Error ? err.message : '삭제하지 못했어요.' });
+        return { ok: false as const, reason: 'changed' as const };
       }
     },
 
@@ -810,8 +886,32 @@ export const useGame = create<GameStore>()((set, get) => {
       }
       set({ busy: true });
       const baseRevision = slotRevision;
-      const { data: next, result } = applyMissionCompletion(cur, { missionId: sess.missionId, work: { title, payload } });
+      // 같은 저장 시도(충돌 뒤 재시도 포함)에는 작품 ID를 고정해 실제로 커밋됐는지 대조할 수 있게 한다
+      const attemptWorkId = sess.attemptWorkId ?? newAttemptWorkId(cur.slot.slotId);
+      if (sess.attemptWorkId !== attemptWorkId) set({ baker: { ...sess, attemptWorkId } });
+      const { data: next, result } = applyMissionCompletion(cur, { missionId: sess.missionId, work: { title, payload }, workId: attemptWorkId });
       if (!result.ok) {
+        if (result.reason === 'already_completed') {
+          // '이미 완료된 주문' — 같은 시도의 작품이 실제 저장소에 커밋된 경우에만 성공으로 본다.
+          // 다른 창이 같은 주문을 먼저 끝냈다면 이 작품은 저장되지 않은 것이므로 성공을 안내하지 않는다.
+          let dbData: GameData | null = null;
+          try {
+            dbData = await loadGame(getDb(), cur.slot.slotId);
+          } catch {
+            dbData = null;
+          }
+          const savedWork = dbData?.works.find((w) => w.id === attemptWorkId) ?? cur.works.find((w) => w.id === attemptWorkId);
+          if (savedWork && dbData) {
+            const prev = committedOrderResults.get(attemptWorkId);
+            const okResult: RewardResult = prev
+              ? { ...prev, workId: savedWork.id }
+              : { ok: true, checks: [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: result.newLevel, workId: savedWork.id };
+            set({ busy: false, data: dbData, lastReward: okResult, saveError: null, saveErrorKind: null, baker: get().baker ? { ...get().baker!, attemptWorkId: null } : get().baker });
+            return okResult;
+          }
+          set({ busy: false });
+          return { ok: false, reason: 'order_taken', checks: result.checks ?? [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: result.newLevel, workId: undefined };
+        }
         set({ busy: false });
         return result;
       }
@@ -819,8 +919,9 @@ export const useGame = create<GameStore>()((set, get) => {
       const outcome = await commitWithOutcome(next, baseRevision);
       set({ busy: false });
       if (outcome.ok) {
+        committedOrderResults.set(attemptWorkId, { ...result, workId: attemptWorkId });
         const committed: GameData = { ...next, slot: { ...next.slot, revision: slotRevision } };
-        set({ data: committed, lastReward: result, saveError: null, saveErrorKind: null });
+        set({ data: committed, lastReward: result, saveError: null, saveErrorKind: null, baker: get().baker ? { ...get().baker!, attemptWorkId: null } : get().baker });
         return result;
       }
       const failBase = { ok: false, checks: [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: result.newLevel, workId: undefined };
@@ -1227,8 +1328,9 @@ export const useGame = create<GameStore>()((set, get) => {
 
     async importBackup(text, slotId, opts) {
       await flushPersist();
-      const res = await importBackupText(getDb(), text, slotId, { legacySize: opts?.legacySize });
+      const res = await importBackupText(getDb(), text, slotId, { legacySize: opts?.legacySize, expectedSlotState: opts?.expected });
       if (res.ok) {
+        if (unsavedTitleCache && unsavedTitleCache.slotId === slotId) unsavedTitleCache = null;
         await refreshSlotsInternal();
         const active = get().data;
         if (active && active.slot.slotId === slotId && res.data) {
@@ -1238,12 +1340,21 @@ export const useGame = create<GameStore>()((set, get) => {
           set({ data: res.data, screen: 'village', activeJobId: isOpenJob(playerJob) ? playerJob : 'baker', baker: null, modal: null, selectedPlacementId: null, history: { past: [], future: [] }, saveConflict: false, saveConflictMissing: false, saveError: null, saveErrorKind: null });
           playScreenMusic('village');
         }
+      } else if (res.conflict) {
+        // 그사이 다른 탭이 슬롯을 바꿨거나 새 마을을 만들었다 — 목록을 새로 읽고, 열려 있는 슬롯이면 최신을 다시 불러온다
+        await refreshSlotsInternal();
+        const active = get().data;
+        if (active && active.slot.slotId === slotId) {
+          await reloadLatestInternal(slotId);
+        }
       }
-      return { ok: res.ok, errors: res.errors };
+      return { ok: res.ok, errors: res.errors, ...(res.conflict ? { conflict: true } : {}) };
     },
 
     async retrySave() {
-      const cur = get().data;
+      // 타이틀로 돌아온 뒤에도 저장 실패로 보관한 최신 메모리 상태가 있으면 그것을 다시 저장한다
+      const cached = unsavedTitleCache && unsavedTitleCache.slotId === activeSlotId ? unsavedTitleCache.data : null;
+      const cur = get().data ?? cached;
       if (!cur) return false;
       // 작품 저장 실패를 상단 배너의 일반 저장으로 대신 처리하면 빈 데이터 저장이 성공으로 보인다 — 작품 화면에서 다시 저장하게 안내만 한다
       if (get().saveErrorKind === 'work') {
@@ -1253,9 +1364,12 @@ export const useGame = create<GameStore>()((set, get) => {
       if (get().saveConflict) return false;
       await flushPersist();
       set({ saving: true });
-      const outcome = await attemptSave(get().data ?? cur, slotRevision);
+      const outcome = await attemptSave(cur, slotRevision);
       set({ saving: false });
-      if (outcome.ok) get().setToast('저장했어요!', 'check', 'good');
+      if (outcome.ok) {
+        if (get().screen === 'title') await refreshSlotsInternal();
+        get().setToast('저장했어요!', 'check', 'good');
+      }
       return outcome.ok;
     },
 

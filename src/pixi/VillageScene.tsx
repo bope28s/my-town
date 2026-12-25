@@ -42,6 +42,7 @@ import {
 import { getResidentGroundShadow, getResidentSprite } from '../render/resident';
 import { playerJobIdOf, isFirstOrderDone, protagonistOf } from '../domain/firstJob';
 import { isGrowingVillage, getShopName } from '../domain/logic';
+import { buildObstacles, isWaterAt, isWalkablePoint, planWalk } from '../domain/villageTerrain';
 import { makeSurface, rrPath } from '../render/canvas';
 import { getImage, assetSize } from '../assets';
 import { sound } from '../audio/sound';
@@ -98,7 +99,7 @@ export interface VillageApi {
       whole: boolean;
       insets?: { top: number; bottom: number; left: number; right: number };
     };
-    guides: Record<'mina' | 'toto' | 'player', { x: number; y: number; bubble: string | null; tagFlip?: number; bob?: number }>;
+    guides: Record<'mina' | 'toto' | 'player', { x: number; y: number; bubble: string | null; tagFlip?: number; bob?: number; tag?: { x: number; y: number; w: number; h: number } }>;
     /** 마을 내 주인공 이동 상태 — 선택 링·걸어가는 중·목표 지점 */
     playerWalk: { selected: boolean; moving: boolean; target: { x: number; y: number } | null; ringVisible: boolean };
     residents?: Array<{ id: string; name: string; jobId: JobId | null; x: number; y: number; bubble: string | null }>;
@@ -136,13 +137,18 @@ interface Props {
   onViewChange?: (whole: boolean) => void;
   /** 주인공 선택 링이 켜지면 true / 꺼지면 false — 상단 안내 배너·칩 표시에 쓴다 */
   onPlayerSelectChange?: (selected: boolean) => void;
+  /** 주인공이 실제로 걷고 있을 때만 true — 칩의 '걷는 중' 표시에 쓴다 */
+  onPlayerWalkChange?: (walking: boolean) => void;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
+function nameTagSize(name: string): { w: number; h: number } {
+  return { w: Math.max(54, name.length * 15.5 + 24), h: 28 };
+}
+
 function makeNameTag(name: string, color: string): HTMLCanvasElement {
-  const w = Math.max(54, name.length * 15.5 + 24);
-  const h = 28;
+  const { w, h } = nameTagSize(name);
   const { canvas, ctx } = makeSurface(w, h, 2);
   ctx.save();
   ctx.shadowColor = 'rgba(85,75,69,0.16)';
@@ -172,10 +178,10 @@ interface Rect {
 }
 const overlaps = (a: Rect, b: Rect): boolean => !(a.r <= b.l || a.l >= b.r || a.b <= b.t || a.t >= b.b);
 
-export default function VillageScene({ data, reducedMotion, layoutMode = false, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, bindApi, onViewChange, onPlayerSelectChange }: Props) {
+export default function VillageScene({ data, reducedMotion, layoutMode = false, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, bindApi, onViewChange, onPlayerSelectChange, onPlayerWalkChange }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const latest = useRef({ data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange });
-  latest.current = { data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange };
+  const latest = useRef({ data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange });
+  latest.current = { data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange };
   const bindApiRef = useRef(bindApi);
   bindApiRef.current = bindApi;
   const signSyncRef = useRef<(() => void) | null>(null);
@@ -651,6 +657,11 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       waveTimer: number;
       shadow: Sprite;
       tagOffset: number;
+      /** 이름표 가로 오프셋(px) — 다른 주민 얼굴을 피해 옆으로 비켜설 때 쓴다 */
+      tagDx: number;
+      /** 이름표 캔버스 크기(월드 단위 × tagScreenScale) — 겹침 판정에 쓴다 */
+      tagW: number;
+      tagH: number;
       moving: boolean;
       /** 가게 앞을 오가는 주민의 산책 타원 (없으면 제자리) */
       wander?: { cx: number; cy: number; rx: number; ry: number; speed: number; startAngle: number };
@@ -690,6 +701,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       tagSp.position.set(0, 2);
       actorTagLayer.addChild(tagSp);
       depthLayer.addChild(container);
+      const tsz = nameTagSize(name);
       return {
         key,
         name,
@@ -711,6 +723,9 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         waveTimer: 0,
         shadow,
         tagOffset: 0,
+        tagDx: 0,
+        tagW: tsz.w,
+        tagH: tsz.h,
         moving: key !== 'player',
         autoTalk: key === 'mina' || key === 'toto',
         ...extra,
@@ -774,6 +789,12 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     const PLAYER_WALK_SPEED = 250; // 월드 px / 초
     let playerSelected = false;
     let playerTarget: { x: number; y: number } | null = null;
+    /** 다리 경유 등 여러 구간을 차례로 걷기 위한 남은 경로 */
+    let playerPath: Array<{ x: number; y: number }> = [];
+    /** 실제로 목표를 향해 걷고 있는 동안에만 true ('걷는 중' 표시용) */
+    let playerWalking = false;
+    /** 스냅샷의 이름표 크기 계산용 — 마지막 프레임의 이름표 화면 배율 */
+    let lastTagScreenScale = 1;
     const playerRing = new Graphics();
     playerRing.ellipse(0, 0, 45, 17).fill({ color: 0xe8b6b5, alpha: 0.24 });
     playerRing.ellipse(0, 0, 45, 17).stroke({ width: 3, color: 0xd98f8f, alpha: 0.95 });
@@ -789,18 +810,37 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         /* ignore */
       }
     };
-    /** 탭한 월드 좌표를 걸어갈 수 있는 땅 범위로 맞춘다(지도 밖·하늘 너머로는 걷지 않는다) */
-    const clampWalkTarget = (lx: number, ly: number): { x: number; y: number } => ({
-      x: clamp(lx, 70, VILLAGE_W - 70),
-      y: clamp(ly, 110, VILLAGE_H - 60),
-    });
-    const startPlayerWalk = (target: { x: number; y: number }) => {
-      playerTarget = target;
+    const setPlayerWalking = (v: boolean) => {
+      if (playerWalking === v) return;
+      playerWalking = v;
+      try {
+        latest.current.onPlayerWalkChange?.(v);
+      } catch {
+        /* ignore */
+      }
+    };
+    /**
+     * 탭한 월드 좌표로 걷는 경로를 만든다.
+     * 시냇물·건물 안은 걸을 수 없고, 강 건너편은 나무다리를 경유하며, 막힌 길이면 갈 수 있는 데까지만 걷는다.
+     */
+    const startPlayerWalk = (lx: number, ly: number): boolean => {
+      const obstacles = buildObstacles(latest.current.data.buildings);
+      // 지금 서 있는 곳이 혹시 막힌 곳이면 가까운 걸을 수 있는 땅을 기준으로 경로를 잡는다
+      const from = isWalkablePoint(player.x, player.y, obstacles) ? { x: player.x, y: player.y } : { x: PLAYER_HOME.x, y: PLAYER_HOME.y };
+      const plan = planWalk(from, { x: lx, y: ly }, obstacles);
+      if (plan.path.length === 0) {
+        sound.play('softError');
+        return false;
+      }
+      playerPath = plan.path.map((p) => ({ ...p }));
+      playerTarget = playerPath[0];
       player.moving = true;
+      setPlayerWalking(true);
       selectedPlot = null;
       syncSelectionVisuals();
-      setPlayerSelected(false);
+      // 선택(이동 모드)은 유지한다 — 한 번 걷고 나서도 이어서 다른 곳을 누르면 바로 걸어간다
       sound.play('tap');
+      return true;
     };
 
     // ── 말풍선: 한 번에 딱 1개만 (겹침 없음) ──
@@ -1239,8 +1279,12 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         return;
       }
       // 빈 부지 누르기 — 빈 마을에서는 (열린 직업의) 새 가게 자리, 예전 마을의 2~4챕터 자리는 직업 안내
+      // 주인공을 선택한(걸어가기) 동안에는 표지판·배지 부분만 부지로 보고, 그 주변 풀밭은 걸어갈 빈 땅으로 본다
       for (const v of plotViews) {
-        if (Math.abs(lx - v.def.x) < 88 && ly > v.def.y - 122 && ly < v.def.y + 30) {
+        const hit = playerSelected
+          ? Math.abs(lx - v.def.x) < 58 && ly > v.def.y - 170 && ly < v.def.y - 10
+          : Math.abs(lx - v.def.x) < 88 && ly > v.def.y - 122 && ly < v.def.y + 30;
+        if (hit) {
           selectedPlot = v.plotId;
           syncSelectionVisuals();
           setPlayerSelected(false);
@@ -1248,9 +1292,9 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           return;
         }
       }
-      // 주인공을 선택한 뒤 길·빈 땅을 누르면 그 자리로 걸어간다
+      // 주인공을 선택한 뒤 길·빈 땅을 누르면 그 자리로 걸어간다(물·건물은 피하고, 강 건너편은 다리를 경유)
       if (playerSelected) {
-        startPlayerWalk(clampWalkTarget(lx, ly));
+        startPlayerWalk(lx, ly);
         return;
       }
       // 빈 땅을 누르면 선택 해제
@@ -1341,6 +1385,32 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     host.addEventListener('pointercancel', onPointerUp);
     host.addEventListener('wheel', onWheel, { passive: false });
 
+    /** 주인공이 현재 화면(상단 HUD 안쪽) 밖에 있으면 카메라를 주인공 쪽으로 부드럽게 옮겨 화면 안에 보이게 한다 */
+    const ensurePlayerVisible = () => {
+      matchMediaInsets();
+      const S = scaleOf();
+      const ox = view.vw / 2 - view.cx * S;
+      const oy = view.vh / 2 - view.cy * S;
+      const sx = ox + player.x * S;
+      const sy = oy + (player.y - 64) * S;
+      const mL = insets.left + 56;
+      const mR = view.vw - insets.right - 56;
+      const mT = insets.top + 56;
+      const mB = view.vh - insets.bottom - 56;
+      if (sx >= mL && sx <= mR && sy >= mT && sy <= mB) return;
+      const fit = computeFit();
+      const fo = computeFocus(fit);
+      const zMin = fit.scale / fo.scale;
+      const z = view.whole ? Math.max(zMin, 1) : Math.max(zMin, Math.min(2.4, view.z));
+      const S2 = view.focusScale * z;
+      const targetX = insets.left + (view.vw - insets.left - insets.right) / 2;
+      const targetY = insets.top + (view.vh - insets.top - insets.bottom) / 2;
+      const cx = player.x + (view.vw / 2 - targetX) / S2;
+      const cy = player.y - 70 + (view.vh / 2 - targetY) / S2;
+      fly = null;
+      setCam(false, z, clampMapX(cx, S2), clampMapY(cy, S2), true);
+    };
+
     const api: VillageApi = {
       zoomBy(factor: number) {
         const zMin = view.fitScale / view.focusScale;
@@ -1414,14 +1484,18 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       },
       selectPlayer() {
         setPlayerSelected(true);
+        ensurePlayerVisible();
         showBubble(player, '어디로 걸어갈까? 길이나 빈 땅을 눌러 봐!', 3.4);
       },
       clearPlayerSelection() {
         setPlayerSelected(false);
+        playerPath = [];
+        playerTarget = null;
+        player.moving = false;
+        setPlayerWalking(false);
       },
       walkPlayerTo(lx: number, ly: number) {
-        startPlayerWalk(clampWalkTarget(lx, ly));
-        return true;
+        return startPlayerWalk(lx, ly);
       },
       getPlayerClientPoint() {
         return logicalToClient(player.x, player.y - 60);
@@ -1489,13 +1563,13 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
             insets: { ...insets },
           },
           guides: {
-            mina: { x: mina.x, y: mina.y, bubble: mina.bubble, tagFlip: mina.tag.scale.x, bob: mina.bob },
-            toto: { x: toto.x, y: toto.y, bubble: toto.bubble, tagFlip: toto.tag.scale.x, bob: toto.bob },
-            player: { x: player.x, y: player.y, bubble: player.bubble, tagFlip: player.tag.scale.x, bob: player.bob },
+            mina: { x: mina.x, y: mina.y, bubble: mina.bubble, tagFlip: mina.tag.scale.x, bob: mina.bob, tag: { x: mina.tag.x, y: mina.tag.y, w: mina.tagW * lastTagScreenScale, h: mina.tagH * lastTagScreenScale } },
+            toto: { x: toto.x, y: toto.y, bubble: toto.bubble, tagFlip: toto.tag.scale.x, bob: toto.bob, tag: { x: toto.tag.x, y: toto.tag.y, w: toto.tagW * lastTagScreenScale, h: toto.tagH * lastTagScreenScale } },
+            player: { x: player.x, y: player.y, bubble: player.bubble, tagFlip: player.tag.scale.x, bob: player.bob, tag: { x: player.tag.x, y: player.tag.y, w: player.tagW * lastTagScreenScale, h: player.tagH * lastTagScreenScale } },
           },
           playerWalk: {
             selected: playerSelected,
-            moving: !!playerTarget,
+            moving: playerWalking && !!playerTarget,
             target: playerTarget ? { x: playerTarget.x, y: playerTarget.y } : null,
             ringVisible: playerRing.visible,
           },
@@ -1532,6 +1606,12 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     };
     bindApiRef.current?.(api);
     (window as unknown as { __MT_VILLAGE__?: VillageApi }).__MT_VILLAGE__ = api;
+    // 검증용 지형 도우미 — 지금 마을 건물 기준으로 물·걸을 수 있는 땅·경로를 확인한다
+    (window as unknown as { __MT_TERRAIN__?: unknown }).__MT_TERRAIN__ = {
+      isWaterAt,
+      isWalkablePoint: (x: number, y: number) => isWalkablePoint(x, y, buildObstacles(latest.current.data.buildings)),
+      planWalk: (fx: number, fy: number, tx: number, ty: number) => planWalk({ x: fx, y: fy }, { x: tx, y: ty }, buildObstacles(latest.current.data.buildings)),
+    };
 
     function matchMediaInsets() {
       hostRect = host.getBoundingClientRect();
@@ -1670,7 +1750,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       }
       player.phase += dt * (player.moving ? 1.7 : 0.8);
 
-      // 주인공 걷기 — 목표로 일정한 속도로 걸어가고 도착하면 정지(숨쉬기)
+      // 주인공 걷기 — 경로(다리 경유 포함)의 웨이포인트를 차례로 향해 일정한 속도로 걷고, 다 도착하면 정지(숨쉬기)
       if (playerTarget) {
         const dx = playerTarget.x - player.x;
         const dy = playerTarget.y - player.y;
@@ -1679,8 +1759,15 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         if (dist <= stepLen + 0.5) {
           player.x = playerTarget.x;
           player.y = playerTarget.y;
-          playerTarget = null;
-          player.moving = false;
+          playerPath.shift();
+          if (playerPath.length > 0) {
+            playerTarget = playerPath[0];
+            player.moving = true;
+          } else {
+            playerTarget = null;
+            player.moving = false;
+            setPlayerWalking(false);
+          }
         } else {
           player.x += (dx / dist) * stepLen;
           player.y += (dy / dist) * stepLen;
@@ -1688,6 +1775,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           player.moving = true;
         }
       }
+      if (playerRing.visible !== playerSelected) playerRing.visible = playerSelected;
       // 선택 링은 발밑(그림자와 같은 바닥 높이)에 붙어 살짝 맥박친다
       if (playerRing.visible) {
         playerRing.position.set(0, 2 + player.bob);
@@ -1714,26 +1802,51 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         }
       }
 
-      // 이름표 겹침 방지: 위쪽 친구부터 자리를 잡고, 겹치거나 다른 주민 얼굴을 가리면 아래로 내린다
+      // 이름표 배치 (라운드8 P2-9): 화면 크기 보정(tagScreenScale)과 같은 월드 단위로 크기를 계산해
+      // 발밑 가운데 → 좌/우 옆 → 한 칸 아래 → 머리 위 순으로 다른 이름표·다른 주민 얼굴을 가장 덜 가리는 자리를 고른다.
+      // (예전엔 31·12 같은 고정 월드 px로 밀어, 이름표가 실제 크기보다 작게 계산돼 발밑에서 멀리 떨어져 겹쳤다)
       const sortedByY = [...actors].sort((p, q) => p.y - q.y);
-      const placedTags: Array<{ x: number; y: number; w: number }> = [];
+      const placedTags: Array<{ l: number; r: number; t: number; b: number }> = [];
+      const faceRects = actors.map((o) => ({ l: o.x - 34, t: o.y - 134, r: o.x + 34, b: o.y - 58 }));
       const tagScreenScale = clamp(S, 0.85, 1.15) / S; // 이름표도 최소 크기 유지
+      lastTagScreenScale = tagScreenScale;
+      const overlapArea = (a: { l: number; r: number; t: number; b: number }, b: { l: number; r: number; t: number; b: number }) => {
+        const w = Math.min(a.r, b.r) - Math.max(a.l, b.l);
+        const h = Math.min(a.b, b.b) - Math.max(a.t, b.t);
+        return w > 0 && h > 0 ? w * h : 0;
+      };
       for (const a of sortedByY) {
-        let ty = a.y + 2;
-        // 다른 주민의 얼굴(머리) 영역을 이름표가 가리지 않게 그 얼굴 아래(발밑)로 내린다
-        for (const o of actors) {
-          if (o === a) continue;
-          const faceTop = o.y - 132;
-          const faceBottom = o.y - 56;
-          if (Math.abs(a.x - o.x) < 42 && ty + 26 > faceTop && ty < faceBottom) {
-            ty = Math.max(ty, o.y + 12);
+        const tw = a.tagW * tagScreenScale;
+        const th = a.tagH * tagScreenScale;
+        const cands = [
+          { dx: 0, dy: 4, cost: 0 }, // 발밑 가운데
+          { dx: -(tw / 2 + 22), dy: 4, cost: 4 }, // 발밑 왼쪽 옆
+          { dx: tw / 2 + 22, dy: 4, cost: 4 }, // 발밑 오른쪽 옆
+          { dx: -(tw / 2 + 58), dy: 4, cost: 9 },
+          { dx: tw / 2 + 58, dy: 4, cost: 9 },
+          { dx: 0, dy: 4 + th + 3, cost: 18 }, // 한 칸 아래
+          { dx: 0, dy: -(136 + th), cost: 24 }, // 머리 위
+        ];
+        let best = cands[0];
+        let bestScore = Infinity;
+        for (const c of cands) {
+          const cx = a.x + c.dx;
+          const top = a.y + c.dy;
+          const rect = { l: cx - tw / 2, r: cx + tw / 2, t: top, b: top + th };
+          let score = c.cost;
+          for (const r of placedTags) score += overlapArea(rect, r) * 0.35;
+          for (let i = 0; i < actors.length; i++) {
+            if (actors[i] === a) continue;
+            score += overlapArea(rect, faceRects[i]) * 0.25;
+          }
+          if (score < bestScore) {
+            bestScore = score;
+            best = c;
           }
         }
-        for (const r of placedTags) {
-          if (Math.abs(a.x - r.x) < 82 && Math.abs(ty - r.y) < 30) ty = Math.max(ty, r.y + 31);
-        }
-        a.tagOffset = ty - (a.y + 2);
-        placedTags.push({ x: a.x, y: ty, w: 82 });
+        a.tagDx = best.dx;
+        a.tagOffset = best.dy - 2;
+        placedTags.push({ l: a.x + best.dx - tw / 2, r: a.x + best.dx + tw / 2, t: a.y + best.dy, b: a.y + best.dy + th });
       }
 
       for (const a of actors) {
@@ -1764,7 +1877,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         a.shadow.scale.set(0.385 * s, 0.3125 * s);
         a.shadow.position.set(0, 2 + bob);
         a.shadow.alpha = 0.55 - bob * 0.02;
-        a.tag.position.set(a.x, a.y - bob + 2 + a.tagOffset);
+        a.tag.position.set(a.x + a.tagDx, a.y - bob + 2 + a.tagOffset);
         // 이름표 화면 크기 보정 (전체 보기에서는 너무 작아지지 않게만; 겹침 방지를 위해 아주 멀리선 숨김)
         a.tag.visible = S >= 0.28;
         a.tag.scale.set(0.5 * tagScreenScale, 0.5 * tagScreenScale);
@@ -1918,6 +2031,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       if ((window as unknown as { __MT_VILLAGE__?: VillageApi }).__MT_VILLAGE__ === api) {
         delete (window as unknown as { __MT_VILLAGE__?: VillageApi }).__MT_VILLAGE__;
       }
+      delete (window as unknown as { __MT_TERRAIN__?: unknown }).__MT_TERRAIN__;
     };
   });
 
