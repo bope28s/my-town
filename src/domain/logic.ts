@@ -41,6 +41,15 @@ import { FIRST_FASHION_ORDER, validateFashionConditions, evaluateFashionOrder, s
 import { canMeasureFashionPixels, measureFashionEvidence } from '../render/fashionCoverage';
 import { makeGuideResidents } from '../data/npc';
 import { DEFAULT_RESIDENT_NAME, findLegacyPlayerResident, protagonistOf } from './firstJob';
+import {
+  normalizeMemoryBookForImport,
+  recordFirstWorkMemory,
+  recordShopMemory,
+  recordStartMemory,
+  syncVillageGrowth,
+  validateMemoryBook,
+} from './villageMemory';
+import { clampGrowthLevel, MAX_GROWTH_LEVEL } from './villageGrowth';
 
 /** 주문 기록 보관 상한 — 넘으면 오래된 완료 주문부터 정리하고 누적 수는 village.orderCounts 에 남긴다 */
 export const MAX_STORED_MISSIONS = 150;
@@ -306,6 +315,95 @@ export function createInitialGame(
   return { slot, village, residents, jobProgress, itemUnlocks, buildings, placements, works: [], missions, settings };
 }
 
+/**
+ * v3 5단계 — 무직 '마을 주인공'으로 시작하는 새 마을 (빈 광장).
+ *  - 마을 이름과 내 대표 주인공(protagonistId, 특정 직업에 묶이지 않은 '마을 주인공')만 정해 빈 광장에 등장한다.
+ *  - 가게는 하나도 없다(빈터 10곳). 첫 가게는 빈터를 눌러 무료로 짓고, 건물을 세울 때마다 그 가게의 전담 크루가 함께 만들어진다.
+ *  - 기존 세이브(빈 마을 1가게 시작·4가게 시작)는 createInitialGame 그대로라 100% 호환된다.
+ */
+export function createFreeVillage(
+  slotId: SlotId,
+  villageNameRaw: string,
+  protagonistNameRaw: string,
+  appearance: ResidentAppearance,
+  now = Date.now(),
+): GameData {
+  const villageId = `v-s${slotId}`;
+  const name = cleanName(villageNameRaw, '초록빛 마을', 16);
+
+  const protagonist: Resident = {
+    id: `r-s${slotId}-player`,
+    villageId,
+    name: cleanName(protagonistNameRaw, DEFAULT_RESIDENT_NAME, 10),
+    jobId: null,
+    appearance,
+    outfitRefs: [],
+    personality: '상상력이 풍부한 마을 주인공',
+    preferences: { color: '분홍색', food: '딸기 쿠키', hobby: '만들기' },
+    fictionalBirthday: '봄 5일',
+    petRef: null,
+    isGuide: false,
+  };
+
+  const plotAssignments: Record<string, JobId | null> = {};
+  for (const pid of VILLAGE_PLOT_IDS) plotAssignments[pid] = null;
+
+  const village: Village = {
+    id: villageId,
+    slotId,
+    name,
+    day: 1,
+    coins: EMPTY_START_COINS,
+    tier: 1,
+    chapter: 1,
+    unlockedJobs: [],
+    plotAssignments,
+    facilities: ['plaza'],
+    completedEvents: [],
+    startMode: 'empty',
+    protagonistId: protagonist.id,
+    orderCounts: Object.fromEntries(OPEN_JOB_IDS.map((jid) => [jid, 0])) as Record<JobId, number>,
+    growthLevel: 1,
+    memoryBook: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const residents = [protagonist, ...makeGuideResidents(villageId)];
+  const jobProgress: JobProgress[] = OPEN_JOB_IDS.map((jid) => defaultJobProgress(slotId, villageId, jid));
+  const itemUnlocks: ItemUnlock[] = STARTER_UNLOCK_ITEM_IDS.map((itemId) => ({
+    id: `u-s${slotId}-${itemId}`,
+    villageId,
+    itemId,
+    unlockedAt: now,
+    source: 'default',
+  }));
+
+  const settings: Settings = {
+    id: `settings-s${slotId}`,
+    slotId,
+    musicVolume: 0.55,
+    sfxVolume: 0.8,
+    muted: false,
+    reducedMotion: false,
+    tutorialState: [...DEFAULT_TUTORIAL_STATE],
+  };
+
+  const slot: SaveSlot = {
+    slotId,
+    schemaVersion: SCHEMA_VERSION,
+    updatedAt: now,
+    villageId,
+    lastCheckpoint: { screen: 'village', savedAt: now },
+    revision: 0,
+    villageInstanceId: newVillageInstanceId(now),
+  };
+
+  const base: GameData = { slot, village, residents, jobProgress, itemUnlocks, buildings: [], placements: [], works: [], missions: [], settings };
+  // 추억첩 첫 장 — 「○○ 마을」 첫걸음
+  return recordStartMemory(base, now);
+}
+
 /** 건물 목록에서 10개 부지 배정표를 다시 만든다 — 건물이 실제로 서 있는 부지가 항상 기준이다 */
 export function syncPlotAssignments(buildings: Building[]): Record<string, JobId | null> {
   const out: Record<string, JobId | null> = {};
@@ -420,7 +518,7 @@ export function buildShopOnPlot(
   const jobProgress = data.jobProgress.some((p) => p.jobId === jobId)
     ? data.jobProgress
     : [...data.jobProgress, defaultJobProgress(slotId, villageId, jobId)];
-  const next = touch(
+  const built = touch(
     {
       ...data,
       village: {
@@ -439,7 +537,10 @@ export function buildShopOnPlot(
     },
     now,
   );
-  return { data: next, ok: true, cost, building, resident };
+  // v3 5단계: 가게 개업 기념 카드(전담 크루) → 마을 성장 단계가 오르면 성장 추억까지 기록한다
+  const withShop = recordShopMemory(built, { jobId, shopName: getShopName(building), crew: resident }, now);
+  const grown = syncVillageGrowth(withShop, now).data;
+  return { data: grown, ok: true, cost, building, resident };
 }
 
 /** 예전 저장(제빵사 1개만 열린 마을)에 4개 직업 건물·성장 정보·기본 가구를 조용히 채운다 */
@@ -821,9 +922,11 @@ export function applyMissionCompletion(
     ),
     works: [...data.works, work],
   });
+  // v3 5단계: 그 가게 직업의 첫 작품이면 추억첩에 남긴다
+  const withMemory = data.works.some((w) => w.jobId === jobId) ? next : recordFirstWorkMemory(next, work, now);
 
   return {
-    data: touch(next, now),
+    data: touch(withMemory, now),
     result: {
       ok: true,
       checks,
@@ -879,8 +982,10 @@ export function applyFreeWork(
     works: [...data.works, work],
     settings: firstFree ? { ...data.settings, tutorialState: [...data.settings.tutorialState, 'free-created'] } : data.settings,
   };
+  // v3 5단계: 그 가게 직업의 첫 작품이면 추억첩에 남긴다
+  const withMemory = data.works.some((w) => w.jobId === jobId) ? next : recordFirstWorkMemory(next, work, now);
   return {
-    data: touch(next, now),
+    data: touch(withMemory, now),
     result: {
       ok: true,
       checks: [],
@@ -1450,6 +1555,15 @@ export function displayWorkPreviewTitle(work: Work): string {
 // ── 백업 내보내기 / 가져오기 ────────────────────────────────
 
 export function buildBackup(data: GameData, now = Date.now()): BackupFile {
+  const village: Village = { ...data.village, plotAssignments: { ...data.village.plotAssignments } };
+  // v3 5단계: 추억첩 스냅샷은 토큰 복사이라 가볍게 함께 내보낸다
+  if (Array.isArray(data.village.memoryBook)) {
+    village.memoryBook = data.village.memoryBook.map((e) => ({
+      ...e,
+      residents: (e.residents ?? []).map((r) => ({ ...r, appearance: { ...r.appearance } })),
+      ...(e.work ? { work: { ...e.work, colors: [...(e.work.colors ?? [])] } } : {}),
+    }));
+  }
   return {
     format: 'my-town-backup',
     schemaVersion: SCHEMA_VERSION,
@@ -1458,7 +1572,7 @@ export function buildBackup(data: GameData, now = Date.now()): BackupFile {
     slotId: data.slot.slotId,
     slot: { ...data.slot, lastCheckpoint: { ...data.slot.lastCheckpoint } },
     data: {
-      village: { ...data.village, plotAssignments: { ...data.village.plotAssignments } },
+      village,
       residents: data.residents.map((r) => ({ ...r, appearance: { ...r.appearance }, preferences: { ...r.preferences } })),
       jobProgress: data.jobProgress.map((j) => ({ ...j })),
       itemUnlocks: data.itemUnlocks.map((u) => ({ ...u })),
@@ -1756,8 +1870,17 @@ export function validateBackupObject(raw: unknown, opts?: { targetSlotId?: SlotI
       const ev = village.villageEvents as unknown;
       if (!isObj(ev) || !Array.isArray(ev.events)) errors.push('마을 소식 정보가 잘못됐어요.');
     }
+    // v3 5단계: 추억첩·마을 성장 단계 — 있으면 모양을 확인한다 (기존 세이브·옛 백업에는 없다)
+    const memErr = validateMemoryBook((village as Record<string, unknown>).memoryBook);
+    if (memErr) errors.push(memErr);
+    if (village.growthLevel !== undefined) {
+      const gl = village.growthLevel;
+      if (typeof gl !== 'number' || !Number.isInteger(gl) || gl < 1 || gl > MAX_GROWTH_LEVEL) errors.push('마을 성장 단계가 잘못됐어요.');
+    }
   }
-  if (!Array.isArray(buildings) || buildings.length < 1 || buildings.length > 12) {
+  // 빈 마을(무직 주인공 시작)은 아직 가게가 하나도 없을 수 있다
+  const emptyStartVillage = isObj(village) && village.startMode === 'empty';
+  if (!Array.isArray(buildings) || buildings.length > 12 || (!emptyStartVillage && buildings.length < 1)) {
     errors.push('건물 정보가 잘못됐어요.');
   } else {
     for (const b of buildings) {
@@ -1994,6 +2117,16 @@ export function importBackupToData(backup: BackupFile, targetSlotId: SlotId, now
     orderCounts,
     updatedAt: now,
   };
+  // v3 5단계: 추억첩은 토큰 스냅샷을 그대로 옮기고(상한·문자열 정리), 성장 단계도 범위 안으로 맞춘다
+  if (village.memoryBook !== undefined) {
+    const normalizedMem = normalizeMemoryBookForImport(village.memoryBook);
+    if (normalizedMem && normalizedMem.length > 0) village.memoryBook = normalizedMem;
+    else delete village.memoryBook;
+  }
+  if (village.growthLevel !== undefined) {
+    if (typeof village.growthLevel === 'number' && Number.isFinite(village.growthLevel)) village.growthLevel = clampGrowthLevel(village.growthLevel);
+    else delete village.growthLevel;
+  }
 
   const buildingMap = new Map<string, string>();
   const buildings: Building[] = b.data.buildings.map((bd, i) => {
@@ -2064,7 +2197,7 @@ export function importBackupToData(backup: BackupFile, targetSlotId: SlotId, now
     ...p,
     placementId: `pl-${prefix}${i}-${p.placementId.replace(/[^a-zA-Z0-9]/g, '').slice(-8)}`,
     villageId: newVillageId,
-    buildingId: buildingMap.get(p.buildingId) ?? buildings[0].id,
+    buildingId: buildingMap.get(p.buildingId) ?? buildings[0]?.id ?? '',
     workId: p.workId ? workMap.get(p.workId) ?? null : null,
     itemId: p.itemId && ITEM_BY_ID[p.itemId] ? p.itemId : null,
   }));
@@ -2196,6 +2329,27 @@ export function checkInvariants(data: GameData): string[] {
   }
   for (const [gid, st] of Object.entries(data.village.guestStamps ?? {})) {
     if (!st || typeof st.stamps !== 'number' || st.stamps < 0 || st.stamps > 3) issues.push(`단골 도장값이 잘못됐어요 (${gid})`);
+  }
+  // v3 5단계: 추억첩·마을 성장 단계 — 있을 때만 검사해 기존 세이브를 막지 않는다
+  if (data.village.memoryBook !== undefined) {
+    if (!Array.isArray(data.village.memoryBook)) issues.push('마을 추억첩이 잘못됐어요');
+    else {
+      if (data.village.memoryBook.length > 60) issues.push('마을 추억첩 카드가 너무 많아요');
+      const memIds = new Set<string>();
+      for (const e of data.village.memoryBook) {
+        if (!e || typeof e.id !== 'string' || !e.id) {
+          issues.push('마을 추억첩 카드 ID가 잘못됐어요');
+          continue;
+        }
+        if (memIds.has(e.id)) issues.push('마을 추억첩 카드 ID 중복');
+        memIds.add(e.id);
+        if (typeof e.title !== 'string' || typeof e.summary !== 'string') issues.push('마을 추억첩 카드 내용이 잘못됐어요');
+      }
+    }
+  }
+  if (data.village.growthLevel !== undefined) {
+    const gl = data.village.growthLevel;
+    if (typeof gl !== 'number' || !Number.isInteger(gl) || gl < 1 || gl > MAX_GROWTH_LEVEL) issues.push('마을 성장 단계가 잘못됐어요');
   }
   const vev = data.village.villageEvents;
   if (vev !== undefined) {

@@ -22,6 +22,7 @@ import { GUEST_POOL, MAX_VILLAGE_GUESTS, RARE_GIFT_ITEM_IDS, STARTER_GUEST_IDS, 
 import { JOB_BY_ID } from '../data/jobs';
 import { ITEM_BY_ID } from '../data/catalog';
 import { josa } from './josa';
+import { recordEventMemory, recordRegularMemory, syncVillageGrowth } from './villageMemory';
 
 /** logic.ts 와의 순환 참조를 피하려는 작은 레벨 계산 (logic.levelFromXp 와 같은 식) */
 function levelFor(xp: number): number {
@@ -589,6 +590,8 @@ export interface EventCompletion {
   rareItemName?: string | null;
   newFriendId?: string | null;
   newFriendName?: string | null;
+  /** v3 5단계: 이 완료로 마을 성장 단계가 오르면 새 단계(1~4) */
+  growthLevel?: number;
 }
 
 export interface GuestStampResult {
@@ -754,6 +757,27 @@ function finishEvent(
       newFriendName: res.newFriendName ?? null,
     };
   }
+  // v3 5단계: 이벤트 기념 카드 → 단골 달성 카드 → 마을 성장 동기화(단계가 오르면 성장 카드까지) 순서로 추억첩에 남긴다
+  let withMemory = recordEventMemory(
+    working,
+    {
+      title: event.title,
+      templateId: event.templateId,
+      jobId: completion.heroJobId ?? null,
+      doneLine: completion.doneLine,
+      guestId: completion.guestId ?? null,
+      guestName: completion.guestName ?? null,
+      workId: lastStage?.workId ?? null,
+      workTitle: lastStage?.workTitle ?? null,
+    },
+    now,
+  );
+  if (completion.regularReached && completion.guestId) {
+    withMemory = recordRegularMemory(withMemory, completion.guestId, now);
+  }
+  const grown = syncVillageGrowth(withMemory, now);
+  working = grown.data;
+  if (grown.leveledUp) completion = { ...completion, growthLevel: grown.toLevel };
   return { data: working, completion };
 }
 

@@ -156,6 +156,9 @@ export function usePixiApp(
       };
       ro = new ResizeObserver(resize);
       ro.observe(host);
+      // 화면이 막 붙은 순간 호스트 크기가 0 이었으면 init 이 1×1 로 만들어질 수 있다 —
+      // 그대로 두면 크기가 다시 바뀔 때까지 아무것도 그려지지 않으므로 지금 한 번 맞춘다
+      resize();
       cleanup = onReadyRef(a, host);
       onReadyRef = () => undefined;
     })();

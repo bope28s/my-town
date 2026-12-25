@@ -1,0 +1,536 @@
+/**
+ * v3 5단계 — 마을 추억첩 (경량 스냅샷) · 연결 데이터 보호 · 마을 성장 동기화.
+ *
+ * - 이벤트 완료 · 마을 성장 · 첫 작품 완성 · 단골 달성 · 가게 개업 · 마을 시작 같은 주요 순간을
+ *   '마을 추억첩'에 가벼운 카드(제목·날짜·가게/직업·요약·작품 스타일 토큰·관련 주민 토큰)로 기록한다.
+ * - 이미지 전체 픽셀이 아니라 작은 토큰만 복사해 두므로, 나중에 원본 작품이나 가구를 지워도
+ *   추억 카드의 스냅샷과 문구는 그대로 남는다(deleteWork 는 memoryBook 을 건드리지 않는다).
+ * - IndexedDB 용량 보호를 위해 최신 MAX_MEMORY_ENTRIES 장만 남기고, 문자열·토큰 길이에도 상한을 둔다.
+ * - 모든 기록은 village.memoryBook(optional)에 들어가 기존 세이브·백업과 100% 호환된다.
+ *
+ * DOM·Pixi 없이 계산만 하는 순수 모듈이다(logic·villageEvents·store 가 함께 쓴다).
+ */
+import type {
+  GameData,
+  JobId,
+  MemoryEntry,
+  MemoryKind,
+  MemoryResidentToken,
+  MemoryWorkToken,
+  Resident,
+  Work,
+  WorkKind,
+} from './types';
+import { JOB_BY_ID } from '../data/jobs';
+import { guestDefOf } from '../data/guests';
+import { josa } from './josa';
+import { crewOfShop, greeterOfShop, protagonistOf } from './firstJob';
+import { GROWTH_LEVELS, clampGrowthLevel, growthInfoOf, MAX_GROWTH_LEVEL } from './villageGrowth';
+
+/** 추억첩 최대 장 수 (IndexedDB 용량 보호 — 넘치면 오래된 카드부터 정리) */
+export const MAX_MEMORY_ENTRIES = 60;
+export const MEMORY_TITLE_MAX = 40;
+export const MEMORY_SUMMARY_MAX = 140;
+export const MEMORY_NAME_MAX = 16;
+export const MEMORY_COLORS_MAX = 3;
+export const MEMORY_RESIDENTS_MAX = 4;
+/** 아이가 카드에 붙일 수 있는 스티커 후보 */
+export const MEMORY_STICKERS = ['⭐', '💖', '🌈', '🌸', '🎀', '✨'] as const;
+
+const MEMORY_KINDS: MemoryKind[] = ['start', 'shop', 'event', 'growth', 'first-work', 'regular'];
+const WORK_KINDS: WorkKind[] = ['baker', 'florist', 'vet', 'fashion'];
+
+function cleanText(v: unknown, fallback: string, max: number): string {
+  const t = typeof v === 'string' ? v.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim() : '';
+  return (t || fallback).slice(0, max);
+}
+
+function isObj(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/** 저장된 마을의 추억첩(정리된 복사본) — 없으면 빈 목록 */
+export function memoryBookOf(village: { memoryBook?: unknown } | null | undefined): MemoryEntry[] {
+  const raw = village?.memoryBook;
+  if (!Array.isArray(raw)) return [];
+  const out: MemoryEntry[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    const e = sanitizeMemoryEntry(item);
+    if (!e || seen.has(e.id)) continue;
+    seen.add(e.id);
+    out.push(e);
+  }
+  return sortMemoryEntries(out);
+}
+
+function sortMemoryEntries(list: MemoryEntry[]): MemoryEntry[] {
+  return [...list].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+}
+
+/** 추억 카드 한 장을 안전한 값만 남기도록 정리한다(가져온 백업·기존 저장에도 쓴다) */
+export function sanitizeMemoryEntry(raw: unknown): MemoryEntry | null {
+  if (!isObj(raw)) return null;
+  const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 80) : '';
+  if (!id) return null;
+  const kind = MEMORY_KINDS.includes(raw.kind as MemoryKind) ? (raw.kind as MemoryKind) : null;
+  if (!kind) return null;
+  const createdAt = typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt) ? Math.max(0, Math.floor(raw.createdAt)) : 0;
+  const day = typeof raw.day === 'number' && Number.isFinite(raw.day) ? Math.max(1, Math.floor(raw.day)) : 1;
+  const jobId = typeof raw.jobId === 'string' && JOB_BY_ID[raw.jobId as JobId] ? (raw.jobId as JobId) : null;
+  const shopName = typeof raw.shopName === 'string' && raw.shopName.trim() ? raw.shopName.trim().slice(0, 24) : null;
+  const entry: MemoryEntry = {
+    id,
+    kind,
+    title: cleanText(raw.title, '우리 마을의 추억', MEMORY_TITLE_MAX),
+    createdAt,
+    day,
+    jobId,
+    shopName,
+    summary: cleanText(raw.summary, '함께한 순간을 기억해요!', MEMORY_SUMMARY_MAX),
+    work: sanitizeWorkToken(raw.work),
+    residents: sanitizeResidentTokens(raw.residents),
+    eventTemplateId: typeof raw.eventTemplateId === 'string' ? raw.eventTemplateId.slice(0, 60) : null,
+    guestId: typeof raw.guestId === 'string' ? raw.guestId.slice(0, 40) : null,
+    sticker: typeof raw.sticker === 'string' && raw.sticker.trim() ? raw.sticker.trim().slice(0, 4) : null,
+  };
+  return entry;
+}
+
+function sanitizeWorkToken(raw: unknown): MemoryWorkToken | null {
+  if (!isObj(raw)) return null;
+  const jobId = WORK_KINDS.includes(raw.jobId as WorkKind) ? (raw.jobId as WorkKind) : null;
+  if (!jobId) return null;
+  const colors = Array.isArray(raw.colors)
+    ? raw.colors.filter((c): c is string => typeof c === 'string' && !!c.trim()).map((c) => c.slice(0, 24)).slice(0, MEMORY_COLORS_MAX)
+    : [];
+  return {
+    jobId,
+    title: cleanText(raw.title, '작품', 24),
+    look: typeof raw.look === 'string' ? raw.look.slice(0, 24) : 'default',
+    colors,
+    note: typeof raw.note === 'string' ? raw.note.slice(0, 40) : undefined,
+  };
+}
+
+function sanitizeResidentTokens(raw: unknown): MemoryResidentToken[] {
+  if (!Array.isArray(raw)) return [];
+  const out: MemoryResidentToken[] = [];
+  const seen = new Set<string>();
+  for (const r of raw) {
+    if (!isObj(r)) continue;
+    const id = typeof r.id === 'string' ? r.id.slice(0, 60) : '';
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const app = isObj(r.appearance) ? r.appearance : {};
+    out.push({
+      id,
+      name: cleanText(r.name, '친구', MEMORY_NAME_MAX),
+      jobId: typeof r.jobId === 'string' && JOB_BY_ID[r.jobId as JobId] ? (r.jobId as JobId) : null,
+      appearance: {
+        skin: typeof app.skin === 'string' ? app.skin.slice(0, 24) : '#FBE3CE',
+        hairStyle: (typeof app.hairStyle === 'string' ? app.hairStyle : 'bob') as Resident['appearance']['hairStyle'],
+        hairColor: typeof app.hairColor === 'string' ? app.hairColor.slice(0, 24) : '#8A5E45',
+        outfitStyle: (typeof app.outfitStyle === 'string' ? app.outfitStyle : 'dress') as Resident['appearance']['outfitStyle'],
+        outfitColor: typeof app.outfitColor === 'string' ? app.outfitColor.slice(0, 24) : '#E8B6B5',
+        ...(typeof app.expression === 'string' ? { expression: app.expression as Resident['appearance']['expression'] } : {}),
+        ...(typeof app.accessory === 'string' ? { accessory: app.accessory as Resident['appearance']['accessory'] } : {}),
+      },
+    });
+    if (out.length >= MEMORY_RESIDENTS_MAX) break;
+  }
+  return out;
+}
+
+/** 주민 한 명의 이름·외형 토큰 */
+export function residentTokenOf(r: Resident): MemoryResidentToken {
+  return {
+    id: r.id,
+    name: r.name,
+    jobId: r.jobId ?? null,
+    appearance: {
+      skin: r.appearance.skin,
+      hairStyle: r.appearance.hairStyle,
+      hairColor: r.appearance.hairColor,
+      outfitStyle: r.appearance.outfitStyle,
+      outfitColor: r.appearance.outfitColor,
+      ...(r.appearance.faceShape ? { faceShape: r.appearance.faceShape } : {}),
+      ...(r.appearance.eyeStyle ? { eyeStyle: r.appearance.eyeStyle } : {}),
+      ...(r.appearance.noseStyle ? { noseStyle: r.appearance.noseStyle } : {}),
+      ...(r.appearance.mouthStyle ? { mouthStyle: r.appearance.mouthStyle } : {}),
+      ...(r.appearance.earStyle ? { earStyle: r.appearance.earStyle } : {}),
+      ...(r.appearance.expression ? { expression: r.appearance.expression } : {}),
+      ...(r.appearance.accessory ? { accessory: r.appearance.accessory } : {}),
+    },
+  };
+}
+
+const BAKE_NOTE: Record<string, string> = {
+  soft: '촉촉하게 구움',
+  perfect: '딱 알맞게 구움',
+  toasty: '바삭하게 구움',
+};
+
+/** 작품 하나의 미니 스타일 토큰 — 원본 작품을 지워도 남는 요약만 추린다 */
+export function workTokenOf(work: Pick<Work, 'jobId' | 'title' | 'payload'>): MemoryWorkToken | null {
+  const jobId = work.jobId;
+  if (!WORK_KINDS.includes(jobId as WorkKind)) return null;
+  const p = isObj(work.payload) ? work.payload : {};
+  const title = cleanText(work.title, '작품', 24);
+  if (jobId === 'baker') {
+    const toppings = Array.isArray(p.toppings) ? p.toppings.length : 0;
+    const dishColor = isObj(p.dish) && typeof p.dish.color === 'string' ? p.dish.color : null;
+    const colors = [p.doughColor, p.cream, dishColor].filter((c): c is string => typeof c === 'string' && !!c);
+    const bake = typeof p.bake === 'string' ? BAKE_NOTE[p.bake] ?? '' : '';
+    return {
+      jobId: 'baker',
+      title,
+      look: typeof p.shape === 'string' ? p.shape : 'cookie',
+      colors: Array.from(new Set(colors)).slice(0, MEMORY_COLORS_MAX),
+      note: [toppings > 0 ? `토핑 ${toppings}개` : null, bake || null].filter(Boolean).join(' · ') || undefined,
+    };
+  }
+  if (jobId === 'florist') {
+    const wrap = typeof p.wrap === 'string' && p.wrap !== 'none' ? p.wrap : null;
+    const ribbon = typeof p.ribbon === 'string' && p.ribbon !== 'none' ? p.ribbon : null;
+    const pot = typeof p.pot === 'string' ? p.pot : null;
+    const colors = (p.style === 'pot' ? [pot, p.leaf] : [wrap, ribbon]).filter((c): c is string => typeof c === 'string' && !!c);
+    return {
+      jobId: 'florist',
+      title,
+      look: typeof p.flower === 'string' ? p.flower : 'rose',
+      colors: Array.from(new Set(colors)).slice(0, MEMORY_COLORS_MAX),
+      note: p.style === 'pot' ? '화분 꽃' : '꽃다발',
+    };
+  }
+  if (jobId === 'vet') {
+    const pairs = Array.isArray(p.pairs) ? p.pairs.length : 0;
+    return {
+      jobId: 'vet',
+      title,
+      look: typeof p.animal === 'string' ? p.animal : 'dog',
+      colors: typeof p.card === 'string' ? [p.card] : [],
+      note: `돌봄 ${pairs}가지`,
+    };
+  }
+  // fashion
+  const strokes = Array.isArray(p.strokes) ? p.strokes : [];
+  const patterns = Array.isArray(p.patterns) ? p.patterns : [];
+  const decos = Array.isArray(p.decos) ? p.decos : [];
+  const colorIds: string[] = [];
+  for (const s of strokes) {
+    if (isObj(s) && typeof s.color === 'string' && !s.erase) colorIds.push(s.color);
+  }
+  for (const pt of patterns) {
+    if (isObj(pt) && typeof pt.color === 'string') colorIds.push(pt.color);
+  }
+  return {
+    jobId: 'fashion',
+    title,
+    look: typeof p.base === 'string' ? p.base : 'dress',
+    colors: Array.from(new Set(colorIds)).slice(0, MEMORY_COLORS_MAX),
+    note: `꾸밈 ${patterns.length + decos.length}개`,
+  };
+}
+
+function nextMemorySeq(book: MemoryEntry[]): number {
+  let max = 0;
+  for (const e of book) {
+    const m = /-m(\d+)$/.exec(e.id);
+    if (m) max = Math.max(max, Number(m[1]) || 0);
+  }
+  return max + 1;
+}
+
+export interface MemoryInput {
+  kind: MemoryKind;
+  title: string;
+  summary: string;
+  jobId?: JobId | null;
+  shopName?: string | null;
+  work?: MemoryWorkToken | null;
+  residents?: MemoryResidentToken[];
+  eventTemplateId?: string | null;
+  guestId?: string | null;
+  sticker?: string | null;
+  createdAt?: number;
+}
+
+/** 추억첩에 카드 한 장을 더한다(최신 MAX_MEMORY_ENTRIES 장 유지 — 넘치면 오래된 카드부터 정리) */
+export function addMemoryEntry(data: GameData, input: MemoryInput, now = Date.now()): GameData {
+  const book = memoryBookOf(data.village);
+  const createdAt = input.createdAt ?? now;
+  const entry = sanitizeMemoryEntry({
+    id: `mem-${data.village.id}-m${nextMemorySeq(book)}`,
+    kind: input.kind,
+    title: input.title,
+    createdAt,
+    day: data.village.day,
+    jobId: input.jobId ?? null,
+    shopName: input.shopName ?? null,
+    summary: input.summary,
+    work: input.work ?? null,
+    residents: input.residents ?? [],
+    eventTemplateId: input.eventTemplateId ?? null,
+    guestId: input.guestId ?? null,
+    sticker: input.sticker ?? null,
+  });
+  if (!entry) return data;
+  const trimmed = sortMemoryEntries([...book, entry]).slice(-MAX_MEMORY_ENTRIES);
+  return {
+    ...data,
+    village: { ...data.village, memoryBook: trimmed, updatedAt: now },
+  };
+}
+
+function shopNameOf(data: GameData, jobId: JobId | null | undefined): string | null {
+  if (!jobId) return null;
+  const b = data.buildings.find((x) => x.jobId === jobId);
+  if (b) return b.customName || b.facade.signText || JOB_BY_ID[jobId]?.buildingName || null;
+  return JOB_BY_ID[jobId]?.buildingName ?? null;
+}
+
+function tokenList(...list: Array<Resident | undefined | null>): MemoryResidentToken[] {
+  const out: MemoryResidentToken[] = [];
+  const seen = new Set<string>();
+  for (const r of list) {
+    if (!r || seen.has(r.id)) continue;
+    seen.add(r.id);
+    out.push(residentTokenOf(r));
+    if (out.length >= MEMORY_RESIDENTS_MAX) break;
+  }
+  return out;
+}
+
+// ──────────────────────────────────────────────────────────
+// 순간별 기록
+// ──────────────────────────────────────────────────────────
+
+/** 새 마을의 첫걸음 — 빈 광장에 주인공이 도착했다 */
+export function recordStartMemory(data: GameData, now = Date.now()): GameData {
+  const player = protagonistOf(data);
+  return addMemoryEntry(
+    data,
+    {
+      kind: 'start',
+      title: `「${data.village.name}」 첫걸음!`,
+      summary: '빈 광장에 내 주인공이 도착했어요. 빈터를 눌러 첫 가게를 지어 봐요!',
+      jobId: null,
+      residents: tokenList(player),
+      createdAt: now,
+    },
+    now,
+  );
+}
+
+/** 가게 개업 — 전담 크루와 함께 문을 열었다 */
+export function recordShopMemory(
+  data: GameData,
+  info: { jobId: JobId; shopName: string; crew?: Resident | null },
+  now = Date.now(),
+): GameData {
+  const crewName = info.crew?.name ?? null;
+  const summary = crewName
+    ? `전담 크루로 ${crewName}${josa(crewName, '이/가')} 합류했어요! 「${info.shopName}」의 문을 열었어요!`
+    : `「${info.shopName}」의 문을 열었어요!`;
+  return addMemoryEntry(
+    data,
+    {
+      kind: 'shop',
+      title: `「${info.shopName}」 문을 열었어요!`,
+      summary,
+      jobId: info.jobId,
+      shopName: info.shopName,
+      residents: tokenList(info.crew, protagonistOf(data)),
+      createdAt: now,
+    },
+    now,
+  );
+}
+
+export interface EventMemoryInput {
+  title: string;
+  templateId?: string;
+  jobId?: JobId | null;
+  doneLine: string;
+  guestId?: string | null;
+  guestName?: string | null;
+  workId?: string | null;
+  workTitle?: string | null;
+}
+
+/** 이벤트 완료 — 함께한 친구·작품 요약·손님 한 줄 후기가 담긴 기념 카드 */
+export function recordEventMemory(data: GameData, info: EventMemoryInput, now = Date.now()): GameData {
+  const jobId = info.jobId && JOB_BY_ID[info.jobId] ? info.jobId : null;
+  const work = info.workId ? data.works.find((w) => w.id === info.workId) : undefined;
+  const workToken: MemoryWorkToken | null = work
+    ? workTokenOf(work)
+    : null;
+  const guest = info.guestId ? guestDefOf(info.guestId) : null;
+  const guestLine = info.guestName ?? guest?.name ?? null;
+  const doneLine = cleanText(info.doneLine, '다 같이 신나게 축하해요!', 90);
+  const summary = guestLine && !doneLine.includes(guestLine) ? `${doneLine} ${guestLine} 손님이 함께 기뻐해요!` : doneLine;
+  return addMemoryEntry(
+    data,
+    {
+      kind: 'event',
+      title: info.title,
+      summary,
+      jobId,
+      shopName: shopNameOf(data, jobId),
+      work: workToken ?? (info.workTitle ? { jobId: (info.jobId as WorkKind) ?? 'baker', title: info.workTitle, look: 'default', colors: [] } : null),
+      residents: tokenList(jobId ? greeterOfShop(data, jobId) : undefined, protagonistOf(data)),
+      eventTemplateId: info.templateId ?? null,
+      guestId: guest?.id ?? info.guestId ?? null,
+      createdAt: now,
+    },
+    now,
+  );
+}
+
+/** 단골 달성 — 손님과 단골 친구가 되었다 */
+export function recordRegularMemory(data: GameData, guestId: string, now = Date.now()): GameData {
+  const guest = guestDefOf(guestId);
+  if (!guest) return data;
+  const jobId: JobId = guest.likesKind;
+  return addMemoryEntry(
+    data,
+    {
+      kind: 'regular',
+      title: `「${guest.name}」 손님과 단골 친구가 되었어요!`,
+      summary: guest.regularLine,
+      jobId,
+      shopName: shopNameOf(data, jobId),
+      residents: tokenList(crewOfShop(data, jobId), protagonistOf(data)),
+      guestId: guest.id,
+      createdAt: now,
+    },
+    now,
+  );
+}
+
+/** 첫 작품 완성 — 그 가게 직업의 첫 작품을 만들었다 */
+export function recordFirstWorkMemory(data: GameData, work: Work, now = Date.now()): GameData {
+  const jobName = JOB_BY_ID[work.jobId]?.name ?? '가게';
+  const title = cleanText(work.title, '작품', 24);
+  return addMemoryEntry(
+    data,
+    {
+      kind: 'first-work',
+      title: `첫 ${jobName} 작품 「${title}」 완성!`,
+      summary: `「${shopNameOf(data, work.jobId) ?? jobName}」의 첫 작품을 만들었어요. 앨범에 차곡차곡 모여요!`,
+      jobId: work.jobId,
+      shopName: shopNameOf(data, work.jobId),
+      work: workTokenOf(work),
+      residents: tokenList(protagonistOf(data), crewOfShop(data, work.jobId)),
+      createdAt: now,
+    },
+    now,
+  );
+}
+
+/** 마을 성장 — 새 풍경이 열렸다 */
+export function recordGrowthMemory(data: GameData, level: number, now = Date.now()): GameData {
+  const def = GROWTH_LEVELS[Math.max(0, Math.min(GROWTH_LEVELS.length - 1, level - 1))];
+  if (!def || level <= 1) return data;
+  const crews = data.buildings.map((b) => crewOfShop(data, b.jobId)).filter((r): r is Resident => !!r);
+  return addMemoryEntry(
+    data,
+    {
+      kind: 'growth',
+      title: `마을이 자랐어요 — ${def.title}`,
+      summary: def.description,
+      jobId: null,
+      residents: tokenList(protagonistOf(data), ...crews),
+      createdAt: now,
+    },
+    now,
+  );
+}
+
+export interface GrowthSyncResult {
+  data: GameData;
+  leveledUp: boolean;
+  fromLevel: number;
+  toLevel: number;
+  /** 이번에 새로 열린 성장 단계(축하 카드용) */
+  newLevels: number[];
+}
+
+/**
+ * 마을 성장 단계를 현재 상태(가게·완료 소식·단골)와 맞춘다.
+ *  - 저장된 단계(village.growthLevel)가 없던 기존 세이브: 지금 단계를 조용히 기준으로 기록만 하고 축하·추억 기록은 하지 않는다.
+ *  - 단계가 오르면 village.growthLevel 을 올리고 새로 연 단계마다 추억첩에 카드를 남긴다.
+ */
+export function syncVillageGrowth(data: GameData, now = Date.now()): GrowthSyncResult {
+  const info = growthInfoOf(data);
+  const hasStored = typeof data.village.growthLevel === 'number' && Number.isFinite(data.village.growthLevel);
+  const prev = clampGrowthLevel(data.village.growthLevel ?? 1);
+  if (!hasStored) {
+    // 기존 세이브 호환: 지금 단계를 기준선으로 조용히 저장한다(되돌아가지 않게).
+    if (info.level === 1) return { data, leveledUp: false, fromLevel: 1, toLevel: 1, newLevels: [] };
+    const baseline: GameData = { ...data, village: { ...data.village, growthLevel: info.level } };
+    return { data: baseline, leveledUp: false, fromLevel: info.level, toLevel: info.level, newLevels: [] };
+  }
+  if (info.level <= prev) return { data, leveledUp: false, fromLevel: prev, toLevel: prev, newLevels: [] };
+  let working: GameData = { ...data, village: { ...data.village, growthLevel: info.level, updatedAt: now } };
+  const newLevels: number[] = [];
+  for (let lv = Math.max(2, prev + 1); lv <= Math.min(MAX_GROWTH_LEVEL, info.level); lv++) {
+    working = recordGrowthMemory(working, lv, now);
+    newLevels.push(lv);
+  }
+  return { data: working, leveledUp: true, fromLevel: prev, toLevel: info.level, newLevels };
+}
+
+/** 앱이 아는 모든 종류의 추억 개수 (앨범 탭 배지용) */
+export function memoryCountOf(data: GameData | null | undefined): number {
+  return data ? memoryBookOf(data.village).length : 0;
+}
+
+/** 아이가 추억 카드의 제목을 바꾸거나 스티커를 붙인다 */
+export function updateMemoryEntry(
+  data: GameData,
+  entryId: string,
+  patch: { title?: string; sticker?: string | null },
+  now = Date.now(),
+): GameData {
+  const book = memoryBookOf(data.village);
+  if (!book.some((e) => e.id === entryId)) return data;
+  const next = book.map((e) => {
+    if (e.id !== entryId) return e;
+    return {
+      ...e,
+      ...(patch.title !== undefined ? { title: cleanText(patch.title, e.title, MEMORY_TITLE_MAX) } : {}),
+      ...(patch.sticker !== undefined ? { sticker: patch.sticker ? String(patch.sticker).slice(0, 4) : null } : {}),
+    };
+  });
+  return { ...data, village: { ...data.village, memoryBook: next, updatedAt: now } };
+}
+
+/** 백업 가져오기 검증용 — memoryBook 이 있으면 모양과 상한을 확인한다 */
+export function validateMemoryBook(raw: unknown): string | null {
+  if (raw === undefined) return null;
+  if (!Array.isArray(raw)) return '마을 추억첩 정보가 잘못됐어요.';
+  if (raw.length > MAX_MEMORY_ENTRIES + 20) return '마을 추억첩이 너무 길어요.';
+  for (const item of raw) {
+    if (!isObj(item)) return '마을 추억첩 정보가 잘못됐어요.';
+    if (typeof item.id !== 'string' || !item.id || typeof item.title !== 'string' || typeof item.summary !== 'string') {
+      return '마을 추억첩 정보가 잘못됐어요.';
+    }
+    if (!MEMORY_KINDS.includes(item.kind as MemoryKind)) return '마을 추억첩 정보가 잘못됐어요.';
+    if (typeof item.createdAt !== 'number' || !Number.isFinite(item.createdAt)) return '마을 추억첩 정보가 잘못됐어요.';
+    if (item.residents !== undefined && !Array.isArray(item.residents)) return '마을 추억첩 정보가 잘못됐어요.';
+  }
+  return null;
+}
+
+/** 백업 가져오기 — 추억첩을 정리(상한·문자열 길이)해 새 마을에 그대로 옮긴다 */
+export function normalizeMemoryBookForImport(raw: unknown): MemoryEntry[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return sortMemoryEntries(
+    raw
+      .map((e) => sanitizeMemoryEntry(e))
+      .filter((e): e is MemoryEntry => !!e)
+      .slice(-MAX_MEMORY_ENTRIES),
+  );
+}

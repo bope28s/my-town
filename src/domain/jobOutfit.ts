@@ -29,3 +29,24 @@ export function defaultAppearanceForJob(jobId: string): ResidentAppearance {
   if (jobId === 'fashion') return { ...base, outfitStyle: 'dress', outfitColor: '#C2B1DA' };
   return base;
 }
+
+/**
+ * v3 5단계 — 직업에 묶이지 않은 '마을 주인공'의 기본 모습.
+ *  새 마을을 시작할 때 특정 가게 옷이 아니라 가장 기본 옷(분홍 원피스)으로 시작해,
+ *  어떤 가게에 들어가도 '나'로서 어울리게 한다.
+ */
+export function defaultAppearanceForProtagonist(): ResidentAppearance {
+  return {
+    skin: '#FBE3CE',
+    hairStyle: 'bob',
+    hairColor: '#8A5E45',
+    outfitStyle: 'dress',
+    outfitColor: OUTFIT_DEFAULT_COLOR,
+    faceShape: 'round',
+    eyeStyle: 'round',
+    noseStyle: 'dot',
+    mouthStyle: 'smile',
+    earStyle: 'round',
+    accessory: 'none',
+  };
+}

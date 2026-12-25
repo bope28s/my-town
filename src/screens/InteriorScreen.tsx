@@ -8,7 +8,7 @@ import { DOCK_TABS, ITEM_BY_ID, JOB_EQUIPMENT_IDS, itemsForTab, type DockTab } f
 import { JOB_BY_ID } from '../data/jobs';
 import type { ItemDefinition } from '../domain/types';
 import { getShopName, displayedWorkIdsOf, visiblePlacementsForBuilding } from '../domain/logic';
-import { protagonistNameOf, protagonistOf } from '../domain/firstJob';
+import { greeterOfShop, protagonistNameOf, protagonistOf } from '../domain/firstJob';
 import { activeEventsOf, currentStepOf } from '../domain/villageEvents';
 import { workPayloadOf } from '../render/works';
 import { itemThumbUrl, themeSwatchUrl } from '../render/items';
@@ -158,7 +158,7 @@ export default function InteriorScreen() {
     .sort((a, b) => (a.scope === b.scope ? 0 : a.scope === 'main' ? -1 : 1));
   const eventHere = eventsHere.find((ev) => ev.eventId !== eventDismissedId) ?? null;
   const eventHereStep = eventHere ? currentStepOf(eventHere) : null;
-  const eventCrew = data.residents.find((r) => !r.isGuide && r.jobId === building.jobId && r.id !== data.village.protagonistId) ?? protagonistOf(data);
+  const eventCrew = greeterOfShop(data, building.jobId) ?? protagonistOf(data);
   const eventKindWorks = eventHereStep?.acceptKind ? data.works.filter((w) => w.jobId === eventHereStep.acceptKind) : [];
   const currentTheme = (item: ItemDefinition) =>
     (item.category === 'wallpaper' && building.interiorLayout.wallpaper === item.id) ||

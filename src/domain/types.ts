@@ -67,8 +67,55 @@ export interface Village {
   guestStamps?: Record<string, GuestStamp>;
   /** v3 4단계: '오늘의 마을 소식' 이벤트 진행 상태 — 캐릭터 이동·산책과 분리해 저장한다 */
   villageEvents?: VillageEventsState;
+  /** v3 5단계: 마을 추억첩 — 이벤트 완료·마을 성장·첫 작품·단골 달성 같은 순간의 경량 스냅샷 (최신 MAX_MEMORY_ENTRIES 개) */
+  memoryBook?: MemoryEntry[];
+  /** v3 5단계: 마지막으로 기록한 마을 성장 단계(1~4) — 광장 분수·노점·작은 무대 같은 풍경을 정한다 */
+  growthLevel?: number;
   createdAt: number;
   updatedAt: number;
+}
+
+/** 마을 추억첩 한 장의 종류 */
+export type MemoryKind = 'start' | 'shop' | 'event' | 'growth' | 'first-work' | 'regular';
+
+/** 추억첩에 남기는 작품 미니 스타일 토큰 — 원본 작품을 지워도 남는 요약(전체 그림을 복제하지 않는다) */
+export interface MemoryWorkToken {
+  jobId: WorkKind;
+  title: string;
+  /** 대표 모양 토큰 (제빵: 모양 · 꽃: 꽃 종류 · 수의사: 동물 · 패션: 옷 종류) */
+  look: string;
+  /** 대표 색 토큰 (id 문자열, 최대 3개) */
+  colors: string[];
+  /** 한 줄 설명 토큰 (예: '2개 토핑 · 딱 알맞게 구움') */
+  note?: string;
+}
+
+/** 추억첩에 남기는 관련 주민 이름·외형 토큰 — 주민이 바뀌어도 카드가 그대로 보인다 */
+export interface MemoryResidentToken {
+  id: string;
+  name: string;
+  jobId: JobId | null;
+  appearance: ResidentAppearance;
+}
+
+/** 마을 추억첩 카드 한 장 — 제목·날짜·가게/직업·요약 문구·작품 미니 정보·관련 주민 토큰만 담는다 */
+export interface MemoryEntry {
+  id: string;
+  kind: MemoryKind;
+  /** 아이가 바꿀 수 있는 추억 제목 */
+  title: string;
+  createdAt: number;
+  day: number;
+  /** 관련 가게 직업 (없으면 null) */
+  jobId: JobId | null;
+  shopName?: string | null;
+  summary: string;
+  work?: MemoryWorkToken | null;
+  residents: MemoryResidentToken[];
+  eventTemplateId?: string | null;
+  guestId?: string | null;
+  /** 아이가 붙인 스티커 (짧은 이모지) */
+  sticker?: string | null;
 }
 
 /** 취향 손님 한 명의 단골 도장 기록 — 재방문 때 이전 작품을 기억해 대사가 달라진다 */

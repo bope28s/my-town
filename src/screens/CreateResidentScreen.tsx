@@ -58,10 +58,17 @@ export default function CreateResidentScreen() {
   const norm = normalizeAppearance(app);
   const job = JOB_BY_ID[draft.jobId];
   const name = draft.residentName.trim() || DEFAULT_RESIDENT_NAME;
-  // 새 가게 짓기 모드: 빈터에 지을 가게의 새 주민 — 이미 지은 가게는 다시 고를 수 없다
+  // v3 5단계: 새 마을 시작은 직업에 묶이지 않은 '마을 주인공'을 만든다(특정 가게 직업 없음)
+  const isNewVillage = (draft.mode ?? 'new-village') === 'new-village';
+  // 새 가게 짓기 모드: 빈터에 지을 가게의 전담 크루 — 이미 지은 가게는 다시 고를 수 없다
   const isNewShop = draft.mode === 'new-shop';
   // 주인공 상시 꾸미기 모드(v3 2단계): 이름·외형만 바꾸고 직업은 그대로 — 저장하면 마을/실내로 돌아간다
   const isEdit = draft.mode === 'edit-protagonist';
+  // 직업 없는 '마을 주인공'(새 마을 시작·그 주인공 상시 꾸미기) — 직업 배지 대신 '마을 주인공'으로 보여 준다
+  const isFreeHero = isNewVillage || (isEdit && !!draft.freeHero);
+  const roleLabel = isFreeHero ? '마을 주인공' : job.name;
+  const roleIcon: IconName = isFreeHero ? 'user' : jobIcon(job.id);
+  const roleTagline = isFreeHero ? '어떤 가게든 자유롭게 돌아다니며 꾸며요' : job.tagline;
 
   const setApp = (patch: Partial<ResidentAppearance>) => {
     updateDraft({ appearance: { ...app, ...patch } });
@@ -151,7 +158,7 @@ export default function CreateResidentScreen() {
         </div>
         <div className="hud-right">
           <span className="hud-badge">
-            <Icon name={jobIcon(job.id)} size={14} /> {job.name}
+            <Icon name={roleIcon} size={14} /> {roleLabel}
           </span>
         </div>
       </header>
@@ -185,7 +192,7 @@ export default function CreateResidentScreen() {
           </div>
           <div className="dress-nameplate">
             <span className="resident-job">
-              <Icon name={jobIcon(job.id)} size={13} /> {job.name}
+              <Icon name={roleIcon} size={13} /> {roleLabel}
             </span>
             <span className="resident-name">{name}</span>
           </div>
@@ -193,12 +200,16 @@ export default function CreateResidentScreen() {
 
         {/* 오른쪽: 4탭 + 그림 썸네일 드레싱 룸 */}
         <section className="dress-panel">
-          <div className="dress-jobbar locked" role="group" aria-label="고른 가게" data-testid="dress-jobbar" data-job={draft.jobId}>
+          <div className="dress-jobbar locked" role="group" aria-label="고른 가게" data-testid="dress-jobbar" data-job={isNewVillage ? 'protagonist' : draft.jobId}>
             <span className="opt-label">
-              <Icon name={jobIcon(job.id)} size={15} /> {job.name}
+              <Icon name={roleIcon} size={15} /> {roleLabel}
             </span>
             <span className="dress-job-fixed" data-testid="dress-job-fixed">
-              {isEdit ? '내 주인공의 가게예요 · 직업은 그대로 유지돼요' : `${job.buildingName} · 앞에서 고른 가게예요`}
+              {isEdit
+                ? '내 주인공의 가게예요 · 직업은 그대로 유지돼요'
+                : isNewVillage
+                  ? roleTagline
+                  : `${job.buildingName} · 앞에서 고른 가게예요`}
             </span>
           </div>
           <div className="dress-namebar">
@@ -438,8 +449,8 @@ export default function CreateResidentScreen() {
           {isEdit
             ? '이름과 외모는 마을·가게·앨범에 바로 나타나요 · 언제든 다시 바꿀 수 있어요'
             : isNewShop
-              ? '새 가게와 주민을 마음에 드는지 잘 살펴보고 정해요 · 나중에 바꿀 수 없어요'
-              : '이름과 외모는 마음에 드는지 잘 살펴보고 정해요 · 나중에 바꿀 수 없어요'}
+              ? '이 가게의 전담 크루가 돼요 · 마을에서 가게 이름이나 크루는 나중에 다시 바꿀 수 없어요'
+              : '마을 주인공의 이름과 외모는 마을에서 거울 버튼(꾸미기)으로 언제든 다시 바꿀 수 있어요'}
         </span>
         <button
           className="btn btn-primary btn-lg"

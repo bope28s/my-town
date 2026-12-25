@@ -52,6 +52,8 @@ import {
   wornWorkOf,
 } from '../domain/villageEvents';
 import { renderWorkTransparentCanvas, workPayloadOf } from '../render/works';
+import { growthSceneryBaseOffsetY, renderGrowthSceneryCanvas } from '../render/villageGrowth';
+import { growthLevelOf, growthSceneryFor } from '../domain/villageGrowth';
 import { guestDefOf } from '../data/guests';
 import type { FashionWorkPayload } from '../domain/types';
 import { makeSurface, rrPath } from '../render/canvas';
@@ -120,6 +122,8 @@ export interface VillageApi {
     eventBadges?: Array<{ eventId: string; jobId: JobId | null; scope: 'main' | 'surprise'; icon: string; x: number; y: number; k: number; client?: { l: number; t: number; r: number; b: number } }>;
     /** v3 3단계: 광장에 전시 중인 작품 */
     plazaDisplay?: Array<{ workId: string; title: string; x: number; y: number; client?: { l: number; t: number; r: number; b: number } }>;
+    /** v3 5단계: 마을 성장으로 열린 광장·마을 풍경(분수·꽃 화단·노점·가로등·무대·배너) */
+    growth?: { level: number; items: Array<{ id: string; kind: string; level: number; x: number; y: number; rx: number; ry: number; client?: { l: number; t: number; r: number; b: number } }> };
     bakery: { x: number; y: number } | null;
     bakerySignText?: string;
     buildings?: Array<{ jobId: JobId; plotId: string; x: number; y: number; signText: string }>;
@@ -209,6 +213,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
   const eventSyncRef = useRef<(() => void) | null>(null);
   const guestSyncRef = useRef<(() => void) | null>(null);
   const plazaSyncRef = useRef<(() => void) | null>(null);
+  const growthSyncRef = useRef<(() => void) | null>(null);
   const wornSyncRef = useRef<(() => void) | null>(null);
   const signKey = data.buildings.map((b) => `${b.id}:${b.customName ?? ''}:${b.facade.signText}`).join('|');
   // 가게가 다른 부지로 옮겨지면(동적 plotAssignments) 월드 그림을 부지 배치대로 다시 만든다
@@ -225,6 +230,8 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     .map((w) => `${w.id}:${w.updatedAt}:${w.title}`)
     .join('|');
   const wornKey = wearSignatureOf(data);
+  // v3 5단계: 마을 성장 단계가 오르면 광장·마을 풍경을 다시 그린다
+  const growthKey = String(growthLevelOf(data));
 
   // 가게 이름이 바뀌면 마을 간판·이름표를 즉시 다시 그린다
   useEffect(() => {
@@ -250,6 +257,10 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
   useEffect(() => {
     plazaSyncRef.current?.();
   }, [plazaKey]);
+
+  useEffect(() => {
+    growthSyncRef.current?.();
+  }, [growthKey]);
 
   useEffect(() => {
     wornSyncRef.current?.();
@@ -462,8 +473,8 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     let plotViews: PlotView[] = [];
     let buildingViews: BuildingView[] = [];
     let dynSprites: Container[] = [];
-    // 첫 안내 링은 플레이어가 처음 고른 직업의 가게에 띄운다 (제빵사 고정 X)
-    const pulseRingJobId: JobId = playerJobIdOf(d0);
+    // 첫 안내 링은 플레이어의 집 가게에 띄운다 (제빵사 고정 X · 무직 주인공은 첫 가게)
+    let pulseRingJobId: JobId = playerJobIdOf(d0);
     let pulseRing: Graphics | null = null;
     let bakeryPos: { x: number; y: number } | null = null;
     const buildingById = new Map<string, Sprite>();
@@ -509,6 +520,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       bakeryPos = null;
 
       const data = latest.current.data;
+      pulseRingJobId = playerJobIdOf(data);
       const growing = isGrowingVillage(data);
       const buildingByPlot = new Map<string, Building>();
       for (const b of data.buildings) buildingByPlot.set(b.plotId, b);
@@ -798,7 +810,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     const mina = makeActor('mina', guideResidents[0].name, minaApp, '#A8BCA1', lines.mina);
     const toto = makeActor('toto', guideResidents[1].name, totoApp, '#7598B2', lines.toto);
     const player = makeActor('player', playerResident?.name ?? '나', playerResident.appearance, '#D9A07F', [
-      `안녕! 나는 ${playerResident?.name ?? '나'}야. ${playerResident?.jobId ? JOB_BY_ID[playerResident.jobId].name : ''}야!`,
+      `안녕! 나는 ${playerResident?.name ?? '나'}야. ${playerResident?.jobId ? `${JOB_BY_ID[playerResident.jobId].name}야!` : '마을 주인공이야!'}`,
       '우리 가게를 구경해 볼까?',
       '나는 마음대로 꾸미는 게 제일 좋아!',
     ], {}, wornLookFor(d0, playerResident));
@@ -1052,6 +1064,35 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     };
     plazaSyncRef.current = rebuildPlazaDisplay;
 
+    // v3 5단계 — 마을 성장 풍경(분수·꽃 화단·노점·가로등·무대·배너): 성장 단계에 맞춰 depthLayer 에 그려 넣는다
+    let growthSprites: Container[] = [];
+    const rebuildGrowthScenery = () => {
+      for (const c of growthSprites) {
+        try {
+          c.parent?.removeChild(c);
+          c.destroy({ children: true });
+        } catch {
+          /* noop */
+        }
+      }
+      growthSprites = [];
+      const d = latest.current.data;
+      const items = growthSceneryFor(growthLevelOf(d));
+      for (const item of items) {
+        const cont = makeLayer('growth-' + item.id);
+        cont.position.set(item.x, item.y + growthSceneryBaseOffsetY(item));
+        const sp = canvasSprite(renderGrowthSceneryCanvas(item), 2);
+        sp.anchor.set(0.5, 1);
+        sp.position.set(0, 0);
+        cont.addChild(sp);
+        cont.zIndex = item.y;
+        cont.label = 'growth-' + item.id;
+        depthLayer.addChild(cont);
+        growthSprites.push(cont);
+      }
+    };
+    growthSyncRef.current = rebuildGrowthScenery;
+
     /** 옷 착용이 바뀌면 주인공·가게 주민 스프라이트를 다시 그린다 (배우를 새로 만들지 않는다) */
     const syncWornLooks = () => {
       const d = latest.current.data;
@@ -1072,6 +1113,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     syncGuestActors();
     rebuildEventBadges();
     rebuildPlazaDisplay();
+    rebuildGrowthScenery();
 
     // ── 마을 내 주인공 이동: 선택 링 + 목표로 걸어가기 ──
     const PLAYER_WALK_SPEED = 250; // 월드 px / 초
@@ -1908,6 +1950,27 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
               client: { l: hostRect.left + ox + (c.x - 36) * S, t: hostRect.top + oy + (c.y - 70) * S, r: hostRect.left + ox + (c.x + 36) * S, b: hostRect.top + oy + (c.y + 12) * S },
             };
           }),
+          growth: {
+            level: growthLevelOf(latest.current.data),
+            items: growthSprites.map((c) => {
+              const id = String(c.label ?? '').replace('growth-', '');
+              const def = growthSceneryFor(growthLevelOf(latest.current.data)).find((it) => it.id === id);
+              const x = c.x;
+              const y = c.y;
+              const rx = def?.rx ?? 20;
+              const h = def?.h ?? 60;
+              return {
+                id,
+                kind: def?.kind ?? '',
+                level: def?.level ?? 1,
+                x,
+                y,
+                rx,
+                ry: def?.ry ?? 10,
+                client: { l: hostRect.left + ox + (x - rx) * S, t: hostRect.top + oy + (y - h - 8) * S, r: hostRect.left + ox + (x + rx) * S, b: hostRect.top + oy + (y + 6) * S },
+              };
+            }),
+          },
           bakery: bakeryPos,
           pulse: { jobId: pulseRingJobId, visible: pulseRing?.visible ?? false },
           bakerySignText: latest.current.data.buildings.find((b) => b.jobId === 'baker')?.facade.signText ?? '',
@@ -2014,7 +2077,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           v.targetPill.y = v.def.y + PLOT_LABEL_OFFSET_Y + (calm ? 0 : Math.sin(t * 3) * 2.2);
         }
       }
-      const firstDone = isFirstOrderDone(latest.current.data, pulseRingJobId);
+      const firstDone = isFirstOrderDone(latest.current.data, playerJobIdOf(latest.current.data));
       if (pulseRing) {
         pulseRing.visible = !firstDone;
         if (!calm && !firstDone) {

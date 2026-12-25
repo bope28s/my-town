@@ -389,3 +389,36 @@ export function EventCelebration() {
     </div>
   );
 }
+
+/**
+ * v3 5단계 — 마을 성장 축하 카드.
+ * 마을 성장 단계가 오르면(분수·꽃 화단 → 노점·가로등 → 무대·배너) 이벤트 축하 카드 다음에 떠서
+ * 새로 열린 풍경을 알리고, 이 순간도 추억첩에 남았음을 전한다.
+ */
+export function GrowthCelebration() {
+  const data = useGame((s) => s.data);
+  const screen = useGame((s) => s.screen);
+  const growth = useGame((s) => s.growthCelebration);
+  const eventCelebration = useGame((s) => s.eventCelebration);
+  const dismiss = useGame((s) => s.dismissGrowthCelebration);
+  if (!data || !growth || eventCelebration) return null;
+  if (screen !== 'village' && screen !== 'interior' && screen !== 'album') return null;
+  return (
+    <div className="event-celebration-layer growth-celebration-layer" data-testid="growth-celebration" role="status" aria-live="polite">
+      <div className="event-celebration-card growth-celebration-card">
+        <span className="event-celebration-ico growth-celebration-ico" aria-hidden="true">
+          <Icon name="sprout" size={26} />
+        </span>
+        <div className="event-celebration-body">
+          <div className="event-celebration-title">
+            🌱 마을이 한 뼘 자랐어요! <b data-testid="growth-celebration-title">Lv.{growth.level} · {growth.title}</b>
+          </div>
+          <div className="event-celebration-line">{growth.description} 이 순간은 마을 추억첩에도 남았어요!</div>
+        </div>
+        <button className="btn btn-primary btn-sm event-celebration-ok" data-testid="growth-celebration-ok" onClick={dismiss}>
+          <Icon name="check" size={14} /> 좋아요!
+        </button>
+      </div>
+    </div>
+  );
+}

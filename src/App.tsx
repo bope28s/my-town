@@ -13,7 +13,7 @@ import ShopModal from './components/ShopModal';
 import BuildShopModal from './components/BuildShopModal';
 import SettingsModal from './components/SettingsModal';
 import { TodayModal, HelpModal, ToastLayer, RotateOverlay } from './components/Modals';
-import { NewsBoardModal, EventCelebration } from './components/NewsBoardModal';
+import { NewsBoardModal, EventCelebration, GrowthCelebration } from './components/NewsBoardModal';
 import UpdateBanner from './components/UpdateBanner';
 import SaveStatus from './components/SaveStatus';
 import { Icon } from './components/Icon';
@@ -78,6 +78,7 @@ export default function App() {
       {modal === 'build' && <BuildShopModal />}
       {modal === 'news' && <NewsBoardModal />}
       <EventCelebration />
+      <GrowthCelebration />
       <RotateOverlay />
     </div>
   );

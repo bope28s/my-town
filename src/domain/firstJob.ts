@@ -70,12 +70,47 @@ export function orderedGiftResidents(data: GameData): Resident[] {
   return [...guides, ...(protagonist ? [protagonist] : []), ...others];
 }
 
-/** 플레이어가 처음 고른 직업(주인공의 jobId) — 저장이 오래돼 없거나 닫힌 직업이면 'baker' 로 돌아간다 */
-export function playerJobIdOf(data: GameData): JobId {
+/**
+ * 주인공의 집(첫) 가게 직업.
+ *  - 기존 세이브(주인공이 첫 가게 직업을 겸하던 저장): 주인공의 jobId 그대로.
+ *  - v3 5단계 '마을 주인공'(직업 없는 protagonistId): 처음 지은 가게의 직업 → 가게가 아직 없으면 'baker'.
+ */
+export function homeJobIdOf(data: GameData): JobId {
   const player = protagonistOf(data);
   const jid = player?.jobId;
   if (jid && (OPEN_JOB_IDS as string[]).includes(jid)) return jid;
+  const firstBuilt = data.buildings?.[0]?.jobId;
+  if (firstBuilt && (OPEN_JOB_IDS as string[]).includes(firstBuilt)) return firstBuilt;
   return 'baker';
+}
+
+/** 플레이어의 집(첫) 가게 직업 — 저장이 오래돼 없거나 닫힌 직업이면 ‘baker' 로 돌아간다 */
+export function playerJobIdOf(data: GameData): JobId {
+  return homeJobIdOf(data);
+}
+
+/** 직업에 묶이지 않은 '마을 주인공'(v3 5단계 새 시작 흐름)인지 — 기존 세이브는 주인공이 첫 가게 직업을 겸한다 */
+export function isFreeProtagonist(data: GameData): boolean {
+  const player = protagonistOf(data);
+  return !!player && (player.jobId === null || player.jobId === undefined);
+}
+
+/**
+ * 가게의 전담 크루 — 그 가게 직업의 안내·주인공이 아닌 주민.
+ *  - v3 5단계 새 마을: 모든 가게(1번째 포함)에 전담 크루가 1:1로 있다.
+ *  - 기존 세이브 호환: 첫 가게는 주인공이 그 가게를 겸하므로, 전담 크루가 없으면 주인공을 돌려준다.
+ */
+export function crewOfShop(data: GameData, jobId: JobId): Resident | undefined {
+  const player = protagonistOf(data);
+  const dedicated = data.residents.find((r) => !r.isGuide && r.jobId === jobId && r.id !== player?.id);
+  if (dedicated) return dedicated;
+  if (player && player.jobId === jobId) return player;
+  return undefined;
+}
+
+/** 이 가게를 맞이하는 동료 크루(전담 크루, 없으면 기존 세이브의 주인공) */
+export function greeterOfShop(data: GameData, jobId: JobId): Resident | undefined {
+  return crewOfShop(data, jobId) ?? protagonistOf(data);
 }
 
 /** 직업별 첫 주문 템플릿 id (예: 'baker-first', 'florist-first', 'vet-first', 'fashion-first') */

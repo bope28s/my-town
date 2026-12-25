@@ -7,6 +7,8 @@ import { JOB_BY_ID, OPEN_JOB_IDS } from '../data/jobs';
 import { hasShopForJob, primaryShopJobId } from '../domain/logic';
 import { MAX_PLAZA_DISPLAY, plazaDisplayIdsOf, wearingResidentsOf } from '../domain/villageEvents';
 import { workPayloadOf } from '../render/works';
+import { memoryCountOf } from '../domain/villageMemory';
+import MemoryBook from '../components/MemoryBook';
 import { sound } from '../audio/sound';
 import { josa } from '../domain/josa';
 
@@ -34,6 +36,8 @@ export default function AlbumScreen() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [reuseConfirmId, setReuseConfirmId] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
+  // v3 5단계: 앨범 탭 — 내 작품 / 마을 추억첩
+  const [albumTab, setAlbumTab] = useState<'works' | 'memory'>('works');
 
   const works = useMemo(() => (data ? [...data.works].sort((a, b) => b.createdAt - a.createdAt) : []), [data]);
   if (!data) return null;
@@ -52,6 +56,7 @@ export default function AlbumScreen() {
   const openedPayload = opened ? workPayloadOf(opened) : null;
   const openedJob = opened ? JOB_BY_ID[opened.jobId] : null;
   const plazaIds = data ? plazaDisplayIdsOf(data.village) : [];
+  const memoryCount = memoryCountOf(data);
   // v3 3단계: 부티크 옷이면 입고 있는 주민·미리보기용 WornLook
   const openedWorn = opened && opened.jobId === 'fashion' && openedPayload && openedPayload.kind === 'fashion'
     ? { id: opened.id, payload: openedPayload as FashionWorkPayload }
@@ -143,7 +148,35 @@ export default function AlbumScreen() {
       />
 
       <main className="album-body">
-        {works.length === 0 ? (
+        <div className="album-tabs" role="tablist" aria-label="앨범 보기">
+          <button
+            role="tab"
+            aria-selected={albumTab === 'works'}
+            className={`album-tab ${albumTab === 'works' ? 'on' : ''}`}
+            data-testid="album-tab-works"
+            onClick={() => {
+              sound.play('tap');
+              setAlbumTab('works');
+            }}
+          >
+            <Icon name="palette" size={16} /> 내 작품 앨범 <small>{works.length}</small>
+          </button>
+          <button
+            role="tab"
+            aria-selected={albumTab === 'memory'}
+            className={`album-tab ${albumTab === 'memory' ? 'on' : ''}`}
+            data-testid="album-tab-memory"
+            onClick={() => {
+              sound.play('page');
+              setAlbumTab('memory');
+            }}
+          >
+            <Icon name="book" size={16} /> 마을 추억첩 <small data-testid="memory-count-badge">{memoryCount}</small>
+          </button>
+        </div>
+        {albumTab === 'memory' ? (
+          <MemoryBook />
+        ) : works.length === 0 ? (
           <div className="album-empty" data-testid="album-empty">
             <div className="album-empty-emoji" aria-hidden="true">
               <Icon name="cake" size={52} strokeWidth={1.2} />

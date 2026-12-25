@@ -1,24 +1,28 @@
 import { useEffect, useState } from 'react';
 import { useGame } from '../store/gameStore';
-import { Modal, CoinPill } from './common';
+import { Modal, CoinPill, AvatarImg } from './common';
 import { Icon, jobIcon } from './Icon';
 import { JOB_BY_ID, VILLAGE_PLOT_IDS } from '../data/jobs';
 import { shopGrowthInfo } from '../domain/logic';
+import { crewPresetFor } from '../domain/crewPreset';
 import { JOB_SOFT } from '../screens/CreateVillageScreen';
 import { jobAccent } from '../render/village';
 import { sound } from '../audio/sound';
 import type { JobId } from '../domain/types';
 
 /**
- * 빈터에 새 가게 짓기 — 빈 마을 성장 해금.
- *  코인이 모이면 마을의 빈터를 눌러 남은 직업 중 하나를 고르고, 새 가게 이름을 정한 뒤
- *  그 가게의 새 주민 캐릭터를 만드는 화면(CreateResidentScreen)으로 이어진다.
+ * 빈터에 새 가게 짓기 — 빈 마을 성장 해금 (v3 5단계: 첫 가게 포함 모든 가게에 전담 크루).
+ *  빈터를 눌러 직업과 가게 이름을 고르면, 그 가게의 전담 크루 추천 이름·외형 프리셋을 먼저 보여 준다.
+ *  [이대로 바로 열기] 를 누르면 추천 크루와 함께 가게가 바로 열리고,
+ *  [직접 꾸미기] 를 누르면 기존 캐릭터 꾸미기 화면(CreateResidentScreen)에서 이름·외형을 바꾼다.
  */
 export default function BuildShopModal() {
   const data = useGame((s) => s.data);
   const buildPlotId = useGame((s) => s.buildPlotId);
   const closeBuildShop = useGame((s) => s.closeBuildShop);
   const beginBuildShop = useGame((s) => s.beginBuildShop);
+  const buildShopWithPreset = useGame((s) => s.buildShopWithPreset);
+  const busy = useGame((s) => s.busy);
   const [jobId, setJobId] = useState<JobId | null>(null);
   const [shopName, setShopName] = useState('');
 
@@ -34,8 +38,14 @@ export default function BuildShopModal() {
   const selected = jobId && remaining.includes(jobId) ? jobId : remaining[0] ?? null;
   const job = selected ? JOB_BY_ID[selected] : null;
   const short = info.cost !== null ? Math.max(0, info.cost - data.village.coins) : 0;
+  const isFirstShop = data.buildings.length === 0;
+  const preset = selected ? crewPresetFor(selected, data.residents.filter((r) => !r.isGuide).map((r) => r.name)) : null;
 
-  const go = () => {
+  const quickOpen = () => {
+    if (!selected || !info.affordable || busy) return;
+    void buildShopWithPreset(selected, shopName);
+  };
+  const customOpen = () => {
     if (!selected || !info.affordable) return;
     beginBuildShop(selected, shopName);
   };
@@ -50,7 +60,8 @@ export default function BuildShopModal() {
     >
       <div className="build-head">
         <span className="build-cost" data-testid="build-cost">
-          <Icon name="coin" size={15} /> 새 가게 비용 <b>{info.cost ?? 0}</b>코인
+          <Icon name="coin" size={15} /> 새 가게 비용{' '}
+          <b>{info.cost === 0 ? '무료 (첫 가게!)' : `${info.cost ?? 0}코인`}</b>
         </span>
         <CoinPill coins={data.village.coins} />
       </div>
@@ -118,14 +129,52 @@ export default function BuildShopModal() {
             </div>
           )}
 
-          <div className="build-foot">
-            <span className="build-next-note">
-              <Icon name="sprout" size={15} /> 다음: 새 가게의 주민 친구를 만들어요!
-            </span>
-            <button className="btn btn-primary btn-lg" data-testid="build-next-btn" onClick={go} disabled={!selected || !info.affordable}>
-              다음: 새 주민 만들기 <Icon name="arrowRight" size={16} />
-            </button>
-          </div>
+          {job && preset && (
+            <div className="build-crew-card" data-testid="build-crew-card">
+              <div className="build-crew-head">
+                <span className="opt-label">
+                  <Icon name="heart" size={15} /> 이 가게의 전담 크루
+                </span>
+                <span className="build-crew-tagline">{job.name} 가게를 맞이하고 함께 만들어 가요!</span>
+              </div>
+              <div className="build-crew-preview">
+                <span className="build-crew-avatar">
+                  <AvatarImg appearance={preset.appearance} size={62} />
+                </span>
+                <div className="build-crew-text">
+                  <div className="build-crew-name" data-testid="build-crew-name">
+                    {preset.name}
+                    <small>· {job.name} 전담 크루 (추천)</small>
+                  </div>
+                  <p className="build-crew-note">
+                    마음에 들면 <b>이대로 바로 열기</b>, 이름·머리·옷을 바꾸고 싶으면 <b>직접 꾸미기</b>를 눌러요!
+                  </p>
+                </div>
+              </div>
+              <div className="build-crew-actions">
+                <button
+                  className="btn btn-primary btn-lg"
+                  data-testid="build-crew-quick-btn"
+                  onClick={quickOpen}
+                  disabled={!selected || !info.affordable || busy}
+                >
+                  <Icon name="check" size={17} /> 이대로 바로 열기
+                </button>
+                <button
+                  className="btn btn-sage btn-lg"
+                  data-testid="build-crew-custom-btn"
+                  onClick={customOpen}
+                  disabled={!selected || !info.affordable || busy}
+                >
+                  <Icon name="mirror" size={17} /> 직접 꾸미기
+                </button>
+              </div>
+              <div className="build-next-note">
+                <Icon name="sprout" size={15} /> {isFirstShop ? '첫 가게는 무료예요! ' : ''}
+                어느 쪽을 골라도 가게와 전담 크루가 함께 열려요.
+              </div>
+            </div>
+          )}
         </>
       )}
     </Modal>

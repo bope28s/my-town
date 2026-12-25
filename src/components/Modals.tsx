@@ -151,7 +151,8 @@ export function TodayModal() {
         <span className="today-who">
           {player ? (
             <>
-              <Icon name="user" size={14} /> {player.name} · {JOB_BY_ID[player.jobId ?? 'baker']?.name ?? '주민'}
+              <Icon name="user" size={14} /> {player.name} ·{' '}
+              {player.jobId ? JOB_BY_ID[player.jobId]?.name ?? '주민' : '마을 주인공'}
             </>
           ) : (
             ''

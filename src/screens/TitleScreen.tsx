@@ -199,13 +199,13 @@ export default function TitleScreen() {
                     </button>
                   </div>
                   <div className="slot-job">
-                    <Icon name={jobIcon(sum!.jobId ?? 'baker')} size={28} strokeWidth={1.4} />
+                    <Icon name={sum!.jobId ? jobIcon(sum!.jobId) : 'user'} size={28} strokeWidth={1.4} />
                   </div>
                   <div className="slot-name" data-testid={`slot-${id}-name`}>
                     {sum!.villageName}
                   </div>
                   <div className="slot-sub">
-                    {sum!.residentName} · {job?.name ?? '주민'}
+                    {sum!.residentName} · {job?.name ?? '마을 주인공'}
                   </div>
                   <div className="slot-stats">
                     <span>

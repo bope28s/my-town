@@ -17,7 +17,7 @@ import {
   applyFreeWork,
   applyMissionCompletion,
   applyTheme,
-  createInitialGame,
+  createFreeVillage,
   deleteWork as domDeleteWork,
   makeJobMissionFromTemplate,
   movePlacement as domMovePlacement,
@@ -56,7 +56,7 @@ import {
   type SlotExpectation,
 } from '../db/repository';
 import { buildBackup, buildCompactBackupForExport } from '../domain/logic';
-import { protagonistOf } from '../domain/firstJob';
+import { homeJobIdOf, protagonistOf } from '../domain/firstJob';
 import { getDb } from '../db/db';
 import { BAKER_ORDER_POOL, FIRST_BAKER_ORDER } from '../data/baker';
 import { FLORIST_ORDER_POOL, FIRST_FLORIST_ORDER } from '../data/florist';
@@ -64,7 +64,10 @@ import { VET_ORDER_POOL, FIRST_VET_ORDER } from '../data/vet';
 import { FASHION_ORDER_POOL, FIRST_FASHION_ORDER } from '../data/fashion';
 import { isOpenJob } from '../data/jobs';
 import { josa } from '../domain/josa';
-import { defaultAppearanceForJob } from '../domain/jobOutfit';
+import { defaultAppearanceForJob, defaultAppearanceForProtagonist } from '../domain/jobOutfit';
+import { crewPresetFor } from '../domain/crewPreset';
+import { GROWTH_LEVELS, growthLevelOf } from '../domain/villageGrowth';
+import { updateMemoryEntry as domUpdateMemoryEntry } from '../domain/villageMemory';
 import { sound, type MusicTheme } from '../audio/sound';
 import {
   advanceEventsForWork,
@@ -104,6 +107,14 @@ export interface CreationDraft {
   mode?: 'new-village' | 'new-shop' | 'edit-protagonist';
   /** 주인공 꾸미기를 마치고 돌아갈 화면 */
   returnScreen?: 'village' | 'interior';
+  /** 직업 없는 '마을 주인공'을 꾸미는 중인지 (v3 5단계 — 이름표를 직업 대신 '마을 주인공'으로 보여 준다) */
+  freeHero?: boolean;
+}
+
+export interface GrowthCelebration {
+  level: number;
+  title: string;
+  description: string;
 }
 
 export interface BakerSession {
@@ -148,6 +159,11 @@ export interface GameStore {
   /** v3 4단계: 방금 완료한 마을 소식 이벤트 축하 카드 (확인하면 닫힌다) */
   eventCelebration: EventCompletion | null;
   dismissEventCelebration: () => void;
+  /** v3 5단계: 마을 성장 단계가 오른 축하 알림 (확인하면 닫힌다) */
+  growthCelebration: GrowthCelebration | null;
+  dismissGrowthCelebration: () => void;
+  /** v3 5단계: 추억첩 카드 제목 바꾸기 · 스티커 붙이기 */
+  editMemory: (entryId: string, patch: { title?: string; sticker?: string | null }) => Promise<void>;
   /** 마을 화면에 들어오면 오늘의 소식 이벤트를 보장한다 (멱등) */
   ensureEventsToday: () => void;
   skipEventsToday: () => Promise<void>;
@@ -181,6 +197,8 @@ export interface GameStore {
   closeBuildShop: () => void;
   /** 빌드 모달에서 직업·가게 이름을 고르고 새 주민 만들기(CreateResidentScreen)로 */
   beginBuildShop: (jobId: JobId, shopName: string) => void;
+  /** v3 5단계: 추천 프리셋 이름·외형으로 전담 크루를 바로 만들어 가게를 연다 ([이대로 바로 열기]) */
+  buildShopWithPreset: (jobId: JobId, shopName: string) => Promise<boolean>;
   /** 새 주민 생성 확인 → 빈터에 새 가게·새 주민을 실제로 만들고 마을로 */
   confirmBuildShop: () => Promise<boolean>;
   /** 주인공 상시 꾸미기 열기 — 기존 주민 꾸미기 화면(CreateResidentScreen)을 주인공 편집 모드로 연다 */
@@ -452,6 +470,62 @@ export const useGame = create<GameStore>()((set, get) => {
     return outcome;
   };
 
+  /** 마을 성장 단계가 올랐으면 축하 알림을 만든다(가게 개업·소식 완료 뒤 공통으로 쓴다) */
+  const growthCelebrationFrom = (before: GameData, after: GameData): GrowthCelebration | null => {
+    const b = growthLevelOf(before);
+    const a = growthLevelOf(after);
+    if (a <= b) return null;
+    const def = GROWTH_LEVELS[a - 1];
+    if (!def) return null;
+    return { level: a, title: def.title, description: def.description };
+  };
+
+  /** 빈터에 새 가게 짓기 공통 처리 — 건물·전담 크루 생성, 소식 맞춤, 저장 예약, 축하 알림 */
+  const commitBuildShop = async (
+    cur: GameData,
+    plotId: string,
+    jobId: JobId,
+    shopName: string | undefined,
+    residentInput: { name: string; appearance: ResidentAppearance },
+  ): Promise<boolean> => {
+    if (get().busy) return false;
+    set({ busy: true });
+    const res = buildShopOnPlot(cur, plotId, jobId, shopName, residentInput, Date.now());
+    if (!res.ok || !res.building || !res.resident) {
+      set({ busy: false });
+      sound.play('softError');
+      get().setToast(res.reason === 'not_enough_coins' ? `코인이 모자라요! (${res.cost ?? 0}코인 필요)` : '가게를 짓지 못했어요. 다시 한 번 눌러 주세요.', 'info', 'soft');
+      return false;
+    }
+    // v3 4단계: 새 가게가 열리면 개업 가게 수에 맞는 소식(깜짝 손님 포함)을 맞춘다
+    const shaped = ensureVillageEvents(res.data, Date.now()).data;
+    const issues = checkInvariants(shaped);
+    if (issues.length > 0) set({ dbError: issues.join(', ') });
+    const growth = growthCelebrationFrom(cur, shaped);
+    set({
+      data: shaped,
+      screen: 'village',
+      draft: null,
+      modal: null,
+      buildPlotId: null,
+      activeJobId: jobId,
+      busy: false,
+      baker: null,
+      activityDrafts: {},
+      lastReward: null,
+      eventCelebration: null,
+      growthCelebration: growth,
+      history: { past: [], future: [] },
+      selectedPlacementId: null,
+    });
+    queuePersist(shaped);
+    sound.play('fanfare');
+    playScreenMusic('village');
+    const name = getShopName(res.building);
+    get().setToast(`「${name}」 문을 열었어요! 전담 크루 ${res.resident.name}${josa(res.resident.name, '이/가')} 함께해요!`, 'home', 'good');
+    return true;
+  };
+
   const refreshSlotsInternal = async () => {
     try {
       let slots = await listSlotSummaries(getDb());
@@ -498,6 +572,7 @@ export const useGame = create<GameStore>()((set, get) => {
     activityDrafts: {},
     lastReward: null,
     eventCelebration: null,
+    growthCelebration: null,
     history: { past: [], future: [] },
     saving: false,
     saveError: null,
@@ -533,10 +608,11 @@ export const useGame = create<GameStore>()((set, get) => {
         draft: {
           slotId,
           villageName: '',
+          // v3 5단계: 마을 이름 → 내 대표 주인공(직업에 묶이지 않은 '마을 주인공') → 빈 광장에 입장.
+          // 첫 가게는 빈 광장에서 빈터를 눌러 짓고, 건물을 세울 때 그 가게의 전담 크루가 함께 온다.
           jobId: 'baker',
           residentName: '',
-          // 빈터 선택 → 가게(직업) 선택 → 그 가게 기본 옷을 입은 채로 캐릭터 꾸미기로 이어진다
-          appearance: defaultAppearanceForJob('baker'),
+          appearance: defaultAppearanceForProtagonist(),
           shopName: '',
           plotId: 'p1',
           mode: 'new-village',
@@ -594,6 +670,7 @@ export const useGame = create<GameStore>()((set, get) => {
           shopName: cur.buildings.find((b) => b.jobId === protagonist.jobId)?.customName ?? '',
           mode: 'edit-protagonist',
           returnScreen: returnScreen ?? (get().screen === 'interior' ? 'interior' : 'village'),
+          freeHero: protagonist.jobId === null || protagonist.jobId === undefined,
         },
       });
     },
@@ -661,13 +738,8 @@ export const useGame = create<GameStore>()((set, get) => {
       if (!d) return false;
       set({ busy: true });
       try {
-        // 새 마을은 빈 마을(빈터 10곳)에서 고른 빈터·첫 가게·내 주민으로 시작한다
-        const created = createInitialGame(d.slotId, d.villageName, d.jobId, d.residentName, d.appearance, Date.now(), d.shopName, {
-          plotId: d.plotId ?? 'p1',
-          startMode: 'empty',
-        });
-        // v3 4단계: 첫 가게(1개)에 맞는 오늘의 소식 이벤트를 함께 만들어 저장한다
-        const data = ensureVillageEvents(created, Date.now()).data;
+        // v3 5단계: 마을 이름과 내 대표 주인공(무직 '마을 주인공')만 정해 빈 광장에 입장한다
+        const data = createFreeVillage(d.slotId, d.villageName, d.residentName, d.appearance, Date.now());
         const issues = checkInvariants(data);
         if (issues.length > 0) {
           set({ dbError: issues.join(', ') });
@@ -685,13 +757,14 @@ export const useGame = create<GameStore>()((set, get) => {
           data: savedData,
           screen: 'village',
           draft: null,
-          activeJobId: d.jobId,
+          activeJobId: 'baker',
           history: { past: [], future: [] },
           selectedPlacementId: null,
           baker: null,
           activityDrafts: {},
           lastReward: null,
           eventCelebration: null,
+          growthCelebration: null,
           busy: false,
           saveError: null,
           saveErrorKind: null,
@@ -732,7 +805,7 @@ export const useGame = create<GameStore>()((set, get) => {
         }
         applyAudioSettings(data);
         setRevisionFromData(loaded);
-        const playerJob = protagonistOf(data)?.jobId ?? 'baker';
+        const playerJob = homeJobIdOf(data);
         set({
           data,
           screen: 'village',
@@ -742,6 +815,7 @@ export const useGame = create<GameStore>()((set, get) => {
           activityDrafts: {},
           lastReward: null,
           eventCelebration: null,
+          growthCelebration: null,
           history: { past: [], future: [] },
           selectedPlacementId: null,
           busy: false,
@@ -772,7 +846,7 @@ export const useGame = create<GameStore>()((set, get) => {
         }
       }
       await refreshSlotsInternal();
-      set({ screen: 'title', modal: null, data: null, baker: null, activityDrafts: {}, lastReward: null, eventCelebration: null, selectedPlacementId: null, saveConflict: false, saveConflictMissing: false });
+      set({ screen: 'title', modal: null, data: null, baker: null, activityDrafts: {}, lastReward: null, eventCelebration: null, growthCelebration: null, selectedPlacementId: null, saveConflict: false, saveConflictMissing: false });
       sound.play('whoosh');
       playScreenMusic('title');
     },
@@ -1051,6 +1125,7 @@ export const useGame = create<GameStore>()((set, get) => {
       if (outcome.ok) {
         committedOrderResults.set(attemptWorkId, { ...result, workId: attemptWorkId });
         const committed: GameData = { ...next, slot: { ...next.slot, revision: slotRevision } };
+        const growth = growthCelebrationFrom(cur, next);
         set({
           data: committed,
           lastReward: result,
@@ -1058,6 +1133,7 @@ export const useGame = create<GameStore>()((set, get) => {
           saveErrorKind: null,
           baker: get().baker ? { ...get().baker!, attemptWorkId: null } : get().baker,
           ...(advanced.completions.length > 0 ? { eventCelebration: advanced.completions[0] } : {}),
+          ...(growth ? { growthCelebration: growth } : {}),
         });
         return result;
       }
@@ -1094,12 +1170,14 @@ export const useGame = create<GameStore>()((set, get) => {
       set({ busy: false });
       if (outcome.ok) {
         const committed: GameData = { ...advanced.data, slot: { ...advanced.data.slot, revision: slotRevision } };
+        const growth = growthCelebrationFrom(cur, advanced.data);
         set({
           data: committed,
           lastReward: result,
           saveError: null,
           saveErrorKind: null,
           ...(advanced.completions.length > 0 ? { eventCelebration: advanced.completions[0] } : {}),
+          ...(growth ? { growthCelebration: growth } : {}),
         });
         return result;
       }
@@ -1137,6 +1215,19 @@ export const useGame = create<GameStore>()((set, get) => {
 
     dismissEventCelebration() {
       set({ eventCelebration: null });
+    },
+
+    dismissGrowthCelebration() {
+      set({ growthCelebration: null });
+    },
+
+    async editMemory(entryId, patch) {
+      const cur = get().data;
+      if (!cur) return;
+      const next = domUpdateMemoryEntry(cur, entryId, patch, Date.now());
+      if (next === cur) return;
+      set({ data: next });
+      queuePersist(next);
     },
 
     /** 마을 화면에 들어올 때 오늘의 소식 이벤트를 보장한다 — 새 이벤트가 생겼을 때만 저장한다 */
@@ -1179,7 +1270,8 @@ export const useGame = create<GameStore>()((set, get) => {
       if (!cur) return { ok: false, reason: 'no_data' };
       const res = domJoinEventWithWork(cur, eventId, workId, Date.now());
       if (!res.ok) return { ok: false, reason: res.reason };
-      set({ data: res.data, ...(res.completion ? { eventCelebration: res.completion } : {}) });
+      const growth = growthCelebrationFrom(cur, res.data);
+      set({ data: res.data, ...(res.completion ? { eventCelebration: res.completion } : {}), ...(growth ? { growthCelebration: growth } : {}) });
       queuePersist(res.data);
       if (res.completion) sound.play('fanfare');
       else {
@@ -1194,7 +1286,8 @@ export const useGame = create<GameStore>()((set, get) => {
       if (!cur) return { ok: false, reason: 'no_data' };
       const res = completeFinaleEvent(cur, eventId, Date.now());
       if (!res.ok) return { ok: false, reason: res.reason };
-      set({ data: res.data, ...(res.completion ? { eventCelebration: res.completion } : {}) });
+      const growth = growthCelebrationFrom(cur, res.data);
+      set({ data: res.data, ...(res.completion ? { eventCelebration: res.completion } : {}), ...(growth ? { growthCelebration: growth } : {}) });
       queuePersist(res.data);
       sound.play('fanfare');
       return { ok: true };
@@ -1446,7 +1539,7 @@ export const useGame = create<GameStore>()((set, get) => {
           shopName,
           plotId,
           mode: 'new-shop',
-          residentName: '',
+          residentName: crewPresetFor(jobId, cur.residents.filter((r) => !r.isGuide).map((r) => r.name)).name,
           appearance: defaultAppearanceForJob(jobId),
         },
       });
@@ -1456,39 +1549,22 @@ export const useGame = create<GameStore>()((set, get) => {
       const cur = get().data;
       const d = get().draft;
       if (!cur || !d || d.mode !== 'new-shop' || !d.plotId) return false;
-      if (get().busy) return false;
-      set({ busy: true });
-      const res = buildShopOnPlot(cur, d.plotId, d.jobId, d.shopName, { name: d.residentName, appearance: d.appearance }, Date.now());
-      if (!res.ok || !res.building || !res.resident) {
-        set({ busy: false });
+      return commitBuildShop(cur, d.plotId, d.jobId, d.shopName, { name: d.residentName, appearance: d.appearance });
+    },
+
+    async buildShopWithPreset(jobId, shopName) {
+      const cur = get().data;
+      const plotId = get().buildPlotId;
+      if (!cur || !plotId) return false;
+      const info = shopGrowthInfo(cur);
+      if (!info.affordable || !info.remainingJobs.includes(jobId)) {
         sound.play('softError');
-        get().setToast(res.reason === 'not_enough_coins' ? `코인이 모자라요! (${res.cost ?? 0}코인 필요)` : '가게를 짓지 못했어요. 다시 한 번 눌러 주세요.', 'info', 'soft');
+        get().setToast(info.affordable ? '지금은 이 직업을 고를 수 없어요.' : `코인이 ${info.cost ?? 0}개 필요해요! 미니게임으로 모아 봐요.`, 'info', 'soft');
         return false;
       }
-      // v3 4단계: 새 가게가 열리면 개업 가게 수에 맞는 소식(깜짝 손님 포함)을 맞춘다
-      const shaped = ensureVillageEvents(res.data, Date.now()).data;
-      const issues = checkInvariants(shaped);
-      if (issues.length > 0) set({ dbError: issues.join(', ') });
-      set({
-        data: shaped,
-        screen: 'village',
-        draft: null,
-        modal: null,
-        activeJobId: d.jobId,
-        busy: false,
-        baker: null,
-        activityDrafts: {},
-        lastReward: null,
-        eventCelebration: null,
-        history: { past: [], future: [] },
-        selectedPlacementId: null,
-      });
-      queuePersist(shaped);
-      sound.play('fanfare');
-      playScreenMusic('village');
-      const shopName = getShopName(res.building);
-      get().setToast(`「${shopName}」 문을 열었어요! 새 친구 ${res.resident.name}${josa(res.resident.name, '이/가')} 마을에 왔어요!`, 'home', 'good');
-      return true;
+      const preset = crewPresetFor(jobId, cur.residents.filter((r) => !r.isGuide).map((r) => r.name));
+      sound.play('select');
+      return commitBuildShop(cur, plotId, jobId, shopName, { name: preset.name, appearance: preset.appearance });
     },
 
     async requestNewVillage() {
@@ -1592,8 +1668,8 @@ export const useGame = create<GameStore>()((set, get) => {
         if (active && active.slot.slotId === slotId && res.data) {
           applyAudioSettings(res.data);
           setRevisionFromData(res.data);
-          const playerJob = protagonistOf(res.data)?.jobId ?? 'baker';
-          set({ data: res.data, screen: 'village', activeJobId: isOpenJob(playerJob) ? playerJob : 'baker', baker: null, modal: null, selectedPlacementId: null, history: { past: [], future: [] }, saveConflict: false, saveConflictMissing: false, saveError: null, saveErrorKind: null });
+          const playerJob = homeJobIdOf(res.data);
+          set({ data: res.data, screen: 'village', activeJobId: isOpenJob(playerJob) ? playerJob : 'baker', baker: null, modal: null, selectedPlacementId: null, history: { past: [], future: [] }, saveConflict: false, saveConflictMissing: false, saveError: null, saveErrorKind: null, eventCelebration: null, growthCelebration: null });
           playScreenMusic('village');
         }
       } else if (res.conflict) {
@@ -1652,6 +1728,7 @@ export const useGame = create<GameStore>()((set, get) => {
           activityDrafts: {},
           lastReward: null,
           eventCelebration: null,
+          growthCelebration: null,
           selectedPlacementId: null,
           modal: null,
           history: { past: [], future: [] },

@@ -8378,3 +8378,827 @@ body,
     padding: 2px 7px;
   }
 }
+
+/* ============================================================
+   v3 5단계 — 무직 주인공 시작 · 전담 크루 프리셋 · 마을 성장 · 마을 추억첩
+   ============================================================ */
+.create-village-simple {
+  justify-content: center;
+  align-items: stretch;
+}
+.create-village-simple .name-panel {
+  flex: 0 1 min(560px, 100%);
+  min-height: 0;
+  overflow-y: auto;
+}
+.create-free-hero-note {
+  margin-top: auto;
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.create-free-hero-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 14px;
+  background: rgba(232, 242, 228, 0.7);
+  border: 1px solid rgba(168, 188, 161, 0.55);
+  font-size: clamp(12.5px, 1.55vh, 14.5px);
+  line-height: 1.38;
+  color: var(--ink);
+}
+.create-free-hero-ico {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #fffdf8;
+  border: 1px solid var(--line);
+  display: grid;
+  place-items: center;
+  color: var(--sage-deep, #6f8f68);
+}
+
+/* 가게 짓기 — 전담 크루 추천 프리셋 */
+.build-crew-card {
+  margin-top: 8px;
+  padding: 9px 11px 8px;
+  border-radius: 16px;
+  background: rgba(246, 240, 227, 0.85);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.build-crew-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.build-crew-tagline {
+  font-size: clamp(11.5px, 1.4vh, 13px);
+  color: var(--ink-soft);
+}
+.build-crew-preview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.build-crew-avatar {
+  flex: none;
+  width: 66px;
+  height: 66px;
+  border-radius: 18px;
+  background: #fffdf8;
+  border: 1px solid var(--line);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.build-crew-text {
+  min-width: 0;
+}
+.build-crew-name {
+  font-family: var(--font-body);
+  font-weight: 800;
+  font-size: clamp(15px, 1.9vh, 18px);
+  color: var(--ink);
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.build-crew-name small {
+  font-weight: 600;
+  font-size: 11.5px;
+  color: var(--ink-soft);
+}
+.build-crew-note {
+  margin: 2px 0 0;
+  font-size: clamp(11.5px, 1.45vh, 13.5px);
+  line-height: 1.35;
+  color: var(--ink-soft);
+}
+.build-crew-actions {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.build-crew-actions .btn {
+  flex: 1 1 140px;
+  min-height: 36px;
+  padding: 5px 10px;
+  font-size: clamp(13px, 1.7vh, 15.5px);
+}
+
+/* 마을 성장 단계 배지 */
+.village-growth-badge {
+  position: absolute;
+  left: 10px;
+  top: 50px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: calc(100% - 24px);
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(239, 247, 232, 0.94);
+  border: 1px solid #b9d1aa;
+  color: #3f5f39;
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: clamp(11.5px, 1.45vh, 13.5px);
+  box-shadow: var(--shadow-sm);
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.village-growth-badge b {
+  color: #2f4d2b;
+}
+.village-growth-badge small {
+  font-weight: 600;
+  font-size: 11px;
+  color: #5e7d57;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 마을 성장 축하 카드 */
+.growth-celebration-card {
+  border: 2px solid #a8c99a;
+  background: rgba(247, 252, 241, 0.97);
+}
+.growth-celebration-ico {
+  background: #e3f1d8;
+  color: #4f7a44;
+}
+.growth-celebration-card .event-celebration-title b {
+  color: #3f6a35;
+}
+
+/* 앨범 탭 — 내 작품 앨범 / 마을 추억첩 */
+.album-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.album-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255, 253, 248, 0.85);
+  color: var(--ink-soft);
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: clamp(13px, 1.65vh, 15.5px);
+  cursor: pointer;
+  min-height: 34px;
+}
+.album-tab small {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  background: rgba(168, 188, 161, 0.25);
+  border-radius: 999px;
+  padding: 1px 7px;
+}
+.album-tab:hover {
+  border-color: var(--wood);
+}
+.album-tab.on {
+  background: var(--sage, #a8bca1);
+  border-color: var(--sage-deep, #7f9c78);
+  color: #fffdf8;
+  box-shadow: var(--shadow-sm);
+}
+.album-tab.on small {
+  background: rgba(255, 253, 248, 0.3);
+  color: #fffdf8;
+}
+
+/* 마을 추억첩 */
+.memory-book {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-width: 880px;
+  margin: 0 auto;
+}
+.memory-book-empty {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  min-height: 60%;
+  background: rgba(255, 253, 248, 0.82);
+  border: 1.5px dashed var(--wood);
+  border-radius: 24px;
+  padding: 18px;
+}
+.memory-lead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: clamp(12px, 1.45vh, 13.5px);
+  color: var(--ink-soft);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 5px 10px;
+}
+.memory-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.memory-count {
+  font-family: var(--font-body);
+  font-weight: 800;
+  font-size: clamp(13px, 1.7vh, 15px);
+  color: var(--ink);
+  min-width: 66px;
+  text-align: center;
+}
+.memory-pager .btn {
+  min-height: 32px;
+  padding: 4px 12px;
+}
+.memory-card {
+  position: relative;
+  background: linear-gradient(170deg, #fffdf8 0%, #fbf5e8 100%);
+  border: 1.5px solid #dbcbb0;
+  border-radius: 20px;
+  padding: clamp(10px, 1.8vh, 18px) clamp(12px, 2vw, 20px);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.memory-card.has-sticker {
+  border-color: #e7b9c4;
+}
+.memory-card-sticker {
+  position: absolute;
+  top: -8px;
+  right: 12px;
+  font-size: clamp(24px, 3.4vh, 34px);
+  transform: rotate(8deg);
+  filter: drop-shadow(0 2px 2px rgba(85, 75, 69, 0.18));
+  pointer-events: none;
+}
+.memory-card-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.memory-kind-chip,
+.memory-date,
+.memory-shop-chip,
+.memory-guest-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: clamp(11px, 1.35vh, 12.5px);
+  border: 1px solid var(--line);
+  background: #fffdf8;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.memory-kind-chip.tone-rose { background: #fdeef0; border-color: #efc3cb; color: #a2505e; }
+.memory-kind-chip.tone-green { background: #edf6e6; border-color: #b9d1aa; color: #3f5f39; }
+.memory-kind-chip.tone-sky { background: #eaf4fa; border-color: #b9d6e8; color: #35667f; }
+.memory-kind-chip.tone-wood { background: #f7eee0; border-color: #dcc4a0; color: #775530; }
+.memory-kind-chip.tone-sage { background: #eef4ea; border-color: #bccfb4; color: #45603e; }
+.memory-kind-chip.tone-pink { background: #fdeef2; border-color: #efc3d0; color: #a04a63; }
+.memory-date,
+.memory-shop-chip,
+.memory-guest-chip {
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+.memory-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.memory-card-title {
+  margin: 0;
+  font-family: var(--font-title);
+  font-weight: 400;
+  font-size: clamp(18px, 2.7vh, 26px);
+  line-height: 1.25;
+  color: var(--ink);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.memory-title-input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.memory-card-summary {
+  margin: 0;
+  font-size: clamp(13.5px, 1.8vh, 16px);
+  line-height: 1.45;
+  color: var(--ink);
+  background: rgba(246, 239, 224, 0.7);
+  border-radius: 12px;
+  padding: 7px 11px;
+}
+.memory-card-body {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.memory-work {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: #fffdf8;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 6px 10px 6px 7px;
+  min-width: 0;
+  flex: 1 1 220px;
+  max-width: 360px;
+}
+.memory-work-badge {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  border: 1px solid rgba(85, 75, 69, 0.12);
+}
+.memory-work-text {
+  min-width: 0;
+}
+.memory-work-title {
+  font-family: var(--font-body);
+  font-weight: 800;
+  font-size: clamp(13px, 1.6vh, 15px);
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 240px;
+}
+.memory-work-meta {
+  font-size: clamp(11.5px, 1.4vh, 13px);
+  color: var(--ink-soft);
+  margin-top: 1px;
+}
+.memory-work-swatches {
+  display: flex;
+  gap: 4px;
+  margin-top: 4px;
+}
+.memory-swatch {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(85, 75, 69, 0.25);
+  display: inline-block;
+}
+.memory-residents {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.memory-resident {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  background: #fffdf8;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 5px 7px 4px;
+  min-width: 64px;
+}
+.memory-resident-name {
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 12px;
+  color: var(--ink);
+  margin-top: 2px;
+}
+.memory-resident-job {
+  font-size: 10.5px;
+  color: var(--ink-soft);
+}
+.memory-sticker-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  padding-top: 3px;
+}
+.memory-sticker-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #fffdf8;
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+.memory-sticker-btn.on {
+  border-color: #e3a3b2;
+  background: #fdeef2;
+  box-shadow: 0 0 0 2px rgba(227, 163, 178, 0.3);
+}
+.memory-timeline {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  padding: 2px 1px 4px;
+  scrollbar-width: thin;
+}
+.memory-timeline-item {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 190px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255, 253, 248, 0.85);
+  color: var(--ink-soft);
+  font-family: var(--font-body);
+  font-weight: 600;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.memory-timeline-item.on {
+  border-color: var(--wood);
+  background: #fff8e8;
+  color: var(--ink);
+  font-weight: 800;
+}
+.memory-timeline-ico {
+  display: inline-flex;
+  color: var(--sage-deep, #6f8f68);
+}
+.memory-timeline-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.memory-foot-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--ink-soft);
+}
+
+@media (max-width: 760px), (max-height: 380px) {
+  .village-growth-badge {
+    top: 46px;
+    font-size: 10.5px;
+    padding: 3px 8px;
+  }
+  .village-growth-badge small {
+    display: none;
+  }
+  .memory-card {
+    padding: 7px 10px;
+    gap: 4px;
+  }
+  .memory-card-title {
+    font-size: 17px;
+  }
+  .memory-card-summary {
+    font-size: 12.5px;
+    padding: 5px 9px;
+  }
+  .memory-work-badge {
+    width: 42px;
+    height: 42px;
+  }
+  .memory-resident .avatar-img {
+    max-width: 38px;
+  }
+  .memory-lead {
+    font-size: 11px;
+    padding: 4px 8px;
+  }
+  .build-crew-card {
+    padding: 6px 8px;
+    gap: 5px;
+  }
+  .build-crew-avatar {
+    width: 52px;
+    height: 52px;
+  }
+  .build-crew-actions .btn {
+    min-height: 32px;
+    font-size: 12.5px;
+  }
+}
+
+/* 가게 짓기 — 좁은 가로 화면에서도 [이대로 바로 열기]·[직접 꾸미기]가 스크롤 없이 보이게 */
+.build-crew-actions {
+  position: sticky;
+  bottom: -6px;
+  z-index: 2;
+  margin: 0 -2px;
+  padding: 5px 2px 3px;
+  background: linear-gradient(to top, rgba(246, 240, 227, 0.99) 72%, rgba(246, 240, 227, 0.72));
+}
+@media (max-height: 420px), (max-width: 760px) {
+  .build-card .modal-body {
+    padding: 8px 12px 10px;
+  }
+  .build-job-card {
+    padding: 5px 4px 4px;
+    gap: 1px;
+  }
+  .build-job-ico svg {
+    width: 22px;
+    height: 22px;
+  }
+  .build-job-tag {
+    display: none;
+  }
+  .build-card .build-sub {
+    margin-top: 2px;
+    font-size: 13.5px;
+  }
+  .build-name-row {
+    margin-top: 4px;
+  }
+  .build-crew-card {
+    margin-top: 5px;
+    padding: 5px 8px;
+    gap: 4px;
+  }
+  .build-crew-note {
+    display: none;
+  }
+  .build-crew-avatar {
+    width: 46px;
+    height: 46px;
+  }
+  .build-crew-avatar .avatar-img {
+    max-width: 42px;
+  }
+  .build-crew-head .opt-label {
+    font-size: 12px;
+  }
+  .build-crew-tagline {
+    display: none;
+  }
+  .build-crew-actions .btn {
+    min-height: 30px;
+    padding: 3px 8px;
+    font-size: 12.5px;
+  }
+  .build-crew-actions .btn svg {
+    width: 14px;
+    height: 14px;
+  }
+  .build-crew-card .build-next-note {
+    font-size: 10.5px;
+    line-height: 1.25;
+  }
+}
+
+/* 아주 낮은 가로 화면(667×320·740×360): 추억첩 카드가 앨범 한 화면 안에 들어오도록 더 조밀하게 */
+@media (max-height: 360px) {
+  .album-body {
+    padding-top: 6px;
+  }
+  .album-tabs {
+    margin-bottom: 4px;
+  }
+  .album-tab {
+    min-height: 28px;
+    padding: 2px 10px;
+    font-size: 12px;
+  }
+  .memory-book {
+    gap: 4px;
+  }
+  .memory-lead {
+    display: none;
+  }
+  .memory-pager .btn {
+    min-height: 26px;
+    padding: 2px 10px;
+    font-size: 11.5px;
+  }
+  .memory-count {
+    font-size: 12px;
+  }
+  .memory-card {
+    padding: 5px 8px;
+    gap: 3px;
+    border-radius: 14px;
+  }
+  .memory-card-top {
+    gap: 4px;
+  }
+  .memory-kind-chip,
+  .memory-date,
+  .memory-shop-chip,
+  .memory-guest-chip {
+    font-size: 10px;
+    padding: 1px 6px;
+  }
+  .memory-card-title-row {
+    gap: 4px;
+  }
+  .memory-card-title {
+    font-size: 15px;
+  }
+  .memory-title-input {
+    min-height: 26px;
+    padding: 3px 8px;
+    font-size: 13px;
+  }
+  .memory-card-title-row .btn {
+    min-height: 26px;
+    padding: 2px 8px;
+    font-size: 11.5px;
+  }
+  .memory-card-summary {
+    font-size: 11.5px;
+    line-height: 1.3;
+    padding: 4px 8px;
+    border-radius: 9px;
+  }
+  .memory-card-body {
+    gap: 5px;
+    flex-wrap: nowrap;
+    overflow: hidden;
+  }
+  .memory-work {
+    padding: 3px 6px 3px 4px;
+    gap: 5px;
+    border-radius: 10px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .memory-work-badge {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+  }
+  .memory-work-badge svg {
+    width: 20px;
+    height: 20px;
+  }
+  .memory-work-title {
+    font-size: 12px;
+  }
+  .memory-work-meta {
+    font-size: 10.5px;
+  }
+  .memory-swatch {
+    width: 11px;
+    height: 11px;
+  }
+  .memory-residents {
+    gap: 4px;
+    flex-wrap: nowrap;
+  }
+  .memory-resident {
+    padding: 2px 4px;
+    min-width: 46px;
+    border-radius: 10px;
+  }
+  .memory-resident .avatar-img {
+    max-width: 30px;
+  }
+  .memory-resident-name {
+    font-size: 10px;
+    margin-top: 0;
+  }
+  .memory-resident-job {
+    font-size: 9px;
+  }
+  .memory-sticker-row {
+    gap: 3px;
+    padding-top: 0;
+  }
+  .memory-sticker-row .opt-label {
+    font-size: 10.5px;
+  }
+  .memory-sticker-btn {
+    width: 26px;
+    height: 26px;
+    font-size: 14px;
+    border-radius: 8px;
+  }
+  .memory-timeline {
+    padding-bottom: 1px;
+  }
+  .memory-timeline-item {
+    padding: 2px 7px;
+    font-size: 10px;
+    max-width: 150px;
+  }
+  .memory-foot-note {
+    display: none;
+  }
+  .memory-book-empty .album-empty-emoji svg {
+    width: 34px;
+    height: 34px;
+  }
+}
+
+/* 아주 낮은 가로 화면(667×320·740×360): 가게 짓기 모달의 전담 크루 미리보기까지 한 화면에 보이게 */
+@media (max-height: 360px) {
+  .build-card .modal-head {
+    padding: 8px 10px 7px 14px;
+  }
+  .build-crew-head {
+    display: none;
+  }
+  .build-crew-card {
+    padding: 4px 8px;
+    gap: 3px;
+  }
+  .build-crew-preview {
+    gap: 6px;
+  }
+  .build-crew-avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+  .build-crew-avatar .avatar-img {
+    max-width: 31px;
+  }
+  .build-crew-name {
+    font-size: 13px;
+    gap: 3px;
+  }
+  .build-crew-name small {
+    font-size: 10px;
+  }
+  .build-crew-actions {
+    position: static;
+    margin: 0;
+    padding: 2px 0 0;
+    background: none;
+  }
+  .build-crew-card .build-next-note {
+    display: none;
+  }
+  .build-card .build-name-row .text-input {
+    min-height: 30px;
+    padding: 4px 10px;
+    font-size: 13px;
+  }
+  .build-card .build-name-row {
+    gap: 1px;
+  }
+  .build-card .build-name-row .opt-label {
+    font-size: 11px;
+  }
+  .build-job-card {
+    padding: 3px 4px 3px;
+  }
+  .build-job-name {
+    font-size: 12.5px;
+  }
+  .build-job-ico svg {
+    width: 20px;
+    height: 20px;
+  }
+  .build-card .build-sub {
+    font-size: 12px;
+  }
+  .build-card .build-cost {
+    font-size: 12px;
+    padding: 3px 9px;
+  }
+}

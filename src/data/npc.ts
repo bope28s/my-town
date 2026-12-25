@@ -208,6 +208,17 @@ export function buildGuideLines(data: GameData): Record<'mina' | 'toto', string[
   const mina: string[] = [];
   const toto: string[] = [];
 
+  // v3 5단계 — 무직 '마을 주인공'으로 시작한 빈 광장: 첫 가게를 지어 달라는 안내
+  if ((data.buildings?.length ?? 0) === 0) {
+    mina.push('빈 광장에 온 걸 환영해! 나는 안내 친구 미나야.');
+    mina.push('빈터 표지판을 누르면 첫 가게를 지을 수 있어! 첫 가게는 무료야.');
+    mina.push('가게를 지으면 그 가게를 도와줄 전담 크루 친구가 함께 와!');
+    toto.push('빈터는 열 곳이나 있어! 어디에 지어도 돼!');
+    toto.push('가게를 누르면 안으로 들어가서 주문을 받을 수 있어.');
+    toto.push('너는 마을 주인공이야! 어떤 가게든 자유롭게 돌아다녀 봐!');
+    return { mina, toto };
+  }
+
   if (!firstDone && !hasAnyWork) {
     const placeName = firstJobId === 'vet' ? '동물병원' : firstJobId === 'fashion' ? '부티크' : firstJobId === 'florist' ? '꽃집' : '빵집';
     mina.push(

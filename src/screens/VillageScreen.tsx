@@ -8,7 +8,8 @@ import { JOB_BY_ID, type JobDefinition } from '../data/jobs';
 import type { JobId } from '../domain/types';
 import { getShopName, shopGrowthInfo } from '../domain/logic';
 import { withJosa, josa } from '../domain/josa';
-import { playerJobIdOf, isFirstOrderDone, protagonistOf } from '../domain/firstJob';
+import { playerJobIdOf, isFirstOrderDone, isFreeProtagonist, protagonistOf } from '../domain/firstJob';
+import { growthInfoOf } from '../domain/villageGrowth';
 import { activeEventsOf, finaleEventOf } from '../domain/villageEvents';
 import { sound } from '../audio/sound';
 
@@ -36,6 +37,13 @@ export default function VillageScreen() {
   const [playerWalking, setPlayerWalking] = useState(false);
 
   const activeJobId = useGame((s) => s.activeJobId);
+  // v3 5단계: 가게를 지어 전담 크루가 늘거나 바뀌면 마을 장면을 새로 만들어 새 크루가 가게 앞을 산책하게 한다
+  const crewSignature = data
+    ? data.residents
+        .filter((r) => !r.isGuide && r.id !== data.village.protagonistId)
+        .map((r) => `${r.id}:${r.jobId ?? ''}`)
+        .join('|')
+    : '';
   const activeJob = data?.jobProgress.find((p) => p.jobId === activeJobId) ?? data?.jobProgress[0];
   const playerJobId = data ? playerJobIdOf(data) : ('baker' as const);
   const firstDone = useMemo(() => (data ? isFirstOrderDone(data, playerJobId) : false), [data, playerJobId]);
@@ -55,15 +63,27 @@ export default function VillageScreen() {
   if (!data) return null;
   const player = protagonistOf(data);
   const reduced = data.settings.reducedMotion;
+  const noShops = data.buildings.length === 0;
+  const freeHero = isFreeProtagonist(data);
+  const growthInfo = growthInfoOf(data);
   const homeBuilding = data.buildings.find((b) => b.jobId === playerJobId) ?? data.buildings.find((b) => b.jobId === activeJobId) ?? data.buildings[0];
-  const shopJob = JOB_BY_ID[homeBuilding.jobId];
-  const homeShopName = getShopName(homeBuilding);
+  const shopJob = homeBuilding ? JOB_BY_ID[homeBuilding.jobId] : undefined;
+  const homeShopName = homeBuilding ? getShopName(homeBuilding) : '';
+  const playerRoleLabel = freeHero ? '마을 주인공' : shopJob?.name ?? '마을 주인공';
   // 좁은 가로 화면(740·800 등)에서는 안내 문구를 짧게 줄여 지도 확대 버튼과 절대 겹치지 않게 한다
   const narrowHint = typeof window !== 'undefined' && window.innerWidth <= 899;
 
   const growth = shopGrowthInfo(data);
   const growthJobNames = growth.remainingJobs.map((id) => JOB_BY_ID[id].name).join('·');
-  const hint: { text: string; icon: IconName; action: 'job' | 'shop' | 'build' | 'none'; jobId?: typeof playerJobId } = !firstDone
+  const hint: { text: string; icon: IconName; action: 'job' | 'shop' | 'build' | 'none'; jobId?: typeof playerJobId } = noShops
+    ? {
+        text: narrowHint
+          ? '빈터를 눌러 첫 가게를 지어 봐!'
+          : '빈 광장이에요! 빈터 표지판을 눌러 첫 가게를 지어 봐! (첫 가게는 무료예요)',
+        icon: 'sprout',
+        action: 'build',
+      }
+    : !firstDone
     ? {
         text: narrowHint
           ? `${homeShopName}에 들어가 볼까?`
@@ -203,6 +223,7 @@ export default function VillageScreen() {
 
       <div className="village-stage">
         <VillageScene
+          key={crewSignature}
           data={data}
           reducedMotion={reduced}
           layoutMode={layoutMode}
@@ -238,7 +259,7 @@ export default function VillageScreen() {
               else apiRef.current?.selectPlayer();
             }}
           >
-            <Icon name="user" size={14} /> {player.name} · {shopJob?.name ?? '주민'}
+            <Icon name="user" size={14} /> {player.name} · {playerRoleLabel}
           </button>
             {/* 칩과 기능 분리(v3 §1·§2): 칩은 카메라 이동·걷기 선택, 옆의 거울(연필) 버튼은 주인공 외형·이름 꾸미기만 담당 */}
             <button
@@ -261,6 +282,25 @@ export default function VillageScreen() {
         )}
 
         <GrowthGoal xp={activeJob?.xp ?? 0} jobId={activeJobId} compact collapsible defaultOpen={false} className="village-growth" testId="growth-goal" />
+
+        {/* v3 5단계: 마을 성장 단계 배지 — 분수·노점·무대가 어디까지 열렸는지 한눈에 보여 준다 */}
+        <div
+          className="village-growth-badge"
+          data-testid="village-growth-badge"
+          data-level={growthInfo.level}
+          data-points={growthInfo.points}
+          title={growthInfo.def.description}
+        >
+          <Icon name="sprout" size={14} />
+          <span>
+            마을 성장 <b>Lv.{growthInfo.level}</b> · {growthInfo.def.title}
+          </span>
+          {growthInfo.next && (
+            <small data-testid="village-growth-next">
+              다음: {growthInfo.next.title} ({growthInfo.points}/{growthInfo.next.points})
+            </small>
+          )}
+        </div>
 
         <div className="map-controls" role="group" aria-label="지도 보기 조절">
           <button
