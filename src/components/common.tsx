@@ -1,6 +1,6 @@
 import { useEffect, useMemo, type ReactNode } from 'react';
 import type { AnyWorkPayload, JobProgress, ResidentAppearance } from '../domain/types';
-import { getResidentSprite } from '../render/resident';
+import { getResidentSprite, type WornLook } from '../render/resident';
 import { renderWorkDataUrl } from '../render/works';
 import { xpInfo } from '../domain/logic';
 import { sound } from '../audio/sound';
@@ -11,13 +11,16 @@ export function AvatarImg({
   happy = false,
   size = 96,
   className = '',
+  worn = null,
 }: {
   appearance: ResidentAppearance;
   happy?: boolean;
   size?: number;
   className?: string;
+  /** v3 3단계: 입고 있는 부티크 옷 작품 — 미리보기에도 그대로 보여 준다 */
+  worn?: WornLook | null;
 }) {
-  const sprite = useMemo(() => getResidentSprite(appearance, happy), [appearance, happy]);
+  const sprite = useMemo(() => getResidentSprite(appearance, happy, worn), [appearance, happy, worn]);
   const url = useMemo(() => sprite.canvas.toDataURL('image/png'), [sprite]);
   const ratio = sprite.h / Math.max(1, sprite.w);
   const width = Math.min(size, size / ratio);

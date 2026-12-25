@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useGame } from '../store/gameStore';
 import InteriorScene, { type InteriorApi, type PreviewState } from '../pixi/InteriorScene';
-import { CoinPill, XpPill, TopBar, Modal } from '../components/common';
+import { CoinPill, XpPill, TopBar, Modal, WorkImg, AvatarImg } from '../components/common';
 import GrowthGoal from '../components/GrowthGoal';
 import { Icon, jobIcon, tabIcon } from '../components/Icon';
 import { DOCK_TABS, ITEM_BY_ID, JOB_EQUIPMENT_IDS, itemsForTab, type DockTab } from '../data/catalog';
 import { JOB_BY_ID } from '../data/jobs';
 import type { ItemDefinition } from '../domain/types';
 import { getShopName, displayedWorkIdsOf, visiblePlacementsForBuilding } from '../domain/logic';
-import { protagonistNameOf } from '../domain/firstJob';
+import { protagonistNameOf, protagonistOf } from '../domain/firstJob';
+import { activeEventsOf, currentStepOf } from '../domain/villageEvents';
+import { workPayloadOf } from '../render/works';
 import { itemThumbUrl, themeSwatchUrl } from '../render/items';
 import { sound } from '../audio/sound';
 import { josa } from '../domain/josa';
@@ -75,6 +77,9 @@ export default function InteriorScreen() {
   const setPlayerPos = useGame((s) => s.setPlayerPos);
   const history = useGame((s) => s.history);
   const setEditing = useGame((s) => s.setEditing);
+  const joinEventWithWork = useGame((s) => s.joinEventWithWork);
+  const [eventPicker, setEventPicker] = useState(false);
+  const [eventDismissedId, setEventDismissedId] = useState<string | null>(null);
 
   const [tab, setTab] = useState<DockTab>('equipment');
   // 설비 탭은 현재 가게 전용 설비를 기본 필터로 보여 주고, 토글로 전체 설비를 볼 수 있다
@@ -144,6 +149,17 @@ export default function InteriorScreen() {
       ? [...allTabItems].sort((a, b) => Number(jobEquipIds.includes(b.id)) - Number(jobEquipIds.includes(a.id)))
       : allTabItems.filter((i) => jobEquipIds.includes(i.id));
   const isTheme = (item: ItemDefinition) => item.category === 'wallpaper' || item.category === 'floor';
+  // v3 4단계: 이 가게에서 지금 진행 중인 마을 소식 — 가게 주인 동료 크루가 사정을 설명한다
+  const eventsHere = activeEventsOf(data)
+    .filter((ev) => {
+      const step = currentStepOf(ev);
+      return !!step && step.jobId === building.jobId;
+    })
+    .sort((a, b) => (a.scope === b.scope ? 0 : a.scope === 'main' ? -1 : 1));
+  const eventHere = eventsHere.find((ev) => ev.eventId !== eventDismissedId) ?? null;
+  const eventHereStep = eventHere ? currentStepOf(eventHere) : null;
+  const eventCrew = data.residents.find((r) => !r.isGuide && r.jobId === building.jobId && r.id !== data.village.protagonistId) ?? protagonistOf(data);
+  const eventKindWorks = eventHereStep?.acceptKind ? data.works.filter((w) => w.jobId === eventHereStep.acceptKind) : [];
   const currentTheme = (item: ItemDefinition) =>
     (item.category === 'wallpaper' && building.interiorLayout.wallpaper === item.id) ||
     (item.category === 'floor' && building.interiorLayout.floor === item.id);
@@ -376,6 +392,58 @@ export default function InteriorScreen() {
               apiRef.current = api;
             }}
           />
+
+          {eventHere && eventHereStep && (
+            <div className="interior-event-banner" data-testid="interior-event-banner" data-event-id={eventHere.eventId} data-scope={eventHere.scope}>
+              {eventCrew && (
+                <span className="interior-event-avatar">
+                  <AvatarImg appearance={eventCrew.appearance} size={38} />
+                </span>
+              )}
+              <div className="interior-event-text">
+                <div className="interior-event-title">
+                  <Icon name="bell" size={13} /> {eventHere.title}
+                </div>
+                <div className="interior-event-line">
+                  <b>{eventCrew?.name ?? '주인공'}</b>: {eventHereStep.instruction}
+                </div>
+                {eventsHere.length > 1 && <div className="interior-event-more">이 가게에 소식이 {eventsHere.length - 1}개 더 있어요!</div>}
+              </div>
+              <div className="interior-event-actions">
+                <button
+                  className="btn btn-primary btn-sm"
+                  data-testid="interior-event-help-btn"
+                  onClick={() => void openBaker('order')}
+                >
+                  <Icon name={jobIcon(building.jobId)} size={14} /> 미니게임으로 돕기
+                </button>
+                {eventHereStep.acceptKind && (
+                  <button
+                    className="btn btn-sage btn-sm"
+                    data-testid="interior-event-join-btn"
+                    disabled={eventKindWorks.length === 0}
+                    title={eventKindWorks.length === 0 ? '아직 이 가게의 작품이 없어요. 위의 미니게임으로 만들면 돼요!' : '이미 만든 작품을 전해요'}
+                    onClick={() => {
+                      sound.play('tap');
+                      setEventPicker(true);
+                    }}
+                  >
+                    <Icon name="book" size={14} /> 이미 만든 작품 전달 ({eventKindWorks.length})
+                  </button>
+                )}
+                <button
+                  className="btn btn-ghost btn-xs interior-event-later"
+                  data-testid="interior-event-later-btn"
+                  onClick={() => {
+                    sound.play('tap');
+                    setEventDismissedId(eventHere.eventId);
+                  }}
+                >
+                  나중에
+                </button>
+              </div>
+            </div>
+          )}
 
           {data.works.length >= 200 && (
             <div className="album-full-chip" data-testid="album-full-chip">
@@ -649,6 +717,54 @@ export default function InteriorScreen() {
         <div className="drag-ghost" style={{ left: dragGhost.clientX, top: dragGhost.clientY }} aria-hidden="true">
           <img src={thumbFor(ITEM_BY_ID[dragGhost.itemId])} alt="" />
         </div>
+      )}
+
+      {eventPicker && eventHere && eventHereStep && (
+        <Modal
+          title={`${JOB_BY_ID[building.jobId]?.name ?? '가게'}에서 만든 작품 전달`}
+          icon="book"
+          onClose={() => setEventPicker(false)}
+          className="news-card event-work-picker"
+          testId="interior-event-picker"
+        >
+          <p className="modal-text">
+            지금 소식: <b>{eventHere.title}</b> — {eventHereStep.instruction}
+          </p>
+          {eventKindWorks.length === 0 ? (
+            <p className="news-panel-empty">아직 이 가게의 작품이 없어요. 위의 미니게임으로 하나 만들면 돼요!</p>
+          ) : (
+            <div className="news-work-grid">
+              {[...eventKindWorks]
+                .sort((a, b) => b.createdAt - a.createdAt)
+                .slice(0, 12)
+                .map((w) => {
+                  const p = workPayloadOf(w);
+                  return (
+                    <button
+                      key={w.id}
+                      className="news-work-card"
+                      data-testid={`interior-work-${w.id}`}
+                      onClick={() => {
+                        sound.play('select');
+                        void joinEventWithWork(eventHere.eventId, w.id).then((r) => {
+                          if (r.ok) setEventPicker(false);
+                          else setToast('이 작품으로는 지금 단계를 도울 수 없어요.', 'info', 'soft');
+                        });
+                      }}
+                    >
+                      <span className="news-work-img">{p ? <WorkImg payload={p} size={72} /> : <Icon name="palette" size={26} />}</span>
+                      <span className="news-work-title">{w.title}</span>
+                    </button>
+                  );
+                })}
+            </div>
+          )}
+          <div className="modal-actions">
+            <button className="btn btn-ghost btn-sm" onClick={() => setEventPicker(false)}>
+              닫기
+            </button>
+          </div>
+        </Modal>
       )}
 
       {shopNameOpen && (

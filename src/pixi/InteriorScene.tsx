@@ -25,8 +25,17 @@ import { getItemArtCanvas, wallpaperColors, floorColors } from '../render/items'
 import { renderWorkTransparentCanvas, workPayloadOf } from '../render/works';
 import type { Work } from '../domain/types';
 import { getImage, assetSize } from '../assets';
-import { getResidentSprite } from '../render/resident';
+import { getResidentSprite, type WornLook } from '../render/resident';
+import { wornWorkOf } from '../domain/villageEvents';
+import type { FashionWorkPayload } from '../domain/types';
 import { sound } from '../audio/sound';
+
+/** v3 3단계: 주민이 입고 있는 부티크 옷 작품 → 착용 렌더용 WornLook */
+function wornLookOfResident(data: GameData, resident: Resident | null | undefined): WornLook | null {
+  const w = wornWorkOf(data, resident);
+  if (!w) return null;
+  return { id: w.id, payload: w.payload as unknown as FashionWorkPayload };
+}
 
 const clampNum = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
@@ -600,10 +609,17 @@ export default function InteriorScene({
     })
     .join('|');
   const playerPosKey = `${building.playerPos?.col ?? ''},${building.playerPos?.row ?? ''}`;
+  const wornKey = data.residents
+    .map((r) => {
+      if (!r.wornWorkId) return `${r.id}:-`;
+      const w = data.works.find((x) => x.id === r.wornWorkId);
+      return `${r.id}:${r.wornWorkId}:${w?.updatedAt ?? 0}`;
+    })
+    .join('|');
   const roomKey = `${building.jobId}:${building.interiorLayout.wallpaper}:${building.interiorLayout.floor}`;
   useEffect(() => {
     rerenderRef.current?.();
-  }, [key, displayKey, selectedPlacementId, building.interiorLayout.wallpaper, building.interiorLayout.floor, pendingItemId, playerPosKey]);
+  }, [key, displayKey, selectedPlacementId, building.interiorLayout.wallpaper, building.interiorLayout.floor, pendingItemId, playerPosKey, wornKey]);
   // 가게(직업)·벽지·바닥이 바뀌면 방 셸·테마 덮개를 다시 고른다
   useEffect(() => {
     roomSyncRef.current?.();
@@ -1492,7 +1508,7 @@ export default function InteriorScene({
           cont.addChild(pShadow);
           const body = makeLayer('resident-body');
           body.scale.x = playerAnim.facing;
-          const rs = getResidentSprite(playerResident.appearance, false);
+          const rs = getResidentSprite(playerResident.appearance, false, wornLookOfResident(latest.current.data, playerResident));
           const pSp = new Sprite(texFromCanvas(rs.canvas));
           pSp.anchor.set(0.5, 1);
           const ph = 128;
@@ -1519,7 +1535,7 @@ export default function InteriorScene({
         vc.addChild(vShadow);
         const vBody = makeLayer('visitor-body');
         vBody.scale.x = v.facing;
-        const vrs = getResidentSprite(v.resident.appearance, false);
+        const vrs = getResidentSprite(v.resident.appearance, false, wornLookOfResident(latest.current.data, v.resident));
         const vSp = new Sprite(texFromCanvas(vrs.canvas));
         vSp.anchor.set(0.5, 1);
         const vh = 128;

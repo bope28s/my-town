@@ -8,6 +8,7 @@ import type {
 import { assetSize, BIG_SMILE_ASSET, getImage, imageToCanvas } from '../assets';
 import { CHAR_PART_REFS, type HslRef } from './charPartRefs';
 import { CHAR_FACE_META } from './charMeta';
+import { drawFashionWork as drawFashionWorkImpl } from './fashion';
 
 /**
  * 주민 캐릭터 — v0.3.2 통짜 v2 인형 렌더러
@@ -939,7 +940,45 @@ function drawSmileEyes(
 }
 
 // ── 합성 ─────────────────────────────────────────────────────
-function composeResident(app: NormalizedAppearance): HTMLCanvasElement {
+/** v3 3단계: 주민이 입고 있는 부티크 옷 작품 — 있으면 기본 옷 위에 그 작품(본 + 아이가 그린 그림·장식)을 입혀 그린다 */
+export interface WornLook {
+  id: string;
+  payload: import('../domain/types').FashionWorkPayload;
+}
+
+/** 의상 본 종류별 착용 배치(논리 240×340 좌표): S=512 캔버스 논리 크기, top=의상 본 윗선 y, cx=가운데 x */
+const WORN_SPEC: Record<string, { S: number; cx: number; top: number; baseTopFrac: number }> = {
+  dress: { S: 168, cx: 122, top: 167, baseTopFrac: 0.11 },
+  tee: { S: 138, cx: 122, top: 178, baseTopFrac: 0.1705 },
+  jacket: { S: 146, cx: 122, top: 172, baseTopFrac: 0.2135 },
+  hat: { S: 124, cx: 122, top: 54, baseTopFrac: 0.241 },
+};
+
+function drawWornLook(ctx: CanvasRenderingContext2D, worn: WornLook): void {
+  const base = String(worn?.payload?.base ?? 'dress');
+  const spec = WORN_SPEC[base] ?? WORN_SPEC.dress;
+  const S = spec.S;
+  const layer = document.createElement('canvas');
+  layer.width = Math.ceil(S * DPR);
+  layer.height = Math.ceil(S * DPR);
+  const lctx = layer.getContext('2d') as CanvasRenderingContext2D | null;
+  if (!lctx) return;
+  lctx.scale(DPR, DPR);
+  try {
+    // render/fashion 의 drawFashionWork — 의상 본 + (의상 모양으로 자른) 붓질·패턴 + 장식 PNG
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    drawFashionWorkImpl(lctx, worn.payload, S);
+  } catch {
+    return;
+  }
+  const left = (spec.cx - S / 2) * DPR;
+  const top = (spec.top - spec.baseTopFrac * S) * DPR;
+  ctx.drawImage(layer, left, top);
+}
+
+// fashion.ts 의 drawFashionWork 를 그대로 써서 착용 옷을 그린다 (순환 참조 없음)
+
+function composeResident(app: NormalizedAppearance, worn?: WornLook | null): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = FW;
   canvas.height = FH;
@@ -972,7 +1011,10 @@ function composeResident(app: NormalizedAppearance): HTMLCanvasElement {
     }
   }
 
-  // 3) 소품 레이어 — 얼굴 좌표에 맞춰 배치
+  // 3) v3 3단계: 주민이 입고 있는 부티크 옷(있으면) — 표정 위, 소품(안경·가방 등) 아래에 그린다
+  if (worn && worn.payload) drawWornLook(ctx, worn);
+
+  // 4) 소품 레이어 — 얼굴 좌표에 맞춰 배치
   drawAccessory(ctx, app.accessory, app.outfitColor, meta, baseName);
 
   return canvas;
@@ -999,11 +1041,12 @@ function appearanceKey(app: ResidentAppearance): string {
   ].join('|');
 }
 
-export function getResidentSprite(app: ResidentAppearance, happy = false): ResidentSprite {
-  const key = appearanceKey(app) + (happy ? '|happy' : '');
+export function getResidentSprite(app: ResidentAppearance, happy = false, worn?: WornLook | null): ResidentSprite {
+  const wornOk = worn && worn.payload && worn.payload.kind === 'fashion' ? worn : null;
+  const key = appearanceKey(app) + (happy ? '|happy' : '') + (wornOk ? `|worn:${wornOk.id}` : '');
   const hit = residentCache.get(key);
   if (hit) return hit;
-  const composed = composeResident(normalizeAppearance(app));
+  const composed = composeResident(normalizeAppearance(app), wornOk);
   const canvas = document.createElement('canvas');
   canvas.width = FW;
   canvas.height = FH;

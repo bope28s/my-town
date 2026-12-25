@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { activityDraftKey, useGame } from '../store/gameStore';
-import { CoinPill, Modal, TopBar, WorkImg, XpPill, formatShortDate } from '../components/common';
+import { CoinPill, Modal, TopBar, WorkImg, XpPill, AvatarImg, formatShortDate } from '../components/common';
 import { Icon, jobIcon } from '../components/Icon';
-import type { JobId, Work } from '../domain/types';
+import type { FashionWorkPayload, JobId, Work } from '../domain/types';
 import { JOB_BY_ID, OPEN_JOB_IDS } from '../data/jobs';
 import { hasShopForJob, primaryShopJobId } from '../domain/logic';
+import { MAX_PLAZA_DISPLAY, plazaDisplayIdsOf, wearingResidentsOf } from '../domain/villageEvents';
 import { workPayloadOf } from '../render/works';
 import { sound } from '../audio/sound';
 import { josa } from '../domain/josa';
@@ -22,6 +23,8 @@ export default function AlbumScreen() {
   const deleteWork = useGame((s) => s.deleteWork);
   const setToast = useGame((s) => s.setToast);
   const bakerSession = useGame((s) => s.baker);
+  const togglePlazaWork = useGame((s) => s.togglePlazaWork);
+  const wearWorkOn = useGame((s) => s.wearWorkOn);
   const activityDrafts = useGame((s) => s.activityDrafts);
   const albumReturnToActivity = useGame((s) => s.albumReturnToActivity);
   const returnToActivityFromAlbum = useGame((s) => s.returnToActivityFromAlbum);
@@ -48,6 +51,12 @@ export default function AlbumScreen() {
   const opened = openId ? works.find((w) => w.id === openId) ?? null : null;
   const openedPayload = opened ? workPayloadOf(opened) : null;
   const openedJob = opened ? JOB_BY_ID[opened.jobId] : null;
+  const plazaIds = data ? plazaDisplayIdsOf(data.village) : [];
+  // v3 3단계: 부티크 옷이면 입고 있는 주민·미리보기용 WornLook
+  const openedWorn = opened && opened.jobId === 'fashion' && openedPayload && openedPayload.kind === 'fashion'
+    ? { id: opened.id, payload: openedPayload as FashionWorkPayload }
+    : null;
+  const wearTargets = data ? data.residents.filter((r) => !r.isGuide) : [];
 
   const openDetail = (w: Work) => {
     sound.play('page');
@@ -284,6 +293,65 @@ export default function AlbumScreen() {
                 >
                   <Icon name="trash" size={14} /> 앨범에서 지우기
                 </button>
+              </div>
+              <div className="work-town-section" data-testid="work-town-section">
+                <div className="work-town-title">
+                  <Icon name="sparkle" size={14} /> 마을에 보여 주기
+                </div>
+                <div className="work-town-actions">
+                  <button
+                    className={`btn btn-sm ${plazaIds.includes(opened.id) ? 'btn-sage' : 'btn-ghost'}`}
+                    data-testid="work-plaza-btn"
+                    data-on={plazaIds.includes(opened.id) ? 'true' : 'false'}
+                    onClick={() => {
+                      void togglePlazaWork(opened.id).then((r) => {
+                        if (r.ok) setToast(r.on ? `광장에 전시했어요! (${r.count}/${MAX_PLAZA_DISPLAY})` : '광장에서 내렸어요.', r.on ? 'flower' : 'info', r.on ? 'good' : 'info');
+                        else if (r.reason === 'full') setToast(`광장에는 작품을 ${MAX_PLAZA_DISPLAY}개까지 전시할 수 있어요! 하나를 내리고 다시 해 봐요.`, 'info', 'soft');
+                      });
+                    }}
+                  >
+                    <Icon name={plazaIds.includes(opened.id) ? 'check' : 'flower'} size={14} />{' '}
+                    {plazaIds.includes(opened.id) ? `광장에 전시 중 (${plazaIds.length}/${MAX_PLAZA_DISPLAY})` : '마을 광장에 전시하기'}
+                  </button>
+                  <span className="work-town-note">광장 전시 {plazaIds.length}/{MAX_PLAZA_DISPLAY}</span>
+                </div>
+                {openedWorn && (
+                  <div className="work-wear-section" data-testid="work-wear-section">
+                    <div className="work-wear-title">
+                      <Icon name="hanger" size={14} /> 누가 이 옷을 입어 볼까요?
+                    </div>
+                    <div className="work-wear-row">
+                      {wearTargets.map((r) => {
+                        const wearingThis = r.wornWorkId === opened.id;
+                        const otherWorn = r.wornWorkId && r.wornWorkId !== opened.id ? data.works.find((w) => w.id === r.wornWorkId) : null;
+                        return (
+                          <button
+                            key={r.id}
+                            className={`work-wear-resident ${wearingThis ? 'on' : ''}`}
+                            data-testid={`wear-resident-${r.id}`}
+                            data-wearing={wearingThis ? 'true' : 'false'}
+                            onClick={() => {
+                              void wearWorkOn(r.id, wearingThis ? null : opened.id).then((res) => {
+                                if (res.ok) setToast(wearingThis ? `${r.name}의 기본 옷으로 돌아갔어요!` : `${r.name}에게 「${opened.title}」${josa(opened.title, '을/를')} 입혔어요!`, 'hanger', 'good');
+                              });
+                            }}
+                          >
+                            <AvatarImg appearance={r.appearance} size={44} worn={wearingThis ? null : openedWorn} />
+                            <span className="work-wear-name">{r.name}</span>
+                            <span className="work-wear-state">
+                              {wearingThis ? '입는 중 · 벗기기' : otherWorn ? `「${otherWorn.title}」 입는 중` : '입히기'}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {wearingResidentsOf(data, opened.id).length > 0 && (
+                      <div className="work-wear-note" data-testid="work-wear-note">
+                        <Icon name="check" size={12} /> 지금 {wearingResidentsOf(data, opened.id).map((r) => r.name).join(', ')}이(가) 입고 마을·가게를 걸어 다녀요!
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
               {confirmDelete && (
                 <div className="delete-confirm" data-testid="delete-confirm">

@@ -39,10 +39,21 @@ import {
   TEX_DPR,
   bubbleScreenScale,
 } from '../render/village';
-import { getResidentGroundShadow, getResidentSprite } from '../render/resident';
+import { getResidentGroundShadow, getResidentSprite, type WornLook } from '../render/resident';
 import { playerJobIdOf, isFirstOrderDone, protagonistOf } from '../domain/firstJob';
 import { isGrowingVillage, getShopName } from '../domain/logic';
 import { buildObstacles, isWaterAt, isWalkablePoint, planWalk } from '../domain/villageTerrain';
+import {
+  eventBadgesOf,
+  guestLinesFor,
+  guestsVisibleInVillage,
+  plazaDisplayWorksOf,
+  wearSignatureOf,
+  wornWorkOf,
+} from '../domain/villageEvents';
+import { renderWorkTransparentCanvas, workPayloadOf } from '../render/works';
+import { guestDefOf } from '../data/guests';
+import type { FashionWorkPayload } from '../domain/types';
 import { makeSurface, rrPath } from '../render/canvas';
 import { getImage, assetSize } from '../assets';
 import { sound } from '../audio/sound';
@@ -103,6 +114,12 @@ export interface VillageApi {
     /** 마을 내 주인공 이동 상태 — 선택 링·걸어가는 중·목표 지점 */
     playerWalk: { selected: boolean; moving: boolean; target: { x: number; y: number } | null; ringVisible: boolean };
     residents?: Array<{ id: string; name: string; jobId: JobId | null; x: number; y: number; bubble: string | null }>;
+    /** v3 4단계: 마을에 놓인 외부 방문 손님(최대 3명) */
+    guests?: Array<{ id: string; key: string; name: string; jobId: JobId | null; x: number; y: number; bubble: string | null; client?: { l: number; t: number; r: number; b: number } }>;
+    /** v3 4단계: 가게 지붕 위 이벤트 뱃지 */
+    eventBadges?: Array<{ eventId: string; jobId: JobId | null; scope: 'main' | 'surprise'; icon: string; x: number; y: number; k: number; client?: { l: number; t: number; r: number; b: number } }>;
+    /** v3 3단계: 광장에 전시 중인 작품 */
+    plazaDisplay?: Array<{ workId: string; title: string; x: number; y: number; client?: { l: number; t: number; r: number; b: number } }>;
     bakery: { x: number; y: number } | null;
     bakerySignText?: string;
     buildings?: Array<{ jobId: JobId; plotId: string; x: number; y: number; signText: string }>;
@@ -139,6 +156,8 @@ interface Props {
   onPlayerSelectChange?: (selected: boolean) => void;
   /** 주인공이 실제로 걷고 있을 때만 true — 칩의 '걷는 중' 표시에 쓴다 */
   onPlayerWalkChange?: (walking: boolean) => void;
+  /** 광장 파티 이벤트 뱃지를 누르면 '오늘의 마을 소식' 보드를 연다 */
+  onOpenNews?: () => void;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -178,18 +197,34 @@ interface Rect {
 }
 const overlaps = (a: Rect, b: Rect): boolean => !(a.r <= b.l || a.l >= b.r || a.b <= b.t || a.t >= b.b);
 
-export default function VillageScene({ data, reducedMotion, layoutMode = false, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, bindApi, onViewChange, onPlayerSelectChange, onPlayerWalkChange }: Props) {
+export default function VillageScene({ data, reducedMotion, layoutMode = false, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, bindApi, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const latest = useRef({ data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange });
-  latest.current = { data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange };
+  const latest = useRef({ data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews });
+  latest.current = { data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews };
   const bindApiRef = useRef(bindApi);
   bindApiRef.current = bindApi;
   const signSyncRef = useRef<(() => void) | null>(null);
   const rebuildRef = useRef<(() => void) | null>(null);
   const selectionSyncRef = useRef<(() => void) | null>(null);
+  const eventSyncRef = useRef<(() => void) | null>(null);
+  const guestSyncRef = useRef<(() => void) | null>(null);
+  const plazaSyncRef = useRef<(() => void) | null>(null);
+  const wornSyncRef = useRef<(() => void) | null>(null);
   const signKey = data.buildings.map((b) => `${b.id}:${b.customName ?? ''}:${b.facade.signText}`).join('|');
   // 가게가 다른 부지로 옮겨지면(동적 plotAssignments) 월드 그림을 부지 배치대로 다시 만든다
   const plotsKey = data.buildings.map((b) => `${b.id}:${b.plotId}`).join('|');
+  // v3 4단계: 이벤트 뱃지 · 방문 손님 · 광장 전시 · 옷 착용이 바뀌면 장면을 부분 동기화한다
+  const eventBadgeKey = (data.village.villageEvents?.events ?? [])
+    .filter((e) => e.status === 'active')
+    .map((e) => `${e.eventId}:${e.step}:${e.steps?.[e.step]?.jobId ?? 'plaza'}`)
+    .join('|');
+  const guestKey = guestsVisibleInVillage(data)
+    .map((g) => `${g.guestId}:${g.eventId}`)
+    .join('|');
+  const plazaKey = plazaDisplayWorksOf(data)
+    .map((w) => `${w.id}:${w.updatedAt}:${w.title}`)
+    .join('|');
+  const wornKey = wearSignatureOf(data);
 
   // 가게 이름이 바뀌면 마을 간판·이름표를 즉시 다시 그린다
   useEffect(() => {
@@ -203,6 +238,22 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
   useEffect(() => {
     selectionSyncRef.current?.();
   }, [layoutMode]);
+
+  useEffect(() => {
+    eventSyncRef.current?.();
+  }, [eventBadgeKey, plotsKey]);
+
+  useEffect(() => {
+    guestSyncRef.current?.();
+  }, [guestKey]);
+
+  useEffect(() => {
+    plazaSyncRef.current?.();
+  }, [plazaKey]);
+
+  useEffect(() => {
+    wornSyncRef.current?.();
+  }, [wornKey]);
 
   useEffect(() => {
     return () => bindApiRef.current?.(null);
@@ -367,7 +418,9 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     // 간판 오버레이 레이어: 이웃 가게(꽃집↔동물병원)가 겹쳐도 간판 글씨가 가리지 않도록 건물들 위에 한 번 더 그린다
     const signLayer = makeLayer('shop-signs');
     const signLabelLayer = makeLayer('shop-sign-labels');
-    world.addChild(plotLabelLayer, signLayer, signLabelLayer, actorTagLayer, bubbleLayer);
+    // v3 4단계: 가게 지붕 위 이벤트 뱃지 레이어 (간판 라벨 위, 이름표·말풍선 아래)
+    const eventBadgeLayer = makeLayer('event-badges');
+    world.addChild(plotLabelLayer, signLayer, signLabelLayer, eventBadgeLayer, actorTagLayer, bubbleLayer);
 
     // ── 동적 부지·건물 뷰 (plotAssignments 를 그대로 따라그린다) ──────────
     interface PlotView {
@@ -673,6 +726,13 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     const otherResidents = d0.residents.filter((r) => !r.isGuide && r.id !== playerResident?.id);
     const lines = buildGuideLines(latest.current.data);
 
+    /** v3 3단계: 주민이 입고 있는 부티크 옷 작품 → 착용 렌더용 WornLook */
+    const wornLookFor = (d: GameData, resident: Resident | null | undefined): WornLook | null => {
+      const w = wornWorkOf(d, resident);
+      if (!w) return null;
+      return { id: w.id, payload: w.payload as unknown as FashionWorkPayload };
+    };
+
     const makeActor = (
       key: string,
       name: string,
@@ -680,11 +740,12 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       color: string,
       linesArr: string[],
       extra: Partial<Actor> = {},
+      worn: WornLook | null = null,
     ): Actor => {
       const container = makeLayer(`actor-${key}`);
       const body = makeLayer(`actor-body-${key}`);
-      const norm = getResidentSprite(appearance, false);
-      const happy = getResidentSprite(appearance, true);
+      const norm = getResidentSprite(appearance, false, worn);
+      const happy = getResidentSprite(appearance, true, worn);
       const sprite = canvasSprite(norm.canvas, RESIDENT_DPR);
       sprite.anchor.set(0.5, 1);
       body.addChild(sprite);
@@ -740,7 +801,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       `안녕! 나는 ${playerResident?.name ?? '나'}야. ${playerResident?.jobId ? JOB_BY_ID[playerResident.jobId].name : ''}야!`,
       '우리 가게를 구경해 볼까?',
       '나는 마음대로 꾸미는 게 제일 좋아!',
-    ]);
+    ], {}, wornLookFor(d0, playerResident));
 
     // 빈 마을: 새로 지은 가게마다 그 가게를 지키는 주민이 가게 앞마당을 오가며 산다
     const shopResidentActors: Actor[] = otherResidents.map((r: Resident, i: number) => {
@@ -766,6 +827,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           wander: { cx, cy, rx: 40, ry: 16, speed: 0.22 + (i % 3) * 0.05, startAngle: 0.7 + i * 1.9 },
           autoTalk: false,
         },
+        wornLookFor(d0, r),
       );
       a.x = cx + Math.cos(0.7 + i * 1.9) * 40;
       a.y = cy + Math.sin(0.7 + i * 1.9) * 16;
@@ -784,6 +846,232 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     player.facing = -1; // 왼쪽을 바라볼 때도 이름표는 그대로여야 한다
 
     const actors: Actor[] = [mina, toto, player, ...shopResidentActors];
+
+    // ── v3 4단계: 외부 방문 손님(최대 3명) · 이벤트 뱃지 · 광장 전시 · 옷 착용 동기화 ──
+
+    /** 광장 안쪽 — 미나 산책 타원·토토 길·주인공 자리를 피한 손님 자리 (월드 좌표) */
+    const GUEST_SPOTS: Array<[number, number]> = [
+      [764, 858],
+      [824, 836],
+      [880, 786],
+    ];
+    const guestActors: Actor[] = [];
+    let guestActorKey = '';
+
+    const removeGuestActor = (a: Actor) => {
+      if (activeBubble && activeBubble.actor === a) clearBubble();
+      const idx = actors.indexOf(a);
+      if (idx >= 0) actors.splice(idx, 1);
+      try {
+        a.tag.parent?.removeChild(a.tag);
+        a.tag.destroy();
+        a.container.parent?.removeChild(a.container);
+        a.container.destroy({ children: true });
+      } catch {
+        /* noop */
+      }
+    };
+
+    const syncGuestActors = () => {
+      const d = latest.current.data;
+      const views = guestsVisibleInVillage(d);
+      const key = views.map((v) => `${v.guestId}:${v.eventId}`).join('|');
+      if (key === guestActorKey) return;
+      guestActorKey = key;
+      for (const a of guestActors.splice(0)) removeGuestActor(a);
+      views.forEach((v, i) => {
+        const guest = guestDefOf(v.guestId);
+        if (!guest) return;
+        const [gx, gy] = GUEST_SPOTS[i % GUEST_SPOTS.length];
+        const color = JOB_BY_ID[guest.likesKind]?.color ?? '#E0A35A';
+        const linesArr = guestLinesFor(d, guest.id);
+        const a = makeActor(
+          `guest-${guest.id}`,
+          guest.name,
+          guest.appearance,
+          color,
+          linesArr.length > 0 ? linesArr : [guest.greeting],
+          {
+            jobId: guest.likesKind,
+            wander: { cx: gx, cy: gy, rx: 14, ry: 6, speed: 0.2 + (i % 3) * 0.04, startAngle: 0.9 + i * 1.7 },
+            autoTalk: false,
+            moving: true,
+          },
+          null,
+        );
+        a.x = gx + Math.cos(0.9 + i * 1.7) * 14;
+        a.y = gy + Math.sin(0.9 + i * 1.7) * 6;
+        guestActors.push(a);
+        actors.push(a);
+      });
+    };
+    guestSyncRef.current = syncGuestActors;
+
+    // 이벤트 뱃지 — 가게 지붕 위에서 반짝인다 (광장 파티 단계는 광장 위)
+    interface EventBadgeView {
+      eventId: string;
+      jobId: JobId | null;
+      icon: string;
+      scope: 'main' | 'surprise';
+      sprite: Sprite;
+      x: number;
+      y: number;
+      phase: number;
+      k: number;
+    }
+    let eventBadgeViews: EventBadgeView[] = [];
+    const starPath4 = (ctx: CanvasRenderingContext2D, cx: number, cy: number, R: number, r: number) => {
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const ang = -Math.PI / 2 + (i * Math.PI) / 4;
+        const rad = i % 2 === 0 ? R : r;
+        const px = cx + Math.cos(ang) * rad;
+        const py = cy + Math.sin(ang) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+    };
+    const makeEventBadgeCanvas = (scope: 'main' | 'surprise'): HTMLCanvasElement => {
+      const { canvas, ctx } = makeSurface(44, 52, 2);
+      const c1 = scope === 'main' ? '#FFE08A' : '#FFC2CF';
+      const c2 = scope === 'main' ? '#F2A53C' : '#EE7F9D';
+      // 꼬리 핀
+      ctx.beginPath();
+      ctx.moveTo(11, 36);
+      ctx.lineTo(22, 50);
+      ctx.lineTo(33, 36);
+      ctx.closePath();
+      ctx.fillStyle = c2;
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#FFFDF8';
+      ctx.stroke();
+      // 동그란 메달
+      const g = ctx.createRadialGradient(17, 15, 3, 22, 22, 22);
+      g.addColorStop(0, '#FFF6D8');
+      g.addColorStop(0.35, c1);
+      g.addColorStop(1, c2);
+      ctx.beginPath();
+      ctx.arc(22, 22, 19, 0, Math.PI * 2);
+      ctx.fillStyle = g;
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#FFFDF8';
+      ctx.stroke();
+      // 반짝 별
+      starPath4(ctx, 22, 22, 10.5, 4.2);
+      ctx.fillStyle = '#FFFDF8';
+      ctx.fill();
+      starPath4(ctx, 33, 11, 4.2, 1.8);
+      ctx.fill();
+      starPath4(ctx, 10, 30, 3.2, 1.4);
+      ctx.fillStyle = '#FFF6D8';
+      ctx.fill();
+      return canvas;
+    };
+
+    const rebuildEventBadges = () => {
+      for (const v of eventBadgeViews) {
+        try {
+          v.sprite.parent?.removeChild(v.sprite);
+          v.sprite.destroy();
+        } catch {
+          /* noop */
+        }
+      }
+      eventBadgeViews = [];
+      const d = latest.current.data;
+      const badges = eventBadgesOf(d);
+      badges.forEach((b, i) => {
+        let x = PLAZA.cx;
+        let y = PLAZA.cy - 96;
+        if (b.jobId) {
+          const bd = d.buildings.find((bb) => bb.jobId === b.jobId);
+          const def = bd ? PLOT_LAYOUT[bd.plotId] : undefined;
+          if (!def) return;
+          x = def.x + 112;
+          y = def.y - SHOP_FOOTPRINT.ROOF_TOP + 100;
+        }
+        const sp = canvasSprite(makeEventBadgeCanvas(b.scope), 2);
+        sp.anchor.set(0.5, 1);
+        sp.position.set(x, y);
+        sp.zIndex = 50 + i;
+        sp.label = `event-badge-${b.eventId}`;
+        eventBadgeLayer.addChild(sp);
+        eventBadgeViews.push({ eventId: b.eventId, jobId: b.jobId, icon: b.icon, scope: b.scope, sprite: sp, x, y, phase: i * 1.3, k: 1 });
+      });
+    };
+    eventSyncRef.current = rebuildEventBadges;
+
+    // 광장 전시 — 내가 만든 작품이 광장에 놓여 실제 마을 풍경이 된다
+    const PLAZA_DISPLAY_SPOTS: Array<[number, number]> = [
+      [672, 912],
+      [728, 902],
+      [616, 910],
+    ];
+    let plazaSprites: Container[] = [];
+    const rebuildPlazaDisplay = () => {
+      for (const c of plazaSprites) {
+        try {
+          c.parent?.removeChild(c);
+          c.destroy({ children: true });
+        } catch {
+          /* noop */
+        }
+      }
+      plazaSprites = [];
+      const d = latest.current.data;
+      const works = plazaDisplayWorksOf(d).slice(0, 3);
+      works.forEach((w, i) => {
+        const payload = workPayloadOf(w);
+        const [px, py] = PLAZA_DISPLAY_SPOTS[i % PLAZA_DISPLAY_SPOTS.length];
+        const cont = makeLayer('plaza-work-' + w.id);
+        cont.position.set(px, py);
+        const mat = new Graphics();
+        mat.ellipse(0, 0, 30, 11).fill({ color: 0xfaf5ea, alpha: 0.82 });
+        mat.ellipse(0, 0, 30, 11).stroke({ width: 2, color: 0xe3c48f, alpha: 0.9 });
+        const shadow = new Graphics();
+        shadow.ellipse(0, 1, 15, 5).fill({ color: 0x3a3528, alpha: 0.18 });
+        cont.addChild(mat, shadow);
+        if (payload) {
+          const c = renderWorkTransparentCanvas(payload, 96);
+          const sp = canvasSprite(c, 2);
+          sp.anchor.set(0.5, 1);
+          sp.width = 72;
+          sp.height = 72;
+          sp.position.set(0, 5);
+          cont.addChild(sp);
+        }
+        cont.zIndex = py;
+        cont.label = `plaza-work-${w.id}`;
+        depthLayer.addChild(cont);
+        plazaSprites.push(cont);
+      });
+    };
+    plazaSyncRef.current = rebuildPlazaDisplay;
+
+    /** 옷 착용이 바뀌면 주인공·가게 주민 스프라이트를 다시 그린다 (배우를 새로 만들지 않는다) */
+    const syncWornLooks = () => {
+      const d = latest.current.data;
+      const apply = (actor: Actor, resident: Resident | null | undefined) => {
+        if (!resident) return;
+        const worn = wornLookFor(d, resident);
+        const norm = getResidentSprite(resident.appearance, false, worn);
+        const happy = getResidentSprite(resident.appearance, true, worn);
+        actor.normTex = texFromCanvas(norm.canvas);
+        actor.happyTex = texFromCanvas(happy.canvas);
+        actor.sprite.texture = actor.waveTimer > 0 ? actor.happyTex : actor.normTex;
+      };
+      apply(player, protagonistOf(d) ?? d.residents[0]);
+      for (const a of shopResidentActors) apply(a, d.residents.find((x) => x.id === a.residentId));
+    };
+    wornSyncRef.current = syncWornLooks;
+
+    syncGuestActors();
+    rebuildEventBadges();
+    rebuildPlazaDisplay();
 
     // ── 마을 내 주인공 이동: 선택 링 + 목표로 걸어가기 ──
     const PLAYER_WALK_SPEED = 250; // 월드 px / 초
@@ -908,7 +1196,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         else bottom = Math.max(bottom, hr.bottom - r.top);
       };
       controlsRect = null;
-      for (const q of ['.village-screen .hud', '.village-player-bar', '.village-player-chip', '.village-growth', '.village-hint-wrap', '.map-controls', '.layout-banner']) {
+      for (const q of ['.village-screen .hud', '.village-player-bar', '.village-player-chip', '.village-growth', '.village-hint-wrap', '.map-controls', '.layout-banner', '.village-finale-banner']) {
         const el = document.querySelector(q) as HTMLElement | null;
         if (!el) continue;
         const cs = getComputedStyle(el);
@@ -1245,6 +1533,16 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       }
 
       const actor = hitActor(lx, ly);
+      // v3 4단계: 가게 지붕 위 이벤트 뱃지 — 누르면 그 가게로 바로 입장(광장 파티 뱃지는 소식 보드)
+      for (const v of eventBadgeViews) {
+        const halfW = 24 * v.k;
+        if (Math.abs(lx - v.x) < halfW && ly > v.sprite.y - 52 * v.k && ly < v.sprite.y + 6) {
+          setPlayerSelected(false);
+          if (v.jobId) latest.current.onEnterBuilding(v.jobId);
+          else latest.current.onOpenNews?.();
+          return;
+        }
+      }
       // 안내 친구(미나·토토)와 내 캐릭터는 건물보다 먼저 — 빵집 문 앞에 서 있어도 대화가 열린다
       const actorFirst = !!actor && (actor.key === 'mina' || actor.key === 'toto' || actor.key === 'player');
       if (actor && actorFirst) {
@@ -1574,6 +1872,42 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
             ringVisible: playerRing.visible,
           },
           residents: shopResidentActors.map((a) => ({ id: a.residentId ?? a.key, name: a.name, jobId: a.jobId ?? null, x: a.x, y: a.y, bubble: a.bubble })),
+          guests: guestActors.map((a) => ({
+            id: a.residentId ?? a.key,
+            key: a.key,
+            name: a.name,
+            jobId: a.jobId ?? null,
+            x: a.x,
+            y: a.y,
+            bubble: a.bubble,
+            client: { l: hostRect.left + ox + (a.x - 30) * S, t: hostRect.top + oy + (a.y - 150) * S, r: hostRect.left + ox + (a.x + 30) * S, b: hostRect.top + oy + (a.y + 12) * S },
+          })),
+          eventBadges: eventBadgeViews.map((v) => {
+            const top = v.sprite.y - 52 * v.k;
+            const left = v.x - 22 * v.k;
+            const right = v.x + 22 * v.k;
+            return {
+              eventId: v.eventId,
+              jobId: v.jobId,
+              scope: v.scope,
+              icon: v.icon,
+              x: v.x,
+              y: v.sprite.y,
+              k: v.k,
+              client: { l: hostRect.left + ox + left * S, t: hostRect.top + oy + top * S, r: hostRect.left + ox + right * S, b: hostRect.top + oy + v.sprite.y * S },
+            };
+          }),
+          plazaDisplay: plazaSprites.map((c) => {
+            const workId = String(c.label ?? '').replace('plaza-work-', '');
+            const w = latest.current.data.works.find((x) => x.id === workId);
+            return {
+              workId,
+              title: w?.title ?? '',
+              x: c.x,
+              y: c.y,
+              client: { l: hostRect.left + ox + (c.x - 36) * S, t: hostRect.top + oy + (c.y - 70) * S, r: hostRect.left + ox + (c.x + 36) * S, b: hostRect.top + oy + (c.y + 12) * S },
+            };
+          }),
           bakery: bakeryPos,
           pulse: { jobId: pulseRingJobId, visible: pulseRing?.visible ?? false },
           bakerySignText: latest.current.data.buildings.find((b) => b.jobId === 'baker')?.facade.signText ?? '',
@@ -1689,6 +2023,19 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           pulseRing.alpha = 0.45 + Math.sin(t * 2.6) * 0.25;
         } else {
           pulseRing.alpha = 0.5;
+        }
+      }
+
+      // v3 4단계: 이벤트 뱃지 반짝임 — 화면 크기가 너무 작아지지 않도록 월드 배율을 보정한다
+      if (eventBadgeViews.length > 0) {
+        const bk = clamp(0.85 / Math.max(0.05, S), 1.0, 3.2);
+        for (const v of eventBadgeViews) {
+          v.k = bk;
+          const pulse = calm ? 1 : 1 + Math.sin(t * 2.9 + v.phase) * 0.07;
+          const sc = 0.5 * bk * pulse;
+          v.sprite.scale.set(sc, sc);
+          v.sprite.y = v.y + (calm ? 0 : Math.sin(t * 2.2 + v.phase) * 3);
+          v.sprite.alpha = calm ? 1 : 0.92 + Math.sin(t * 3.4 + v.phase) * 0.08;
         }
       }
 

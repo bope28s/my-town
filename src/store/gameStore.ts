@@ -66,9 +66,21 @@ import { isOpenJob } from '../data/jobs';
 import { josa } from '../domain/josa';
 import { defaultAppearanceForJob } from '../domain/jobOutfit';
 import { sound, type MusicTheme } from '../audio/sound';
+import {
+  advanceEventsForWork,
+  completeFinaleEvent,
+  ensureVillageEvents,
+  inviteGuestToday,
+  joinEventWithWork as domJoinEventWithWork,
+  restartTodayEvents,
+  skipTodayEvents,
+  togglePlazaDisplay,
+  wearWork as domWearWork,
+  type EventCompletion,
+} from '../domain/villageEvents';
 
 export type Screen = 'title' | 'create-village' | 'create-resident' | 'village' | 'interior' | 'baker' | 'florist' | 'vet' | 'fashion' | 'album';
-export type ModalId = 'settings' | 'shop' | 'today' | 'help' | 'build' | null;
+export type ModalId = 'settings' | 'shop' | 'today' | 'help' | 'build' | 'news' | null;
 
 export interface ToastMsg {
   id: number;
@@ -133,6 +145,18 @@ export interface GameStore {
   clearActivityDraft: (key: string | null) => void;
   clearActivityDrafts: () => void;
   lastReward: RewardResult | null;
+  /** v3 4단계: 방금 완료한 마을 소식 이벤트 축하 카드 (확인하면 닫힌다) */
+  eventCelebration: EventCompletion | null;
+  dismissEventCelebration: () => void;
+  /** 마을 화면에 들어오면 오늘의 소식 이벤트를 보장한다 (멱등) */
+  ensureEventsToday: () => void;
+  skipEventsToday: () => Promise<void>;
+  restartEventsToday: () => Promise<void>;
+  joinEventWithWork: (eventId: string, workId: string) => Promise<{ ok: boolean; reason?: string }>;
+  openFinaleParty: (eventId: string) => Promise<{ ok: boolean; reason?: string }>;
+  inviteGuest: (guestId?: string, jobId?: JobId) => Promise<{ ok: boolean; reason?: string }>;
+  togglePlazaWork: (workId: string) => Promise<{ ok: boolean; on: boolean; count: number; reason?: string }>;
+  wearWorkOn: (residentId: string, workId: string | null) => Promise<{ ok: boolean; reason?: string }>;
   history: { past: Placement[][]; future: Placement[][] };
   saving: boolean;
   saveError: string | null;
@@ -473,6 +497,7 @@ export const useGame = create<GameStore>()((set, get) => {
     baker: null,
     activityDrafts: {},
     lastReward: null,
+    eventCelebration: null,
     history: { past: [], future: [] },
     saving: false,
     saveError: null,
@@ -637,10 +662,12 @@ export const useGame = create<GameStore>()((set, get) => {
       set({ busy: true });
       try {
         // 새 마을은 빈 마을(빈터 10곳)에서 고른 빈터·첫 가게·내 주민으로 시작한다
-        const data = createInitialGame(d.slotId, d.villageName, d.jobId, d.residentName, d.appearance, Date.now(), d.shopName, {
+        const created = createInitialGame(d.slotId, d.villageName, d.jobId, d.residentName, d.appearance, Date.now(), d.shopName, {
           plotId: d.plotId ?? 'p1',
           startMode: 'empty',
         });
+        // v3 4단계: 첫 가게(1개)에 맞는 오늘의 소식 이벤트를 함께 만들어 저장한다
+        const data = ensureVillageEvents(created, Date.now()).data;
         const issues = checkInvariants(data);
         if (issues.length > 0) {
           set({ dbError: issues.join(', ') });
@@ -664,6 +691,7 @@ export const useGame = create<GameStore>()((set, get) => {
           baker: null,
           activityDrafts: {},
           lastReward: null,
+          eventCelebration: null,
           busy: false,
           saveError: null,
           saveErrorKind: null,
@@ -713,6 +741,7 @@ export const useGame = create<GameStore>()((set, get) => {
           baker: null,
           activityDrafts: {},
           lastReward: null,
+          eventCelebration: null,
           history: { past: [], future: [] },
           selectedPlacementId: null,
           busy: false,
@@ -743,7 +772,7 @@ export const useGame = create<GameStore>()((set, get) => {
         }
       }
       await refreshSlotsInternal();
-      set({ screen: 'title', modal: null, data: null, baker: null, activityDrafts: {}, lastReward: null, selectedPlacementId: null, saveConflict: false, saveConflictMissing: false });
+      set({ screen: 'title', modal: null, data: null, baker: null, activityDrafts: {}, lastReward: null, eventCelebration: null, selectedPlacementId: null, saveConflict: false, saveConflictMissing: false });
       sound.play('whoosh');
       playScreenMusic('title');
     },
@@ -980,11 +1009,13 @@ export const useGame = create<GameStore>()((set, get) => {
         return { ok: false, reason: 'no_shop', checks: [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: 1 };
       }
       set({ busy: true });
+      // 마을 진입 직후 ensureEventsToday 가 예약해 둔 저장이 남아 있을 수 있어, 먼저 비운 뒤의 revision 을 기준으로 삼는다
+      await flushPersist();
       const baseRevision = slotRevision;
       // 같은 저장 시도(충돌 뒤 재시도 포함)에는 작품 ID를 고정해 실제로 커밋됐는지 대조할 수 있게 한다
       const attemptWorkId = sess.attemptWorkId ?? newAttemptWorkId(cur.slot.slotId);
       if (sess.attemptWorkId !== attemptWorkId) set({ baker: { ...sess, attemptWorkId } });
-      const { data: next, result } = applyMissionCompletion(cur, { missionId: sess.missionId, work: { title, payload }, workId: attemptWorkId });
+      const { data: applied, result } = applyMissionCompletion(cur, { missionId: sess.missionId, work: { title, payload }, workId: attemptWorkId });
       if (!result.ok) {
         if (result.reason === 'already_completed') {
           // '이미 완료된 주문' — 같은 시도의 작품이 실제 저장소에 커밋된 경우에만 성공으로 본다.
@@ -1011,12 +1042,23 @@ export const useGame = create<GameStore>()((set, get) => {
         return result;
       }
       // 실제 저장(IndexedDB)이 끝난 뒤에만 보상·작품을 확정한다. 실패하면 곡사 원래 상태(편집 가능)로 남는다.
+      // v3 4단계: 이 가게에서 진행 중인 마을 소식 이벤트 단계도 방금 만든 작품으로 함께 해결한다.
+      const missionJobId = cur.missions.find((m) => m.id === sess.missionId)?.jobId ?? (payload.kind as JobId);
+      const advanced = advanceEventsForWork(applied, { id: attemptWorkId, title, jobId: missionJobId }, Date.now());
+      const next = advanced.data;
       const outcome = await commitWithOutcome(next, baseRevision);
       set({ busy: false });
       if (outcome.ok) {
         committedOrderResults.set(attemptWorkId, { ...result, workId: attemptWorkId });
         const committed: GameData = { ...next, slot: { ...next.slot, revision: slotRevision } };
-        set({ data: committed, lastReward: result, saveError: null, saveErrorKind: null, baker: get().baker ? { ...get().baker!, attemptWorkId: null } : get().baker });
+        set({
+          data: committed,
+          lastReward: result,
+          saveError: null,
+          saveErrorKind: null,
+          baker: get().baker ? { ...get().baker!, attemptWorkId: null } : get().baker,
+          ...(advanced.completions.length > 0 ? { eventCelebration: advanced.completions[0] } : {}),
+        });
         return result;
       }
       const failBase = { ok: false, checks: [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: result.newLevel, workId: undefined };
@@ -1039,17 +1081,26 @@ export const useGame = create<GameStore>()((set, get) => {
         return { ok: false, reason: 'no_shop', checks: [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: 1 };
       }
       set({ busy: true });
+      await flushPersist();
       const baseRevision = slotRevision;
-      const { data: next, result } = applyFreeWork(cur, payload, title);
+      const { data: applied, result } = applyFreeWork(cur, payload, title);
       if (!result.ok) {
         set({ busy: false });
         return result;
       }
-      const outcome = await commitWithOutcome(next, baseRevision);
+      // v3 4단계: 자유 창작으로 만든 작품도 이 가게의 마을 소식 이벤트 단계에 도움이 된다
+      const advanced = advanceEventsForWork(applied, { id: result.workId ?? newAttemptWorkId(cur.slot.slotId), title, jobId: targetJob }, Date.now());
+      const outcome = await commitWithOutcome(advanced.data, baseRevision);
       set({ busy: false });
       if (outcome.ok) {
-        const committed: GameData = { ...next, slot: { ...next.slot, revision: slotRevision } };
-        set({ data: committed, lastReward: result, saveError: null, saveErrorKind: null });
+        const committed: GameData = { ...advanced.data, slot: { ...advanced.data.slot, revision: slotRevision } };
+        set({
+          data: committed,
+          lastReward: result,
+          saveError: null,
+          saveErrorKind: null,
+          ...(advanced.completions.length > 0 ? { eventCelebration: advanced.completions[0] } : {}),
+        });
         return result;
       }
       const failBase = { ok: false, checks: [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: result.newLevel, workId: undefined };
@@ -1072,14 +1123,121 @@ export const useGame = create<GameStore>()((set, get) => {
     async nextDay() {
       const cur = get().data;
       if (!cur) return;
-      const next: GameData = {
+      const bumped: GameData = {
         ...cur,
         village: { ...cur.village, day: cur.village.day + 1, updatedAt: Date.now() },
       };
+      // v3 4단계: 새 날에는 오늘의 마을 소식(메인 1 + 깜짝 손님 1~2)을 새로 맞춘다
+      const next = ensureVillageEvents(bumped, Date.now()).data;
       set({ data: next });
       queuePersist(next);
       sound.play('select');
       get().setToast(`${next.village.day}일차 아침이 밝았어요! 오늘도 즐겁게 만들어 봐요.`, 'sun', 'good');
+    },
+
+    dismissEventCelebration() {
+      set({ eventCelebration: null });
+    },
+
+    /** 마을 화면에 들어올 때 오늘의 소식 이벤트를 보장한다 — 새 이벤트가 생겼을 때만 저장한다 */
+    ensureEventsToday() {
+      const cur = get().data;
+      if (!cur) return;
+      if (cur.slot.slotId !== activeSlotId && activeSlotId !== null) return;
+      const res = ensureVillageEvents(cur, Date.now());
+      if (res.changed) {
+        set({ data: res.data });
+        queuePersist(res.data);
+      }
+    },
+
+    async skipEventsToday() {
+      const cur = get().data;
+      if (!cur) return;
+      const res = skipTodayEvents(cur, Date.now());
+      if (res.skipped === 0) return;
+      set({ data: res.data });
+      queuePersist(res.data);
+      sound.play('softError');
+      get().setToast('오늘의 소식은 잠시 쉬어 갈게요. 내일 다시 새 소식이 와요!', 'sun', 'info');
+    },
+
+    async restartEventsToday() {
+      const cur = get().data;
+      if (!cur) return;
+      const res = restartTodayEvents(cur, Date.now());
+      if (res.changed) {
+        set({ data: res.data });
+        queuePersist(res.data);
+        sound.play('select');
+        get().setToast('오늘의 새 소식을 받았어요!', 'bell', 'good');
+      }
+    },
+
+    async joinEventWithWork(eventId, workId) {
+      const cur = get().data;
+      if (!cur) return { ok: false, reason: 'no_data' };
+      const res = domJoinEventWithWork(cur, eventId, workId, Date.now());
+      if (!res.ok) return { ok: false, reason: res.reason };
+      set({ data: res.data, ...(res.completion ? { eventCelebration: res.completion } : {}) });
+      queuePersist(res.data);
+      if (res.completion) sound.play('fanfare');
+      else {
+        sound.play('select');
+        get().setToast('작품을 전했어요! 다음 단계가 기다리고 있어요!', 'check', 'good');
+      }
+      return { ok: true };
+    },
+
+    async openFinaleParty(eventId) {
+      const cur = get().data;
+      if (!cur) return { ok: false, reason: 'no_data' };
+      const res = completeFinaleEvent(cur, eventId, Date.now());
+      if (!res.ok) return { ok: false, reason: res.reason };
+      set({ data: res.data, ...(res.completion ? { eventCelebration: res.completion } : {}) });
+      queuePersist(res.data);
+      sound.play('fanfare');
+      return { ok: true };
+    },
+
+    async inviteGuest(guestId, jobId) {
+      const cur = get().data;
+      if (!cur) return { ok: false, reason: 'no_data' };
+      const res = inviteGuestToday(cur, { guestId, jobId }, Date.now());
+      if (!res.ok) {
+        sound.play('softError');
+        return { ok: false, reason: res.reason };
+      }
+      set({ data: res.data });
+      queuePersist(res.data);
+      sound.play('select');
+      return { ok: true };
+    },
+
+    async togglePlazaWork(workId) {
+      const cur = get().data;
+      if (!cur) return { ok: false, on: false, count: 0, reason: 'no_data' };
+      const res = togglePlazaDisplay(cur, workId, Date.now());
+      if (res.ok) {
+        set({ data: res.data });
+        queuePersist(res.data);
+        sound.play(res.on ? 'place' : 'remove');
+      }
+      return { ok: res.ok, on: res.on, count: res.count, reason: res.reason };
+    },
+
+    async wearWorkOn(residentId, workId) {
+      const cur = get().data;
+      if (!cur) return { ok: false, reason: 'no_data' };
+      const res = domWearWork(cur, residentId, workId, Date.now());
+      if (!res.ok) {
+        sound.play('softError');
+        return { ok: false, reason: res.reason };
+      }
+      set({ data: res.data });
+      queuePersist(res.data);
+      sound.play(workId ? 'fanfare' : 'pop');
+      return { ok: true };
     },
 
     selectPlacement(id) {
@@ -1307,10 +1465,12 @@ export const useGame = create<GameStore>()((set, get) => {
         get().setToast(res.reason === 'not_enough_coins' ? `코인이 모자라요! (${res.cost ?? 0}코인 필요)` : '가게를 짓지 못했어요. 다시 한 번 눌러 주세요.', 'info', 'soft');
         return false;
       }
-      const issues = checkInvariants(res.data);
+      // v3 4단계: 새 가게가 열리면 개업 가게 수에 맞는 소식(깜짝 손님 포함)을 맞춘다
+      const shaped = ensureVillageEvents(res.data, Date.now()).data;
+      const issues = checkInvariants(shaped);
       if (issues.length > 0) set({ dbError: issues.join(', ') });
       set({
-        data: res.data,
+        data: shaped,
         screen: 'village',
         draft: null,
         modal: null,
@@ -1319,10 +1479,11 @@ export const useGame = create<GameStore>()((set, get) => {
         baker: null,
         activityDrafts: {},
         lastReward: null,
+        eventCelebration: null,
         history: { past: [], future: [] },
         selectedPlacementId: null,
       });
-      queuePersist(res.data);
+      queuePersist(shaped);
       sound.play('fanfare');
       playScreenMusic('village');
       const shopName = getShopName(res.building);
@@ -1490,6 +1651,7 @@ export const useGame = create<GameStore>()((set, get) => {
           baker: null,
           activityDrafts: {},
           lastReward: null,
+          eventCelebration: null,
           selectedPlacementId: null,
           modal: null,
           history: { past: [], future: [] },

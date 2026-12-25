@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useGame } from '../store/gameStore';
 import VillageScene, { type VillageApi } from '../pixi/VillageScene';
 import { CoinPill, XpPill, TopBar } from '../components/common';
@@ -9,6 +9,7 @@ import type { JobId } from '../domain/types';
 import { getShopName, shopGrowthInfo } from '../domain/logic';
 import { withJosa, josa } from '../domain/josa';
 import { playerJobIdOf, isFirstOrderDone, protagonistOf } from '../domain/firstJob';
+import { activeEventsOf, finaleEventOf } from '../domain/villageEvents';
 import { sound } from '../audio/sound';
 
 export default function VillageScreen() {
@@ -21,6 +22,8 @@ export default function VillageScreen() {
   const moveBuilding = useGame((s) => s.moveBuilding);
   const openBuildShop = useGame((s) => s.openBuildShop);
   const beginProtagonistEdit = useGame((s) => s.beginProtagonistEdit);
+  const ensureEventsToday = useGame((s) => s.ensureEventsToday);
+  const openFinaleParty = useGame((s) => s.openFinaleParty);
   const apiRef = useRef<VillageApi | null>(null);
   const [hintClosed, setHintClosed] = useState(false);
   // 전체 보기에서는 안내 배너를 잠시 감춘다 — 지도 전체가 화면을 꽉 채우고 간판과 겹치지 않게
@@ -38,6 +41,16 @@ export default function VillageScreen() {
   const firstDone = useMemo(() => (data ? isFirstOrderDone(data, playerJobId) : false), [data, playerJobId]);
   const bought = data?.itemUnlocks.some((u) => u.source === 'purchase') ?? false;
   const workCount = data?.works.length ?? 0;
+  const newsCount = data ? activeEventsOf(data).length : 0;
+  const finaleEvent = data ? finaleEventOf(data) : null;
+  const eventsSig = data
+    ? `${data.village.day}|${data.buildings.map((b) => b.jobId).join(',')}|${data.village.villageEvents?.generatedDay ?? '-'}|${data.village.villageEvents?.events?.map((e) => `${e.eventId}:${e.status}:${e.step}`).join(',') ?? '-'}`
+    : '';
+  // v3 4단계: 마을 화면에 들어오면 오늘의 소식 이벤트를 보장한다(멱등 — 바뀔 때만 저장)
+  useEffect(() => {
+    ensureEventsToday();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [eventsSig]);
 
   if (!data) return null;
   const player = protagonistOf(data);
@@ -159,6 +172,15 @@ export default function VillageScreen() {
         }
         right={
           <>
+            <button className="btn btn-hud btn-sky news-hud-btn" data-testid="open-news" onClick={() => openModal('news')}>
+              <Icon name="bell" size={18} />
+              <span className="hud-btn-label">소식</span>
+              {newsCount > 0 && (
+                <span className="news-count-badge" data-testid="news-count-badge">
+                  {newsCount}
+                </span>
+              )}
+            </button>
             <button className="btn btn-hud btn-wood" data-testid="open-today" onClick={() => openModal('today')}>
               <Icon name="sun" size={18} />
               <span className="hud-btn-label">오늘</span>
@@ -189,6 +211,7 @@ export default function VillageScreen() {
           onNpcTalk={() => undefined}
           onMoveBuilding={(jobId, plotId) => void onMoveBuilding(jobId, plotId)}
           onEmptyPlotTap={onEmptyPlotTap}
+          onOpenNews={() => openModal('news')}
           onViewChange={(whole) => setWholeView(whole)}
           onPlayerSelectChange={(sel) => {
             setPlayerSelected(sel);
@@ -289,6 +312,19 @@ export default function VillageScreen() {
             <Icon name={layoutMode ? 'check' : 'move'} size={17} /> <span>{layoutMode ? '배치 완료' : '건물 옮기기'}</span>
           </button>
         </div>
+
+        {finaleEvent && !layoutMode && (
+          <button
+            className="village-finale-banner"
+            data-testid="plaza-party-banner"
+            onClick={() => {
+              sound.play('select');
+              void openFinaleParty(finaleEvent.eventId);
+            }}
+          >
+            <Icon name="celebrate" size={16} /> 「{finaleEvent.title}」 광장 파티가 기다려요! <b>파티 열기</b>
+          </button>
+        )}
 
         {!hintClosed && !layoutMode && !wholeView && !playerSelected && (
           <div className={`village-hint-wrap ${!firstDone ? 'urgent' : ''}`} data-testid="village-hint-wrap">

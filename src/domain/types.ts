@@ -61,8 +61,98 @@ export interface Village {
   protagonistId?: string;
   /** 직업별 누적 완료 주문 수 — 주문 기록을 요약(정리)해도 다음 주문 순서를 유지한다 */
   orderCounts?: Partial<Record<JobId, number>>;
+  /** v3 3+4단계: 마을 광장에 전시 중인 작품 ID 목록 (최대 MAX_PLAZA_DISPLAY 개). 없으면 전시 없음 */
+  plazaDisplay?: string[];
+  /** v3 4단계: 취향 손님 단골 도장·작품 기억 (guestId → 기록). 없으면 빈 기록 */
+  guestStamps?: Record<string, GuestStamp>;
+  /** v3 4단계: '오늘의 마을 소식' 이벤트 진행 상태 — 캐릭터 이동·산책과 분리해 저장한다 */
+  villageEvents?: VillageEventsState;
   createdAt: number;
   updatedAt: number;
+}
+
+/** 취향 손님 한 명의 단골 도장 기록 — 재방문 때 이전 작품을 기억해 대사가 달라진다 */
+export interface GuestStamp {
+  /** 단골 도장 수 (0~3) */
+  stamps: number;
+  /** 방문 횟수 */
+  visits: number;
+  /** 지난번에 만들어 준 작품 제목 (작품 기억) */
+  lastWorkTitle?: string | null;
+  /** 지난번 작품 종류 */
+  lastWorkKind?: WorkKind | null;
+  /** 지난번 작품 ID (삭제돼도 기억 대사는 제목으로 남긴다) */
+  lastWorkId?: string | null;
+  /** 3회 단골 달성 여부 */
+  regular?: boolean;
+  /** 단골 3회로 소개한 새 친구 guestId */
+  introducedGuestId?: string | null;
+}
+
+/** 이벤트의 한 단계 — 가게 미니게임(주문) 또는 이미 만든 작품 전달로 해결한다 */
+export interface EventStep {
+  /** 이 단계를 맡은 가게의 직업 — 광장 파티(finale)는 null */
+  jobId: JobId | null;
+  /** 아이 눈높이 안내 문장 */
+  instruction: string;
+  /** 이미 만든 작품으로 참여할 때 인정하는 작품 종류 (finale 면 null) */
+  acceptKind: WorkKind | null;
+  done: boolean;
+  /** 이 단계에 쓴 작품 ID */
+  workId?: string | null;
+  /** 이 단계에 쓴 작품 제목 (작품 기억용) */
+  workTitle?: string | null;
+  doneAt?: number;
+}
+
+export type VillageEventScope = 'main' | 'surprise';
+export type VillageEventKind = 'solo' | 'duo' | 'relay';
+export type VillageEventStatus = 'active' | 'done' | 'skipped';
+
+/** '오늘의 마을 소식' 이벤트 1건 — 시간 제한·실패 없음 */
+export interface ActiveVillageEvent {
+  eventId: string;
+  templateId: string;
+  scope: VillageEventScope;
+  kind: VillageEventKind;
+  title: string;
+  /** 한 줄 소개 */
+  summary: string;
+  icon: string;
+  steps: EventStep[];
+  /** 현재 진행 단계 (0-based) — steps.length 이면 모두 완료 */
+  step: number;
+  status: VillageEventStatus;
+  /** 취향 손님 — 완료하면 단골 도장이 쌓이고 이전 작품을 기억한다 */
+  guestId?: string | null;
+  createdDay: number;
+  reward: { coins: number; xp: number };
+  /** 완료 축하 한 줄 */
+  doneLine?: string;
+  doneAt?: number;
+  /** 완료(또는 건너뜀)한 날 — 오늘 완료한 이벤트 이력은 오늘까지 보관한다 */
+  doneDay?: number;
+  /** 이벤트가 만들어진 순번 (같은 날 중복 방지·변형) */
+  seq?: number;
+}
+
+export interface VillageEventsState {
+  /** 메인 1건 + 깜짝 손님 1~2건만 활성 유지 (완료·건너뜀 이력 포함) */
+  events: ActiveVillageEvent[];
+  /** 이벤트를 마지막으로 자동 구성한 날 */
+  generatedDay?: number;
+  /** 자동 구성 당시 열린 가게 서명 (새 가게가 열리면 바뀐다) */
+  shopSig?: string;
+  /** 오늘 메인 이벤트를 완료해 내일까지 새 메인을 만들지 않는 날 */
+  mainDoneDay?: number;
+  /** 오늘의 이벤트를 건너뛴 날 */
+  skippedDay?: number;
+  /** 이벤트 순번 카운터 */
+  seq?: number;
+  /** 방문할 수 있는 손님 ID 목록 (기본 손님 + 단골 3회로 소개받은 새 친구) */
+  unlockedGuestIds?: string[];
+  /** 단골 3회 선물로 이미 준 희귀 가구 아이템 ID */
+  rareItemsGiven?: string[];
 }
 
 export type FaceShapeId = 'round' | 'oval' | 'soft';
@@ -118,6 +208,8 @@ export interface Resident {
   guideColor?: string;
   /** 선물 호감도 (v0.3) */
   affinity?: number;
+  /** v3 3단계: 주민이 입고 있는 부티크 옷 작품 ID — 없거나 삭제되면 기본 의상으로 보인다 */
+  wornWorkId?: string | null;
 }
 
 export interface JobProgress {

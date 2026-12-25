@@ -13,6 +13,7 @@ import {
   type FashionWorkPayload,
   type Building,
   type GameData,
+  type GuestStamp,
   type ItemDefinition,
   type ItemUnlock,
   type JobId,
@@ -1412,7 +1413,34 @@ export function deleteWork(data: GameData, workId: string, now = Date.now()): Ga
       ? { ...b, displayedWorkIds: b.displayedWorkIds.filter((id) => id !== workId) }
       : b,
   );
-  return touch({ ...data, works: remainingWorks, placements: remainingPlacements, buildings }, now);
+  // v3 3단계 — 연결 데이터 보호: 착용하던 주민은 기본 의상으로 자동 복귀하고,
+  // 마을 광장 전시에서는 자동으로 내리며, 이벤트 기록의 작품 참조도 안전하게 비운다(진행 상태는 유지).
+  const residents = (data.residents ?? []).map((r) =>
+    r.wornWorkId === workId ? { ...r, wornWorkId: null } : r,
+  );
+  const village: Village = data.village
+    ? (() => {
+        const v = data.village;
+        const plaza = Array.isArray(v.plazaDisplay) ? v.plazaDisplay.filter((id) => id !== workId) : v.plazaDisplay;
+        const stamps = v.guestStamps
+          ? Object.fromEntries(
+              Object.entries(v.guestStamps).map(([gid, st]) => [gid, st?.lastWorkId === workId ? { ...st, lastWorkId: null } : st]),
+            )
+          : v.guestStamps;
+        const ev = v.villageEvents;
+        const villageEvents = ev
+          ? {
+              ...ev,
+              events: (ev.events ?? []).map((e) => ({
+                ...e,
+                steps: (e.steps ?? []).map((s) => (s.workId === workId ? { ...s, workId: null } : s)),
+              })),
+            }
+          : ev;
+        return { ...v, ...(plaza !== undefined ? { plazaDisplay: plaza } : {}), ...(stamps !== undefined ? { guestStamps: stamps } : {}), ...(villageEvents !== undefined ? { villageEvents } : {}) };
+      })()
+    : data.village;
+  return touch({ ...data, works: remainingWorks, placements: remainingPlacements, buildings, residents, village }, now);
 }
 
 export function displayWorkPreviewTitle(work: Work): string {
@@ -1710,6 +1738,25 @@ export function validateBackupObject(raw: unknown, opts?: { targetSlotId?: SlotI
   // buildings
   const buildings = data.buildings;
   const buildingIds = new Set<string>();
+  // v3 3+4단계 선택 필드 — 있으면 형태만 확인한다 (기존 세이브·옛 백업에는 없다)
+  for (const r of (Array.isArray(residents) ? residents : []) as Array<Record<string, unknown>>) {
+    if (r && r.wornWorkId !== undefined && r.wornWorkId !== null && typeof r.wornWorkId !== 'string') {
+      errors.push('주민 착용 옷 정보가 잘못됐어요.');
+      break;
+    }
+  }
+  if (isObj(village)) {
+    if (village.plazaDisplay !== undefined) {
+      if (!Array.isArray(village.plazaDisplay) || village.plazaDisplay.length > 5 || village.plazaDisplay.some((id) => typeof id !== 'string')) {
+        errors.push('광장 전시 정보가 잘못됐어요.');
+      }
+    }
+    if (village.guestStamps !== undefined && !isObj(village.guestStamps)) errors.push('단골 도장 정보가 잘못됐어요.');
+    if (village.villageEvents !== undefined) {
+      const ev = village.villageEvents as unknown;
+      if (!isObj(ev) || !Array.isArray(ev.events)) errors.push('마을 소식 정보가 잘못됐어요.');
+    }
+  }
   if (!Array.isArray(buildings) || buildings.length < 1 || buildings.length > 12) {
     errors.push('건물 정보가 잘못됐어요.');
   } else {
@@ -1981,6 +2028,37 @@ export function importBackupToData(backup: BackupFile, targetSlotId: SlotId, now
       bd.displayedWorkIds = bd.displayedWorkIds.map((id) => workMap.get(id)).filter((id): id is string => !!id).slice(0, MAX_DISPLAYED_WORKS);
     }
   }
+  // v3 3+4단계 연결 데이터도 새 ID로 옮긴다 — 착용 옷·광장 전시·이벤트 기록·손님 작품 기억
+  for (const r of residents) {
+    if (r.wornWorkId) r.wornWorkId = workMap.get(r.wornWorkId) ?? null;
+  }
+  if (Array.isArray(village.plazaDisplay)) {
+    village.plazaDisplay = village.plazaDisplay.map((id) => workMap.get(id)).filter((id): id is string => !!id).slice(0, 3);
+  }
+  if (village.guestStamps) {
+    const remappedStamps: Record<string, GuestStamp> = {};
+    for (const [gid, st] of Object.entries(village.guestStamps)) {
+      if (!st || typeof st !== 'object') continue;
+      remappedStamps[gid] = {
+        ...st,
+        stamps: Math.max(0, Math.min(3, Math.floor(Number(st.stamps) || 0))),
+        visits: Math.max(0, Math.floor(Number(st.visits) || 0)),
+        lastWorkId: st.lastWorkId ? workMap.get(st.lastWorkId) ?? null : null,
+        introducedGuestId: st.introducedGuestId ?? null,
+      };
+    }
+    village.guestStamps = remappedStamps;
+  }
+  if (village.villageEvents) {
+    const ev = village.villageEvents;
+    village.villageEvents = {
+      ...ev,
+      events: (ev.events ?? []).map((e) => ({
+        ...e,
+        steps: (e.steps ?? []).map((s) => (s.workId ? { ...s, workId: workMap.get(s.workId) ?? null } : s)),
+      })),
+    };
+  }
 
   const placements: Placement[] = b.data.placements.map((p, i) => ({
     ...p,
@@ -2098,6 +2176,52 @@ export function checkInvariants(data: GameData): string[] {
     if (w.giftedTo && !data.residents.some((r) => r.id === w.giftedTo)) issues.push('선물한 주민이 없어요');
     const kind = (w.payload as { kind?: string }).kind;
     if (['baker', 'florist', 'vet', 'fashion'].includes(w.jobId) && kind !== w.jobId) issues.push('작품 종류가 직업과 맞지 않아요');
+  }
+  // v3 3+4단계 선택 필드 — 있을 때만 검사해 기존 세이브를 막지 않는다
+  const plaza = data.village.plazaDisplay;
+  if (plaza !== undefined) {
+    if (!Array.isArray(plaza)) issues.push('광장 전시 목록이 잘못됐어요');
+    else {
+      if (plaza.length > 3) issues.push('광장 전시 한도 초과');
+      if (new Set(plaza).size !== plaza.length) issues.push('광장 전시 작품 중복');
+      for (const wid of plaza) if (!workIds.has(wid)) issues.push('광장 전시가 없는 작품을 가리켜요');
+    }
+  }
+  for (const r of data.residents) {
+    if (r.wornWorkId) {
+      const w = data.works.find((x) => x.id === r.wornWorkId);
+      if (!w) issues.push('착용 옷이 없는 작품을 가리켜요');
+      else if (w.jobId !== 'fashion') issues.push('착용 옷이 부티크 옷이 아니에요');
+    }
+  }
+  for (const [gid, st] of Object.entries(data.village.guestStamps ?? {})) {
+    if (!st || typeof st.stamps !== 'number' || st.stamps < 0 || st.stamps > 3) issues.push(`단골 도장값이 잘못됐어요 (${gid})`);
+  }
+  const vev = data.village.villageEvents;
+  if (vev !== undefined) {
+    if (!Array.isArray(vev.events)) issues.push('마을 소식 목록이 잘못됐어요');
+    else {
+      const seenEv = new Set<string>();
+      for (const e of vev.events) {
+        if (!e || typeof e.eventId !== 'string') {
+          issues.push('마을 소식 ID가 잘못됐어요');
+          continue;
+        }
+        if (seenEv.has(e.eventId)) issues.push('마을 소식 ID 중복');
+        seenEv.add(e.eventId);
+        if (!Array.isArray(e.steps) || e.steps.length === 0) issues.push('마을 소식 단계가 비었어요');
+        else if (e.step < 0 || e.step > e.steps.length) issues.push('마을 소식 진행 단계가 잘못됐어요');
+        if (e.status === 'active' && e.step >= e.steps.length) issues.push('활성 소식이 이미 끝나 있어요');
+        if (e.status === 'done' && e.step < e.steps.length) issues.push('완료 소식의 단계가 남아 있어요');
+        for (const s of e.steps ?? []) {
+          if (s.workId && !workIds.has(s.workId)) issues.push('마을 소식이 없는 작품을 가리켜요');
+        }
+      }
+      const activeMain = vev.events.filter((e) => e.status === 'active' && e.scope === 'main').length;
+      if (activeMain > 1) issues.push('활성 메인 소식이 너무 많아요');
+      const activeSurprise = vev.events.filter((e) => e.status === 'active' && e.scope === 'surprise').length;
+      if (activeSurprise > 2) issues.push('활성 깜짝 손님이 너무 많아요');
+    }
   }
   return issues;
 }
