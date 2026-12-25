@@ -44,6 +44,9 @@ export const ARTIST_STAMP_IDS = ['star', 'leaf', 'sparkle'] as const;
 // v3 7단계 농부 3단계 수확 작물 6종 · 완성 바구니 3종 (3D 점토 PNG)
 export const FARMER_CROP_IDS = ['strawberry', 'carrot', 'tomato', 'corn', 'herb', 'sunflower'] as const;
 export const FARMER_BASKET_IDS = ['wicker', 'crate', 'cloth'] as const;
+// v3 8+9단계 시안 피드백 — 농부 텃밭 성장 0~2단계(씨앗 · 새싹 · 작물 색 꽃) 3D 점토 PNG
+export const FARMER_STAGE_COMMON_IDS = ['seed', 'sprout'] as const;
+export const FARMER_STAGE_FLOWER_IDS = ['strawberry', 'carrot', 'tomato', 'corn', 'herb', 'sunflower'] as const;
 
 /** 앉는 가구의 반대 방향(뒷모습) 에셋 — 4방향 회전(180/270도)에 쓴다 */
 export const FURNITURE_BACK_IDS = ['chair_pink', 'chair_mint', 'stool', 'sofa', 'bench'] as const;
@@ -112,6 +115,8 @@ export const ASSET_PATHS: string[] = [
   ...ARTIST_STAMP_IDS.map((id) => `artist/stamp-${id}.png`),
   ...FARMER_CROP_IDS.map((id) => `farmer/crop-${id}.png`),
   ...FARMER_BASKET_IDS.map((id) => `farmer/basket-${id}.png`),
+  ...FARMER_STAGE_COMMON_IDS.map((id) => `farmer/stage-${id}.png`),
+  ...FARMER_STAGE_FLOWER_IDS.map((id) => `farmer/stage-flower-${id}.png`),
   ...CHAR_BASE_IDS.flatMap((b) => [`char-v032/${b}.png`, `char-v032/${b}.mask.png`, `char-v032/${b}.pe.png`, `char-v032/${b}.pm.png`]),
   ...CHAR_ACC_IDS.map((a) => `char-v032/acc-${a}.png`),
   'char-v032/acc-bag-strap.png',

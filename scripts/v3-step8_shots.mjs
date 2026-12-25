@@ -123,6 +123,33 @@ async function runViewport(cfg) {
   const state = () => page.evaluate(() => window.__MY_TOWN__.getState());
   const vsnap = () => page.evaluate(() => window.__MT_VILLAGE__?.getSnapshot() ?? null);
   const csnap = () => page.evaluate(() => window.__MT_COMPOSER__?.getState() ?? null);
+  /** 카메라 이동(포커스·전체 보기 전환)이 멈출 때까지 기다린다 — 헤드리스에서는 프레임이 느려 sleep 만으로는 비행 중에 찍힌다 */
+  const settleCamera = async () => {
+    await page
+      .waitForFunction(
+        () => {
+          const v = window.__MT_VILLAGE__?.getSnapshot?.()?.view;
+          if (!v) return false;
+          if (v.flying) {
+            const st0 = window.__settleCam || (window.__settleCam = { k: '', n: 0 });
+            st0.k = '';
+            st0.n = 0;
+            return false;
+          }
+          const k = `${v.scale.toFixed(5)}|${v.cx.toFixed(2)}|${v.cy.toFixed(2)}|${v.z.toFixed(4)}`;
+          const st = window.__settleCam || (window.__settleCam = { k: '', n: 0 });
+          if (st.k === k) st.n += 1;
+          else {
+            st.k = k;
+            st.n = 1;
+          }
+          return st.n >= 4;
+        },
+        null,
+        { timeout: 15000, polling: 130 },
+      )
+      .catch(() => {});
+  };
   const asnap = () => page.evaluate(() => window.__MY_TOWN_AUDIO__?.getState() ?? null);
   const rectOf = (sel) =>
     page.evaluate((s) => {
@@ -289,6 +316,7 @@ async function runViewport(cfg) {
       // 작곡가 건물이 가운데 오게 하고 외관 확인
       await page.evaluate(() => window.__MT_VILLAGE__.focusBuilding('composer'));
       await sleep(800);
+      await settleCamera();
       await waitNoBubble();
       const bpt = await page.evaluate(() => window.__MT_VILLAGE__.getBuildingClientPoint('composer'));
       const host = await rectOf('[data-testid=village-canvas]');
@@ -297,6 +325,7 @@ async function runViewport(cfg) {
       // 간판 글씨 확인용 확대 컷 — 작곡가 건물(p7: 1405, 45)을 최대 배율로 비춘다
       await page.evaluate(() => window.__MT_VILLAGE__.centerOn(1405, -60, 99));
       await sleep(800);
+      await settleCamera();
       await waitNoBubble();
       const bpt2 = await page.evaluate(() => window.__MT_VILLAGE__.getBuildingClientPoint('composer'));
       const host2 = await rectOf('[data-testid=village-canvas]');
@@ -649,6 +678,7 @@ async function runViewport(cfg) {
       await waitVillage();
       await tap(page, '[data-testid=zoom-reset]');
       await sleep(750);
+      await settleCamera();
       const snap = await vsnap();
       const host = await rectOf('[data-testid=village-canvas]');
       const pd = (snap.plazaDisplay ?? []).find((x) => x.workId === workId);
@@ -656,6 +686,7 @@ async function runViewport(cfg) {
       await shot(page, '18-village-plaza-composer-work');
       await page.evaluate(() => window.__MT_VILLAGE__.zoomBy(2.0));
       await sleep(650);
+      await settleCamera();
       await shot(page, '18b-village-plaza-composer-work-zoom');
 
       // 광장에 놓인 악보를 탭 → 멜로디가 살짝 울린다
@@ -671,7 +702,47 @@ async function runViewport(cfg) {
       await page.waitForFunction(() => window.__MY_TOWN_AUDIO__?.getState().melody.playing === false, null, { timeout: 8000 }).catch(() => {});
       await tap(page, '[data-testid=zoom-reset]');
       await sleep(600);
+      await settleCamera();
       await shot(page, '20-village-whole-7shops');
+      // v3 8+9단계 시안 피드백 — 전체 보기 좌우 균형(콘텐츠 중심 = 화면 정중앙) + HUD 가림 없음
+      {
+        const snapW = await vsnap();
+        const vW = snapW.view;
+        const boxW = snapW.fitBox;
+        if (boxW) {
+          const oxW = vW.vw / 2 - vW.cx * vW.scale;
+          const clW = oxW + boxW.minX * vW.scale;
+          const crW = oxW + boxW.maxX * vW.scale;
+          const leftM = clW;
+          const rightM = vW.vw - crW;
+          const midErr = Math.abs((clW + crW) / 2 - vW.vw / 2);
+          ok(
+            '⑫ 전체 보기 좌우 균형 — 마을(부지·가게)이 화면 가로 정중앙에 놓이고 좌우 여백이 같다',
+            vW.whole === true && midErr <= 1 && Math.abs(leftM - rightM) <= 2,
+            JSON.stringify({ whole: vW.whole, scale: +vW.scale.toFixed(4), left: Math.round(leftM * 10) / 10, right: Math.round(rightM * 10) / 10, midErr: Math.round(midErr * 100) / 100, vw: vW.vw }),
+          );
+        }
+        const hudW = await page.evaluate(() => {
+          const out = [];
+          for (const q of ['.village-screen .hud', '.village-player-bar', '.village-growth', '.village-growth-badge', '.village-hint-wrap', '.map-controls']) {
+            const el = document.querySelector(q);
+            if (!el) continue;
+            const cs = getComputedStyle(el);
+            if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) continue;
+            const r = el.getBoundingClientRect();
+            if (r.width < 2 || r.height < 2) continue;
+            out.push({ q, l: r.left, t: r.top, r: r.right, b: r.bottom });
+          }
+          return out;
+        });
+        const hitW = [];
+        for (const lb of snapW.signLabels ?? []) {
+          for (const h of hudW) {
+            if (!(lb.client.r <= h.l || lb.client.l >= h.r || lb.client.b <= h.t || lb.client.t >= h.b)) hitW.push(`${lb.jobId}x${h.q}`);
+          }
+        }
+        ok('⑫ 전체 보기에서 가게 이름표·아이콘이 상단 HUD·지도 버튼 뒤로 숨지 않는다', hitW.length === 0, JSON.stringify({ overlaps: hitW, labels: (snapW.signLabels ?? []).length }));
+      }
     }
 
     // ── 5) 7개 직업 통합 — 마을 별빛 축제 단계 완료 → 광장 별빛 무대 축하 ──
@@ -763,6 +834,7 @@ async function runViewport(cfg) {
       await dismissCelebrations();
       await tap(page, '[data-testid=zoom-reset]');
       await sleep(1300);
+      await settleCamera();
       const stFinal = await state();
       const dFinal = stFinal.data;
       const doneEvF = (dFinal.village.villageEvents?.events ?? []).find((e) => e.eventId === res.eventId);

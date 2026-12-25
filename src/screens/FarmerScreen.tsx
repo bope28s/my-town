@@ -42,7 +42,7 @@ import { allConditionsMet } from '../data/baker';
 import { getShopName } from '../domain/logic';
 import { josa } from '../domain/josa';
 import { rrPath, starPath } from '../render/canvas';
-import { drawFarmerArtInBox, farmerBasketBox } from '../render/farmer';
+import { drawFarmerArtInBox, drawFarmerStageImage, farmerBasketBox, farmerStageAsset } from '../render/farmer';
 import { assetUrl, assetSize, getImage, hasImage } from '../assets';
 import { sound } from '../audio/sound';
 
@@ -152,7 +152,7 @@ function HScroll({ className = '', testId, children }: { className?: string; tes
   );
 }
 
-/** 작물 PNG 를 상자 안에 비율을 지켜 그린다 */
+/** 열매 단계(3) 미리보기 PNG 를 상자 안에 비율을 지켜 그린다 */
 function drawCropImage(ctx: CanvasRenderingContext2D, crop: FarmerCropId, cx: number, cy: number, maxW: number, maxH: number, alpha = 1): void {
   const def = CROP_BY_ID[crop];
   if (!def) return;
@@ -223,6 +223,13 @@ function drawCareBadge(ctx: CanvasRenderingContext2D, care: FarmerCareId, cx: nu
   ctx.restore();
 }
 
+/** 밭 칸 대비 성장 0~2단계 3D 점토 PNG 크기·위치 — 씨앗(작고 낮게) · 새싹(중간) · 꽃(키 크게) */
+const STAGE_DRAW: Record<0 | 1 | 2, { w: number; h: number; dy: number }> = {
+  0: { w: 0.48, h: 0.5, dy: 0.06 },
+  1: { w: 0.54, h: 0.72, dy: 0.02 },
+  2: { w: 0.48, h: 0.8, dy: 0.0 },
+};
+
 /** 밭 한 칸에 흙·작물(성장 단계)·돌봄 표시를 그린다 */
 function drawPlot(ctx: CanvasRenderingContext2D, r: PlotRect, plant: FarmerPlant, step: Step, popScale = 1, pulse = 0): void {
   const cx = r.x + r.w / 2;
@@ -284,83 +291,11 @@ function drawPlot(ctx: CanvasRenderingContext2D, r: PlotRect, plant: FarmerPlant
     ctx.moveTo(cx, cy - 6);
     ctx.lineTo(cx, cy + 18);
     ctx.stroke();
-  } else if (plant.growth === 0) {
-    // 씨앗 — 흙더미와 씨앗 알갱이
-    const g = ctx.createLinearGradient(0, cy - 26, 0, cy + 34);
-    g.addColorStop(0, '#9E7250');
-    g.addColorStop(1, '#7B563B');
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + 14, r.w * 0.2, r.h * 0.14, 0, Math.PI, Math.PI * 2);
-    ctx.ellipse(cx, cy + 14, r.w * 0.2, r.h * 0.08, 0, 0, Math.PI);
-    ctx.fillStyle = g;
-    ctx.fill();
-    ctx.strokeStyle = '#D9B88F';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.fillStyle = '#F2DCA8';
-    for (const [dx, dy] of [[-10, 4], [6, -2], [12, 8]] as const) {
-      ctx.beginPath();
-      ctx.ellipse(cx + dx, cy + 6 + dy, 6, 4, 0.3, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // 갓 돋은 싹 끝
-    ctx.strokeStyle = '#7FAE6E';
-    ctx.lineWidth = 4;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(cx, cy + 4);
-    ctx.quadraticCurveTo(cx - 2, cy - 10, cx + 3, cy - 18);
-    ctx.stroke();
-  } else if (plant.growth === 1) {
-    // 새싹 — 줄기와 두 잎
-    ctx.strokeStyle = '#6FA65F';
-    ctx.lineWidth = Math.max(5, r.h * 0.045);
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(cx, cy + 26);
-    ctx.quadraticCurveTo(cx - 4, cy + 4, cx, cy - 18);
-    ctx.stroke();
-    ctx.fillStyle = '#8CC47A';
-    for (const dir of [-1, 1] as const) {
-      ctx.beginPath();
-      ctx.ellipse(cx + dir * 22, cy - 18 - (dir === 1 ? 6 : 0), 24, 13, dir * -0.55, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#5E9152';
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-    }
-  } else if (plant.growth === 2) {
-    // 꽃 — 키 큰 줄기와 꽃송이
-    const col = CROP_BY_ID[plant.crop]?.hex ?? '#F28FA8';
-    ctx.strokeStyle = '#6FA65F';
-    ctx.lineWidth = Math.max(5, r.h * 0.045);
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(cx, cy + 34);
-    ctx.quadraticCurveTo(cx - 5, cy + 6, cx, cy - 22);
-    ctx.stroke();
-    ctx.fillStyle = '#8CC47A';
-    for (const dir of [-1, 1] as const) {
-      ctx.beginPath();
-      ctx.ellipse(cx + dir * 24, cy + 10, 26, 13, dir * 0.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // 꽃잎 6장 + 꽃심
-    const fr = Math.min(34, r.h * 0.16);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      ctx.beginPath();
-      ctx.ellipse(cx + Math.cos(a) * fr, cy - 30 + Math.sin(a) * fr, fr * 0.62, fr * 0.42, a, 0, Math.PI * 2);
-      ctx.fillStyle = col;
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(90, 62, 48, 0.35)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-    }
-    ctx.beginPath();
-    ctx.arc(cx, cy - 30, fr * 0.46, 0, Math.PI * 2);
-    ctx.fillStyle = '#F6D86B';
-    ctx.fill();
+  } else if (plant.growth <= 2) {
+    // 성장 0~2단계 — 씨앗 · 새싹 · 작물 색 꽃 3D 점토 PNG (render/farmer 의 farmerStageAsset)
+    //  v3 8+9단계 시안 피드백: 단순 2D 벡터 도형을 쓰지 않고 바구니·열매(crop-*.png)와 같은 점토 톤 에셋을 그린다
+    const st = STAGE_DRAW[plant.growth as 0 | 1 | 2];
+    drawFarmerStageImage(ctx, plant.crop, plant.growth, cx, cy + r.h * st.dy, r.w * st.w, r.h * st.h, 1);
   } else {
     // 열매 — 다 자란 작물 PNG (수확한 자리면 흐리게 + 체크)
     const picked = !!plant.harvested;
@@ -501,6 +436,14 @@ export default function FarmerScreen() {
           step: s.step,
           layout: s.layout,
           plants: s.plants.map((p) => ({ crop: p.crop, growth: p.growth, harvested: !!p.harvested })),
+          // 성장 0~2단계 3D 점토 에셋 경로 · 로드 여부 (검증용)
+          stages: s.plants.map((p) => (p.crop ? farmerStageAsset(p.crop, p.growth) : null)),
+          stageAssetsReady: s.plants
+            .filter((p) => p.crop !== null && p.growth <= 2)
+            .every((p) => {
+              const a = farmerStageAsset(p.crop, p.growth);
+              return !a || hasImage(a);
+            }),
           planted: s.plants.filter((p) => p.crop !== null).length,
           ready: harvestableIndices({ kind: 'farmer', layout: s.layout, plants: s.plants, harvested: s.harvested, basket: s.basket, ribbon: s.ribbon, tag: s.tag }).length,
           harvested: s.harvested,

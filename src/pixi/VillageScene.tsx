@@ -112,6 +112,8 @@ export interface VillageApi {
       cx: number;
       cy: number;
       whole: boolean;
+      /** 카메라 비행(포커스·전체 보기 전환) 중 여부 — 검증 스크립트가 카메라가 멈출 때까지 기다리는 데 쓴다 */
+      flying?: boolean;
       insets?: { top: number; bottom: number; left: number; right: number };
     };
     guides: Record<'mina' | 'toto' | 'player', { x: number; y: number; bubble: string | null; tagFlip?: number; bob?: number; tag?: { x: number; y: number; w: number; h: number } }>;
@@ -1227,30 +1229,33 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       whole: false,
     };
     let hostRect = host.getBoundingClientRect();
+    /** 상단 HUD(상단 바·주인공 칩·성장 배지·힌트)의 호스트 기준 사각형 — 가게 이름표가 HUD 뒤로 숨지 않게 가로 범위가 겹칠 때만 내린다 */
+    let topHudRects: Rect[] = [];
 
-    let controlsRect: Rect | null = null;
     const measureInsets = () => {
       const hr = host.getBoundingClientRect();
       let top = 0;
       let bottom = 0;
       let left = 0;
       let right = 0;
+      const rects: Rect[] = [];
       const add = (r: DOMRect) => {
         if (r.width < 2 || r.height < 2) return;
         const cyC = r.top + r.height / 2;
-        if (cyC < hr.top + hr.height * 0.5) top = Math.max(top, r.bottom - hr.top);
-        else bottom = Math.max(bottom, hr.bottom - r.top);
+        if (cyC < hr.top + hr.height * 0.5) {
+          top = Math.max(top, r.bottom - hr.top);
+          rects.push({ l: r.left - hr.left, t: r.top - hr.top, r: r.right - hr.left, b: r.bottom - hr.top });
+        } else bottom = Math.max(bottom, hr.bottom - r.top);
       };
-      controlsRect = null;
-      for (const q of ['.village-screen .hud', '.village-player-bar', '.village-player-chip', '.village-growth', '.village-hint-wrap', '.map-controls', '.layout-banner', '.village-finale-banner']) {
+      for (const q of ['.village-screen .hud', '.village-player-bar', '.village-player-chip', '.village-growth', '.village-growth-badge', '.village-hint-wrap', '.map-controls', '.layout-banner', '.village-finale-banner', '.village-player-banner']) {
         const el = document.querySelector(q) as HTMLElement | null;
         if (!el) continue;
         const cs = getComputedStyle(el);
         if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) continue;
         const rr = el.getBoundingClientRect();
         add(rr);
-        if (q === '.map-controls') controlsRect = { l: rr.left - hr.left, t: rr.top - hr.top, r: rr.right - hr.left, b: rr.bottom - hr.top };
       }
+      topHudRects = rects;
       // 어떤 경우에도 가용 영역이 남도록 상·하 여백을 절반 이하로 제한한다
       const cap = Math.max(20, hr.height * 0.5 - 12);
       insets = { top: Math.min(top, cap), bottom: Math.min(bottom, cap), left, right };
@@ -1294,17 +1299,36 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       if (half * 2 >= span) return (MAP_BOUNDS.minY + MAP_BOUNDS.maxY) / 2;
       return clamp(cy, MAP_BOUNDS.minY + half, MAP_BOUNDS.maxY - half);
     };
+    /**
+     * 포커스·드래그 카메라용 제한 — 지도 경계(MAP_BOUNDS) 밖으로 빈 배경이 한쪽으로 과도하게 비지 않게 막는다.
+     *  - 좌우: clampMapX 와 같은 엄격한 제한(기울어 비지 않음)
+     *  - 상하: 상·하단 HUD 가 덮는 띠만큼만 여유(overTop/overBottom) — p7·p2 같은 위쪽 끝 부지 가게를
+     *    비출 때 가게·간판이 상단 HUD 밑으로 밀려 들어가지 않게 하기 위함이다
+     */
+    const clampFocusCam = (cx: number, cy: number, S: number) => {
+      const halfW = view.vw / (2 * S);
+      const halfH = view.vh / (2 * S);
+      const spanX = MAP_BOUNDS.maxX - MAP_BOUNDS.minX;
+      const overTop = Math.min(Math.max(0, insets.top), view.vh * 0.4) / S;
+      const overBottom = Math.min(Math.max(0, insets.bottom), view.vh * 0.4) / S;
+      const xF = halfW * 2 >= spanX ? (MAP_BOUNDS.minX + MAP_BOUNDS.maxX) / 2 : clamp(cx, MAP_BOUNDS.minX + halfW, MAP_BOUNDS.maxX - halfW);
+      const lo = MAP_BOUNDS.minY + halfH - overTop;
+      const hi = MAP_BOUNDS.maxY - halfH + overBottom;
+      const yF = lo >= hi ? (MAP_BOUNDS.minY + MAP_BOUNDS.maxY) / 2 : clamp(cy, lo, hi);
+      return { cx: xF, cy: yF };
+    };
 
     /**
-     * 전체 보기: 10개 부지와 모든 건물 지붕·간판이 한눈에 들어오는 배율·중심.
-     * 라운드5: 상단 안내 배너는 전체 보기에서 숨기므로, 실제로 남는 위 칩(≈44)·아래 여백(≈10)만 빼고
-     * 화면 높이를 거의 꽉 채운다. 지도 바깥은 흐린 배경으로 이어져 좌우가 단색 띠처럼 비지 않는다.
+     * 전체 보기: 10개 부지와 모든 가게 지붕·간판이 한눈에 들어오는 배율·중심.
+     * v3 8+9단계 시안 피드백 — 좌우 HUD(insets.left/right)를 피해 지도를 한쪽으로 밀던 보정을 없애고,
+     * 지도(부지·가게)가 화면 가로 정중앙(targetX = view.vw / 2)에 놓이도록 좌우 대칭 여백만 둔다.
+     * 상하로는 상단 HUD(상단 바·주인공 칩·성장 배지) 아래로만 내려오게 insets.top·insets.bottom 만 고려한다.
      */
     const computeFit = () => {
       const b = contentBounds();
       const fitTop = Math.min(Math.max(0, insets.top), 46);
       const fitBottom = 10;
-      const fitSide = 6;
+      const fitSide = 6; // 좌우 같은 여백 — 좌우 HUD insets 는 쓰지 않는다
       const availW = Math.max(60, view.vw - fitSide * 2);
       const availH = Math.max(60, view.vh - fitTop - fitBottom);
       const cw = Math.max(1, b.maxX - b.minX);
@@ -1312,39 +1336,13 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       const scale = Math.max(0.05, Math.min(availW / cw, availH / ch));
       const cX = (b.minX + b.maxX) / 2;
       const cY = (b.minY + b.maxY) / 2;
-      const targetX = view.vw / 2;
-      const targetY = fitTop + availH / 2;
-      let cx = clampMapX(cX + (view.vw / 2 - targetX) / scale, scale);
-      const cy = clampMapY(cY + (view.vh / 2 - targetY) / scale, scale);
-      // 오른쪽 아래 지도 버튼이 아래쪽 부지(특히 p9) 탭 지점과 겹치면 지도를 왼쪽으로 살짝 밀어 피한다
-      if (controlsRect) {
-        const cr = controlsRect;
-        const pts: Array<[number, number]> = [];
-        for (const pid of VILLAGE_PLOT_IDS) {
-          const d = PLOT_LAYOUT[pid];
-          if (d) pts.push([d.x, d.y - 40]);
-        }
-        for (const bld of latest.current.data.buildings) {
-          const d = PLOT_LAYOUT[bld.plotId];
-          if (d) pts.push([d.x, d.y - 40]);
-        }
-        const sx = (wx: number) => view.vw / 2 + (wx - cx) * scale;
-        const sy = (wy: number) => view.vh / 2 + (wy - cy) * scale;
-        let needShift = 0; // 양수면 지도를 왼쪽으로 민다
-        for (const [wx, wy] of pts) {
-          const x = sx(wx);
-          const y = sy(wy);
-          if (y >= cr.t - 14 && y <= cr.b + 14 && x >= cr.l - 14 && x <= cr.r + 14) {
-            needShift = Math.max(needShift, x - (cr.l - 18));
-          }
-        }
-        if (needShift > 0) {
-          const leftMost = (b.minX - cx) * scale + view.vw / 2;
-          const maxShift = Math.max(0, leftMost - fitSide);
-          const shift = Math.min(needShift, maxShift);
-          cx = clampMapX(cx + shift / scale, scale);
-        }
-      }
+      // 화면 가로 정중앙(targetX = view.vw / 2) 기준 — 콘텐츠 중심을 그대로 정중앙에 둔다
+      const targetY = fitTop + availH / 2; // 상단 HUD 아래 ~ 하단 여백의 가운데
+      // 가로: 콘텐츠 중심을 화면 정중앙에 둔다 — 좌우 여백이 정확히 같아진다.
+      //  지도 배경(2400)이 화면보다 넓어질 만큼 확대된 경우에만 지도 경계 안으로 제한한다.
+      const cx = (MAP_BOUNDS.maxX - MAP_BOUNDS.minX) * scale <= view.vw ? cX : clampMapX(cX, scale);
+      // 세로: 콘텐츠 중심을 상단 HUD 아래 가운데에 둔다 — 지도 중심으로 강제하지 않는다
+      const cy = cY + (view.vh / 2 - targetY) / scale;
       return { scale, cx, cy, box: b };
     };
 
@@ -1386,19 +1384,14 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       const raw = Math.min(1.05, Math.max(0.05, Math.min(availW / fr.w, availH / fr.h)));
       // 좁은 화면에서 포커스 배율이 전체 보기와 비슷하면 처음부터 마을 전체가 보이게 한다
       if (raw < fit.scale * 1.12) return { scale: fit.scale, cx: fit.cx, cy: fit.cy, rect: fr };
-      const targetX = insets.left + availW / 2;
+      const targetX = view.vw / 2; // 좌우 HUD insets 없이 화면 가로 정중앙 기준
       const targetY = insets.top + (view.vh - insets.top - insets.bottom) / 2;
       const rawCx = fr.cx + (view.vw / 2 - targetX) / raw;
       const rawCy = fr.cy + (view.vh / 2 - targetY) / raw;
-      // 기본 보기에서는 지도 가장자리 밖으로 150px까지 여유를 허용한다 — p7처럼 위쪽 부지 가게도
-      // 간판·지붕이 상단 안내 배너 아래로 내려오게 하기 위함(바깥은 흐린 배경으로 이어진다)
-      const over = 150;
-      const halfW = view.vw / (2 * raw);
-      const halfH = view.vh / (2 * raw);
-      const spanX = MAP_BOUNDS.maxX - MAP_BOUNDS.minX;
-      const spanY = MAP_BOUNDS.maxY - MAP_BOUNDS.minY;
-      const cxF = halfW * 2 >= spanX + over * 2 ? (MAP_BOUNDS.minX + MAP_BOUNDS.maxX) / 2 : clamp(rawCx, MAP_BOUNDS.minX + halfW - over, MAP_BOUNDS.maxX - halfW + over);
-      const cyF = halfH * 2 >= spanY + over * 2 ? (MAP_BOUNDS.minY + MAP_BOUNDS.maxY) / 2 : clamp(rawCy, MAP_BOUNDS.minY + halfH - over, MAP_BOUNDS.maxY - halfH + over);
+      // 지도 실제 경계(MAP_BOUNDS) 밖으로 한쪽이 과도하게 비지 않도록 제한한다 (상·하 HUD 띠만큼만 여유)
+      const camF = clampFocusCam(rawCx, rawCy, raw);
+      const cxF = camF.cx;
+      const cyF = camF.cy;
       return {
         scale: raw,
         cx: cxF,
@@ -1429,9 +1422,10 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     const clampCenter = () => {
       if (view.whole) return;
       const S = scaleOf();
-      // 라운드4: 지도 배경(village-bg.jpg) 실제 경계 밖으로는 절대 이동하지 않는다
-      view.cx = clampMapX(view.cx, S);
-      view.cy = clampMapY(view.cy, S);
+      // 라운드4: 지도 배경(village-bg.jpg) 실제 경계 밖으로는 과도하게 이동하지 않는다
+      const c = clampFocusCam(view.cx, view.cy, S);
+      view.cx = c.cx;
+      view.cy = c.cy;
     };
 
     const syncView = (dt = 1 / 60) => {
@@ -1868,11 +1862,13 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           return;
         }
         const S = fo.scale;
-        const targetX = insets.left + (view.vw - insets.left - insets.right) / 2;
+        const targetX = view.vw / 2;
         const targetY = insets.top + (view.vh - insets.top - insets.bottom) / 2;
         const cx = def.x + (view.vw / 2 - targetX) / S;
         const cy = def.y - 60 + (view.vh / 2 - targetY) / S;
-        setCam(false, 1, cx, cy, true);
+        // p7·p3·p1 처럼 지도 가장자리 가게라도 지도 경계 밖 빈 곳이 크게 보이지 않도록 제한한다
+        const camF = clampFocusCam(cx, cy, S);
+        setCam(false, 1, camF.cx, camF.cy, true);
       },
       centerOn(lx: number, ly: number, scale: number) {
         matchMediaInsets();
@@ -1985,6 +1981,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
             cx: view.cx,
             cy: view.cy,
             whole: view.whole,
+            flying: fly !== null,
             insets: { ...insets },
           },
           guides: {
@@ -2140,11 +2137,19 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           const sw = clamp(b.labelW * S, 120, 250);
           const k = sw / (b.labelW * S);
           b.label.scale.set(0.5 * k, 0.5 * k);
-          // 간판 라벨 윗부분이 상단 안내 배너·칩 뒤로 숨지 않도록 필요하면 조금 아래로 내린다
+          // 간판 라벨 윗부분이 상단 HUD(칩·성장 배지·힌트) 뒤로 숨지 않도록, 라벨 가로 범위와 겹치는 HUD 아래로만 내린다
           const worldH = b.labelH * k;
-          const topCanvas = view.vh / 2 + (b.labelPos.y - worldH - view.cy) * S;
-          const minTop = Math.min(view.vh * 0.5, insets.top + 2);
+          const worldW = b.labelW * k;
+          const cxCanvas = view.vw / 2 + (b.labelPos.x - view.cx) * S;
+          const labelL = cxCanvas - (worldW * S) / 2;
+          const labelR = cxCanvas + (worldW * S) / 2;
+          let topLimit = 0;
+          for (const r of topHudRects) {
+            if (r.r > labelL - 4 && r.l < labelR + 4) topLimit = Math.max(topLimit, r.b);
+          }
+          const minTop = Math.min(view.vh * 0.5, topLimit + 2);
           let ly = b.labelPos.y;
+          const topCanvas = view.vh / 2 + (b.labelPos.y - worldH - view.cy) * S;
           if (topCanvas < minTop) ly += (minTop - topCanvas) / S;
           b.label.position.set(b.labelPos.x, ly);
         } else {
