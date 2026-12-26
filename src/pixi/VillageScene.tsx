@@ -304,9 +304,11 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
 
   usePixiApp(hostRef, (app: Application, host: HTMLDivElement) => {
     const d0 = latest.current.data;
+    /** 지금 마을의 걷기 장애물(가게·빈터·성장 풍경) — 성장 단계에 열린 분수·무대·노점까지 막는다 */
+    const obstaclesNow = () => buildObstacles(latest.current.data.buildings, growthLevelOf(latest.current.data));
     /** 가게 문 앞 좌표 — 건물 장애물 바로 아래(건너뛰지 않고 발을 딛는 길) */
     const doorFrontOf = (x: number, y: number, obstacles_?: ReturnType<typeof buildObstacles>): { x: number; y: number } => {
-      const obs = obstacles_ ?? buildObstacles(latest.current.data.buildings);
+      const obs = obstacles_ ?? obstaclesNow();
       const cands: Array<[number, number]> = [
         [x, y + 42],
         [x - 26, y + 46],
@@ -324,7 +326,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       return { halfW: 128, top: 270, foot: 10 };
     };
     const plotFrontOf = (x: number, y: number, obstacles_?: ReturnType<typeof buildObstacles>): { x: number; y: number } => {
-      const obs = obstacles_ ?? buildObstacles(latest.current.data.buildings);
+      const obs = obstacles_ ?? obstaclesNow();
       const cands: Array<[number, number]> = [
         [x, y + 30],
         [x, y + 48],
@@ -899,7 +901,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       : undefined;
     const spawnDef = spawnBuilding ? PLOT_LAYOUT[spawnBuilding.plotId] : undefined;
     if (spawnDef) {
-      const sp = doorFrontOf(spawnDef.x, spawnDef.y, buildObstacles(latest.current.data.buildings));
+      const sp = doorFrontOf(spawnDef.x, spawnDef.y, obstaclesNow());
       player.x = sp.x;
       player.y = sp.y;
       player.facing = 1;
@@ -913,11 +915,11 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
 
     // ── v3 4단계: 외부 방문 손님(최대 3명) · 이벤트 뱃지 · 광장 전시 · 옷 착용 동기화 ──
 
-    /** 광장 안쪽 — 미나 산책 타원·토토 길·주인공 자리를 피한 손님 자리 (월드 좌표) */
+    /** 광장 안쪽 — 미나 산책 타원·토토 길·분수대·주인공 자리를 피한 손님 자리 (월드 좌표) */
     const GUEST_SPOTS: Array<[number, number]> = [
       [764, 858],
       [824, 836],
-      [880, 786],
+      [876, 846],
     ];
     const guestActors: Actor[] = [];
     let guestActorKey = '';
@@ -1220,7 +1222,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
      * 시냇물·건물 안은 걸을 수 없고, 강 건너편은 나무다리를 경유하며, 막힌 길이면 갈 수 있는 데까지만 걷는다.
      */
     const startPlayerWalk = (lx: number, ly: number): boolean => {
-      const obstacles = buildObstacles(latest.current.data.buildings);
+      const obstacles = obstaclesNow();
       // 지금 서 있는 곳이 혹시 막힌 곳이면 가까운 걸을 수 있는 땅을 기준으로 경로를 잡는다
       const from = isWalkablePoint(player.x, player.y, obstacles) ? { x: player.x, y: player.y } : { x: PLAYER_HOME.x, y: PLAYER_HOME.y };
       const plan = planWalk(from, { x: lx, y: ly }, obstacles);
@@ -1247,7 +1249,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       const b = d.buildings.find((x) => x.jobId === jobId);
       const def = b ? PLOT_LAYOUT[b.plotId] : undefined;
       if (!def) return false;
-      const obstacles = buildObstacles(d.buildings);
+      const obstacles = buildObstacles(d.buildings, growthLevelOf(d));
       const door = doorFrontOf(def.x, def.y, obstacles);
       // 이미 문 앞에 서 있으면 바로 확인으로 (라운드9: 건물로 걸어가는 것은 '이동 모드 선택'이 아니다 —
       // 주인공 선택 링·'걸어갈 길을 눌러 주세요' 배너가 끼어들지 않게 setPlayerSelected 는 건드리지 않는다)
@@ -1278,7 +1280,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     const startWalkToPlot = (plotId: string, futureJob?: JobDefinition): boolean => {
       const def = PLOT_LAYOUT[plotId];
       if (!def) return false;
-      const obstacles = buildObstacles(latest.current.data.buildings);
+      const obstacles = obstaclesNow();
       const front = plotFrontOf(def.x, def.y, obstacles);
       if (Math.hypot(player.x - front.x, player.y - front.y) < 30 && !playerTarget) {
         sound.play('select');
@@ -2270,8 +2272,8 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     // 검증용 지형 도우미 — 지금 마을 건물 기준으로 물·걸을 수 있는 땅·경로를 확인한다
     (window as unknown as { __MT_TERRAIN__?: unknown }).__MT_TERRAIN__ = {
       isWaterAt,
-      isWalkablePoint: (x: number, y: number) => isWalkablePoint(x, y, buildObstacles(latest.current.data.buildings)),
-      planWalk: (fx: number, fy: number, tx: number, ty: number) => planWalk({ x: fx, y: fy }, { x: tx, y: ty }, buildObstacles(latest.current.data.buildings)),
+      isWalkablePoint: (x: number, y: number) => isWalkablePoint(x, y, obstaclesNow()),
+      planWalk: (fx: number, fy: number, tx: number, ty: number) => planWalk({ x: fx, y: fy }, { x: tx, y: ty }, obstaclesNow()),
     };
 
     function matchMediaInsets() {

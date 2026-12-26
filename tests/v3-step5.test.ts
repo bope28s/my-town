@@ -45,7 +45,7 @@ import {
 import { crewOfShop, greeterOfShop, homeJobIdOf, isFreeProtagonist, playerJobIdOf, protagonistOf } from '../src/domain/firstJob';
 import { crewPresetFor } from '../src/domain/crewPreset';
 import { defaultAppearanceForProtagonist } from '../src/domain/jobOutfit';
-import { buildObstacles, isWaterAt, BRIDGE_RECT } from '../src/domain/villageTerrain';
+import { buildObstacles, isWalkablePoint, isWaterAt, planWalk, BRIDGE_RECT } from '../src/domain/villageTerrain';
 import { PLOT_LAYOUT, PLAYER_HOME, PLAZA, PLAZA_WALK, TOTO_PATH } from '../src/data/npc';
 import { JOBS, VILLAGE_PLOT_IDS } from '../src/data/jobs';
 import { guestDefOf } from '../src/data/guests';
@@ -559,10 +559,20 @@ describe('v3 5단계 ③: 마을 성장 (광장 분수 · 꽃 화단 · 거리 �
       return Math.hypot(px - (ax + dx * t), py - (ay + dy * t));
     };
     const plazaSpots: Array<[number, number]> = [[672, 912], [728, 902], [616, 910]];
+    // 라운드10 보정: 밑판 '타원 둘레' 기준 거리로 검사한다 (스프라이트 밑판은 rx≫ry 인 납작한 타원인데
+    // 중심 한 점에서 rx+6 원을 재면 큰 분수·무대가 지나치게 멀리 밀려난다)
+    const FOOT_GAP = 6;
+    const ellipsePts = (cx: number, cy: number, rx: number, ry: number, n: number): Array<[number, number]> =>
+      Array.from({ length: n }, (_, i) => {
+        const a = (i / n) * Math.PI * 2;
+        return [cx + Math.cos(a) * rx, cy + Math.sin(a) * ry] as [number, number];
+      });
+    const orbit = ellipsePts(PLAZA_WALK.cx, PLAZA_WALK.cy, PLAZA_WALK.rx, PLAZA_WALK.ry, 180);
 
     for (const item of GROWTH_SCENERY) {
-      // 1) 부지·건물 장애물 상자와 겹치지 않는다 (밑판 타원을 감싸는 상자 기준, 10px 여유)
-      const box = { x0: item.x - item.rx - 10, x1: item.x + item.rx + 10, y0: item.y - item.ry - 10, y1: item.y + item.ry + 10 };
+      // 1) 부지·건물 장애물 상자와 겹치지 않는다 (밑판 타원을 감싸는 상자 기준 — 장애물 상자 자체가
+      //    건물 그림보다 바깥 여유를 가진 값이라 추가 여유는 두지 않는다)
+      const box = { x0: item.x - item.rx, x1: item.x + item.rx, y0: item.y - item.ry, y1: item.y + item.ry };
       for (const o of obstacles) {
         const overlap = !(box.x1 <= o.x0 || box.x0 >= o.x1 || box.y1 <= o.y0 || box.y0 >= o.y1);
         expect(overlap, `${item.id} ↔ 장애물 (${o.kind} ${o.x0},${o.y0})`).toBe(false);
@@ -571,24 +581,67 @@ describe('v3 5단계 ③: 마을 성장 (광장 분수 · 꽃 화단 · 거리 �
       expect(isWaterAt(item.x, item.y), `${item.id} 물 위`).toBe(false);
       const onBridge = item.x >= BRIDGE_RECT.x0 && item.x <= BRIDGE_RECT.x1 && item.y >= BRIDGE_RECT.y0 && item.y <= BRIDGE_RECT.y1;
       expect(onBridge, `${item.id} 다리 위`).toBe(false);
-      // 3) 토토 돌길·미나 산책 타원·플레이어 기본 자리와 밑판 반지름 이상 떨어져 있다
+      // 3) 토토 돌길·미나 산책 타원·플레이어 기본 자리·광장 전시 자리에서 밑판 타원 둘레가 떨어져 있다
+      const foot = ellipsePts(item.x, item.y, item.rx, item.ry, 96);
       let clearance = Infinity;
       for (let i = 0; i < TOTO_PATH.length - 1; i++) {
-        clearance = Math.min(clearance, segDist(item.x, item.y, TOTO_PATH[i][0], TOTO_PATH[i][1], TOTO_PATH[i + 1][0], TOTO_PATH[i + 1][1]));
+        for (const [fx, fy] of foot) {
+          clearance = Math.min(clearance, segDist(fx, fy, TOTO_PATH[i][0], TOTO_PATH[i][1], TOTO_PATH[i + 1][0], TOTO_PATH[i + 1][1]));
+        }
       }
-      const nx = (item.x - PLAZA_WALK.cx) / PLAZA_WALK.rx;
-      const ny = (item.y - PLAZA_WALK.cy) / PLAZA_WALK.ry;
-      const nr = Math.hypot(nx, ny);
-      const minaDist = nr < 1 ? (1 - nr) * Math.min(PLAZA_WALK.rx, PLAZA_WALK.ry) : (nr - 1) * Math.min(PLAZA_WALK.rx, PLAZA_WALK.ry);
-      clearance = Math.min(clearance, minaDist, Math.hypot(item.x - PLAYER_HOME.x, item.y - PLAYER_HOME.y));
-      for (const [sx, sy] of plazaSpots) clearance = Math.min(clearance, Math.hypot(item.x - sx, item.y - sy) - 30);
-      expect(clearance, `${item.id} 걷기 경로·전시 자리와 너무 가까움 (${clearance.toFixed(1)})`).toBeGreaterThanOrEqual(item.rx + 6);
+      for (const [fx, fy] of foot) {
+        for (const [ox, oy] of orbit) clearance = Math.min(clearance, Math.hypot(fx - ox, fy - oy));
+        clearance = Math.min(clearance, Math.hypot(fx - PLAYER_HOME.x, fy - PLAYER_HOME.y));
+        for (const [sx, sy] of plazaSpots) clearance = Math.min(clearance, Math.hypot(fx - sx, fy - sy) - 30);
+      }
+      expect(clearance, `${item.id} 걷기 경로·전시 자리와 밑판이 너무 가까움 (${clearance.toFixed(1)})`).toBeGreaterThanOrEqual(FOOT_GAP);
       // 4) 지도 안이고 광장 근처(기본 보기에서 보이는 범위)에 있다
       expect(item.x).toBeGreaterThan(PLAZA.cx - PLAZA.rx - 80);
       expect(item.x).toBeLessThan(PLAZA.cx + PLAZA.rx + 220);
       expect(item.y).toBeGreaterThan(PLAZA.cy - PLAZA.ry - 110);
       expect(item.y).toBeLessThan(PLAZA.cy + PLAZA.ry + 80);
     }
+    // 라운드10 보정 — 분수대는 배경의 원형 돌 광장(원판 중심 ≈ 758,801) 한가운데에 서고,
+    // 작은 무대·축제 배너는 광장 북쪽 가장자리 돌 원판 위에 선다 (꽃집 앞 풀밭을 덮지 않는다)
+    const STONE_PLAZA = { cx: 752, cy: 802, rx: 305, ry: 196 };
+    const inStonePlaza = (x: number, y: number): boolean => {
+      const nx = (x - STONE_PLAZA.cx) / STONE_PLAZA.rx;
+      const ny = (y - STONE_PLAZA.cy) / STONE_PLAZA.ry;
+      return nx * nx + ny * ny <= 1;
+    };
+    const fountain = GROWTH_SCENERY.find((s) => s.kind === 'fountain')!;
+    expect(Math.hypot(fountain.x - 758, fountain.y - 800)).toBeLessThanOrEqual(8);
+    for (const it of GROWTH_SCENERY.filter((s) => s.kind === 'stage' || s.kind === 'banner')) {
+      expect(inStonePlaza(it.x, it.y), `${it.id} 광장 돌 원판 위`).toBe(true);
+      expect(it.y, `${it.id} 광장 북쪽 가장자리`).toBeLessThan(720);
+    }
+    // 걷기 충돌: 성장 단계에 열린 분수·무대·노점은 걷기 장애물이 된다 (분수대 자리로는 걸어 들어가지 못하고 가장 가까운 가장자리에서 멈춘다)
+    const obsLv1 = buildObstacles(allBuilt, 1);
+    const obsLv2 = buildObstacles(allBuilt, 2);
+    const obsLv4 = buildObstacles(allBuilt, 4);
+    expect(obsLv1.filter((o) => o.kind === 'scenery')).toHaveLength(0);
+    expect(obsLv2.filter((o) => o.kind === 'scenery')).toHaveLength(1);
+    expect(obsLv4.filter((o) => o.kind === 'scenery')).toHaveLength(3);
+    expect(obsLv4.some((o) => fountain.x >= o.x0 && fountain.x <= o.x1 && fountain.y >= o.y0 && fountain.y <= o.y1 && o.kind === 'scenery')).toBe(true);
+    // 시작점은 전 부지를 지은 가상 마을에서도 걸을 수 있는 광장 서쪽(분수 왼쪽)
+    const startPt = { x: 620, y: 760 };
+    expect(isWalkablePoint(startPt.x, startPt.y, obsLv4)).toBe(true);
+    const toFountain = planWalk(startPt, { x: fountain.x, y: fountain.y }, obsLv4);
+    expect(toFountain.path.length).toBeGreaterThan(0);
+    expect(toFountain.adjusted).toBeGreaterThan(0);
+    const lastPt = toFountain.path[toFountain.path.length - 1];
+    expect(isWalkablePoint(lastPt.x, lastPt.y, obsLv4)).toBe(true);
+    expect(Math.hypot(lastPt.x - fountain.x, lastPt.y - fountain.y)).toBeGreaterThan(fountain.ry);
+    // 분수대를 사이에 둔 반대편(광장 남동쪽)으로도 우회해서 걸어간다
+    const acrossTarget = { x: 900, y: 870 };
+    expect(isWalkablePoint(acrossTarget.x, acrossTarget.y, obsLv4)).toBe(true);
+    const across = planWalk(startPt, acrossTarget, obsLv4);
+    expect(across.path.length).toBeGreaterThan(0);
+    expect(across.adjusted).toBe(0);
+    for (const pt of across.path) expect(isWalkablePoint(pt.x, pt.y, obsLv4)).toBe(true);
+    // 2단계에서도 분수대 자리는 막혀 있다 (분수만 장애물)
+    expect(isWalkablePoint(fountain.x, fountain.y, obsLv2)).toBe(false);
+    expect(isWalkablePoint(fountain.x, fountain.y, obsLv1)).toBe(true);
     // 풍경끼리도 밑판이 겹치지 않는다
     for (let i = 0; i < GROWTH_SCENERY.length; i++) {
       for (let j = i + 1; j < GROWTH_SCENERY.length; j++) {

@@ -1,6 +1,7 @@
 import { PLOT_LAYOUT, VILLAGE_H, VILLAGE_W } from '../data/npc';
 import { VILLAGE_PLOT_IDS } from '../data/jobs';
 import type { Building } from './types';
+import { growthObstaclesFor } from './villageGrowth';
 
 /**
  * 마을 지도 지형 판정 — 주인공이 개울(시냇물) 위나 건물 안을 걸어가지 않도록
@@ -82,13 +83,14 @@ export interface ObstacleRect {
   x1: number;
   y0: number;
   y1: number;
-  kind: 'shop' | 'plot';
+  kind: 'shop' | 'plot' | 'scenery';
 }
 
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 
-/** 현재 마을의 건물·빈터 표지판 장애물 상자 목록 */
-export function buildObstacles(buildings: Building[]): ObstacleRect[] {
+/** 현재 마을의 건물·빈터 표지판·성장 풍경(분수·무대·노점) 장애물 상자 목록.
+ *  growthLevel(기본 1)에 열린 큰 풍경까지 포함해 주인공이 분수대·무대를 뚫고 지나가지 않는다. */
+export function buildObstacles(buildings: Building[], growthLevel = 1): ObstacleRect[] {
   const out: ObstacleRect[] = [];
   const builtPlots = new Set(buildings.map((b) => b.plotId));
   for (const b of buildings) {
@@ -101,6 +103,9 @@ export function buildObstacles(buildings: Building[]): ObstacleRect[] {
     const def = PLOT_LAYOUT[pid];
     if (!def) continue;
     out.push({ x0: def.x - PLOT_BLOCK.halfW, x1: def.x + PLOT_BLOCK.halfW, y0: def.y - PLOT_BLOCK.top, y1: def.y - PLOT_BLOCK.bottom, kind: 'plot' });
+  }
+  for (const g of growthObstaclesFor(growthLevel)) {
+    out.push({ x0: g.x0, x1: g.x1, y0: g.y0, y1: g.y1, kind: 'scenery' });
   }
   return out;
 }
@@ -218,10 +223,11 @@ function firstBlockedObstacle(a: TerrainPoint, b: TerrainPoint, obstacles: Obsta
 }
 
 /**
- * 직선 구간(a→b). 직선이 장애물(가게·표지판)에 가로막히면 그 상자 모서리를 빙 돌아가는
- * 꺾임점 하나를 끼워 본다. 물이나 지도 밖이 막으면 null(다른 경로가 필요).
+ * 직선 구간(a→b). 직선이 장애물(가게·표지판·성장 풍경)에 가로막히면 그 상자 모서리를 빙 돌아가는
+ * 꺾임점을 끼워 본다. 모서리 하나로 안 뚫리면(광장 분수 + 부티크처럼 장애물 둘이 연달아 막으면)
+ * 모서리에서 한 번 더 우회를 시도한다(라운드10 보정). 물이나 지도 밖이 막으면 null(다른 경로가 필요).
  */
-function legWithDetour(a: TerrainPoint, b: TerrainPoint, obstacles: ObstacleRect[]): TerrainPoint[] | null {
+function legWithDetour(a: TerrainPoint, b: TerrainPoint, obstacles: ObstacleRect[], depth = 0): TerrainPoint[] | null {
   if (isWalkablePoint(b.x, b.y, obstacles) && segmentClear(a, b, obstacles)) return [{ x: b.x, y: b.y }];
   const rect = firstBlockedObstacle(a, b, obstacles);
   if (!rect) return null;
@@ -236,7 +242,13 @@ function legWithDetour(a: TerrainPoint, b: TerrainPoint, obstacles: ObstacleRect
     .filter((c) => isWalkablePoint(c.x, c.y, obstacles))
     .sort((p, q) => Math.hypot(p.x - a.x, p.y - a.y) + Math.hypot(p.x - b.x, p.y - b.y) - (Math.hypot(q.x - a.x, q.y - a.y) + Math.hypot(q.x - b.x, q.y - b.y)));
   for (const c of corners) {
-    if (segmentClear(a, c, obstacles) && segmentClear(c, b, obstacles)) return [{ x: c.x, y: c.y }, { x: b.x, y: b.y }];
+    if (Math.hypot(c.x - a.x, c.y - a.y) < 4) continue;
+    if (!segmentClear(a, c, obstacles)) continue;
+    if (segmentClear(c, b, obstacles)) return [{ x: c.x, y: c.y }, { x: b.x, y: b.y }];
+    if (depth < 2) {
+      const rest = legWithDetour(c, b, obstacles, depth + 1);
+      if (rest) return [{ x: c.x, y: c.y }, ...rest];
+    }
   }
   return null;
 }

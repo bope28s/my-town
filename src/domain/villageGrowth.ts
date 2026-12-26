@@ -76,11 +76,13 @@ export interface GrowthSceneryItem {
 
 /**
  * 마을 성장 풍경 배치도 — 광장 안과 광장 둘레의 빈 풀밭.
- * 좌표는 `tests/v3-step5.test.ts` 와 `tmp-qa/growth-scan.mjs` 로 모든 부지·길·시냇물·전시 자리와 겹침 0을 확인했다.
+ * 좌표는 `tests/v3-step5.test.ts` 로 모든 부지·길·시냇물·전시 자리와 겹침 0을 확인했다.
+ * 라운드10 보정: 분수대는 배경의 원형 돌 광장 원판 한가운데(758,800), 작은 무대·축제 배너는
+ * 광장 북쪽 가장자리(돌 원판 위)로 옮겨 꽃집 앞 풀밭을 덮지 않는다.
  */
 export const GROWTH_SCENERY: GrowthSceneryItem[] = [
   // 2단계 — 중앙 분수 + 꽃 화단 2개
-  { id: 'g-fountain', kind: 'fountain', level: 2, x: 740, y: 635, rx: 62, ry: 22, h: 132 },
+  { id: 'g-fountain', kind: 'fountain', level: 2, x: 758, y: 800, rx: 62, ry: 22, h: 132 },
   { id: 'g-flowerbed-1', kind: 'flowerbed', level: 2, x: 545, y: 695, rx: 48, ry: 17, h: 46, variant: 0 },
   { id: 'g-flowerbed-2', kind: 'flowerbed', level: 2, x: 845, y: 950, rx: 48, ry: 17, h: 46, variant: 1 },
   // 3단계 — 거리 노점 + 가로등 3개
@@ -89,10 +91,42 @@ export const GROWTH_SCENERY: GrowthSceneryItem[] = [
   { id: 'g-lamp-2', kind: 'lamp', level: 3, x: 947, y: 904, rx: 10, ry: 4, h: 94, variant: 1 },
   { id: 'g-lamp-3', kind: 'lamp', level: 3, x: 397, y: 868, rx: 10, ry: 4, h: 94, variant: 2 },
   // 4단계 — 작은 무대 + 축제 배너 2개
-  { id: 'g-stage', kind: 'stage', level: 4, x: 695, y: 545, rx: 78, ry: 26, h: 98 },
-  { id: 'g-banner-1', kind: 'banner', level: 4, x: 590, y: 500, rx: 20, ry: 7, h: 116, variant: 0 },
-  { id: 'g-banner-2', kind: 'banner', level: 4, x: 800, y: 490, rx: 20, ry: 7, h: 116, variant: 1 },
+  { id: 'g-stage', kind: 'stage', level: 4, x: 744, y: 640, rx: 78, ry: 26, h: 98 },
+  { id: 'g-banner-1', kind: 'banner', level: 4, x: 646, y: 652, rx: 20, ry: 7, h: 116, variant: 0 },
+  { id: 'g-banner-2', kind: 'banner', level: 4, x: 842, y: 652, rx: 20, ry: 7, h: 116, variant: 1 },
 ];
+
+/** 큰 풍경(분수·무대·노점)의 충돌 상자 계수 — 밑판 타원 안쪽으로 조금 좁혀 발이 걸터앉지 않게 */
+const GROWTH_BLOCK_FACTORS: Partial<Record<GrowthSceneryKind, { fx: number; top: number; foot: number }>> = {
+  fountain: { fx: 0.84, top: 0.9, foot: 0.6 },
+  stage: { fx: 0.9, top: 0.6, foot: 0.5 },
+  stall: { fx: 0.84, top: 0.75, foot: 0.6 },
+};
+
+export interface GrowthObstacleBox {
+  id: string;
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
+
+/** 현재 성장 단계에서 보이는 큰 풍경의 걷기 장애물 상자 — 주인공이 분수·무대·노점을 뚫고 지나가지 않는다 */
+export function growthObstaclesFor(level: number): GrowthObstacleBox[] {
+  const out: GrowthObstacleBox[] = [];
+  for (const item of growthSceneryFor(level)) {
+    const f = GROWTH_BLOCK_FACTORS[item.kind];
+    if (!f) continue;
+    out.push({
+      id: item.id,
+      x0: item.x - item.rx * f.fx,
+      x1: item.x + item.rx * f.fx,
+      y0: item.y - item.ry * f.top,
+      y1: item.y + item.ry * f.foot,
+    });
+  }
+  return out;
+}
 
 /** 마을 성장 포인트 — 가게 2점 · 완료한 소식 1점 · 단골 2점 */
 export function growthPointsOf(data: GameData): number {
