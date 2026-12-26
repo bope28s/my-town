@@ -318,6 +318,11 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       for (const [cx, cy] of cands) if (isWalkablePoint(cx, cy, obs)) return { x: cx, y: cy };
       return { x, y: y + 42 };
     };
+    /** 라운드9: 건물 누르기 히트박스 — 실제 그림 영역에 맞춘다(부티크는 특히 조여 다리 옆 돌길과 겹치지 않게) */
+    const shopHitRectOf = (jobId: JobId): { halfW: number; top: number; foot: number } => {
+      if (jobId === 'fashion') return { halfW: 108, top: 256, foot: 6 };
+      return { halfW: 128, top: 270, foot: 10 };
+    };
     const plotFrontOf = (x: number, y: number, obstacles_?: ReturnType<typeof buildObstacles>): { x: number; y: number } => {
       const obs = obstacles_ ?? buildObstacles(latest.current.data.buildings);
       const cands: Array<[number, number]> = [
@@ -785,6 +790,8 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       tagOffset: number;
       /** 이름표 가로 오프셋(px) — 다른 주민 얼굴을 피해 옆으로 비켜설 때 쓴다 */
       tagDx: number;
+      /** 라운드9: 지난 프레임에 고른 이름표 자리 후보 번호 — 미세한 움직임으로 자리가 깜빡이지 않게 유지한다 */
+      tagChoice?: number;
       /** 이름표 캔버스 크기(월드 단위 × tagScreenScale) — 겹침 판정에 쓴다 */
       tagW: number;
       tagH: number;
@@ -1270,9 +1277,9 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       if (!def) return false;
       const obstacles = buildObstacles(d.buildings);
       const door = doorFrontOf(def.x, def.y, obstacles);
-      // 이미 문 앞에 서 있으면 바로 확인으로
+      // 이미 문 앞에 서 있으면 바로 확인으로 (라운드9: 건물로 걸어가는 것은 '이동 모드 선택'이 아니다 —
+      // 주인공 선택 링·'걸어갈 길을 눌러 주세요' 배너가 끼어들지 않게 setPlayerSelected 는 건드리지 않는다)
       if (Math.hypot(player.x - door.x, player.y - door.y) < 34 && !playerTarget) {
-        setPlayerSelected(true);
         sound.play('select');
         latest.current.onArriveBuilding?.(jobId);
         return true;
@@ -1287,7 +1294,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       playerPath = plan.path.map((p) => ({ ...p }));
       playerTarget = playerPath[0];
       player.moving = true;
-      setPlayerSelected(true);
+      setPlayerSelected(false);
       setPlayerWalking(true);
       selectedPlot = null;
       syncSelectionVisuals();
@@ -1302,7 +1309,6 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       const obstacles = buildObstacles(latest.current.data.buildings);
       const front = plotFrontOf(def.x, def.y, obstacles);
       if (Math.hypot(player.x - front.x, player.y - front.y) < 30 && !playerTarget) {
-        setPlayerSelected(true);
         sound.play('select');
         latest.current.onArrivePlot?.(plotId, futureJob);
         return true;
@@ -1317,7 +1323,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       playerPath = plan.path.map((p) => ({ ...p }));
       playerTarget = playerPath[0];
       player.moving = true;
-      setPlayerSelected(true);
+      setPlayerSelected(false);
       setPlayerWalking(true);
       selectedPlot = null;
       syncSelectionVisuals();
@@ -1816,37 +1822,40 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           return;
         }
       }
-      // 안내 친구(미나·토토)와 내 캐릭터는 건물보다 먼저 — 빵집 문 앞에 서 있어도 대화가 열린다
-      const actorFirst = !!actor && (actor.key === 'mina' || actor.key === 'toto' || actor.key === 'player');
-      if (actor && actorFirst) {
-        if (actor.key === 'player') {
-          // 라운드9: 걷는 도중 주인공을 한 번 탭하면 그 자리에 멈춘다 (별도 '이동 멈춤' 버튼 없음)
-          if (playerTarget || player.moving) {
-            stopPlayerWalk();
-            sound.play('tap');
-            setPlayerSelected(true);
-            showBubble(actor, '여기서 잠깐 멈췄어요!', 2.0);
-            return;
-          }
-          // 내 캐릭터 탭 → 선택(발밑 링) + 인사 말풍선 · 이어서 길/빈 땅을 탭하면 걸어간다
-          setPlayerSelected(true);
-          sound.play('select');
-          actor.lineIdx = (actor.lineIdx + 1) % actor.lines.length;
-        } else {
-          setPlayerSelected(false);
-        }
+      // 안내 친구(미나·토토)는 건물보다 먼저 — 문 앞에 서 있어도 대화가 열린다
+      if (actor && (actor.key === 'mina' || actor.key === 'toto')) {
+        setPlayerSelected(false);
         nextLine(actor);
+        return;
+      }
+      // 라운드9: 걷는 도중 주인공을 한 번 탭하면 그 자리에 멈춘다 (별도 '이동 멈춤' 버튼 없음)
+      if (actor && actor.key === 'player' && (playerTarget || player.moving)) {
+        stopPlayerWalk();
+        sound.play('tap');
+        setPlayerSelected(true);
+        showBubble(actor, '여기서 잠깐 멈췄어요!', 2.0);
         return;
       }
       // 라운드9: 열려 있는 가게 건물 누르기 → 항상 문 앞까지 걸어간 뒤 [들어가기]/[조금 더 볼래요] 확인을 거쳐 입장
       // (건물 옮기기 레이아웃 편집 모드는 위에서 이미 처리 — 그때는 기존처럼 바로 이동)
+      // 히트박스는 건물 실제 그림 영역에 맞춘다 — 반짝 부티크는 다리 근처 돌길 클릭으로 잘못 들어가지 않게 조인다.
+      // 문 앞에 서 있는 주인공(또는 가게 크루)보다 건물을 먼저 본다 — 가게가 주인공 뒤에 가려 눌리지 않게.
       for (const b of data.buildings) {
         const p = PLOT_LAYOUT[b.plotId];
         if (!p) continue;
-        if (Math.abs(lx - p.x) < SHOP_FOOTPRINT.HALF_W + 2 && ly > p.y - SHOP_FOOTPRINT.ROOF_TOP - 8 && ly < p.y + SHOP_FOOTPRINT.FOOT + 40) {
+        const hit = shopHitRectOf(b.jobId);
+        if (Math.abs(lx - p.x) < hit.halfW && ly > p.y - hit.top && ly < p.y + hit.foot) {
           startWalkToBuilding(b.jobId);
           return;
         }
+      }
+      // 내 캐릭터 탭 → 선택(발밑 링) + 인사 말풍선 · 이어서 길/빈 땅을 탭하면 걸어간다
+      if (actor && actor.key === 'player') {
+        setPlayerSelected(true);
+        sound.play('select');
+        actor.lineIdx = (actor.lineIdx + 1) % actor.lines.length;
+        nextLine(actor);
+        return;
       }
       // 가게 주민(새 친구들) 누르기 → 인사 말풍선
       if (actor) {
@@ -2531,8 +2540,10 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           { dx: 0, dy: -(136 + th), cost: 24 }, // 머리 위
         ];
         let best = cands[0];
+        let bestIdx = 0;
         let bestScore = Infinity;
-        for (const c of cands) {
+        for (let ci = 0; ci < cands.length; ci++) {
+          const c = cands[ci];
           const cx = a.x + c.dx;
           const top = a.y + c.dy;
           const rect = { l: cx - tw / 2, r: cx + tw / 2, t: top, b: top + th };
@@ -2542,11 +2553,15 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
             if (actors[i] === a) continue;
             score += overlapArea(rect, faceRects[i]) * 0.25;
           }
+          // 라운드9: 지난 프레임에 고른 자리에는 작은 이점을 줘 — 이름표가 좌우로 깜빡이지 않는다
+          if (a.tagChoice === ci) score -= 1.2;
           if (score < bestScore) {
             bestScore = score;
             best = c;
+            bestIdx = ci;
           }
         }
+        a.tagChoice = bestIdx;
         a.tagDx = best.dx;
         a.tagOffset = best.dy - 2;
         placedTags.push({ l: a.x + best.dx - tw / 2, r: a.x + best.dx + tw / 2, t: a.y + best.dy, b: a.y + best.dy + th });

@@ -67,7 +67,24 @@ const DPR = 2;
 const STAGE_FONT = '"Jua", "Noto Sans KR", "Noto Sans CJK KR", sans-serif';
 
 /** 컬러 음표 그리드 자리 — 12칸(비트) × 8음계(도~높은 도) */
-const GRID = { x: 66, y: 92, w: 558, h: 400, gap: 6, cols: COMPOSER_BEATS, rows: 8 } as const;
+export interface ComposerGridRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  gap: number;
+  cols: number;
+  rows: number;
+}
+const GRID: ComposerGridRect = { x: 66, y: 92, w: 558, h: 400, gap: 6, cols: COMPOSER_BEATS, rows: 8 };
+/**
+ * 라운드9: 1~2단계(음표 찍기)에서는 오른쪽 앨범 미리보기 패널을 접고 그리드가 캔버스 거의 전체를 쓴다.
+ * 12×8 칸 하나가 손가락으로 정확히 누를 수 있을 만큼 커진다. 3단계(표지·도장)에서만 미리보기와 나란히 보인다.
+ */
+export const WIDE_GRID: ComposerGridRect = { x: 68, y: 102, w: 880, h: 438, gap: 6, cols: COMPOSER_BEATS, rows: 8 };
+export function composerGridFor(step: number): ComposerGridRect {
+  return step === 3 ? GRID : WIDE_GRID;
+}
 
 export interface ComposerCellRect {
   x: number;
@@ -76,24 +93,24 @@ export interface ComposerCellRect {
   h: number;
 }
 
-export function composerCellRect(beat: number, pitch: number): ComposerCellRect {
-  const cw = (GRID.w - GRID.gap * (GRID.cols - 1)) / GRID.cols;
-  const ch = (GRID.h - GRID.gap * (GRID.rows - 1)) / GRID.rows;
-  const col = Math.max(0, Math.min(GRID.cols - 1, beat));
-  const row = Math.max(0, Math.min(GRID.rows - 1, 7 - pitch));
+export function composerCellRect(beat: number, pitch: number, g: ComposerGridRect = WIDE_GRID): ComposerCellRect {
+  const cw = (g.w - g.gap * (g.cols - 1)) / g.cols;
+  const ch = (g.h - g.gap * (g.rows - 1)) / g.rows;
+  const col = Math.max(0, Math.min(g.cols - 1, beat));
+  const row = Math.max(0, Math.min(g.rows - 1, 7 - pitch));
   return {
-    x: GRID.x + col * (cw + GRID.gap),
-    y: GRID.y + row * (ch + GRID.gap),
+    x: g.x + col * (cw + g.gap),
+    y: g.y + row * (ch + g.gap),
     w: cw,
     h: ch,
   };
 }
 
 /** 캔버스 논리 좌표 → 그리드 칸 (없으면 null) */
-export function composerCellAt(lx: number, ly: number): { beat: number; pitch: number } | null {
-  for (let beat = 0; beat < GRID.cols; beat++) {
-    for (let pitch = 0; pitch < GRID.rows; pitch++) {
-      const r = composerCellRect(beat, pitch);
+export function composerCellAt(lx: number, ly: number, g: ComposerGridRect = WIDE_GRID): { beat: number; pitch: number } | null {
+  for (let beat = 0; beat < g.cols; beat++) {
+    for (let pitch = 0; pitch < g.rows; pitch++) {
+      const r = composerCellRect(beat, pitch, g);
       if (lx >= r.x && lx <= r.x + r.w && ly >= r.y && ly <= r.y + r.h) return { beat, pitch };
     }
   }
@@ -310,8 +327,8 @@ export default function ComposerScreen() {
           audio: sound.getState().contextState,
         };
       },
-      cellRect: (beat: number, pitch: number) => composerCellRect(beat, pitch),
-      grid: GRID,
+      cellRect: (beat: number, pitch: number) => composerCellRect(beat, pitch, composerGridFor(stateRef.current.step)),
+      grid: composerGridFor(stateRef.current.step),
       fw: FW,
       fh: FH,
     };
@@ -330,12 +347,13 @@ export default function ComposerScreen() {
     const ctx = cv.getContext('2d');
     if (!ctx) return;
     const s = stateRef.current;
+    const g = composerGridFor(s.step);
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.clearRect(0, 0, FW, FH);
 
-    // ── 왼쪽: 컬러 음표 그리드 패널 ──
+    // ── 왼쪽: 컬러 음표 그리드 패널 (1~2단계는 캔버스 전체 폭) ──
     ctx.save();
-    rrPath(ctx, 14, 26, 622, 508, 32);
+    rrPath(ctx, 14, 26, s.step === 3 ? 622 : 972, 508, 32);
     ctx.fillStyle = 'rgba(255, 251, 240, 0.62)';
     ctx.fill();
     ctx.lineWidth = 4;
@@ -356,34 +374,34 @@ export default function ComposerScreen() {
     ctx.restore();
 
     // 칸 번호(비트) — 그리드 위
-    const cw = (GRID.w - GRID.gap * (GRID.cols - 1)) / GRID.cols;
+    const cw = (g.w - g.gap * (g.cols - 1)) / g.cols;
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = `600 15px ${STAGE_FONT}`;
-    for (let b = 0; b < GRID.cols; b++) {
-      const x = GRID.x + b * (cw + GRID.gap) + cw / 2;
+    for (let b = 0; b < g.cols; b++) {
+      const x = g.x + b * (cw + g.gap) + cw / 2;
       const isBeat = b % 4 === 0;
       ctx.beginPath();
-      ctx.arc(x, GRID.y - 20, 11, 0, Math.PI * 2);
+      ctx.arc(x, g.y - 20, 11, 0, Math.PI * 2);
       ctx.fillStyle = isBeat ? 'rgba(181,168,214,0.55)' : 'rgba(255,253,248,0.85)';
       ctx.fill();
       ctx.fillStyle = isBeat ? '#4B3C63' : '#8A7B96';
-      ctx.fillText(String(b + 1), x, GRID.y - 19);
+      ctx.fillText(String(b + 1), x, g.y - 19);
     }
     ctx.restore();
 
     // 그리드 칸들 + 왼쪽 음계 이름표
     const fromBeat = s.playBeat;
-    for (let p = 0; p < GRID.rows; p++) {
+    for (let p = 0; p < g.rows; p++) {
       const def = PITCH_BY_INDEX[p];
       if (!def) continue;
-      const firstRect = composerCellRect(0, p);
+      const firstRect = composerCellRect(0, p, g);
       const labelY = firstRect.y + firstRect.h / 2;
       // 음계 이름표 (왼쪽)
       ctx.save();
       ctx.beginPath();
-      ctx.arc(GRID.x - 24, labelY, 15, 0, Math.PI * 2);
+      ctx.arc(g.x - 24, labelY, 15, 0, Math.PI * 2);
       ctx.fillStyle = def.hex;
       ctx.fill();
       ctx.strokeStyle = 'rgba(255,255,255,0.75)';
@@ -393,11 +411,11 @@ export default function ComposerScreen() {
       ctx.fillStyle = '#FFFDF6';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(p === 7 ? '도↑' : def.name, GRID.x - 24, labelY + 1);
+      ctx.fillText(p === 7 ? '도↑' : def.name, g.x - 24, labelY + 1);
       ctx.restore();
 
-      for (let b = 0; b < GRID.cols; b++) {
-        const r = composerCellRect(b, p);
+      for (let b = 0; b < g.cols; b++) {
+        const r = composerCellRect(b, p, g);
         const placed = s.notes.find((n) => n.beat === b);
         const isHere = placed && placed.pitch === p;
         // 빈 칸
@@ -414,17 +432,17 @@ export default function ComposerScreen() {
     }
     // 놓인 음표 블록 (재생 중인 칸 강조)
     for (const n of s.notes) {
-      const r = composerCellRect(n.beat, n.pitch);
+      const r = composerCellRect(n.beat, n.pitch, g);
       const active = fromBeat === n.beat;
       const pop = popRef.current && popRef.current.beat === n.beat ? (now - popRef.current.start) / 320 : 0;
       drawNoteBlock(ctx, r, n.pitch, active, pop);
     }
     // playing hint bar — 지금 소리가 나는 칸 위 반짝이
     if (fromBeat >= 0) {
-      const x = GRID.x + fromBeat * (cw + GRID.gap) + cw / 2;
+      const x = g.x + fromBeat * (cw + g.gap) + cw / 2;
       ctx.save();
       ctx.globalAlpha = 0.75;
-      rrPath(ctx, x - cw / 2 - 2, GRID.y - 4, cw + 4, GRID.h + 8, 14);
+      rrPath(ctx, x - cw / 2 - 2, g.y - 4, cw + 4, g.h + 8, 14);
       ctx.strokeStyle = 'rgba(255, 224, 130, 0.9)';
       ctx.lineWidth = 2.5;
       ctx.setLineDash([6, 6]);
@@ -441,7 +459,8 @@ export default function ComposerScreen() {
       ctx.restore();
     }
 
-    // ── 오른쪽: 앨범 표지 미리보기 패널 ──
+    // ── 오른쪽: 앨범 표지 미리보기 패널 (3단계 — 표지·도장 고를 때) ──
+    if (s.step === 3) {
     ctx.save();
     rrPath(ctx, 646, 26, 340, 508, 32);
     ctx.fillStyle = 'rgba(255, 251, 240, 0.62)';
@@ -505,8 +524,9 @@ export default function ComposerScreen() {
     // 조그만 안내
     ctx.font = `600 13.5px ${STAGE_FONT}`;
     ctx.fillStyle = '#9A8AA8';
-    ctx.fillText(s.step === 1 ? '고른 악기와 분위기가 곡의 소리를 정해요!' : s.step === 2 ? '칸을 톡톡 누르면 그 자리에서 소리가 나요!' : '표지·스티커·도장을 골라 앨범을 완성해요!', 816, 466);
+    ctx.fillText('표지·스티커·도장을 골라 앨범을 완성해요!', 816, 466);
     ctx.restore();
+    }
   };
   paintRef.current = paint;
 
@@ -563,7 +583,7 @@ export default function ComposerScreen() {
   };
 
   const spawnSparks = (beat: number, pitch: number) => {
-    const r = composerCellRect(beat, pitch);
+    const r = composerCellRect(beat, pitch, composerGridFor(stateRef.current.step));
     const def = PITCH_BY_INDEX[pitch];
     const now = performance.now();
     const cx = r.x + r.w / 2;
@@ -607,7 +627,7 @@ export default function ComposerScreen() {
     const rect = e.currentTarget.getBoundingClientRect();
     const lx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * FW;
     const ly = ((e.clientY - rect.top) / Math.max(1, rect.height)) * FH;
-    const cell = composerCellAt(lx, ly);
+    const cell = composerCellAt(lx, ly, composerGridFor(stateRef.current.step));
     if (cell) {
       onCellTap(cell.beat, cell.pitch);
       return;

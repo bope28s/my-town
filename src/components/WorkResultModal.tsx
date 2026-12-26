@@ -159,6 +159,7 @@ export default function WorkResultModal({
       className={`result-card result-card-${jobId}`}
       testId="result-modal"
     >
+      <div className="result-scroll">
       <div className="result-layout">
         <div className="result-preview">
           <WorkImg payload={payload} size={172} />
@@ -231,22 +232,6 @@ export default function WorkResultModal({
               <div className="suggest-line">
                 추천 이름: <b>{suggested}</b> — 마음에 안 들면 직접 지어도 돼요!
               </div>
-              {saveError && (
-                <div className="save-fail-box" role="alert" data-testid="save-fail-box">
-                  <Icon name="warn" size={15} />
-                  <span>
-                    <b>저장하지 못했어요.</b> 작품은 그대로 있으니 다시 눌러 주세요. ({saveError})
-                  </span>
-                </div>
-              )}
-              <button className="btn btn-primary btn-lg result-save" data-testid="save-work-btn" disabled={savingNow} onClick={onSave}>
-                <Icon name="book" size={16} /> {saveError ? '다시 저장' : '작품 앨범에 저장'}
-              </button>
-              {allowClose && onEditClose && (
-                <button type="button" className="btn btn-ghost btn-sm result-edit-close" data-testid="result-edit-close-btn" onClick={onEditClose}>
-                  <Icon name="pencil" size={14} /> 편집으로 돌아가기
-                </button>
-              )}
               <p className="result-note">저장하면 코인과 경험치를 받고, 앨범에서 다시 꺼내 꾸밀 수 있어요!</p>
             </>
           ) : (
@@ -367,6 +352,29 @@ export default function WorkResultModal({
           )}
         </div>
       </div>
+      </div>
+      {!saved && (
+        <div className="result-footer" data-testid="result-footer">
+          {saveError && (
+            <div className="save-fail-box" role="alert" data-testid="save-fail-box">
+              <Icon name="warn" size={15} />
+              <span>
+                <b>저장하지 못했어요.</b> 작품은 그대로 있으니 다시 눌러 주세요. ({saveError})
+              </span>
+            </div>
+          )}
+          <div className="result-footer-row">
+            {allowClose && onEditClose && (
+              <button type="button" className="btn btn-ghost btn-sm result-edit-close" data-testid="result-edit-close-btn" onClick={onEditClose}>
+                <Icon name="pencil" size={14} /> 편집으로 돌아가기
+              </button>
+            )}
+            <button className="btn btn-primary btn-lg result-save" data-testid="save-work-btn" disabled={savingNow} onClick={onSave}>
+              <Icon name="book" size={16} /> {saveError ? '다시 저장' : '작품 앨범에 저장'}
+            </button>
+          </div>
+        </div>
+      )}
       {celebrate ? null : null}
     </Modal>
   );

@@ -10,7 +10,7 @@ import { getShopName, isGrowingVillage, shopGrowthInfo } from '../domain/logic';
 import { withJosa, josa } from '../domain/josa';
 import { playerJobIdOf, isFirstOrderDone, isFreeProtagonist, protagonistOf } from '../domain/firstJob';
 import { growthInfoOf } from '../domain/villageGrowth';
-import { activeEventsOf, finaleEventOf } from '../domain/villageEvents';
+import { acceptedQuestsOf, finaleEventOf } from '../domain/villageEvents';
 import { sound } from '../audio/sound';
 import { playComposerMelody } from '../audio/composerMelody';
 import { workPayloadOf } from '../render/works';
@@ -40,6 +40,9 @@ export default function VillageScreen() {
   const [playerSelected, setPlayerSelected] = useState(false);
   // 실제로 목적지를 향해 걷고 있는 동안에만 true — 선택만 했을 때는 '걷는 중'을 띄우지 않는다
   const [playerWalking, setPlayerWalking] = useState(false);
+  // 라운드9: 주인공이 가게 문 앞에 도착하면 뜨는 가벼운 확인 바("OO에 들어갈까요?")
+  const [confirmEnter, setConfirmEnter] = useState<{ jobId: JobId; name: string } | null>(null);
+  const lastExitJobId = useGame((s) => s.lastExitJobId);
 
   const activeJobId = useGame((s) => s.activeJobId);
   // v3 5단계: 가게를 지어 전담 크루가 늘거나 바뀌면 마을 장면을 새로 만들어 새 크루가 가게 앞을 산책하게 한다
@@ -54,7 +57,8 @@ export default function VillageScreen() {
   const firstDone = useMemo(() => (data ? isFirstOrderDone(data, playerJobId) : false), [data, playerJobId]);
   const bought = data?.itemUnlocks.some((u) => u.source === 'purchase') ?? false;
   const workCount = data?.works.length ?? 0;
-  const newsCount = data ? activeEventsOf(data).length : 0;
+  // '소식' 배지는 수락해서 수첩에 담긴 부탁 수 — 새 부탁(!)은 건물 위 느낌표로 알린다
+  const newsCount = data ? acceptedQuestsOf(data).length : 0;
   const finaleEvent = data ? finaleEventOf(data) : null;
   const eventsSig = data
     ? `${data.village.day}|${data.buildings.map((b) => b.jobId).join(',')}|${data.village.villageEvents?.generatedDay ?? '-'}|${data.village.villageEvents?.events?.map((e) => `${e.eventId}:${e.status}:${e.step}`).join(',') ?? '-'}`
@@ -237,7 +241,16 @@ export default function VillageScreen() {
           data={data}
           reducedMotion={reduced}
           layoutMode={layoutMode}
+          spawnJobId={lastExitJobId}
           onEnterBuilding={(jobId) => enterInterior(jobId)}
+          onArriveBuilding={(jobId) => {
+            const b = data.buildings.find((x) => x.jobId === jobId);
+            const nm = b ? getShopName(b) : JOB_BY_ID[jobId]?.buildingName ?? '가게';
+            sound.play('select');
+            setConfirmEnter({ jobId, name: nm });
+          }}
+          onConfirmCancel={() => setConfirmEnter((cur) => (cur ? null : cur))}
+          onArrivePlot={(plotId, futureJob) => onEmptyPlotTap(plotId, futureJob)}
           onPlotTap={onPlotTap}
           onNpcTalk={() => undefined}
           onMoveBuilding={(jobId, plotId) => void onMoveBuilding(jobId, plotId)}
@@ -390,6 +403,7 @@ export default function VillageScreen() {
               apiRef.current?.setLayoutSelection(null);
               if (!layoutMode) apiRef.current?.selectPlot(null);
               apiRef.current?.clearPlayerSelection();
+              setConfirmEnter(null);
               setLayoutMode((v) => !v);
             }}
           >
@@ -417,8 +431,9 @@ export default function VillageScreen() {
               data-testid="village-hint"
               onClick={() => {
                 if (hint.action === 'job') {
+                  // 라운드9: 안내를 눌러도 순간이동하지 않고 그 가게 문 앞까지 걸어가 입장 확인을 띄운다
                   sound.play('select');
-                  enterInterior(hint.jobId ?? playerJobId);
+                  apiRef.current?.walkToBuilding(hint.jobId ?? playerJobId);
                 } else if (hint.action === 'shop') {
                   openModal('shop');
                 } else if (hint.action === 'build') {
@@ -493,6 +508,38 @@ export default function VillageScreen() {
               }}
             >
               완료
+            </button>
+          </div>
+        )}
+
+        {confirmEnter && !layoutMode && (
+          <div className="village-confirm-bar" data-testid="village-enter-confirm" role="dialog" aria-label="가게 들어가기 확인">
+            <span className="village-confirm-text">
+              <Icon name="home" size={15} /> {confirmEnter.name}에 들어갈까요?
+            </span>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              data-testid="village-enter-yes"
+              onClick={() => {
+                const jobId = confirmEnter.jobId;
+                sound.play('whoosh');
+                setConfirmEnter(null);
+                enterInterior(jobId);
+              }}
+            >
+              <Icon name="check" size={14} /> 들어가기
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              data-testid="village-enter-no"
+              onClick={() => {
+                sound.play('tap');
+                setConfirmEnter(null);
+              }}
+            >
+              조금 더 볼래요
             </button>
           </div>
         )}

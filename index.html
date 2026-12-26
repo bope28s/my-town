@@ -10,11 +10,54 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>나만의 마을</title>
     <style>
-      html, body { background: #FAF5EA; }
+      html, body { background: #FAF5EA; margin: 0; }
+      /* 라운드9: 첫 접속(서비스워커 콜드 로드)에서 에셋을 불러오는 동안 빈 베이지 화면 대신 작은 시작 안내를 보여 준다.
+         React 가 #root 에 마운트하면 아래 내용은 통째로 바뀐다. */
+      .boot-splash {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        background: radial-gradient(ellipse at 50% 38%, #FFFDF8 0%, #FAF5EA 62%, #F1E7D3 100%);
+        font-family: "Jua", "Noto Sans KR", "Gowun Dodum", system-ui, sans-serif;
+        color: #554B45;
+        z-index: 0;
+      }
+      .boot-splash-logo {
+        font-size: 30px;
+        letter-spacing: 1px;
+        color: #6f8f69;
+      }
+      .boot-splash-line {
+        font-size: 15px;
+        color: #8a7d72;
+      }
+      .boot-splash-dots { display: inline-flex; gap: 7px; margin-top: 4px; }
+      .boot-splash-dots span {
+        width: 10px; height: 10px; border-radius: 50%;
+        background: #A8BCA1;
+        animation: bootSplashBounce 1.1s ease-in-out infinite;
+      }
+      .boot-splash-dots span:nth-child(2) { background: #E8B6B5; animation-delay: 0.15s; }
+      .boot-splash-dots span:nth-child(3) { background: #E5C48F; animation-delay: 0.3s; }
+      @keyframes bootSplashBounce {
+        0%, 100% { transform: translateY(0); opacity: 0.55; }
+        50% { transform: translateY(-6px); opacity: 1; }
+      }
+      @media (prefers-reduced-motion: reduce) { .boot-splash-dots span { animation: none; } }
     </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot-splash" role="status" aria-live="polite">
+        <div class="boot-splash-logo">나만의 마을</div>
+        <div class="boot-splash-line">마을을 준비하고 있어요…</div>
+        <div class="boot-splash-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

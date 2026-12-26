@@ -722,7 +722,7 @@ describe('라운드7 4: 마을 내 주인공 이동 — 선택 링·걸어가기
 
   it('VillageScene: 주인공 탭 → 선택(링), 길/빈 땅 탭 → 걸어가기, 건물·NPC·빈 부지는 기존 동작 유지', () => {
     // 내 캐릭터를 탭하면 선택 + 말풍선
-    expect(sceneSrc).toContain('setPlayerSelected(true);\n          sound.play(\'select\');');
+    expect(sceneSrc).toContain('setPlayerSelected(true);\n        sound.play(\'select\');');
     // 라운드9: 건물을 누르면 항상 문 앞까지 걸어간 뒤 입장 확인(바로 입장하지 않음)
     expect(sceneSrc).toContain('startWalkToBuilding(b.jobId);');
     expect(sceneSrc).toContain('const startWalkToBuilding = (jobId: JobId): boolean => {');

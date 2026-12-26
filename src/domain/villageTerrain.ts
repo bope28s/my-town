@@ -120,7 +120,13 @@ function distToSegment(px: number, py: number, ax: number, ay: number, bx: numbe
   return { d: Math.hypot(px - cx, py - cy), t };
 }
 
-/** 이 지점이 시냇물(개울) 안인지 — 나무다리 위는 제외 */
+/**
+ * 라운드9: 주인공 발 너비(반폭) — 물 경계에 발이 살짝 걸치지 않도록 물 반지름에 이만큼 더해 판정한다.
+ * (QA: 740×360 꽃집 아래 다리 옆 물가 월드 (1337, 969)에서 발이 물 위에 겹쳐 보임)
+ */
+export const WATER_FOOT_MARGIN = 16;
+
+/** 이 지점이 시냇물(개울) 안인지 — 나무다리 위는 제외. 발 너비(WATER_FOOT_MARGIN)를 반영해 물가에 두 발이 닿지 않는다 */
 export function isWaterAt(x: number, y: number): boolean {
   if (isOnBridge(x, y)) return false;
   for (let i = 0; i < STREAM_POINTS.length - 1; i++) {
@@ -129,10 +135,15 @@ export function isWaterAt(x: number, y: number): boolean {
     // 빠른 배제: 이 구간의 y 범위보다 멀리 있으면 건너뛴다
     if (y < Math.min(a.y, b.y) - 90 || y > Math.max(a.y, b.y) + 90) continue;
     const { d, t } = distToSegment(x, y, a.x, a.y, b.x, b.y);
-    const r = a.r + (b.r - a.r) * t;
+    const r = a.r + (b.r - a.r) * t + WATER_FOOT_MARGIN;
     if (d < r) return true;
   }
   return false;
+}
+
+/** 두 발(발 너비 WATER_FOOT_MARGIN)이 모두 물 밖 땅에 놓이는지 — 물가 정지 판정용 */
+export function feetDryAt(x: number, y: number): boolean {
+  return !isWaterAt(x, y) && !isWaterAt(x - WATER_FOOT_MARGIN * 0.6, y) && !isWaterAt(x + WATER_FOOT_MARGIN * 0.6, y);
 }
 
 /** 시냇물 중심선의 x 좌표(같은 y 높이에서) — 어느 쪽 물가인지 판정할 때 쓴다 */

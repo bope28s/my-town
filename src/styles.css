@@ -9806,3 +9806,329 @@ body,
     font-size: 13px;
   }
 }
+
+/* ════════════════════════════════════════════════════════════
+   라운드9 — 결과 모달 하단 고정 저장 버튼 · 확인 바 · 퀘스트 수첩 · 빈 마을 목표
+   ════════════════════════════════════════════════════════════ */
+
+/* 1) 결과 모달: 내용(result-scroll)만 스크롤하고 저장 버튼은 스크롤 영역 밖 하단에 고정 */
+.result-card {
+  max-height: 96vh;
+}
+.result-card .modal-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 10px 14px 10px;
+}
+.result-card .result-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 2px;
+}
+.result-card .result-footer {
+  flex: none;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+  background: var(--cream);
+}
+.result-footer-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.result-footer-row .result-save {
+  flex: 1 1 180px;
+  width: auto;
+  margin-top: 0;
+  min-height: 46px;
+}
+.result-card .save-fail-box {
+  margin-bottom: 5px;
+}
+@media (max-height: 380px) {
+  .result-card {
+    max-height: 98vh;
+  }
+  .result-card .modal-head {
+    padding: 5px 8px 5px 14px;
+  }
+  .result-card .modal-body {
+    padding: 5px 12px 6px;
+  }
+  .result-card .result-footer {
+    padding-top: 5px;
+  }
+  .result-footer-row .result-save {
+    min-height: 44px;
+  }
+}
+
+/* 2) 가벼운 확인 바 — 마을 입장 / 실내 나가기 ("OO에 들어갈까요?" · "마을로 나갈까요?") */
+.village-confirm-bar,
+.interior-confirm-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(560px, 94%);
+  padding: 7px 10px 7px 14px;
+  background: rgba(255, 253, 248, 0.97);
+  border: 1.5px solid #e5c48f;
+  border-radius: 999px;
+  box-shadow: 0 6px 18px rgba(85, 75, 69, 0.22);
+  z-index: 40;
+  animation: pop-in 0.14s ease;
+}
+.village-confirm-text,
+.interior-confirm-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-title);
+  font-size: clamp(14px, 1.9vh, 17px);
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.village-confirm-bar .btn,
+.interior-confirm-bar .btn {
+  flex: none;
+  white-space: nowrap;
+}
+@media (max-width: 700px) {
+  .village-confirm-bar,
+  .interior-confirm-bar {
+    bottom: 8px;
+    padding: 5px 8px 5px 11px;
+    gap: 6px;
+  }
+  .village-confirm-text,
+  .interior-confirm-text {
+    font-size: 13px;
+  }
+}
+
+/* 3) 빈 마을 상단 목표 알약 */
+.village-empty-goal {
+  cursor: pointer;
+  pointer-events: auto;
+  border-color: #cfe0c5;
+  background: rgba(255, 253, 248, 0.96);
+}
+.village-empty-goal .growth-pill-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* 4) 퀘스트 수첩(소식) — 상태 칩 · 의뢰 가게 줄 · 보고 대기 */
+.news-status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  border: 1px solid var(--line);
+}
+.news-status-chip.doing {
+  background: #fff4d6;
+  border-color: #efd28d;
+  color: #7a5a20;
+}
+.news-status-chip.ready {
+  background: #dcf3cf;
+  border-color: #8fc983;
+  color: #2f6a3f;
+}
+.news-giver-line {
+  margin: 2px 0 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+.news-event.is-ready {
+  border-color: #8fc983;
+  box-shadow: 0 0 0 1px #b7dea9 inset;
+}
+.news-now-ready .news-now-line {
+  color: #2f6a3f;
+  font-weight: 800;
+}
+.news-avail-note {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #7a5a20;
+  background: #fff7dd;
+  border: 1px solid #efd28d;
+  border-radius: 12px;
+  padding: 6px 10px;
+}
+.news-empty-notebook {
+  text-align: center;
+}
+
+/* 5) 실내 담당 크루 배너 단계 색 */
+.interior-event-banner[data-phase="available"] {
+  border-color: #efd28d;
+}
+.interior-event-banner[data-phase="ready_to_report"] {
+  border-color: #8fc983;
+}
+
+/* ── 라운드9: 화실·음악실 모바일 가로(667×320·740×360) 창작 무대 대폭 확대 ──
+   왼쪽 주문 패널을 무대 위 작은 카드로 띄워 무대에 화면 전체 폭을 주고,
+   도구판은 얇은 띠로 줄여 캔버스·음표 그리드가 화면 대부분을 차지하게 한다.
+   안내 배지·요약은 캔버스 양옆 여백으로 옮겨 작업 영역을 가리지 않는다. */
+@media (max-height: 480px) and (max-width: 860px) {
+  .artist-screen .baker-body,
+  .composer-screen .baker-body {
+    position: relative;
+  }
+  .artist-screen .order-panel,
+  .composer-screen .order-panel {
+    position: absolute;
+    top: 4px;
+    left: 6px;
+    z-index: 14;
+    width: min(150px, 23vw);
+    max-height: none;
+    overflow: hidden;
+    padding: 3px 5px;
+    gap: 2px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: rgba(255, 253, 248, 0.92);
+    box-shadow: 0 2px 8px rgba(85, 75, 69, 0.16);
+  }
+  .artist-screen .order-panel .order-label,
+  .artist-screen .order-panel .cond-list,
+  .artist-screen .order-panel .free-ribbon,
+  .composer-screen .order-panel .order-label,
+  .composer-screen .order-panel .cond-list,
+  .composer-screen .order-panel .free-ribbon {
+    display: none;
+  }
+  .artist-screen .order-panel .order-head,
+  .composer-screen .order-panel .order-head {
+    gap: 4px;
+  }
+  .artist-screen .order-panel .order-icon,
+  .composer-screen .order-panel .order-icon {
+    width: 22px;
+    height: 22px;
+  }
+  .artist-screen .order-panel .order-from,
+  .composer-screen .order-panel .order-from {
+    font-size: 10.5px;
+    line-height: 1.05;
+  }
+  .artist-screen .order-panel .order-title,
+  .composer-screen .order-panel .order-title {
+    font-size: 12px;
+    line-height: 1.08;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .artist-screen .order-panel .baker-steps.step-tabs,
+  .composer-screen .order-panel .baker-steps.step-tabs {
+    flex-wrap: nowrap;
+    gap: 2px;
+    margin-top: 1px;
+  }
+  .artist-screen .order-panel .step-tabs .step-tab,
+  .composer-screen .order-panel .step-tabs .step-tab {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 22px;
+    padding: 1px 2px;
+    font-size: 10.5px;
+    letter-spacing: -0.4px;
+  }
+  /* 도구판: 얇은 아래 띠 (넘치면 세로 스크롤) */
+  .artist-screen .baker-stage-wrap > .baker-tools.activity-tools,
+  .composer-screen .baker-stage-wrap > .baker-tools.activity-tools {
+    max-height: 84px;
+    margin: 4px 8px 5px;
+    padding: 3px 8px;
+    gap: 3px 8px;
+    overflow-y: auto;
+  }
+  .composer-screen .baker-stage-wrap > .baker-tools.activity-tools {
+    max-height: 92px;
+  }
+  .artist-screen .activity-tools .tool-label,
+  .composer-screen .activity-tools .tool-label {
+    display: none;
+  }
+  .artist-screen .activity-stage,
+  .composer-screen .activity-stage {
+    margin: 4px 6px 0;
+    min-height: 150px;
+  }
+  .artist-screen .artist-canvas-wrap,
+  .composer-screen .farmer-canvas-wrap {
+    inset: 2px;
+  }
+  /* 안내 배지·요약은 캔버스 양옆 여백으로 */
+  .artist-screen .fashion-tool-badge,
+  .composer-screen .fashion-tool-badge {
+    left: 6px;
+    bottom: 4px;
+    transform: none;
+    max-width: min(150px, 23vw);
+    font-size: 11px;
+    padding: 1px 6px;
+    white-space: normal;
+    line-height: 1.15;
+    text-align: center;
+  }
+  .artist-screen .fashion-summary,
+  .composer-screen .fashion-summary {
+    top: 4px;
+    right: 4px;
+    font-size: 10.5px;
+    padding: 0 6px;
+    max-width: 46vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* 라운드9: 좁은 화면에서 안내 문구가 성장 배지·목표와 겹치지 않도록 배지 줄 아래로 내려 왼쪽 정렬 */
+@media (max-width: 839px) {
+  .village-hint-wrap {
+    left: 10px;
+    right: auto;
+    top: 82px;
+    transform: none;
+    width: auto;
+    max-width: calc(100% - 20px);
+  }
+  .village-player-edit-label {
+    display: none;
+  }
+}
+/* 전체 보기에서 지도 왼쪽 끝 배경 틈새 제거 — 지도 좌표가 화면 왼쪽 가장자리까지 닿게 */
+.village-canvas canvas {
+  display: block;
+}
