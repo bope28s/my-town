@@ -1088,7 +1088,7 @@ export function advanceEventsForWork(
 ): { data: GameData; completions: EventCompletion[]; readyEventId?: string } {
   const completions: EventCompletion[] = [];
   if (!data.village.villageEvents) return { data, completions };
-  const accepted = activeEventsOf(data);
+  const accepted = inProgressQuestsOf(data);
   const target = [...accepted]
     .sort((a, b) => (a.scope === b.scope ? 0 : a.scope === 'main' ? -1 : 1))
     .find((e) => {
@@ -1201,7 +1201,7 @@ export function inviteGuestToday(
   data: GameData,
   opts: { guestId?: string; jobId?: JobId } = {},
   now = Date.now(),
-): { data: GameData; ok: boolean; reason?: 'no_shop' | 'no_guest'; event?: ActiveVillageEvent } {
+): { data: GameData; ok: boolean; reason?: 'no_shop' | 'no_guest' | 'guests_busy'; event?: ActiveVillageEvent } {
   const open = openShopJobsOf(data);
   if (open.length === 0) return { data, ok: false, reason: 'no_shop' };
   const st = eventsStateOf(data.village);
@@ -1216,12 +1216,12 @@ export function inviteGuestToday(
   const already = events.find((e) => isOpenQuest(e) && e.scope === 'surprise' && e.guestId === opts.guestId);
   if (already) return { data, ok: true, event: already };
 
-  let activeSur = events.filter((e) => isOpenQuest(e) && e.scope === 'surprise');
+  const activeSur = events.filter((e) => isOpenQuest(e) && e.scope === 'surprise');
   // 최대 2건 — 넘치면 가장 오래된 아직 수락하지 않은 깜짝 손님을 오늘은 쉬게 한다
   if (activeSur.length >= MAX_SURPRISE_EVENTS) {
-    const oldest = activeSur.find((e) => e.status === 'available') ?? activeSur[0];
+    const oldest = activeSur.find((e) => e.status === 'available');
+    if (!oldest) return { data, ok: false, reason: 'guests_busy' };
     events = events.map((e) => (e.eventId === oldest.eventId ? { ...e, status: 'skipped' as const, doneAt: now, doneDay: data.village.day } : e));
-    activeSur = activeSur.slice(1);
   }
   const event = buildSurpriseEvent(working, { ...st, events, seq }, seq, { guestId: opts.guestId, jobId: opts.jobId }, now);
   if (!event) return { data, ok: false, reason: 'no_guest' };

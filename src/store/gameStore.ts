@@ -128,6 +128,8 @@ export interface BakerSession {
   seedWorkId: string | null;
   /** 같은 주문 저장 시도(충돌 뒤 재시도 포함)에 고정으로 쓰는 작품 ID — 실제로 커밋됐는지 대조할 때 쓴다 */
   attemptWorkId?: string | null;
+  /** 이 작업 세션이 시작된 마을 인스턴스 — 다른 탭에서 슬롯을 지우고 새 마을을 만들어도 옛 작품·보상이 새 마을에 섞이지 않게 대조한다(P0) */
+  villageInstanceId?: string | null;
 }
 
 /** 화면을 잠깐 벗어나도(앨범·설정 왕복) 만들던 작품이 사라지지 않도록 메모리에만 보관하는 작업 초안 */
@@ -359,6 +361,20 @@ export const useGame = create<GameStore>()((set, get) => {
     slotInstanceId = data.slot.villageInstanceId ?? null;
   };
 
+  /** 현재 메모리 데이터의 마을 인스턴스 ID — 세션에 기록할 때와 대조할 때 같은 기준을 쓴다 */
+  const currentInstanceIdOf = (cur: GameData): string | null => cur.slot.villageInstanceId ?? slotInstanceId ?? null;
+
+  /**
+   * 작업 세션이 지금 메모리의 마을에 속하는지 — 세션에 기록된 인스턴스가 있는데 현재 마을과 다르면
+   * 다른 탭에서 슬롯을 지우고 새 마을을 만든 뒤 옛 세션이 새 마을에 섞이려는 것이다(P0).
+   * 인스턴스 기록이 없는 예전 세션은 기존처럼 허용한다.
+   */
+  const sessionMatchesVillage = (sess: BakerSession | null, cur: GameData): boolean => {
+    if (!sess || !sess.villageInstanceId) return true;
+    const curInst = currentInstanceIdOf(cur);
+    return !curInst || sess.villageInstanceId === curInst;
+  };
+
   /** 충돌을 만나면 저장소의 최신 저장을 메모리로 다시 불러온다 — 슬롯이 삭제됐으면 'missing' 으로 충돌 안내만 띄운다 */
   const reloadLatestInternal = async (slotId: SlotId | null): Promise<'loaded' | 'missing' | 'error'> => {
     const sid = slotId ?? activeSlotId;
@@ -371,24 +387,45 @@ export const useGame = create<GameStore>()((set, get) => {
         set({ saveConflict: true, saveConflictMissing: true, saveError: null, saveErrorKind: null });
         return 'missing';
       }
+      const previousInstanceId = slotInstanceId;
+      const latestInstanceId = latest.slot.villageInstanceId ?? null;
+      // 같은 슬롯을 다른 탭이 저장만 한 것(revision 충돌)이 아니라, 슬롯을 지우고 새 마을을 만든 것(인스턴스 교체)이면
+      // 이전 마을의 작업 세션·주문은 새 마을에 섞이면 안 된다(P0)
+      const villageReplaced = previousInstanceId !== null && latestInstanceId !== previousInstanceId;
+      // 슬롯 인스턴스가 그대로여도, 세션에 기록된 마을 인스턴스가 최신 마을과 다르면 옛 세션은 버린다
+      const staleSession = (b: BakerSession | null): boolean => !!b && !!b.villageInstanceId && b.villageInstanceId !== (latestInstanceId ?? '');
       activeSlotId = sid;
       slotRevision = latest.slot.revision ?? 0;
-      slotInstanceId = latest.slot.villageInstanceId ?? null;
+      slotInstanceId = latestInstanceId;
       pendingSave = null;
       // 저장소의 최신 상태를 불러왔으니 실패 보관본은 더 이상 쓰지 않는다
       if (unsavedTitleCache && unsavedTitleCache.slotId === sid) unsavedTitleCache = null;
-      set((st) => ({
-        data: latest,
-        saveConflict: true,
-        saveConflictMissing: false,
-        saveError: null,
-        saveErrorKind: null,
-        selectedPlacementId: null,
-        history: { past: [], future: [] },
-        // 작품 제작 화면( baker · florist · vet · fashion )의 세션은 그대로 유지한다 —
-        // 세션을 비우면 화면이 빈 채로 남아 조작 버튼이 사라진다
-        baker: st.baker,
-      }));
+      set((st) => {
+        const dropSession = villageReplaced || staleSession(st.baker);
+        return {
+          data: latest,
+          saveConflict: true,
+          saveConflictMissing: false,
+          saveError: null,
+          saveErrorKind: null,
+          selectedPlacementId: null,
+          history: { past: [], future: [] },
+          // 같은 마을이면 작품 제작 화면( baker · florist · vet · fashion )의 세션은 그대로 유지한다 —
+          // 세션을 비우면 화면이 빈 채로 남아 조작 버튼이 사라진다
+          // 다른 마을로 바뀌었으면 옛 마을의 세션·주문·초안을 버리고 마을 화면부터 새 마을로 이어 간다
+          baker: dropSession ? null : st.baker,
+          ...(dropSession
+            ? {
+                activityDrafts: {},
+                lastReward: null,
+                eventCelebration: null,
+                growthCelebration: null,
+                modal: null,
+                screen: st.screen === 'title' || st.screen === 'create-village' || st.screen === 'create-resident' ? st.screen : 'village',
+              }
+            : {}),
+        };
+      });
       return 'loaded';
     } catch {
       return 'error';
@@ -981,16 +1018,17 @@ export const useGame = create<GameStore>()((set, get) => {
         return;
       }
       sound.play('tap');
+      const sessionInstance = currentInstanceIdOf(cur);
       if (mode === 'free') {
         const next = setCheckpoint(cur, 'interior');
-        set({ data: next, activeJobId: target, baker: { mode: 'free', missionId: null, seedWorkId }, lastReward: null, screen: target as Screen, modal: null });
+        set({ data: next, activeJobId: target, baker: { mode: 'free', missionId: null, seedWorkId, villageInstanceId: sessionInstance }, lastReward: null, screen: target as Screen, modal: null });
         playScreenMusic(target as Screen);
         queuePersist(next);
         return;
       }
       const mission = await get().ensureJobMission(target);
       if (!mission) return;
-      set({ activeJobId: target, baker: { mode: 'order', missionId: mission.id, seedWorkId: null }, lastReward: null, screen: target as Screen, modal: null });
+      set({ activeJobId: target, baker: { mode: 'order', missionId: mission.id, seedWorkId: null, villageInstanceId: sessionInstance }, lastReward: null, screen: target as Screen, modal: null });
       playScreenMusic(target as Screen);
     },
 
@@ -1090,10 +1128,13 @@ export const useGame = create<GameStore>()((set, get) => {
     async ensureJobMission(jobId) {
       const cur = get().data;
       if (!cur) return null;
+      // 다른 마을 인스턴스에서 시작한 옛 작업 세션이 남아 있으면 이 마을의 주문에 재연결하지 않는다(P0)
+      const sessNow = get().baker;
+      if (sessNow?.mode === 'order' && !sessionMatchesVillage(sessNow, cur)) return null;
       if (!hasShopForJob(cur, jobId)) return null;
       const existing = cur.missions.find((m) => m.jobId === jobId && m.status === 'open');
       if (existing) {
-        set({ baker: { mode: 'order', missionId: existing.id, seedWorkId: null } });
+        set({ baker: { mode: 'order', missionId: existing.id, seedWorkId: null, villageInstanceId: currentInstanceIdOf(cur) } });
         return existing;
       }
       const poolSet = ORDER_POOLS[jobId] ?? ORDER_POOLS.baker;
@@ -1115,22 +1156,37 @@ export const useGame = create<GameStore>()((set, get) => {
     },
 
     async completeOrder(title, payload) {
-      const cur = get().data;
-      const sess = get().baker;
-      if (!cur || !sess || sess.mode !== 'order' || !sess.missionId) {
+      const cur0 = get().data;
+      const sess0 = get().baker;
+      if (!cur0 || !sess0 || sess0.mode !== 'order' || !sess0.missionId) {
         return { ok: false, reason: 'mission_not_found', checks: [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: 1 };
       }
       // 중복 클릭 방지: busy 중이면 거절
       if (get().busy) {
         return { ok: false, reason: 'already_completed', checks: [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: 1 };
       }
-      const jobHasShop = hasShopForJob(cur, sess.missionId ? cur.missions.find((m) => m.id === sess.missionId)?.jobId ?? 'baker' : 'baker');
+      const jobHasShop = hasShopForJob(cur0, sess0.missionId ? cur0.missions.find((m) => m.id === sess0.missionId)?.jobId ?? 'baker' : 'baker');
       if (!jobHasShop) {
         return { ok: false, reason: 'no_shop', checks: [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: 1 };
       }
       set({ busy: true });
       // 마을 진입 직후 ensureEventsToday 가 예약해 둔 저장이 남아 있을 수 있어, 먼저 비운 뒤의 revision 을 기준으로 삼는다
       await flushPersist();
+      // flush 중 다른 탭과 충돌해 최신 저장을 다시 불러왔을 수 있다 — 기준을 새로 읽는다
+      const liveCur = get().data;
+      const sess = get().baker;
+      if (!liveCur || !sess || sess.mode !== 'order' || !sess.missionId) {
+        set({ busy: false });
+        return { ok: false, reason: get().saveConflict ? 'slot_conflict' : 'mission_not_found', checks: [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: 1 };
+      }
+      // 이 주문 세션이 지금 마을에서 시작된 것인지 대조한다 — 다른 탭에서 슬롯을 지우고 새 마을을 만든 뒤
+      // 옛 세션으로 저장하면 옛 작품·보상이 새 마을에 섞인다(P0)
+      if (!sessionMatchesVillage(sess, liveCur)) {
+        await reloadLatestInternal(liveCur.slot.slotId);
+        set({ busy: false });
+        return { ok: false, reason: 'slot_conflict', checks: [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: 1 };
+      }
+      const cur = liveCur;
       const baseRevision = slotRevision;
       // 같은 저장 시도(충돌 뒤 재시도 포함)에는 작품 ID를 고정해 실제로 커밋됐는지 대조할 수 있게 한다
       const attemptWorkId = sess.attemptWorkId ?? newAttemptWorkId(cur.slot.slotId);
@@ -1192,25 +1248,42 @@ export const useGame = create<GameStore>()((set, get) => {
     },
 
     async saveFreeCreation(title, payload) {
-      const cur = get().data;
-      if (!cur) {
+      const cur0 = get().data;
+      if (!cur0) {
         return { ok: false, reason: 'mission_not_found', checks: [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: 1 };
       }
       if (get().busy) {
         return { ok: false, reason: 'already_completed', checks: [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: 1 };
       }
       const targetJob: JobId = payload.kind;
-      if (!hasShopForJob(cur, targetJob)) {
+      if (!hasShopForJob(cur0, targetJob)) {
         return { ok: false, reason: 'no_shop', checks: [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: 1 };
       }
       set({ busy: true });
       await flushPersist();
+      // flush 중 다른 탭과 충돌해 최신 저장(새 마을)을 다시 불러왔을 수 있다 — 옛 세션으로 저장하지 않게 대조한다(P0)
+      const liveCur = get().data;
+      const sess = get().baker;
+      if (!liveCur) {
+        set({ busy: false });
+        return { ok: false, reason: get().saveConflict ? 'slot_conflict' : 'mission_not_found', checks: [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: 1 };
+      }
+      if (sess && !sessionMatchesVillage(sess, liveCur)) {
+        await reloadLatestInternal(liveCur.slot.slotId);
+        set({ busy: false });
+        return { ok: false, reason: 'slot_conflict', checks: [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: 1 };
+      }
+      if (!hasShopForJob(liveCur, targetJob)) {
+        set({ busy: false });
+        return { ok: false, reason: 'no_shop', checks: [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: 1 };
+      }
       const baseRevision = slotRevision;
-      const { data: applied, result } = applyFreeWork(cur, payload, title);
+      const { data: applied, result } = applyFreeWork(liveCur, payload, title);
       if (!result.ok) {
         set({ busy: false });
         return result;
       }
+      const cur = liveCur;
       // v3 4단계: 자유 창작으로 만든 작품도 이 가게의 마을 소식 이벤트 단계에 도움이 된다
       const advanced = advanceEventsForWork(applied, { id: result.workId ?? newAttemptWorkId(cur.slot.slotId), title, jobId: targetJob }, Date.now());
       const outcome = await commitWithOutcome(advanced.data, baseRevision);

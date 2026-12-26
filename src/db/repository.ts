@@ -69,6 +69,8 @@ export interface SaveGameOptions {
   expectedVillageId?: string;
   /** 백업 복원 직전에 사용자가 보고 선택한 슬롯 상태 — 빈 슬롯이었는데 새 마을이 생겼거나 다른 마을로 바뀌었으면 덮어쓰지 않는다 */
   expectedSlotState?: SlotExpectation;
+  /** 백업 복원처럼 슬롯을 새 마을 인스턴스로 통째로 바꾸는 것이 의도된 쓰기 — 기본 인스턴스 대조를 건너뛴다 */
+  replaceVillageInstance?: boolean;
 }
 
 /** 삭제·복원 확인창을 연 당시 사용자가 보고 있던 슬롯 상태 */
@@ -125,6 +127,23 @@ export async function saveGame(db: TownDatabase, data: GameData, opts?: SaveGame
       throw new SlotConflictError(slotId, opts?.expectedRevision ?? actualRevision, actualRevision, {
         reason: existing ? 'instance' : 'deleted',
         expectedInstanceId,
+        actualInstanceId,
+      });
+    }
+    // 모든 쓰기 경로 공통 대조(P0): 데이터에 담긴 마을 인스턴스(data.slot.villageInstanceId)가 슬롯 메타의 인스턴스와
+    // 다르면 다른 탭에서 슬롯을 지우고 새 마을을 만든 뒤 옛 화면의 작품·보상으로 저장하려는 것이다 — 호출자가
+    // expectedVillageInstanceId 를 빠뜨려도 저장소가 직접 거절한다. (백업 복원처럼 슬롯을 통째로 바꾸는 쓰기만 예외)
+    const dataInstanceId = data.slot.villageInstanceId;
+    if (
+      !opts?.replaceVillageInstance &&
+      !opts?.expectedSlotState &&
+      dataInstanceId !== undefined &&
+      existing &&
+      dataInstanceId !== actualInstanceId
+    ) {
+      throw new SlotConflictError(slotId, opts?.expectedRevision ?? actualRevision, actualRevision, {
+        reason: 'instance',
+        expectedInstanceId: dataInstanceId,
         actualInstanceId,
       });
     }
@@ -300,7 +319,7 @@ export async function importBackupText(db: TownDatabase, text: string, targetSlo
   if (!parsed.ok || !parsed.backup) return { ok: false, errors: parsed.errors };
   const data = migrateGameData(importBackupToData(parsed.backup, targetSlotId));
   try {
-    await saveGame(db, data, { expectedSlotState: opts?.expectedSlotState });
+    await saveGame(db, data, { expectedSlotState: opts?.expectedSlotState, replaceVillageInstance: true });
   } catch (err) {
     if (isSlotConflictError(err)) {
       return {

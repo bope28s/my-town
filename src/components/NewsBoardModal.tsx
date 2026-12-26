@@ -333,6 +333,8 @@ export function NewsBoardModal() {
                       if (r.ok) {
                         setInviteOpen(false);
                         setToast(`${g.name} 손님을 초대했어요! 마을에서 반겨 주세요!`, 'gift', 'good');
+                      } else if (r.reason === 'guests_busy') {
+                        setToast('손님 두 명이 기다려요. 한 명의 부탁을 마치고 다시 초대해요!', 'info', 'soft');
                       }
                     });
                   }}
