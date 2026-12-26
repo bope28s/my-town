@@ -85,27 +85,78 @@ function basketBoxOf(payload: FarmerWorkPayload, size: number): BasketBox {
   return { x: cx - w / 2, y: bottom - h, w, h };
 }
 
-/** 바구니 아가리(작물이 담기는 자리) 중심 — 바구니 그림마다 아가리 높이가 조금씩 달라 맞춘다 */
-function mouthCenterOf(basket: FarmerBasketId, box: BasketBox): { cx: number; cy: number } {
-  if (basket === 'crate') return { cx: box.x + box.w * 0.5, cy: box.y + box.h * 0.44 };
-  if (basket === 'cloth') return { cx: box.x + box.w * 0.5, cy: box.y + box.h * 0.42 };
-  return { cx: box.x + box.w * 0.5, cy: box.y + box.h * 0.5 };
+/**
+ * 바구니 아가리(작물이 담기는 자리) — 바구니 그림마다 아가리 위치·크기·열린 영역 모양이 달라 따로 잡는다.
+ * 라운드10: 작물을 아가리 영역(clip) 안에만 그려 방울토마토·잎·줄기가 바구니 테두리나 나무 상자 앞판 밖으로
+ * 튀어나오지 않게 했다. (box.w·box.h 를 1로 본 비율)
+ */
+type MouthClip =
+  | { kind: 'poly'; pts: Array<[number, number]> }
+  | { kind: 'ellipse'; cx: number; cy: number; rx: number; ry: number };
+interface BasketMouth {
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  clip: MouthClip;
+}
+const MOUTH_BY_BASKET: Record<FarmerBasketId, BasketMouth> = {
+  // 고리 바구니(201×220): 둥근 아가리 안쪽 입체 타원 (자산 px 101,102 / rx 84 / ry 30)
+  wicker: { cx: 0.5, cy: 0.46, rx: 0.4, ry: 0.14, clip: { kind: 'ellipse', cx: 0.502, cy: 0.464, rx: 0.418, ry: 0.136 } },
+  // 나무 상자(220×180): 위쪽 마름모 꿙 열린 면 안쪽 사각형 (왼·위·오·앞 모서리)
+  crate: {
+    cx: 0.5,
+    cy: 0.31,
+    rx: 0.34,
+    ry: 0.17,
+    clip: { kind: 'poly', pts: [[0.19, 0.31], [0.573, 0.133], [0.845, 0.272], [0.432, 0.467]] },
+  },
+  // 천 바구니(220×175): 접힌 천 사나운 안쪽 타원
+  cloth: { cx: 0.51, cy: 0.32, rx: 0.385, ry: 0.19, clip: { kind: 'ellipse', cx: 0.51, cy: 0.32, rx: 0.39, ry: 0.194 } },
+};
+
+function mouthOf(basket: FarmerBasketId): BasketMouth {
+  return MOUTH_BY_BASKET[basket] ?? MOUTH_BY_BASKET.wicker;
 }
 
-/** 수확한 작물을 바구니 아가리에 쟁반처럼 쌓는 자리 — (dx, dy) 는 바구니 폭·높이 대비 비율 */
+/** 바구니 아가리(작물이 담기는 자리) 중심 — 바구니 그림마다 아가리 높이가 조금씩 달라 맞췄다 */
+function mouthCenterOf(basket: FarmerBasketId, box: BasketBox): { cx: number; cy: number } {
+  const m = mouthOf(basket);
+  return { cx: box.x + box.w * m.cx, cy: box.y + box.h * m.cy };
+}
+
+/** 아가리 영역으로 클리핑 경로를 만든다 — 이 안에만 작물을 그려 테두리 밖으로 튀어나오지 않게 한다 */
+function clipToMouth(ctx: CanvasRenderingContext2D, basket: FarmerBasketId, box: BasketBox): void {
+  const { clip } = mouthOf(basket);
+  ctx.beginPath();
+  if (clip.kind === 'poly') {
+    clip.pts.forEach(([px, py], i) => {
+      const x = box.x + px * box.w;
+      const y = box.y + py * box.h;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.closePath();
+  } else {
+    ctx.ellipse(box.x + clip.cx * box.w, box.y + clip.cy * box.h, clip.rx * box.w, clip.ry * box.h, 0, 0, Math.PI * 2);
+  }
+  ctx.clip();
+}
+
+/** 수확한 작물을 바구니 아가리에 쟁반처럼 쌓는 자리 — (dx, dy) 는 아가리 반지릅(rx·ry) 대비 비율, dy 작을수록 뒤쪽 */
 const SLOT_POS: Array<[number, number, number]> = [
-  [-0.17, 0.02, -8],
-  [0.17, 0.02, 8],
-  [0.0, -0.06, 0],
-  [-0.3, 0.05, -14],
-  [0.3, 0.05, 14],
-  [-0.1, 0.16, -4],
-  [0.12, 0.16, 5],
-  [-0.34, 0.2, -10],
-  [0.34, 0.2, 10],
-  [0.0, 0.24, 0],
-  [-0.22, 0.26, -8],
-  [0.22, 0.26, 8],
+  [-0.42, -0.3, -8],
+  [0.42, -0.3, 8],
+  [0.0, -0.52, 0],
+  [-0.72, -0.05, -14],
+  [0.72, -0.05, 14],
+  [-0.22, 0.08, -4],
+  [0.24, 0.08, 5],
+  [-0.8, 0.35, -10],
+  [0.8, 0.35, 10],
+  [0.02, 0.42, 0],
+  [-0.45, 0.45, -8],
+  [0.46, 0.45, 8],
 ];
 
 function drawCrop(ctx: CanvasRenderingContext2D, cropId: FarmerCropId, cx: number, cy: number, w: number, rotDeg: number, alpha = 1): void {
@@ -241,23 +292,26 @@ function drawTagShape(ctx: CanvasRenderingContext2D, tag: FarmerTagId, cx: numbe
 export function drawFarmerArtInBox(ctx: CanvasRenderingContext2D, payload: FarmerWorkPayload, box: BasketBox): void {
   const basketDef = BASKET_BY_ID[payload.basket] ?? BASKET_BY_ID.wicker;
   const basketImg = getImage(basketDef.asset);
-  const mouth = mouthCenterOf(payload.basket, box);
+  const basketKind: FarmerBasketId = payload.basket in MOUTH_BY_BASKET ? payload.basket : 'wicker';
+  const mouthFig = mouthOf(basketKind);
+  const mouth = mouthCenterOf(basketKind, box);
   const harvested = payload.harvested.length > 0 ? payload.harvested : payload.plants.filter((p) => p.crop && p.growth >= 3).map((p) => p.crop as FarmerCropId);
 
-  // 1) 작물 뒤쪽 그림자 — 바구니 아가리 안쪽에 살짝
-  ctx.save();
-  ctx.beginPath();
-  ctx.ellipse(mouth.cx, mouth.cy + box.h * 0.02, box.w * 0.34, box.h * 0.16, 0, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(74, 59, 54, 0.16)';
-  ctx.fill();
-  ctx.restore();
-
-  // 2) 바구니 PNG
+  // 2) 바구니 PNG (작물보다 먼저 그려, 작물이 아가리 영역 안에서만 보이도록 한다)
   ctx.drawImage(basketImg, box.x, box.y, box.w, box.h);
 
-  // 3) 수확한 작물 — 바구니 아가리에 담긴 순서대로 쟁반처럼 쌓는다
+  // 3) 수확한 작물 — 바구니 아가리 영역 안에만 그린다(라운드10: 상자 앞판·테두리 밖으로 튀어나오지 않게 클리핑)
+  ctx.save();
+  clipToMouth(ctx, basketKind, box);
+  // 작물 뒤쪽 그림자 — 바구니 아가리 안쪽에 살짝
+  ctx.beginPath();
+  ctx.ellipse(mouth.cx, mouth.cy + mouthFig.ry * box.h * 0.25, mouthFig.rx * box.w * 0.96, mouthFig.ry * box.h * 0.9, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(74, 59, 54, 0.16)';
+  ctx.fill();
   const n = Math.min(harvested.length, 12);
-  const cropW = box.w * (n > 6 ? 0.3 : 0.36);
+  // 작물 한 알 크기 — 아가리 너비의 약 44% (7개 이상이면 조금 작게), 아가리 높이를 넘지 않게 상한을 둔다
+  const cropWByMouth = mouthFig.rx * 2 * box.w * 0.44 * (n > 6 ? 0.92 : 1);
+  const cropW = cropWByMouth;
   const rnd = mulberry32(7000 + n * 31);
   // 뒤쪽(위) 칸부터 그려 앞쪽 작물이 겹쳐 보이게 — SLOT_POS 를 dy 오름차순으로
   const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => SLOT_POS[a % SLOT_POS.length][1] - SLOT_POS[b % SLOT_POS.length][1]);
@@ -265,14 +319,15 @@ export function drawFarmerArtInBox(ctx: CanvasRenderingContext2D, payload: Farme
     const cropId = harvested[i];
     const [dx, dy, rot] = SLOT_POS[i % SLOT_POS.length];
     const jitter = (rnd() - 0.5) * box.w * 0.03;
-    const cx = mouth.cx + dx * box.w + jitter;
-    const cy = mouth.cy + dy * box.h + (rnd() - 0.5) * box.h * 0.03 - box.h * 0.04;
+    const cx = mouth.cx + dx * mouthFig.rx * box.w + jitter;
+    const cy = mouth.cy + dy * mouthFig.ry * box.h + (rnd() - 0.5) * box.h * 0.02;
     drawCrop(ctx, cropId, cx, cy, cropW, rot + (rnd() - 0.5) * 10);
   }
   if (n === 0) {
     // 수확한 작물이 없으면 바구니에 새싹 한 포기 (빈 바구니가 허전하지 않게)
-    drawCrop(ctx, 'herb', mouth.cx, mouth.cy - box.h * 0.02, box.w * 0.3, 0, 0.95);
+    drawCrop(ctx, 'herb', mouth.cx, mouth.cy, cropW * 1.05, 0, 0.95);
   }
+  ctx.restore();
 
   // 4) 리본 보우 — 바구니 윗부분(손잡이 가운데 또는 앞면 위)에 묶는다
   const ribbon = RIBBON_BY_ID[payload.ribbon] ?? RIBBON_BY_ID.pink;

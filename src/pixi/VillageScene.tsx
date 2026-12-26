@@ -383,63 +383,35 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       const base = new Graphics();
       base.rect(-BIG, yTop - BIG, VILLAGE_W + BIG * 2, H + BIG * 2).fill({ color: baseHex });
       groundLayer.addChild(base);
-      // 1-b) 지도 바깥 여백 — 지도 가장자리 색을 그대로 이어 붙인 작은 캔버스를 크게 늘려
-      //      지도 테두리와 색이 끊기지 않고 하늘·잔디 그라데이션으로 부드럽게 번지게 한다.
-      //      (거울 반전·직사각형 blur 띠 없음)
+      // 1-b) 지도 바깥 여백 — 라운드10: 가장자리 픽셀을 늘이던 '늘어난 띠'(가로 줄무늬)와 거울 반전 이음새를 없앴다.
+      //      대신 지도 전체를 아주 작게 뭉갠 색 구름을 넓게 펴서(포토샵 블러 백드롭 느낌)
+      //      지도가 흐릿한 초원 위에 놓인 디오라마처럼 보이게 한다. 경계에 이음새가 없다.
       try {
-        // 32×26 정도로 작게 한 번 더 뭉쳐 세로 줄무늬(띈) 없이 부드러운 그라데이션으로 이어진다
-        const sw = 32;
-        const sh = Math.max(12, Math.round((H / VILLAGE_W) * sw));
-        const PAD = 24;
-        const srcC = document.createElement('canvas');
-        srcC.width = sw;
-        srcC.height = sh;
-        const sctx2 = srcC.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
-        sctx2.drawImage(img, 0, 0, iw, ih, 0, 0, sw, sh);
-        const sd2 = sctx2.getImageData(0, 0, sw, sh).data;
-        const ew = sw + PAD * 2;
-        const eh = sh + PAD * 2;
-        const extC = document.createElement('canvas');
-        extC.width = ew;
-        extC.height = eh;
-        const ectx = extC.getContext('2d') as CanvasRenderingContext2D;
-        const eimg = ectx.createImageData(ew, eh);
-        const ed = eimg.data;
-        for (let ey = 0; ey < eh; ey++) {
-          const sy = Math.max(0, Math.min(sh - 1, ey - PAD));
-          for (let ex = 0; ex < ew; ex++) {
-            const sx = Math.max(0, Math.min(sw - 1, ex - PAD));
-            const si = (sy * sw + sx) * 4;
-            const di = (ey * ew + ex) * 4;
-            // 가장자리에서 멀어질수록 부드러운 하늘(위)·잔디(아래) 톤으로 살짝 페이드
-            const dx = ex < PAD ? PAD - ex : ex >= PAD + sw ? ex - (PAD + sw - 1) : 0;
-            const dy = ey < PAD ? PAD - ey : ey >= PAD + sh ? ey - (PAD + sh - 1) : 0;
-            const dist = Math.hypot(dx, dy);
-            const t = Math.min(1, Math.pow(dist / PAD, 1.35)) * 0.42;
-            const v = ey / Math.max(1, eh - 1);
-            // 하늘: 밝고 따뜻한 크림빛 / 아래 잔디: 차분한 세이지 그린
-            const tr = 205 * (1 - v) + 142 * v;
-            const tg = 218 * (1 - v) + 168 * v;
-            const tb = 186 * (1 - v) + 118 * v;
-            // 지도 바깥쪽은 살짝 밝게(하늘) 또는 깊게(잔디) 물든다
-            const r0 = sd2[si];
-            const g0 = sd2[si + 1];
-            const b0 = sd2[si + 2];
-            ed[di] = Math.round(r0 * (1 - t) + tr * t);
-            ed[di + 1] = Math.round(g0 * (1 - t) + tg * t);
-            ed[di + 2] = Math.round(b0 * (1 - t) + tb * t);
-            ed[di + 3] = 255;
-          }
-        }
-        ectx.putImageData(eimg, 0, 0);
-        const extTex = texFromCanvas(extC);
+        const sw = 16;
+        const sh = 12;
+        const cloud = document.createElement('canvas');
+        cloud.width = sw;
+        cloud.height = sh;
+        const cctx = cloud.getContext('2d') as CanvasRenderingContext2D;
+        cctx.imageSmoothingEnabled = true;
+        cctx.imageSmoothingQuality = 'high';
+        cctx.drawImage(img, 0, 0, iw, ih, 0, 0, sw, sh);
+        // 두 번에 나눠 늘리며 보간해 아주 부드러운 색 구름으로 만든다
+        const soft = document.createElement('canvas');
+        soft.width = 64;
+        soft.height = 48;
+        const softCtx = soft.getContext('2d') as CanvasRenderingContext2D;
+        softCtx.imageSmoothingEnabled = true;
+        softCtx.imageSmoothingQuality = 'high';
+        softCtx.drawImage(cloud, 0, 0, sw, sh, 0, 0, 64, 48);
+        const extTex = texFromCanvas(soft);
         const extSp = new Sprite(extTex);
-        const worldW = (ew / sw) * VILLAGE_W;
-        const worldH = (eh / sh) * H;
-        extSp.position.set(-(PAD / sw) * VILLAGE_W, yTop - (PAD / sh) * H);
+        const worldW = VILLAGE_W * 1.9;
+        const worldH = H * 1.9;
+        extSp.position.set(VILLAGE_W / 2 - worldW / 2, yTop + H / 2 - worldH / 2);
         extSp.width = worldW;
         extSp.height = worldH;
-        // 텍스처가 확대돼도 부드럽게 이어지도록 선형 보간
+        extSp.alpha = 0.9;
         extTex.source.scaleMode = 'linear';
         groundLayer.addChild(extSp);
       } catch {
@@ -1488,8 +1460,11 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
      */
     const computeFit = () => {
       const b = contentBounds();
-      const fitTop = Math.min(Math.max(0, insets.top), 46);
-      const fitBottom = 10;
+      // 라운드10: 전체 보기에서 하단 챕터(아래쪽 부지·건물)가 화면 밖이나 하단 버튼 뒤로 잘리지 않도록
+      // 상·하 HUD(안내 배지·지도 버튼)가 실제로 덮는 만큼(최대 72px·화면 높이의 28%)을 안전 여백으로 뺀다.
+      const insetCap = Math.min(72, view.vh * 0.28);
+      const fitTop = Math.min(Math.max(0, insets.top), insetCap);
+      const fitBottom = Math.min(Math.max(10, insets.bottom), insetCap);
       const fitSide = 6; // 좌우 같은 여백 — 좌우 HUD insets 는 쓰지 않는다
       const availW = Math.max(60, view.vw - fitSide * 2);
       const availH = Math.max(60, view.vh - fitTop - fitBottom);
