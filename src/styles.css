@@ -9359,6 +9359,9 @@ body,
 .artist-canvas-wood,
 .artist-canvas-pottery {
   border-radius: 16px;
+  /* 3D 에셋(나무판·물레)이 자체 그림자를 품고 있어 캔버스 배경 박스·외곽 그림자 없이 무대 위에 바로 놓는다 */
+  background: transparent;
+  filter: none;
 }
 .artist-canvas-wood {
   touch-action: none;

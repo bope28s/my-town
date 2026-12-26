@@ -115,6 +115,12 @@ export const ASSET_PATHS: string[] = [
   ...FASHION_BASE_IDS.map((id) => `fashion/base-${id}.png`),
   ...FASHION_DECO_IDS.map((id) => `fashion/deco-${id}.png`),
   ...ARTIST_STAMP_IDS.map((id) => `artist/stamp-${id}.png`),
+  // 라운드10 보정 — 화실 나무 조각·물레 도자기 3D 클레이 에셋
+  'artist/wood-board-light.png',
+  'artist/wood-board-walnut.png',
+  'artist/wood-board-cherry.png',
+  'artist/wood-carve-tex.jpg',
+  'artist/pottery-wheel.png',
   ...FARMER_CROP_IDS.map((id) => `farmer/crop-${id}.png`),
   ...FARMER_BASKET_IDS.map((id) => `farmer/basket-${id}.png`),
   ...FARMER_STAGE_COMMON_IDS.map((id) => `farmer/stage-${id}.png`),
