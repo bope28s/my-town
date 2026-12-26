@@ -4,6 +4,7 @@ import { CoinPill, Modal, XpPill, TopBar } from '../components/common';
 import { Icon, conditionIcon } from '../components/Icon';
 import WorkResultModal from '../components/WorkResultModal';
 import WorksLimitModal from '../components/WorksLimitModal';
+import OrderCondCompact from '../components/OrderCondCompact';
 import type {
   ArtistFrameId,
   ArtistMark,
@@ -182,6 +183,7 @@ export default function ArtistScreen() {
   const [savingNow, setSavingNow] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
   const [, setLimitTried] = useState(false);
+  const [condDetailOpen, setCondDetailOpen] = useState(false);
   const [clearConfirm, setClearConfirm] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -699,6 +701,7 @@ export default function ArtistScreen() {
                   </li>
                 ))}
               </ul>
+              <OrderCondCompact checks={checks} open={condDetailOpen} onOpen={() => setCondDetailOpen(true)} onClose={() => setCondDetailOpen(false)} testIdPrefix="artist-cond" />
               <div className="free-ribbon">
                 <Icon name="heart" size={16} />
                 <span>

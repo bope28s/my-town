@@ -7756,7 +7756,7 @@ body,
 }
 .news-lead {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   padding: 7px 10px;
   margin-bottom: 8px;
@@ -7765,6 +7765,17 @@ body,
   color: #5a5048;
   font-size: 13px;
   line-height: 1.4;
+}
+/* 라운드10: 아이콘과 설명 문단을 분리해 굵은 단어가 따로 줄바꿈되지 않게 한 문단 안에서 자연스럽게 흘린다 */
+.news-lead > svg,
+.news-lead > .icon {
+  flex: none;
+  margin-top: 2px;
+}
+.news-lead .news-lead-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: block;
 }
 .news-list {
   display: flex;
@@ -9915,6 +9926,18 @@ body,
     font-size: 13px;
   }
 }
+/* 라운드10: 마을 입장 확인 바는 하단 줌·건물 옮기기 버튼(.map-controls, 높이 40 + bottom 12) 위에 띄워
+   겹치지 않게 한다 — 확인 바가 뜰 때는 하단 안내 알약도 숨긴다(VillageScreen). */
+.village-screen .village-confirm-bar {
+  bottom: 62px;
+  max-width: min(560px, calc(100% - 16px));
+}
+@media (max-height: 360px) {
+  .village-screen .village-confirm-bar {
+    bottom: 56px;
+    padding: 4px 7px 4px 10px;
+  }
+}
 
 /* 3) 빈 마을 상단 목표 알약 */
 .village-empty-goal {
@@ -10072,8 +10095,13 @@ body,
     gap: 3px 8px;
     overflow-y: auto;
   }
+  /* 라운드10: 844×390·860×400·667×320 등에서도 작곡 1단계 악기·분위기 두 줄이 잘리지 않을 높이(≈116px)를 준다.
+     예전 92px 에서는 '반짝이는' 등 분위기 버튼 중앙이 액션 바 뒤로 가려졌다. */
   .composer-screen .baker-stage-wrap > .baker-tools.activity-tools {
-    max-height: 92px;
+    max-height: 116px;
+  }
+  .composer-screen .activity-stage {
+    min-height: 120px;
   }
   .artist-screen .activity-tools .tool-label,
   .composer-screen .activity-tools .tool-label {
@@ -10083,6 +10111,57 @@ body,
   .composer-screen .activity-stage {
     margin: 4px 6px 0;
     min-height: 150px;
+  }
+  .composer-screen .activity-stage {
+    min-height: 120px;
+  }
+  .artist-screen .order-panel,
+  .composer-screen .order-panel {
+    width: min(168px, 26vw);
+  }
+  /* 라운드10: 작은 주문 카드 안의 한 줄 조건 요약 — 탭하면 상세 목록 모달을 연다 */
+  .artist-screen .order-cond-compact,
+  .composer-screen .order-cond-compact {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    width: 100%;
+    min-height: 22px;
+    margin-top: 1px;
+    padding: 2px 4px 2px 6px;
+    border-radius: 8px;
+    border: 1px solid #e6d9ba;
+    background: #fffaf0;
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 10.5px;
+    font-weight: 700;
+    line-height: 1.15;
+    text-align: left;
+    cursor: pointer;
+  }
+  .artist-screen .order-cond-compact .occ-summary,
+  .composer-screen .order-cond-compact .occ-summary {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .artist-screen .order-cond-compact .occ-progress,
+  .composer-screen .order-cond-compact .occ-progress {
+    flex: none;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: #ffe9b8;
+    color: #7a5a20;
+    font-size: 10px;
+    font-weight: 800;
+  }
+  .artist-screen .order-cond-compact .occ-progress.all,
+  .composer-screen .order-cond-compact .occ-progress.all {
+    background: #dcf3cf;
+    color: #2f6a3f;
   }
   .artist-screen .artist-canvas-wrap,
   .composer-screen .farmer-canvas-wrap {
@@ -10136,4 +10215,45 @@ body,
 /* 전체 보기에서 지도 왼쪽 끝 배경 틈새 제거 — 지도 좌표가 화면 왼쪽 가장자리까지 닿게 */
 .village-canvas canvas {
   display: block;
+}
+
+/* ── 라운드10: 주문 조건 압축 요약(작은 화면 전용) · 조건 상세 모달 ─────────── */
+.order-cond-compact {
+  display: none;
+}
+.order-cond-modal-list {
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 52vh;
+  overflow-y: auto;
+}
+.order-cond-modal-list .cond-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 12px;
+  background: #fffaf0;
+  border: 1px solid var(--line);
+}
+.order-cond-modal-list .cond-item.ok {
+  background: #f1f8ec;
+  border-color: #b7dea9;
+}
+.order-cond-modal-list .cond-item .cond-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.order-cond-modal-list .cond-item .cond-text b {
+  font-size: clamp(14px, 1.8vh, 16px);
+}
+.order-cond-modal-list .cond-item .cond-text small {
+  font-size: clamp(12px, 1.5vh, 13.5px);
+  color: var(--ink-soft);
 }

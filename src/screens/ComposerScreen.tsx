@@ -4,6 +4,7 @@ import { CoinPill, Modal, XpPill, TopBar, WorkImg } from '../components/common';
 import { Icon, conditionIcon } from '../components/Icon';
 import WorkResultModal from '../components/WorkResultModal';
 import WorksLimitModal from '../components/WorksLimitModal';
+import OrderCondCompact from '../components/OrderCondCompact';
 import type {
   ComposerCoverId,
   ComposerInstrumentId,
@@ -278,6 +279,7 @@ export default function ComposerScreen() {
   const [savingNow, setSavingNow] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
   const [, setLimitTried] = useState(false);
+  const [condDetailOpen, setCondDetailOpen] = useState(false);
   const [clearConfirm, setClearConfirm] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [playBeat, setPlayBeat] = useState(-1);
@@ -491,26 +493,7 @@ export default function ComposerScreen() {
     ctx.font = `600 16px ${STAGE_FONT}`;
     ctx.fillStyle = '#7A6A88';
     ctx.fillText(`${inst?.name ?? '피아노'} · ${moodDef?.name ?? '포근한'} · 음표 ${notes.length}개`, 816, 370);
-    // 음표 색 막대
-    const pitches = Array.from(new Set(notes.map((n) => n.pitch))).slice(0, 8);
-    if (pitches.length > 0) {
-      const total = pitches.length * 24;
-      pitches.forEach((p, i) => {
-        const def = PITCH_BY_ID_SAFE(p);
-        if (!def) return;
-        ctx.beginPath();
-        ctx.arc(816 - total / 2 + 12 + i * 24, 398, 8, 0, Math.PI * 2);
-        ctx.fillStyle = def.hex;
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(255,255,255,0.8)';
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-      });
-    } else {
-      ctx.font = `600 14px ${STAGE_FONT}`;
-      ctx.fillStyle = '#A394AE';
-      ctx.fillText('음표를 찍으면 내 색이 여기에 모여요', 816, 398);
-    }
+    // 라운드10: 요약 아래 의미가 모호하던 동그란 색 점 7개 표시를 제거했다.
     // 도장·스티커 표시
     ctx.font = `600 14px ${STAGE_FONT}`;
     ctx.fillStyle = '#8A7B96';
@@ -964,6 +947,7 @@ export default function ComposerScreen() {
                   </li>
                 ))}
               </ul>
+              <OrderCondCompact checks={checks} open={condDetailOpen} onOpen={() => setCondDetailOpen(true)} onClose={() => setCondDetailOpen(false)} testIdPrefix="composer-cond" />
               <div className="free-ribbon">
                 <Icon name="heart" size={16} />
                 <span>
@@ -1367,8 +1351,3 @@ export default function ComposerScreen() {
   );
 }
 
-/** pitch 번호로 음계 정의를 안전하게 찾는다 (그리기용) */
-function PITCH_BY_ID_SAFE(pitch: number) {
-  return PITCH_BY_IDX[pitch];
-}
-const PITCH_BY_IDX = PITCH_BY_INDEX as Record<number, { hex: string; name: string; full: string; pitch: number }>;

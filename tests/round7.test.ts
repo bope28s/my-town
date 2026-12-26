@@ -741,7 +741,7 @@ describe('라운드7 4: 마을 내 주인공 이동 — 선택 링·걸어가기
     expect(screenSrc).toContain('if (playerSelected) apiRef.current?.clearPlayerSelection();\n              else apiRef.current?.selectPlayer();');
     expect(screenSrc).toContain('data-testid="village-player-move-banner"');
     expect(screenSrc).toContain('data-testid="village-player-move-cancel"');
-    expect(screenSrc).toContain('{!hintClosed && !layoutMode && !wholeView && !playerSelected && (');
+    expect(screenSrc).toContain('{!hintClosed && !layoutMode && !wholeView && !playerSelected && !confirmEnter && !noShops && (');
   });
 
   it('마을 플레이어 칩 CSS: 버튼 클릭 가능·선택 상태 스타일', () => {

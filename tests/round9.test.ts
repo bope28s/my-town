@@ -217,6 +217,8 @@ describe('라운드9 마무리 — 누끼 · 시든 잎 · 배지 겹침', () =>
   it('placeCrewBubble: 4개 해상도에서 크루 말풍선이 목표 배지·도구 막대·퀘스트 배너·안내·크루 몸과 겹치지 않고 무대 안에 남는다', () => {
     for (const c of CASES) {
       const pos = placeCrewBubble(c.sx, c.tailY, c.body, c.vw, c.vh, W, H, c.avoid);
+      expect(pos, c.key).not.toBeNull();
+      if (!pos) continue;
       // 무대 밖으로 나가지 않는다
       expect(pos.left, c.key).toBeGreaterThanOrEqual(4);
       expect(pos.top, c.key).toBeGreaterThanOrEqual(4);
@@ -231,6 +233,8 @@ describe('라운드9 마무리 — 누끼 · 시든 잎 · 배지 겹침', () =>
   it('placeCrewBubble: 넓은 화면(1280×800)에서는 크루 머리 위 기본 자리를 그대로 쓴다', () => {
     const c = CASES[3];
     const pos = placeCrewBubble(c.sx, c.tailY, c.body, c.vw, c.vh, W, H, c.avoid);
+    expect(pos).not.toBeNull();
+    if (!pos) return;
     expect(pos.top + H).toBeLessThanOrEqual(c.body.top);
     expect(Math.round(pos.left + W / 2)).toBe(Math.round(c.sx));
   });

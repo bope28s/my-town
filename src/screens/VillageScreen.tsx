@@ -10,7 +10,7 @@ import { getShopName, isGrowingVillage, shopGrowthInfo } from '../domain/logic';
 import { withJosa, josa } from '../domain/josa';
 import { playerJobIdOf, isFirstOrderDone, isFreeProtagonist, protagonistOf } from '../domain/firstJob';
 import { growthInfoOf } from '../domain/villageGrowth';
-import { acceptedQuestsOf, finaleEventOf } from '../domain/villageEvents';
+import { acceptedQuestsOf, finaleEventOf, giverJobOf } from '../domain/villageEvents';
 import { sound } from '../audio/sound';
 import { playComposerMelody } from '../audio/composerMelody';
 import { workPayloadOf } from '../render/works';
@@ -84,6 +84,12 @@ export default function VillageScreen() {
 
   const growth = shopGrowthInfo(data);
   const growthJobNames = growth.remainingJobs.map((id) => JOB_BY_ID[id].name).join('·');
+  // 라운드10: 보고 대기(ready_to_report) 부탁이 있으면 새 가게 안내보다 "OO에 가서 보상을 받자!"를 먼저 안내한다
+  const readyQuest = data ? acceptedQuestsOf(data).find((e) => e.status === 'ready_to_report') ?? null : null;
+  const readyJob = readyQuest ? giverJobOf(readyQuest) : null;
+  const readyShop = readyJob ? data!.buildings.find((b) => b.jobId === readyJob) : undefined;
+  const readyShopName = readyShop ? getShopName(readyShop) : '';
+  const readyHintJob: typeof playerJobId = readyJob ?? homeBuilding?.jobId ?? playerJobId;
   const hint: { text: string; icon: IconName; action: 'job' | 'shop' | 'build' | 'none'; jobId?: typeof playerJobId } = noShops
     ? {
         text: narrowHint
@@ -92,7 +98,14 @@ export default function VillageScreen() {
         icon: 'sprout',
         action: 'build',
       }
-    : !firstDone
+    : readyQuest && readyShopName
+      ? {
+          text: narrowHint ? `${readyShopName}에 가서 보상을 받자!` : `${readyShopName}에 가서 크루에게 보고하고 보상을 받자!`,
+          icon: 'gift',
+          action: 'job',
+          jobId: readyHintJob,
+        }
+      : !firstDone
     ? {
         text: narrowHint
           ? `${homeShopName}에 들어가 볼까?`
@@ -424,11 +437,12 @@ export default function VillageScreen() {
           </button>
         )}
 
-        {!hintClosed && !layoutMode && !wholeView && !playerSelected && (
-          <div className={`village-hint-wrap ${!firstDone ? 'urgent' : ''}`} data-testid="village-hint-wrap">
+        {!hintClosed && !layoutMode && !wholeView && !playerSelected && !confirmEnter && !noShops && (
+          <div className={`village-hint-wrap ${!firstDone || readyQuest ? 'urgent' : ''}`} data-testid="village-hint-wrap">
             <button
-              className={`village-hint ${!firstDone ? 'urgent' : ''}`}
+              className={`village-hint ${!firstDone || readyQuest ? 'urgent' : ''}`}
               data-testid="village-hint"
+              data-hint-kind={readyQuest && readyShopName ? 'ready_report' : hint.action}
               onClick={() => {
                 if (hint.action === 'job') {
                   // 라운드9: 안내를 눌러도 순간이동하지 않고 그 가게 문 앞까지 걸어가 입장 확인을 띄운다

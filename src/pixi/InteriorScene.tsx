@@ -1187,6 +1187,13 @@ export default function InteriorScene({
       const bodyW = 90 * view.scale;
       const body = { left: sx - bodyW / 2, top: view.oy + (crew.y - 128) * view.scale, width: bodyW, height: 128 * view.scale };
       const pos = placeCrewBubble(sx, tailY, body, view.vw, view.vh, screenW, screenH, latest.current.crewBubbleAvoid ?? []);
+      if (!pos) {
+        // 라운드10: 작은 무대에서 겹치지 않는 자리가 없으면 말풍선을 생략한다 — 상단 부탁 카드가 같은 내용을 보여 준다
+        sp.visible = false;
+        crewBubbleRect = null;
+        return;
+      }
+      sp.visible = true;
       sp.position.set(pos.left + screenW / 2, pos.top + screenH);
       sp.alpha = 1;
       crewBubbleRect = { left: pos.left, top: pos.top, width: screenW, height: screenH };

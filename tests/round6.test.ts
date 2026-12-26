@@ -770,11 +770,11 @@ describe('라운드6 10~13 + 2단계 UI: CSS·기본 이름·첫 등장 위치·
     expect(mod.bubbleScreenScale(0.6) * mod.BUBBLE_FONT_SIZE).toBeGreaterThan(14);
   });
 
-  it('2단계 1: 전체 보기 바깥 배경은 거울 반전·직사각형 blur 대신 가장자리 색을 이어 붙인 그라데이션 페이드를 쓴다', () => {
+  it('2단계 1: 전체 보기 바깥 배경은 거울 반전·늘어난 띠 대신 지도를 뭉갠 흐릿한 색 구름 백드롭을 쓴다(라운드10: 이음새·띠 제거)', () => {
     const src = fs.readFileSync(path.resolve(process.cwd(), 'src/pixi/VillageScene.tsx')).toString('utf8');
     expect(src).not.toContain("bctx.filter = 'blur(16px) saturate(0.92) brightness(0.96)'");
-    expect(src).toContain('지도 가장자리 색을 그대로 이어 붙인 작은 캔버스');
-    expect(src).toContain('하늘(위)·잔디(아래)');
+    expect(src).toContain('지도 전체를 아주 작게 뭉갠 색 구름을 넓게 펴서');
+    expect(src).toContain('아주 부드러운 색 구름으로 만든다');
   });
 
   it('2단계 4: 누끼·테두리 보정 대상 에셋이 존재하고 진주 장식의 크림 덩어리가 제거됐다', () => {

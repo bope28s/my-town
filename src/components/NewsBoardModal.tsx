@@ -211,7 +211,10 @@ export function NewsBoardModal() {
   return (
     <Modal title={`내 퀘스트 수첩 · ${day}일차`} icon="bell" onClose={closeModal} className="news-card" testId="news-board">
       <div className="news-lead">
-        <Icon name="info" size={15} /> 건물 위 노란 <b>느낌표(!)</b>를 찾아가 크루의 부탁을 <b>수락</b>하면 여기 수첩에 담겨요. 다 해결한 뒤 크루에게 <b>보고</b>하면 보상을 받아요!
+        <Icon name="info" size={15} />
+        <span className="news-lead-text">
+          건물 위 노란 <b>느낌표(!)</b>를 찾아가 크루의 부탁을 <b>수락</b>하면 여기 수첩에 담겨요. 다 해결한 뒤 크루에게 <b>보고</b>하면 보상을 받아요!
+        </span>
       </div>
 
       {skippedToday && accepted.length === 0 && (
