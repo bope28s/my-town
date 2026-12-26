@@ -451,8 +451,9 @@ async function runViewport(browser, cfg) {
         return { i, leftPct: Math.round(cx * 1000) / 10, topPct: Math.round(cy * 1000) / 10, w: Math.round(r.width) };
       });
     });
-    const leafOk = leafInfo.every(Boolean) && leafInfo[2].leftPct < 40 && leafInfo[2].topPct > 60 && leafInfo[2].topPct < 80;
-    ok('P2-11: 시든 잎 3번째가 흰 포장지(중앙 50%, 77%) 위가 아니라 포장지 왼쪽 바깥(약 34%, 70%)에 있다', leafOk, JSON.stringify(leafInfo));
+    // 라운드9 마무리: (34%, 70%)는 탁자 위로 떠 보여 리본 왼쪽 고리(약 44%, 64%)로 옮겼다
+    const leafOk = leafInfo.every(Boolean) && leafInfo[2].leftPct >= 42 && leafInfo[2].leftPct <= 46 && leafInfo[2].topPct >= 62 && leafInfo[2].topPct <= 66;
+    ok('P2-11: 시든 잎 3번째가 흰 포장지(중앙 50%, 77%) 위나 탁자 위(34%, 70%)가 아니라 리본 왼쪽 고리(약 44%, 64%)에 붙어 있다', leafOk, JSON.stringify(leafInfo));
     await shot(page, '09-florist-wilted-leaves');
     await page.evaluate(() => window.__MY_TOWN__.getState().leaveBaker());
     await page.waitForSelector('[data-testid=interior-screen]', { timeout: 8000 });

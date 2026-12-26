@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useGame } from '../store/gameStore';
-import InteriorScene, { type InteriorApi, type PreviewState } from '../pixi/InteriorScene';
+import InteriorScene, { type InteriorApi, type PreviewState, type VisitorScreenRect } from '../pixi/InteriorScene';
 import { CoinPill, XpPill, TopBar, Modal, WorkImg, AvatarImg } from '../components/common';
 import GrowthGoal from '../components/GrowthGoal';
 import { Icon, jobIcon, tabIcon } from '../components/Icon';
@@ -104,6 +104,9 @@ export default function InteriorScreen() {
   // 실내 확대 배율 (1 = 방 전체 맞춤, 최대 2.5배)
   const [zoom, setZoom] = useState(1);
   const apiRef = useRef<InteriorApi | null>(null);
+  // 라운드9 마무리: 담당 크루 말풍선이 가리지 않아야 할 실내 HUD(목표 배지·도구 막대·퀘스트 배너·안내·줌) 사각형
+  const stageWrapRef = useRef<HTMLDivElement | null>(null);
+  const [crewBubbleAvoid, setCrewBubbleAvoid] = useState<VisitorScreenRect[]>([]);
   const dragRef = useRef<{ itemId: string; pointerId: number; startX: number; startY: number; moved: boolean } | null>(null);
   const suppressClickRef = useRef(false);
 
@@ -130,6 +133,43 @@ export default function InteriorScreen() {
     setPlayerSelected(false);
     setPendingItemId(null);
     setZoom(1);
+  }, [building?.id]);
+
+  // 크루 말풍선 자리 계산용 HUD 사각형 측정 — 배너·목표 배지·도구 막대가 나타나거나 커지면 다시 잰다
+  useEffect(() => {
+    const stage = stageWrapRef.current;
+    if (!stage) return;
+    let raf = 0;
+    const measure = () => {
+      raf = 0;
+      const sr = stage.getBoundingClientRect();
+      const els = stage.querySelectorAll<HTMLElement>('.stage-tools, [data-testid=growth-goal], [data-testid=interior-event-banner], .interior-hint, .interior-zoom');
+      const rects: VisitorScreenRect[] = [];
+      els.forEach((el) => {
+        const cs = window.getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden') return;
+        const r = el.getBoundingClientRect();
+        if (r.width < 2 || r.height < 2) return;
+        rects.push({ left: r.left - sr.left, top: r.top - sr.top, width: r.width, height: r.height });
+      });
+      setCrewBubbleAvoid((prev) => (JSON.stringify(prev) === JSON.stringify(rects) ? prev : rects));
+    };
+    const schedule = () => {
+      if (!raf) raf = window.requestAnimationFrame(measure);
+    };
+    schedule();
+    const ro = new ResizeObserver(schedule);
+    ro.observe(stage);
+    stage.querySelectorAll<HTMLElement>('[data-testid=growth-goal], [data-testid=interior-event-banner]').forEach((el) => ro.observe(el));
+    const mo = new MutationObserver(schedule);
+    mo.observe(stage, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'data-phase'] });
+    window.addEventListener('resize', schedule);
+    return () => {
+      if (raf) window.cancelAnimationFrame(raf);
+      ro.disconnect();
+      mo.disconnect();
+      window.removeEventListener('resize', schedule);
+    };
   }, [building?.id]);
 
   useEffect(() => {
@@ -412,7 +452,7 @@ export default function InteriorScreen() {
       />
 
       <div className="interior-body">
-        <div className="interior-stage">
+        <div className="interior-stage" ref={stageWrapRef}>
           <InteriorScene
             data={data}
             building={building}
@@ -428,6 +468,7 @@ export default function InteriorScreen() {
             onRequestPlayerPos={(col, row) => void onRequestPlayerPos(col, row)}
             onPlayerSelectChange={onPlayerSelectChange}
             crewBubble={crewBubbleText}
+            crewBubbleAvoid={crewBubbleAvoid}
             onCrewTap={onCrewTap}
             onZoomChange={setZoom}
             bindApi={(api) => {

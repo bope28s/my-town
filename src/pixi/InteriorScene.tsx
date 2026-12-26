@@ -27,6 +27,7 @@ import type { Work } from '../domain/types';
 import { getImage, assetSize } from '../assets';
 import { getResidentSprite, type WornLook } from '../render/resident';
 import { wornWorkOf } from '../domain/villageEvents';
+import { placeCrewBubble } from '../domain/crewBubble';
 import type { FashionWorkPayload } from '../domain/types';
 import { sound } from '../audio/sound';
 
@@ -278,6 +279,8 @@ interface Props {
   onZoomChange?: (zoom: number) => void;
   /** 라운드9: 담당 크루 말풍선에 띄울 한 줄 (현재 주문/부탁 안내) */
   crewBubble?: string | null;
+  /** 라운드9 마무리: 담당 크루 말풍선이 가리지 않아야 할 실내 상단 HUD 사각형(캔버스 기준) */
+  crewBubbleAvoid?: ReadonlyArray<VisitorScreenRect>;
   /** 라운드9: 담당 크루를 탭했을 때 */
   onCrewTap?: () => void;
   bindApi?: (api: InteriorApi | null) => void;
@@ -613,12 +616,13 @@ export default function InteriorScene({
   onPlayerSelectChange,
   onZoomChange,
   crewBubble,
+  crewBubbleAvoid,
   onCrewTap,
   bindApi,
 }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const latest = useRef({ data, building, placements, selectedPlacementId, pendingItemId, dragGhost, reducedMotion, playerSelected, onSelect, onRequestMove, onRequestAdd, onRequestPlayerPos, onPlayerSelectChange, onZoomChange, crewBubble, onCrewTap });
-  latest.current = { data, building, placements, selectedPlacementId, pendingItemId, dragGhost, reducedMotion, playerSelected, onSelect, onRequestMove, onRequestAdd, onRequestPlayerPos, onPlayerSelectChange, onZoomChange, crewBubble, onCrewTap };
+  const latest = useRef({ data, building, placements, selectedPlacementId, pendingItemId, dragGhost, reducedMotion, playerSelected, onSelect, onRequestMove, onRequestAdd, onRequestPlayerPos, onPlayerSelectChange, onZoomChange, crewBubble, crewBubbleAvoid, onCrewTap });
+  latest.current = { data, building, placements, selectedPlacementId, pendingItemId, dragGhost, reducedMotion, playerSelected, onSelect, onRequestMove, onRequestAdd, onRequestPlayerPos, onPlayerSelectChange, onZoomChange, crewBubble, crewBubbleAvoid, onCrewTap };
   const rerenderRef = useRef<(() => void) | null>(null);
   const roomSyncRef = useRef<(() => void) | null>(null);
   const resetViewRef = useRef<(() => void) | null>(null);
@@ -1179,12 +1183,13 @@ export default function InteriorScene({
       const screenW = pxW * VISITOR_BUBBLE_SCALE;
       const screenH = pxH * VISITOR_BUBBLE_SCALE;
       const sx = view.ox + crew.x * view.scale;
-      let sy = view.oy + (crew.y - 132) * view.scale - 3;
-      sy = Math.max(6 + screenH, Math.min(view.vh - 4, sy));
-      const left = Math.max(4, Math.min(Math.max(4, view.vw - screenW - 4), sx - screenW / 2));
-      sp.position.set(left + screenW / 2, sy);
+      const tailY = view.oy + (crew.y - 132) * view.scale - 3;
+      const bodyW = 90 * view.scale;
+      const body = { left: sx - bodyW / 2, top: view.oy + (crew.y - 128) * view.scale, width: bodyW, height: 128 * view.scale };
+      const pos = placeCrewBubble(sx, tailY, body, view.vw, view.vh, screenW, screenH, latest.current.crewBubbleAvoid ?? []);
+      sp.position.set(pos.left + screenW / 2, pos.top + screenH);
       sp.alpha = 1;
-      crewBubbleRect = { left, top: sy - screenH, width: screenW, height: screenH };
+      crewBubbleRect = { left: pos.left, top: pos.top, width: screenW, height: screenH };
     };
     const VISITOR_BUBBLE_SCALE = 0.4; // 말풍선 캔버스(2x)를 화면에서 약 0.8배 논리 크기로 — 글자 13px 안팍
 

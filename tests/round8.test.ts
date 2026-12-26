@@ -650,19 +650,23 @@ describe('라운드8 P2-10: 제빵사 꾸미기 667×320 가림·글자 잘림',
 });
 
 // ══════════════════════════════════════════════════════════════
-describe('라운드8 P2-11: 꽃집 시든 잎 3번째가 흰 포장지 밖으로 이동', () => {
-  it('WILTED_POS 3번째 잎은 포장지(중앙 50%, 77%) 밖 왼쪽(34%, 70%)에 있다', () => {
+describe('라운드8 P2-11 → 라운드9 마무리: 꽃집 시든 잎 3번째가 포장지·리본에 붙는다', () => {
+  it('WILTED_POS 3번째 잎은 탁자 위로 뜨던 (34%, 70%)에서 리본 왼쪽 고리(44%, 64%)로 옮겨졌다', () => {
     const src = fs.readFileSync(path.resolve(process.cwd(), 'src/screens/FloristScreen.tsx')).toString('utf8');
     const block = src.slice(src.indexOf('const WILTED_POS = ['), src.indexOf('];', src.indexOf('const WILTED_POS = [')));
     const nums = [...block.matchAll(/\{ left: '(\d+)%', top: '(\d+)%'/g)].map((m) => ({ left: Number(m[1]), top: Number(m[2]) }));
     expect(nums).toHaveLength(3);
-    expect(nums[2].left).toBe(34);
-    expect(nums[2].top).toBe(70);
-    // 포장지 콘(중심 50% 부근, 아래쪽)과 겹치지 않는다: 왼쪽 가장자리 밖 + 위쪽
-    expect(nums[2].left).toBeLessThan(40);
-    expect(nums[2].top).toBeGreaterThan(60);
-    expect(nums[2].top).toBeLessThan(80);
+    expect(nums[2].left).toBe(44);
+    expect(nums[2].top).toBe(64);
+    // 무대 사진의 나무 탁자 선(무대 높이의 약 66~95% 아래)보다 위 — 꽃다발 리본·포장지에 겹쳐 붙는다
+    expect(nums[2].top).toBeLessThan(66);
+    // 꽃다발 왼쪽 안쪽(꽃·리본 영역)에 있고, 0번 잎(25%, 56%)과 667×320 작은 상자(94px → 19.4px)에서도
+    // 시든 잎 버튼(바깥 34px, 반지름 17px)이 0번 잎 탭 중심을 가리지 않을 만큼 떨어져 있다
+    expect(nums[2].left).toBeGreaterThanOrEqual(38);
+    expect(nums[2].left).toBeLessThanOrEqual(48);
+    expect(Math.hypot(nums[2].left - nums[0].left, nums[2].top - nums[0].top)).toBeGreaterThan(19);
     expect(src).not.toContain("{ left: '50%', top: '77%', rot: 4 }");
+    expect(src).not.toContain("{ left: '34%', top: '70%', rot: -18 }");
   });
 });
 

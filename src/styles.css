@@ -10114,16 +10114,21 @@ body,
   }
 }
 
-/* 라운드9: 좁은 화면에서 안내 문구가 성장 배지·목표와 겹치지 않도록 배지 줄 아래로 내려 왼쪽 정렬 */
-@media (max-width: 839px) {
+/* 라운드9 마무리: 1100px 아래에서는 안내 문구를 상단 줄(주인공 칩·꾸미기 버튼·목표 배지·마을 성장 배지) 아래로
+   내려 왼쪽 정렬한다. 900~1099px에서 위쪽 가운데에 떠 있던 배너가 왼쪽 [꾸미기] 버튼을 가리던 문제를 없앤다. */
+@media (max-width: 1099px) {
   .village-hint-wrap {
     left: 10px;
     right: auto;
     top: 82px;
+    bottom: auto;
     transform: none;
+    margin-inline: 0;
     width: auto;
     max-width: calc(100% - 20px);
   }
+}
+@media (max-width: 839px) {
   .village-player-edit-label {
     display: none;
   }
