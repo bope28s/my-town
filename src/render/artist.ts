@@ -748,8 +748,6 @@ const WOOD_FACE = { cx: 0.442, cy: 0.43, w: 0.826 };
 /** 물레 에셋 안에서 도자기가 앉는 윗면 원의 중심 — 이미지 비율 */
 const WHEEL_FACE = { cx: 0.4557, cy: 0.3066, rx: 0.396, ry: 0.277 };
 
-const CARVE_MASK_RES = 512;
-
 /** 물감·유약·흙 색 사이의 중간색 — 'rgb(r,g,b)' 문자열 */
 function rgbMix(a: string, b: string, t: number): string {
   const pa = a.replace('#', '');
@@ -760,11 +758,111 @@ function rgbMix(a: string, b: string, t: number): string {
   return `rgb(${m[0]},${m[1]},${m[2]})`;
 }
 
+/** 끌 자국 한 획을 (ox,oy)만큼 옮겨 그린다 — 3D 끌 홈의 어두운 벽·밝은 벽·홈 바닥 */
+function strokeCarveGroove(
+  c: CanvasRenderingContext2D,
+  m: { pts: Array<[number, number]>; size: number },
+  S: number,
+  ox: number,
+  oy: number,
+  color: string,
+  widthScale: number,
+  extra = 0,
+): void {
+  if (!m.pts || m.pts.length === 0) return;
+  c.strokeStyle = color;
+  c.lineWidth = Math.max(1.4, m.size * S * widthScale + extra);
+  c.beginPath();
+  m.pts.forEach(([u, v], i) => (i === 0 ? c.moveTo(u * S + ox, v * S + oy) : c.lineTo(u * S + ox, v * S + oy)));
+  if (m.pts.length === 1) c.lineTo(m.pts[0][0] * S + ox + 0.01, m.pts[0][1] * S + oy);
+  c.stroke();
+}
+
+// ── 나무 조각 3D 음각 베벨 (모양·크기별 캐시) ──────────────────────────
+interface WoodBevelSet {
+  shape: HTMLCanvasElement;
+  shadowFarTL: HTMLCanvasElement;
+  shadowSoftTL: HTMLCanvasElement;
+  wallTL: HTMLCanvasElement;
+  contactTL: HTMLCanvasElement;
+  highlightBR: HTMLCanvasElement;
+  highlightEdgeBR: HTMLCanvasElement;
+  rimBR: HTMLCanvasElement;
+  rimTL: HTMLCanvasElement;
+  wall: number;
+}
+const woodBevelCache = new Map<string, WoodBevelSet>();
+
+function makeOffscreen(w: number, h: number): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.ceil(w));
+  c.height = Math.max(1, Math.ceil(h));
+  return c;
+}
+
+/**
+ * 모양 실루엣에서 한쪽 안쪽 띠(outside=false) 또는 판 표면 쪽 림(outside=true)을 오려 색을 채운다.
+ *  - 안쪽 윗·왼쪽 띠: shape(p) ∩ ¬shape(p−(d,d))  → 파인 면의 윗·왼쪽 안쪽 벽
+ *  - 안쪽 아랫·오른쪽 띠: shape(p) ∩ ¬shape(p+(d,d)) → 빛을 받는 깎인 경사면
+ *  - 바깥 림: shift(shape) ∩ ¬shape → 판 표면에 닿는 단차 림
+ */
+function bvBand(shape: HTMLCanvasElement, S: number, dx: number, dy: number, outside: boolean, fill: string): HTMLCanvasElement {
+  const c = makeOffscreen(S, S);
+  const x = c.getContext('2d') as CanvasRenderingContext2D | null;
+  if (!x) return c;
+  if (outside) {
+    x.drawImage(shape, dx, dy);
+    x.globalCompositeOperation = 'destination-out';
+    x.drawImage(shape, 0, 0);
+  } else {
+    x.drawImage(shape, 0, 0);
+    x.globalCompositeOperation = 'destination-out';
+    x.drawImage(shape, dx, dy);
+  }
+  x.globalCompositeOperation = 'source-in';
+  x.fillStyle = fill;
+  x.fillRect(0, 0, S, S);
+  return c;
+}
+
+function getWoodBevel(shape: ArtistWoodShapeId, S: number): WoodBevelSet {
+  const key = `${shape}|${S}`;
+  const hit = woodBevelCache.get(key);
+  if (hit) return hit;
+  const shapeC = makeOffscreen(S, S);
+  const sctx = shapeC.getContext('2d') as CanvasRenderingContext2D | null;
+  if (sctx) {
+    traceWoodShapePath(sctx, shape, 0, 0, S);
+    sctx.fillStyle = '#FFFFFF';
+    sctx.fill('nonzero');
+  }
+  // 음각 안쪽 벽 두께 8~14px (S≈640 → 12px)
+  const wall = Math.max(8, Math.min(16, S * 0.021));
+  const set: WoodBevelSet = {
+    shape: shapeC,
+    shadowFarTL: bvBand(shapeC, S, wall * 3.4, wall * 3.4, false, 'rgba(40,21,7,0.15)'),
+    shadowSoftTL: bvBand(shapeC, S, wall * 2.2, wall * 2.2, false, 'rgba(42,22,8,0.31)'),
+    wallTL: bvBand(shapeC, S, wall, wall, false, 'rgba(48,25,9,0.86)'),
+    contactTL: bvBand(shapeC, S, wall * 0.36, wall * 0.36, false, 'rgba(18,8,2,0.88)'),
+    highlightBR: bvBand(shapeC, S, -wall, -wall, false, 'rgba(255,243,212,0.66)'),
+    highlightEdgeBR: bvBand(shapeC, S, -wall * 0.36, -wall * 0.36, false, 'rgba(255,252,238,0.95)'),
+    rimBR: bvBand(shapeC, S, wall * 0.3, wall * 0.3, true, 'rgba(255,248,228,0.44)'),
+    rimTL: bvBand(shapeC, S, -wall * 0.3, -wall * 0.3, true, 'rgba(20,10,4,0.36)'),
+    wall,
+  };
+  if (woodBevelCache.size > 24) woodBevelCache.clear();
+  woodBevelCache.set(key, set);
+  return set;
+}
+
 /**
  * 나무 조각 한 장을 (x,y,size) 정사각 박스에 그린다.
  *  · AI 3D 클레이 나무판 에셋(나뭇결·두께·테이블 접지 그림자)을 깔고
  *  · 모양 가이드 윤곽 → 조각칼로 끍어 낸 부분만 마스크로 AI 속살 나무 질감을 드러낸다
- *  · 칼자국(가장자리 그늘 홈)은 캔버스로 처리, 사인 도장은 오른쪽 아래
+ *  · 파낸 모양 마스크로 윗·왼쪽 안쪽 벽(어두운 절단면·그림자 8~14px) 과 아랫·오른쪽 깎인 경사면
+ *    하이라이트를 그려 판 안으로 쑥 파여 들어간 3D 단차를 만든다
+ *  · 끌 자국은 밝은 벽·어두운 벽·홈 바닥이 교차하는 3D 홈으로 그린다
+ *  · 사인 도장은 오른쪽 아래
  */
 export function drawWoodCarving(
   ctx: CanvasRenderingContext2D,
@@ -824,96 +922,130 @@ export function drawWoodCarving(
   // 2) 모양 가이드 — 판에 옅게 새겨진 윤곽 (안쪽은 살짝 밝게)
   traceWoodShapePath(ctx, data.shape, fx, fy, fs);
   ctx.fillStyle = tone.light;
-  ctx.globalAlpha = 0.14;
+  ctx.globalAlpha = 0.12;
   ctx.fill('nonzero');
   ctx.globalAlpha = 1;
   traceWoodShapePath(ctx, data.shape, fx, fy, fs);
   ctx.strokeStyle = hexMix(tone.dark, '#3A2414', 0.45);
-  ctx.globalAlpha = opts.showGuide === false ? 0.34 : 0.5;
+  ctx.globalAlpha = opts.showGuide === false ? 0.3 : 0.46;
   ctx.lineWidth = Math.max(1.4, fs * 0.009);
   ctx.stroke();
   // 가이드 홈 아래쪽 밝은 면 (새긴 선 느낌)
   ctx.save();
   ctx.translate(0, Math.max(1, fs * 0.004));
   traceWoodShapePath(ctx, data.shape, fx, fy, fs);
-  ctx.strokeStyle = 'rgba(255, 248, 230, 0.35)';
+  ctx.strokeStyle = 'rgba(255, 248, 230, 0.32)';
   ctx.lineWidth = Math.max(1, fs * 0.005);
   ctx.stroke();
   ctx.restore();
   ctx.globalAlpha = 1;
 
-  // 3) 조각칼로 끍어 낸 자리 — 마스크(모양 ∩ 칼자국)로 AI 속살 나무 질감을 드러낸다
+  // 3) 조각칼로 끍어 낸 자리 — 모양 ∩ 칼자국 마스크 안쪽에만 3D 음각을 그린다
   if (data.carve.length > 0) {
-    const DS = CARVE_MASK_RES;
-    const mask = document.createElement('canvas');
-    mask.width = DS;
-    mask.height = DS;
-    const mctx = mask.getContext('2d') as CanvasRenderingContext2D | null;
-    if (mctx) {
-      traceWoodShapePath(mctx, data.shape, 0, 0, DS);
-      mctx.fillStyle = '#FFFFFF';
-      mctx.fill('nonzero');
-      mctx.save();
-      traceWoodShapePath(mctx, data.shape, 0, 0, DS);
-      mctx.clip('nonzero');
-      mctx.lineCap = 'round';
-      mctx.lineJoin = 'round';
-      mctx.strokeStyle = '#FFFFFF';
+    const S = Math.max(120, Math.round(fs));
+    const bv = getWoodBevel(data.shape, S);
+    const hasCtx = typeof document !== 'undefined';
+    const grooves = makeOffscreen(S, S);
+    const gctx = hasCtx ? (grooves.getContext('2d') as CanvasRenderingContext2D | null) : null;
+    const carve = makeOffscreen(S, S);
+    const cctx = hasCtx ? (carve.getContext('2d') as CanvasRenderingContext2D | null) : null;
+    const R = makeOffscreen(S, S);
+    const rctx = hasCtx ? (R.getContext('2d') as CanvasRenderingContext2D | null) : null;
+    if (gctx && cctx && rctx) {
+      // 끌 자국 마스크
+      gctx.lineCap = 'round';
+      gctx.lineJoin = 'round';
+      gctx.strokeStyle = '#FFFFFF';
       for (const m of data.carve) {
         if (!m.pts || m.pts.length === 0) continue;
-        mctx.lineWidth = Math.max(2, m.size * DS);
-        mctx.beginPath();
-        m.pts.forEach(([u, v], i) => (i === 0 ? mctx.moveTo(u * DS, v * DS) : mctx.lineTo(u * DS, v * DS)));
-        if (m.pts.length === 1) mctx.lineTo(m.pts[0][0] * DS + 0.01, m.pts[0][1] * DS);
-        mctx.stroke();
+        gctx.lineWidth = Math.max(2, m.size * S);
+        gctx.beginPath();
+        m.pts.forEach(([u, v], i) => (i === 0 ? gctx.moveTo(u * S, v * S) : gctx.lineTo(u * S, v * S)));
+        if (m.pts.length === 1) gctx.lineTo(m.pts[0][0] * S + 0.01, m.pts[0][1] * S);
+        gctx.stroke();
       }
-      mctx.restore();
+      // carve = 모양 ∩ 끌 자국
+      cctx.drawImage(bv.shape, 0, 0);
+      cctx.globalCompositeOperation = 'destination-in';
+      cctx.drawImage(grooves, 0, 0);
 
-      // 드러난 속살 나무 질감 레이어 (질감 → 마스크로 오려내기)
-      const layer = document.createElement('canvas');
-      layer.width = DS;
-      layer.height = DS;
-      const lctx = layer.getContext('2d') as CanvasRenderingContext2D | null;
-      if (lctx) {
-        const tex = hasImage(WOOD_CARVE_TEX_ASSET) ? getImage(WOOD_CARVE_TEX_ASSET) : null;
-        if (tex) {
-          lctx.drawImage(tex, 0, 0, DS, DS);
-        } else {
-          lctx.fillStyle = hexMix(tone.light, '#FFF6E0', 0.72);
-          lctx.fillRect(0, 0, DS, DS);
-        }
-        lctx.globalCompositeOperation = 'destination-in';
-        lctx.drawImage(mask, 0, 0);
-        // 파인 면 안쪽 깊이감 — 윗왼쪽 그늘, 아랫오른쪽 밝은 면 (파내진 부분에만)
-        lctx.globalCompositeOperation = 'source-atop';
-        const depth = lctx.createLinearGradient(0, 0, DS * 0.7, DS);
-        depth.addColorStop(0, 'rgba(60, 36, 16, 0.22)');
-        depth.addColorStop(0.4, 'rgba(60, 36, 16, 0)');
-        depth.addColorStop(1, 'rgba(255, 250, 235, 0.12)');
-        lctx.fillStyle = depth;
-        lctx.fillRect(0, 0, DS, DS);
-        lctx.globalCompositeOperation = 'source-over';
+      // 3-1) 드러난 속살 나무 바닥
+      const tex = hasImage(WOOD_CARVE_TEX_ASSET) ? getImage(WOOD_CARVE_TEX_ASSET) : null;
+      if (tex) {
+        rctx.drawImage(tex as CanvasImageSource, 0, 0, S, S);
+      } else {
+        rctx.fillStyle = hexMix(tone.light, '#FFF6E0', 0.72);
+        rctx.fillRect(0, 0, S, S);
+      }
+      rctx.globalCompositeOperation = 'destination-in';
+      rctx.drawImage(carve, 0, 0);
+      rctx.globalCompositeOperation = 'source-atop';
+      // 파인 면 전체의 깊이 톤 — 윗·왼쪽은 그늘, 아랫·오른쪽은 빛
+      const depth = rctx.createLinearGradient(S * 0.08, S * 0.08, S * 0.9, S * 0.94);
+      depth.addColorStop(0, 'rgba(72,42,18,0.22)');
+      depth.addColorStop(0.42, 'rgba(72,42,18,0.03)');
+      depth.addColorStop(0.72, 'rgba(255,250,234,0.05)');
+      depth.addColorStop(1, 'rgba(255,250,234,0.14)');
+      rctx.fillStyle = depth;
+      rctx.fillRect(0, 0, S, S);
 
-        // 칼자국 가장자리 그늘 홈 (모양 안쪽에만)
-        ctx.save();
-        traceWoodShapePath(ctx, data.shape, fx, fy, fs);
-        ctx.clip('nonzero');
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.strokeStyle = hexMix(tone.dark, '#3A2414', 0.42);
-        ctx.globalAlpha = 0.42;
-        for (const m of data.carve) {
-          if (!m.pts || m.pts.length === 0) continue;
-          ctx.lineWidth = Math.max(2, m.size * fs) + Math.max(2, fs * 0.018);
-          ctx.beginPath();
-          m.pts.forEach(([u, v], i) => (i === 0 ? ctx.moveTo(fx + u * fs, fy + v * fs) : ctx.lineTo(fx + u * fs, fy + v * fs)));
-          if (m.pts.length === 1) ctx.lineTo(fx + m.pts[0][0] * fs + 0.01, fy + m.pts[0][1] * fs);
-          ctx.stroke();
+      // 3-2) 3D 음각 단차 — 윗·왼쪽 안쪽 벽(어둡게) 부터 → 단차 림 → 아랫·오른쪽 경사면(밝게)
+      rctx.drawImage(bv.shadowFarTL, 0, 0);
+      rctx.drawImage(bv.shadowSoftTL, 0, 0);
+      rctx.drawImage(bv.wallTL, 0, 0);
+      rctx.drawImage(bv.contactTL, 0, 0);
+      rctx.drawImage(bv.highlightBR, 0, 0);
+      rctx.drawImage(bv.highlightEdgeBR, 0, 0);
+
+      // 3-3) 끌로 긁어낸 자국 — 번갈아 밝고 어두운 '깎인 면(facet)' 띠 위에
+      //      어두운 벽(위·왼쪽)·밝은 벽(아래·오른쪽)·깊은 홈 중심선이 교차하는 가는 3D 끌 홈을 새긴다
+      rctx.lineCap = 'round';
+      rctx.lineJoin = 'round';
+      let fi = 0;
+      for (const m of data.carve) {
+        if (!m.pts || m.pts.length === 0) continue;
+        const dark = fi % 2 === 1;
+        strokeCarveGroove(rctx, m, S, 0, 0, dark ? 'rgba(68,40,16,0.08)' : 'rgba(255,251,238,0.11)', 1.0, 0);
+        fi++;
+      }
+      const lineW = Math.max(3.2, Math.min(9, S * 0.012));
+      const bevel = Math.max(1.4, lineW * 0.34);
+      for (const m of data.carve) {
+        if (!m.pts || m.pts.length === 0) continue;
+        strokeCarveGroove(rctx, m, S, -bevel, -bevel, 'rgba(36,19,6,0.34)', 0, lineW);
+        strokeCarveGroove(rctx, m, S, bevel, bevel, 'rgba(255,248,230,0.46)', 0, lineW * 0.6);
+        strokeCarveGroove(rctx, m, S, 0, 0, 'rgba(30,14,4,0.22)', 0, lineW * 0.3);
+      }
+      rctx.globalCompositeOperation = 'source-over';
+      ctx.drawImage(R, fx, fy, fs, fs);
+
+      // 3-4) 판 표면 쪽 단차 림 — 파인 부분 근처에만 (carve 를 살짝 넓힌 영역 ∩ 바깥 림)
+      const dil = makeOffscreen(S, S);
+      const dctx = dil.getContext('2d') as CanvasRenderingContext2D | null;
+      if (dctx) {
+        const dw = Math.max(2, bv.wall * 0.42);
+        for (const [ox, oy] of [
+          [0, 0],
+          [dw, 0],
+          [-dw, 0],
+          [0, dw],
+          [0, -dw],
+          [dw, dw],
+          [dw, -dw],
+          [-dw, dw],
+          [-dw, -dw],
+        ] as Array<[number, number]>) {
+          dctx.drawImage(carve, ox, oy);
         }
-        ctx.globalAlpha = 1;
-        // 파내어 드러난 3D 속살 나무
-        ctx.drawImage(layer, fx, fy, fs, fs);
-        ctx.restore();
+        for (const rim of [bv.rimTL, bv.rimBR]) {
+          const layer = makeOffscreen(S, S);
+          const lctx = layer.getContext('2d') as CanvasRenderingContext2D | null;
+          if (!lctx) continue;
+          lctx.drawImage(rim, 0, 0);
+          lctx.globalCompositeOperation = 'destination-in';
+          lctx.drawImage(dil, 0, 0);
+          ctx.drawImage(layer, fx, fy, fs, fs);
+        }
       }
     }
   }
@@ -926,10 +1058,489 @@ export function drawWoodCarving(
   ctx.restore();
 }
 
+// ── 물레 도자기: 픽셀 단위 3D 법선(Normal) 셰이딩 ─────────────────────────
+interface PotteryGeom {
+  cx: number;
+  baseY: number;
+  potH: number;
+  topY: number;
+  maxR: number;
+  rimRy: number;
+  baseRy: number;
+  r0: number;
+  rTop: number;
+  rMax: number;
+}
+
+function potteryGeom(data: ArtistPotteryData, size: number, wheelOk: boolean): PotteryGeom {
+  const cx = size / 2;
+  const baseY = size * (wheelOk ? 0.735 : 0.8);
+  const potH = size * (0.33 + 0.32 * data.height);
+  const topY = baseY - potH;
+  const maxR = size * 0.27;
+  const rimRy = size * 0.038;
+  const baseRy = size * 0.032;
+  const r0 = maxR * potteryHalfWidth(data.form, data.belly, data.rim, 0);
+  const rTop = maxR * potteryHalfWidth(data.form, data.belly, data.rim, 1);
+  let rMax = Math.max(r0, rTop);
+  for (let i = 1; i < 48; i++) rMax = Math.max(rMax, maxR * potteryHalfWidth(data.form, data.belly, data.rim, i / 48));
+  return { cx, baseY, potH, topY, maxR, rimRy, baseRy, r0, rTop, rMax };
+}
+
+function hexRgb(hex: string): [number, number, number] {
+  const h = hex.replace('#', '');
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+}
+
+interface PotteryBitmap {
+  canvas: HTMLCanvasElement;
+  bx0: number;
+  by0: number;
+}
+const potteryBitmapCache = new Map<string, PotteryBitmap>();
+
+/**
+ * 도자기 몸통을 오프스크린 ImageData 로 직접 렌더링한다.
+ *  · 각 y 의 반지름 r(y) 와 기울기 r'(y) 로 회전체 표면 법선 (nx, ny, nz) 를 픽셀마다 계산
+ *  · 왼쪽 위 따뜻한 주광(diffuse + soft specular + subsurface clay warmth) · 오른쪽 림 라이트
+ *  · 미세한 점토·유약 노이즈(법선 흔들림 + 알베도 반점) · 입 안쪽 깊은 3D 음영 · 굽 아래 AO
+ *  · 2D 외곽선(stroke)·딱딱한 수평선 없이 부드러운 실루엣 알파로 끝난다
+ */
+function buildPotteryBitmap(data: ArtistPotteryData, size: number, wheelOk: boolean): PotteryBitmap {
+  const g = potteryGeom(data, size, wheelOk);
+  const { cx, baseY, potH, topY, maxR, rimRy, baseRy, r0, rTop, rMax } = g;
+  const clay = CLAY_BY_ID[data.clay] ?? Object.values(CLAY_BY_ID)[0];
+  const glaze = GLAZE_BY_ID[data.glaze] ?? Object.values(GLAZE_BY_ID)[0];
+  const clayD = hexRgb(clay.dark);
+  const clayM = hexRgb(clay.mid);
+  const clayL = hexRgb(clay.light);
+  const glaD = hexRgb(glaze.dark);
+  const glaM = hexRgb(glaze.mid);
+  const glaL = hexRgb(glaze.light);
+
+  const ringPeriod = size * 0.06;
+  const ringK = (2 * Math.PI) / ringPeriod;
+  const radiusAt = (y: number): number => {
+    let r: number;
+    if (y <= baseY) {
+      const t = (y - topY) / potH;
+      r = maxR * potteryHalfWidth(data.form, data.belly, data.rim, t);
+    } else {
+      const u = (y - baseY) / baseRy;
+      if (u >= 1) return 0;
+      r = r0 * Math.sqrt(Math.max(0, 1 - u * u));
+    }
+    if (r <= 0) return 0;
+    // 손으로 물레를 올린 잔잔한 결(부드러운 원형 띠)
+    return r * (1 + 0.0013 * Math.sin(y * ringK + 0.7));
+  };
+
+  const pad = 2;
+  const bx0 = Math.floor(cx - rMax * 1.03) - pad;
+  const bx1 = Math.ceil(cx + rMax * 1.03) + pad;
+  const by0 = Math.floor(topY - rimRy) - pad;
+  const by1 = Math.ceil(baseY + baseRy) + pad;
+  const bw = Math.max(1, bx1 - bx0);
+  const bh = Math.max(1, by1 - by0);
+
+  const canvas = makeOffscreen(bw, bh);
+  const octx = canvas.getContext('2d') as CanvasRenderingContext2D | null;
+  if (!octx) return { canvas, bx0, by0 };
+  const img = octx.createImageData(bw, bh);
+  const dat = img.data;
+
+  // 행별 반지름을 미리 계산해 살짝 다듬는다 — 입 벌림/배 한계값의 꺾이는 지점도 매끈한 곡선으로
+  let rRows = new Float32Array(bh);
+  for (let py = 0; py < bh; py++) rRows[py] = radiusAt(by0 + py + 0.5);
+  for (let pass = 0; pass < 4; pass++) {
+    const next = new Float32Array(bh);
+    for (let py = 0; py < bh; py++) {
+      let sum = 0;
+      let wsum = 0;
+      for (let k = -10; k <= 10; k++) {
+        const j = py + k;
+        if (j < 0 || j >= bh) continue;
+        const wk = 11 - Math.abs(k); // 삼각 가중(약한 가우시안)
+        sum += rRows[j] * wk;
+        wsum += wk;
+      }
+      next[py] = sum / Math.max(1, wsum);
+    }
+    rRows = next;
+  }
+
+  // 미세 노이즈 두 겹 — 점토 알갱이(고주파) · 유약/손결 얼룩(저주파). 시드 고정이라 매 프레임 동일.
+  const seed = 4201 + Math.round(size) + data.form.length * 37 + data.clay.length * 11 + data.glaze.length * 5;
+  const rnd = mulberry32(seed);
+  const cell = Math.max(2.5, size * 0.012);
+  const gw = Math.ceil(bw / cell) + 4;
+  const gh = Math.ceil(bh / cell) + 4;
+  const n1 = new Float32Array(gw * gh);
+  const n2 = new Float32Array(gw * gh);
+  for (let i = 0; i < gw * gh; i++) {
+    n1[i] = rnd() * 2 - 1;
+    n2[i] = rnd() * 2 - 1;
+  }
+  const cell2 = Math.max(6, size * 0.05);
+  const gw2 = Math.ceil(bw / cell2) + 4;
+  const gh2 = Math.ceil(bh / cell2) + 4;
+  const n3 = new Float32Array(gw2 * gh2);
+  for (let i = 0; i < gw2 * gh2; i++) n3[i] = rnd() * 2 - 1;
+
+  // 빛 — 왼쪽 위 따뜻한 주광 · 오른쪽 림 라이트
+  const KX = -0.50;
+  const KY = -0.60;
+  const KZ = 0.62;
+  const HX = -0.278;
+  const HY = -0.334;
+  const HZ = 0.901;
+  // 오른쪽 뒤에서 비스듬히 드는 림 라이트(뒷광) — 실루엣 오른쪽 가장자리만 밝게 훑는다
+  const RX = 0.854;
+  const RY = -0.241;
+  const RZ = -0.46;
+
+  // 밝기 L(≈0.15 어두운 그늘 ~ 0.95 밝은 면)을 팔레트 dark → mid → light 로 매핑
+  const mixPal = (out: Float32Array, d: [number, number, number], m: [number, number, number], l: [number, number, number], L: number): void => {
+    const t = Math.max(0, Math.min(1, (L - 0.1) / 0.86));
+    let a: [number, number, number];
+    let b: [number, number, number];
+    let k: number;
+    if (t < 0.5) {
+      a = d;
+      b = m;
+      k = t / 0.5;
+    } else {
+      a = m;
+      b = l;
+      k = (t - 0.5) / 0.5;
+    }
+    out[0] = a[0] + (b[0] - a[0]) * k;
+    out[1] = a[1] + (b[1] - a[1]) * k;
+    out[2] = a[2] + (b[2] - a[2]) * k;
+  };
+  const col = new Float32Array(3);
+
+  // 1) 몸통 — y 행마다 반지름·기울기 계산 후 픽셀별 법선 셰이딩
+  for (let py = 0; py < bh; py++) {
+    const y = by0 + py + 0.5;
+    if (y < topY) continue;
+    const r = rRows[py];
+    if (r <= 0.01) continue;
+    const rp = ((rRows[Math.min(bh - 1, py + 1)] ?? 0) - (rRows[Math.max(0, py - 1)] ?? 0)) * 0.5; // dr/dy (화면 y 아래 양수)
+    const rowOff = py * bw * 4;
+    for (let px = 0; px < bw; px++) {
+      const xo = bx0 + px + 0.5 - cx;
+      const ax = Math.abs(xo);
+      if (ax >= r + 0.75) continue;
+      const cov = Math.max(0, Math.min(1, r - ax + 0.5));
+      if (cov <= 0.003) continue;
+      const q = Math.max(-1, Math.min(1, xo / r));
+      const sinP = q;
+      const cosP = Math.sqrt(Math.max(0, 1 - q * q));
+
+      // 노이즈 보간 + 기울기 (법선 흔들림)
+      const fx1 = px / cell + 1;
+      const fy1 = py / cell + 1;
+      const ix = fx1 | 0;
+      const iy = fy1 | 0;
+      const tx = fx1 - ix;
+      const ty = fy1 - iy;
+      const i00 = iy * gw + ix;
+      const a00 = n1[i00];
+      const a10 = n1[i00 + 1];
+      const a01 = n1[i00 + gw];
+      const a11 = n1[i00 + gw + 1];
+      const v1 = a00 + (a10 - a00) * tx + (a01 - a00) * ty + (a00 - a10 - a01 + a11) * tx * ty;
+      const d1x = (a10 - a00) * (1 - ty) + (a11 - a01) * ty;
+      const d1y = (a01 - a00) * (1 - tx) + (a11 - a10) * tx;
+
+      const b00 = n2[i00];
+      const b10 = n2[i00 + 1];
+      const b01 = n2[i00 + gw];
+      const b11 = n2[i00 + gw + 1];
+      const v2 = b00 + (b10 - b00) * tx + (b01 - b00) * ty + (b00 - b10 - b01 + b11) * tx * ty;
+      const d2x = (b10 - b00) * (1 - ty) + (b11 - b01) * ty;
+      const d2y = (b01 - b00) * (1 - tx) + (b11 - b10) * tx;
+
+      const fx3 = px / cell2 + 1;
+      const fy3 = py / cell2 + 1;
+      const ix3 = fx3 | 0;
+      const iy3 = fy3 | 0;
+      const tx3 = fx3 - ix3;
+      const ty3 = fy3 - iy3;
+      const i3 = iy3 * gw2 + ix3;
+      const c00 = n3[i3];
+      const c10 = n3[i3 + 1];
+      const c01 = n3[i3 + gw2];
+      const c11 = n3[i3 + gw2 + 1];
+      const v3 = c00 + (c10 - c00) * tx3 + (c01 - c00) * ty3 + (c00 - c10 - c01 + c11) * tx3 * ty3;
+
+      // 유약/흙 경계 — 굽(아래 8.5%)은 유약 없이 흙색, 경계는 손으로 만든 듯 부드럽게 물결
+      const yB = baseY - potH * 0.085 + potH * 0.012 * Math.sin(q * 2.1 + 0.9) + potH * 0.004 * Math.sin(q * 4.9 + 0.4);
+      let gMix = Math.max(0, Math.min(1, (yB + 2 - y) / 4));
+      if (y > baseY) gMix = 0;
+      const clayK = 1 - gMix;
+
+      // 법선 — 회전체 표면 (sinφ, −r′, cosφ) + 미세 굴곡
+      const bump = 0.035 + clayK * 0.13; // 점토(굽)는 거칠게, 유약은 매끈하게
+      let nx = sinP + d1x * bump + d2x * bump * 0.45;
+      let ny = -rp + d1y * bump + d2y * bump * 0.45;
+      let nz = cosP;
+      const nl = 1 / Math.max(0.0001, Math.sqrt(nx * nx + ny * ny + nz * nz));
+      nx *= nl;
+      ny *= nl;
+      nz *= nl;
+
+      const ndl = nx * KX + ny * KY + nz * KZ;
+      // 유약은 매끈한 확산, 흙(굽)은 부드럽게 감싸는 wrap 확산
+      const wrapK = 0.2 + clayK * 0.18;
+      const wrap = Math.max(0, (ndl + wrapK) / (1 + wrapK));
+      const diff = Math.pow(wrap, 1.32 + clayK * 0.18);
+      const ndh = Math.max(0, nx * HX + ny * HY + nz * HZ);
+      const spec = (Math.pow(ndh, 64) * 0.34 + Math.pow(ndh, 14) * 0.045) * gMix + (Math.pow(ndh, 7) * 0.045 + Math.pow(ndh, 26) * 0.03) * clayK;
+      const ndr = Math.max(0, nx * RX + ny * RY + nz * RZ);
+      const rimL = Math.pow(ndr, 3.2) * (0.42 * gMix + 0.2 * clayK);
+
+      // 주변광(위쪽 하늘빛) + 주광 — 정면은 유약 중간 톤, 왼쪽 위는 밝게, 오른쪽은 어둡게
+      const amb = 0.155 + 0.04 * -ny + 0.055 * nz;
+      let L = amb + diff * (0.95 * gMix + 0.86 * clayK);
+      // 유약·점토 얼룩과 미세 알갱이
+      L += v3 * 0.05 * gMix + v3 * 0.07 * clayK;
+      L += v1 * 0.026 + v2 * 0.016;
+      L = Math.min(L, 0.9);
+      // 유약 끝단 두께 그늘 + 유약이 고인 밝은 띠
+      if (gMix > 0.01) {
+        const db = Math.exp(-Math.pow((y - yB - potH * 0.02) / (potH * 0.024), 2)) * 0.16;
+        const pool = Math.exp(-Math.pow((y - yB + potH * 0.035) / (potH * 0.03), 2)) * 0.05;
+        L = L - db * gMix + pool * gMix;
+      }
+      // 입술 바로 아래 그늘 · 굽 접지 AO
+      const underLip = Math.exp(-Math.max(0, y - topY) / (potH * 0.055)) * 0.13;
+      const ft = Math.max(0, Math.min(1, (y - (baseY - potH * 0.075)) / (potH * 0.075 + baseRy)));
+      const ao = (1 - 0.32 * Math.pow(ft, 1.6)) * (1 - underLip) * (0.82 + 0.18 * Math.pow(Math.max(0, nz), 0.45));
+
+      mixPal(col, [clayD[0], clayD[1], clayD[2]], [clayM[0], clayM[1], clayM[2]], [clayL[0], clayL[1], clayL[2]], L);
+      let cr = col[0];
+      let cg = col[1];
+      let cb = col[2];
+      if (gMix > 0.001) {
+        mixPal(col, [glaD[0], glaD[1], glaD[2]], [glaM[0], glaM[1], glaM[2]], [glaL[0], glaL[1], glaL[2]], L);
+        cr = cr + (col[0] - cr) * gMix;
+        cg = cg + (col[1] - cg) * gMix;
+        cb = cb + (col[2] - cb) * gMix;
+      }
+      // subsurface clay warmth — 명암 경계(터미네이터) 언저리에서 흙이 붉게 달아오른다
+      const sss = Math.pow(1 - Math.max(0, Math.min(1, ndl)), 2.2) * (0.3 + 0.7 * nz) * (0.16 * gMix + 0.34 * clayK);
+      cr += 52 * sss;
+      cg += 20 * sss;
+      cb += 6 * sss;
+      // 유약 반사광(스페큘러) — 남은 밝기 여유에 비례해 더해 하얗게 날아가지 않는다 · 오른쪽 림 라이트 · 아래 접지 반사광
+      const sk = Math.min(1, spec * 1.8);
+      cr += (255 - cr) * sk;
+      cg += (251 - cg) * sk;
+      cb += (240 - cb) * sk;
+      const rl = rimL * 255;
+      cr += rl * 0.94;
+      cg += rl * 0.88;
+      cb += rl * 0.78;
+      const bn = Math.max(0, ny) * 22;
+      cr += bn * 1.0;
+      cg += bn * 0.62;
+      cb += bn * 0.3;
+      cr *= ao;
+      cg *= ao;
+      cb *= ao;
+
+      const idx = rowOff + px * 4;
+      dat[idx] = Math.max(0, Math.min(255, cr));
+      dat[idx + 1] = Math.max(0, Math.min(255, cg));
+      dat[idx + 2] = Math.max(0, Math.min(255, cb));
+      dat[idx + 3] = cov * 255;
+    }
+  }
+
+  // 2) 입 — 입술(립) 링과 입 안쪽 깊은 3D 음영 (뒤쪽 호는 topY 위로 올라온다)
+  const ey0 = Math.max(0, Math.floor(topY - rimRy - 2) - by0);
+  const ey1 = Math.min(bh - 1, Math.ceil(topY + rimRy + 2) - by0);
+  const ex0 = Math.max(0, Math.floor(cx - rTop - 2) - bx0);
+  const ex1 = Math.min(bw - 1, Math.ceil(cx + rTop + 2) - bx0);
+  for (let py = ey0; py <= ey1; py++) {
+    const y = by0 + py + 0.5;
+    const vy = (y - topY) / rimRy;
+    for (let px = ex0; px <= ex1; px++) {
+      const xo = bx0 + px + 0.5 - cx;
+      const ux = xo / rTop;
+      const d = Math.sqrt(ux * ux + vy * vy);
+      if (d > 1.06) continue;
+      // 입술·안쪽 미세 결 (몸통 노이즈와 같은 격자)
+      const nfx = px / cell + 1;
+      const nfy = py / cell + 1;
+      const nix = nfx | 0;
+      const niy = nfy | 0;
+      const ntx = nfx - nix;
+      const nty = nfy - niy;
+      const ni = niy * gw + nix;
+      const v1 = n1[ni] + (n1[ni + 1] - n1[ni]) * ntx + (n1[ni + gw] - n1[ni]) * nty + (n1[ni] - n1[ni + 1] - n1[ni + gw] + n1[ni + gw + 1]) * ntx * nty;
+      const gx = ux / rTop;
+      const gy = vy / rimRy;
+      const gl = Math.sqrt(gx * gx + gy * gy) || 1e-6;
+      const sd = (1 - d) / gl; // 타원 테두리까지 부호 있는 거리(px)
+      const a = Math.max(0, Math.min(1, sd + 0.5));
+      if (a <= 0.003) continue;
+      const dv = Math.max(1e-4, d);
+      const rux = ux / dv;
+      const rvy = vy / dv;
+      let cr: number;
+      let cg: number;
+      let cb: number;
+      if (d >= 0.84) {
+        // 입술 링 — 둘레를 따라 갈수록 밝고, 왼쪽 위 주광·오른쪽 림 라이트
+        const ringT = (d - 0.84) / 0.16; // 0 안쪽 끝 ~ 1 바깥 끝
+        const tilt = (ringT - 0.48) * 2;
+        let nx = rux * 0.52 * tilt;
+        let ny = rvy * 0.3 * tilt - 0.55;
+        let nz = 0.8;
+        const nl = 1 / Math.sqrt(nx * nx + ny * ny + nz * nz);
+        nx *= nl;
+        ny *= nl;
+        nz *= nl;
+        const ndl = nx * KX + ny * KY + nz * KZ;
+        const diff = Math.pow(Math.max(0, (ndl + 0.3) / 1.3), 1.2);
+        const ndh = Math.max(0, nx * HX + ny * HY + nz * HZ);
+        const spec = Math.pow(ndh, 34) * 0.34 + Math.pow(ndh, 8) * 0.08;
+        const ndr = Math.max(0, nx * RX + ny * RY + nz * RZ);
+        const rimL2 = Math.pow(ndr, 3.0) * 0.28;
+        let L = 0.30 + diff * 0.58;
+        // 입술 안쪽·바깥쪽 끝의 둥근 단면 그늘
+        if (ringT < 0.16) L *= 0.48 + (ringT / 0.16) * 0.52;
+        if (ringT > 0.84) L *= 1.0 - ((ringT - 0.84) / 0.16) * 0.34;
+        L += v1 * 0.025;
+        mixPal(col, [glaD[0], glaD[1], glaD[2]], [glaM[0], glaM[1], glaM[2]], [glaL[0], glaL[1], glaL[2]], L);
+        const sk2 = Math.min(1, spec * 1.8 + rimL2 * 0.5);
+        cr = col[0] + (255 - col[0]) * sk2;
+        cg = col[1] + (251 - col[1]) * sk2;
+        cb = col[2] + (238 - col[2]) * sk2;
+      } else {
+        // 입 안쪽 — 뒤(위)는 깊은 그늘, 앞(아래) 안벽은 주광을 받아 밝고 따뜻하다
+        const tIn = Math.max(0, Math.min(1, (vy + 0.84) / 1.68));
+        const k = Math.pow(tIn, 1.5);
+        const deepR = glaD[0] * 0.24;
+        const deepG = glaD[1] * 0.21;
+        const deepB = glaD[2] * 0.2;
+        const frontR = glaM[0] + (glaL[0] - glaM[0]) * 0.42;
+        const frontG = glaM[1] + (glaL[1] - glaM[1]) * 0.42;
+        const frontB = glaM[2] + (glaL[2] - glaM[2]) * 0.42;
+        let m = k;
+        // 왼쪽 위 주광이 닿는 왼쪽 안벽은 조금 밝고, 오른쪽 안벽에는 반사광이 스민다
+        m = Math.min(1, m + (0.06 - ux * 0.05) * (1 - tIn * 0.4) + Math.max(0, ux) * 0.07 * (1 - tIn * 0.5));
+        cr = deepR + (frontR - deepR) * m;
+        cg = deepG + (frontG - deepG) * m;
+        cb = deepB + (frontB - deepB) * m;
+        // 입술 안쪽 끝 바로 아래의 접촉 그늘
+        const ringSh = Math.max(0, (0.89 - d) / 0.05);
+        if (ringSh > 0 && ringSh < 1) {
+          const kk = 1 - 0.45 * ringSh;
+          cr *= kk;
+          cg *= kk;
+          cb *= kk;
+        }
+        // 바닥(아래쪽) 안벽에 고인 빛
+        const bounce2 = Math.pow(tIn, 4) * 0.1;
+        cr += bounce2 * 60;
+        cg += bounce2 * 40;
+        cb += bounce2 * 20;
+        cr += v1 * 4;
+        cg += v1 * 4;
+        cb += v1 * 4;
+      }
+      const idx = (py * bw + px) * 4;
+      const da = dat[idx + 3] / 255;
+      const oa = a + da * (1 - a);
+      if (oa > 0.001) {
+        dat[idx] = (cr * a + dat[idx] * da * (1 - a)) / oa;
+        dat[idx + 1] = (cg * a + dat[idx + 1] * da * (1 - a)) / oa;
+        dat[idx + 2] = (cb * a + dat[idx + 2] * da * (1 - a)) / oa;
+        dat[idx + 3] = oa * 255;
+      }
+    }
+  }
+
+  octx.putImageData(img, 0, 0);
+  return { canvas, bx0, by0 };
+}
+
+function getPotteryBitmap(data: ArtistPotteryData, size: number, wheelOk: boolean): PotteryBitmap {
+  const key = `${data.form}|${data.clay}|${data.glaze}|${data.height.toFixed(3)}|${data.belly.toFixed(3)}|${data.rim.toFixed(3)}|${Math.round(size)}|${wheelOk ? 1 : 0}`;
+  const hit = potteryBitmapCache.get(key);
+  if (hit) return hit;
+  const bmp = buildPotteryBitmap(data, size, wheelOk);
+  if (potteryBitmapCache.size > 12) {
+    const first = potteryBitmapCache.keys().next().value;
+    if (first !== undefined) potteryBitmapCache.delete(first);
+  }
+  potteryBitmapCache.set(key, bmp);
+  return bmp;
+}
+
+/** 물감·유약 문양(줄무늬·점·별·하트) — 3D 몸통 위에 곡면을 따라 부드럽게 얹는다 */
+function drawPotteryPattern(ctx: CanvasRenderingContext2D, data: ArtistPotteryData, g: PotteryGeom, cx: number, topY: number, potH: number, size: number): void {
+  if (data.pattern === 'none') return;
+  const glaze = GLAZE_BY_ID[data.glaze] ?? Object.values(GLAZE_BY_ID)[0];
+  const patCol = rgbMix(glaze.light, '#FFFFFF', 0.5);
+  const midY = topY + potH * 0.5;
+  ctx.save();
+  ctx.globalAlpha = 0.9;
+  if (data.pattern === 'line') {
+    ctx.strokeStyle = patCol;
+    ctx.lineWidth = Math.max(1.6, size * 0.02);
+    ctx.lineCap = 'round';
+    for (const tt of [0.36, 0.52, 0.68]) {
+      const yy = topY + potH * (1 - tt);
+      const rr = g.maxR * potteryHalfWidth(data.form, data.belly, data.rim, tt);
+      ctx.beginPath();
+      ctx.ellipse(cx, yy, rr * 1.01, rr * 0.16, 0, 0, Math.PI);
+      ctx.stroke();
+    }
+  } else if (data.pattern === 'dots') {
+    ctx.fillStyle = patCol;
+    for (let r = 0; r < 2; r++) {
+      const tt = 0.4 + r * 0.24;
+      const yy = topY + potH * (1 - tt);
+      const rr = g.maxR * potteryHalfWidth(data.form, data.belly, data.rim, tt);
+      for (let i = -2; i <= 2; i++) {
+        const ang = Math.PI / 2 - i * 0.36;
+        ctx.beginPath();
+        ctx.ellipse(cx + rr * Math.cos(ang), yy + rr * 0.16 * Math.sin(ang), size * 0.018, size * 0.02, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else if (data.pattern === 'star') {
+    for (const [dx, dy, rr2] of [
+      [-0.1, -0.03, 0.045],
+      [0.09, 0.04, 0.036],
+      [0.0, 0.11, 0.03],
+    ] as const) {
+      starPath(ctx, cx + dx * size, midY + dy * size, 5, rr2 * size, rr2 * size * 0.45);
+      ctx.fillStyle = patCol;
+      ctx.fill();
+    }
+  } else if (data.pattern === 'heart') {
+    for (const [dx, dy, rr2] of [
+      [-0.08, -0.01, 0.05],
+      [0.09, 0.07, 0.038],
+    ] as const) {
+      heartPath(ctx, cx + dx * size, midY + dy * size, rr2 * size);
+      ctx.fillStyle = patCol;
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
 /**
  * 물레 도자기 한 점을 (x,y,size) 정사각 박스에 그린다.
  *  · 3D 클레이 물레 회전판 에셋(접지 그림자 포함) 위에
- *  · 3D 점토·유약 몸통(좌우 원통 명암·점토 광택·굽/입술 하이라이트·물레 결·접지 그림자)을 그린다
+ *  · 픽셀 단위 법선 셰이딩으로 직접 렌더링한 3D 점토·유약 몸통(2D 외곽선·수평선 없음)을 올린다
  *  · 문양 → 사인 도장
  */
 export function drawPottery(
@@ -942,40 +1553,9 @@ export function drawPottery(
   size: number,
   opts: { bg?: boolean } = {},
 ): void {
-  const cx = x + size / 2;
   const wheelOk = hasImage(POTTERY_WHEEL_ASSET);
-  const baseY = y + size * (wheelOk ? 0.735 : 0.8);
-  const potH = size * (0.33 + 0.32 * data.height);
-  const topY = baseY - potH;
-  const maxR = size * 0.27;
-  const rimRy = size * 0.038;
-  const baseRy = size * 0.032;
-  const clay = CLAY_BY_ID[data.clay] ?? Object.values(CLAY_BY_ID)[0];
-  const glaze = GLAZE_BY_ID[data.glaze] ?? Object.values(GLAZE_BY_ID)[0];
-  const N = 48;
-  const profile: Array<[number, number]> = [];
-  for (let i = 0; i <= N; i++) {
-    const t = i / N;
-    const w = potteryHalfWidth(data.form, data.belly, data.rim, t);
-    profile.push([cx + maxR * w, topY + potH * (1 - t)]);
-  }
-  const r0 = profile[0][0] - cx;
-  const rTop = profile[N][0] - cx;
-  // 실제 가장 넓은 반지름 — 배(벌룩함) 조절로 maxR 보다 넓어질 수 있어 그라데이션 폭을 여기에 맞춘다
-  let rMax = rTop;
-  for (const pt of profile) rMax = Math.max(rMax, pt[0] - cx);
-  const tracePot = () => {
-    ctx.beginPath();
-    // 밑둥 앞쪽 곡선 (왼 → 오른쪽 아래로 불룩) — 3D 바닥
-    ctx.ellipse(cx, baseY, r0, baseRy, 0, Math.PI, 0, true);
-    // 오른쪽 옆선 (아래 → 위)
-    for (let i = 0; i <= N; i++) ctx.lineTo(profile[i][0], profile[i][1]);
-    // 입 뒤쪽 호 (오른 → 왼)
-    ctx.ellipse(cx, topY, rTop, rimRy, 0, 0, Math.PI, true);
-    // 왼쪽 옆선 (위 → 아래)
-    for (let i = N; i >= 0; i--) ctx.lineTo(2 * cx - profile[i][0], profile[i][1]);
-    ctx.closePath();
-  };
+  const g = potteryGeom(data, size, wheelOk);
+  const { cx, baseY, potH, topY, baseRy, r0 } = g;
 
   ctx.save();
 
@@ -1015,249 +1595,29 @@ export function drawPottery(
     ctx.fill();
   }
 
-  // 3) 물레 위 도자기 접지 그림자 (부드러운 타원)
+  // 3) 물레 위 도자기 접지 그림자 (부드러운 타원 AO)
   ctx.save();
-  ctx.translate(cx, baseY + baseRy * 0.25);
+  ctx.translate(cx, baseY + baseRy * 0.3);
   ctx.scale(1, 0.34);
-  const shR = r0 * 1.32;
-  const sh = ctx.createRadialGradient(0, 0, r0 * 0.3, 0, 0, shR);
-  sh.addColorStop(0, 'rgba(52, 34, 18, 0.46)');
-  sh.addColorStop(0.55, 'rgba(52, 34, 18, 0.24)');
-  sh.addColorStop(1, 'rgba(52, 34, 18, 0)');
+  const shR = r0 * 1.38;
+  const sh = ctx.createRadialGradient(0, 0, r0 * 0.32, 0, 0, shR);
+  sh.addColorStop(0, 'rgba(50, 32, 16, 0.5)');
+  sh.addColorStop(0.55, 'rgba(50, 32, 16, 0.26)');
+  sh.addColorStop(1, 'rgba(50, 32, 16, 0)');
   ctx.fillStyle = sh;
   ctx.beginPath();
   ctx.arc(0, 0, shR, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
-  // 4) 몸통 — 좌우 원통 명암 그라데이션 + 위아래 빛/그늘 + 굽(밑 8.5%)은 흙색
-  const xL = cx - rMax * 1.02;
-  const xR = cx + rMax * 1.02;
-  const spanW = rMax * 2.7;
-  const fillBody = () => ctx.fillRect(cx - rMax * 1.35, topY - rimRy * 1.5, spanW, potH + rimRy * 3 + baseRy * 2);
-  const horizGrad = (c: { light: string; mid: string; dark: string }) => {
-    const g = ctx.createLinearGradient(xL, 0, xR, 0);
-    g.addColorStop(0.0, rgbMix(c.dark, '#2B1D10', 0.28));
-    g.addColorStop(0.07, c.dark);
-    g.addColorStop(0.2, c.mid);
-    g.addColorStop(0.31, c.light);
-    g.addColorStop(0.37, rgbMix(c.light, '#FFFFFF', 0.5));
-    g.addColorStop(0.46, c.light);
-    g.addColorStop(0.62, c.mid);
-    g.addColorStop(0.84, c.dark);
-    g.addColorStop(0.95, rgbMix(c.dark, '#2B1D10', 0.3));
-    g.addColorStop(1.0, rgbMix(c.dark, '#2B1D10', 0.22));
-    return g;
-  };
-  const vertShade = (y0: number, y1: number) => {
-    const g = ctx.createLinearGradient(0, y0, 0, y1);
-    g.addColorStop(0, 'rgba(255, 255, 255, 0.22)');
-    g.addColorStop(0.09, 'rgba(255, 255, 255, 0.06)');
-    g.addColorStop(0.24, 'rgba(255, 255, 255, 0)');
-    g.addColorStop(0.72, 'rgba(66, 42, 24, 0)');
-    g.addColorStop(0.92, 'rgba(66, 42, 24, 0.16)');
-    g.addColorStop(1, 'rgba(48, 30, 16, 0.34)');
-    return g;
-  };
+  // 4) 3D 법선 셰이딩 몸통 (오프스크린 ImageData → 캐시)
+  const bmp = getPotteryBitmap(data, size, wheelOk);
+  ctx.drawImage(bmp.canvas, x + bmp.bx0, y + bmp.by0);
 
-  ctx.save();
-  tracePot();
-  ctx.clip('nonzero');
-  // 유약 몸통
-  ctx.fillStyle = horizGrad(glaze);
-  fillBody();
-  ctx.fillStyle = vertShade(topY - rimRy, baseY + baseRy);
-  fillBody();
+  // 5) 문양
+  drawPotteryPattern(ctx, data, g, cx, topY, potH, size);
 
-  // 물레 결 — 높이마다 잔잔한 타원 띠 (빛/그늘 한 쌍)
-  for (let k = 1; k < 10; k++) {
-    const t = k / 10;
-    const yy = topY + potH * (1 - t);
-    const rr = maxR * potteryHalfWidth(data.form, data.belly, data.rim, t);
-    const er = rr * 0.15;
-    ctx.beginPath();
-    ctx.ellipse(cx, yy, rr * 0.985, er, 0, 0, Math.PI);
-    ctx.strokeStyle = 'rgba(255, 253, 246, 0.13)';
-    ctx.lineWidth = Math.max(1, size * 0.007);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.ellipse(cx, yy + Math.max(1, size * 0.006), rr * 0.985, er, 0, 0, Math.PI);
-    ctx.strokeStyle = 'rgba(56, 36, 20, 0.09)';
-    ctx.lineWidth = Math.max(1, size * 0.006);
-    ctx.stroke();
-  }
-
-  // 굽 — 아래 8.5% 는 유약 없이 흙색, 경계는 살짝 물결
-  const clayTop = baseY - potH * 0.085;
-  const wave = potH * 0.012;
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(xL, baseY + baseRy * 2);
-  ctx.lineTo(xL, clayTop + wave);
-  ctx.quadraticCurveTo(cx, clayTop - wave, xR, clayTop + wave);
-  ctx.lineTo(xR, baseY + baseRy * 2);
-  ctx.closePath();
-  ctx.clip();
-  ctx.fillStyle = horizGrad(clay);
-  fillBody();
-  ctx.fillStyle = vertShade(topY - rimRy, baseY + baseRy);
-  fillBody();
-  ctx.restore();
-  // 유약 끝단 그늘 + 밝은 유약 단면
-  ctx.beginPath();
-  ctx.moveTo(xL, clayTop + wave);
-  ctx.quadraticCurveTo(cx, clayTop - wave, xR, clayTop + wave);
-  ctx.strokeStyle = rgbMix(glaze.dark, '#3A2716', 0.35);
-  ctx.globalAlpha = 0.5;
-  ctx.lineWidth = Math.max(1.4, size * 0.011);
-  ctx.stroke();
-  ctx.globalAlpha = 1;
-  ctx.beginPath();
-  ctx.moveTo(xL, clayTop + wave - size * 0.012);
-  ctx.quadraticCurveTo(cx, clayTop - wave - size * 0.012, xR, clayTop + wave - size * 0.012);
-  ctx.strokeStyle = glaze.light;
-  ctx.globalAlpha = 0.6;
-  ctx.lineWidth = Math.max(1.2, size * 0.008);
-  ctx.stroke();
-  ctx.globalAlpha = 1;
-
-  // 문양 — 도자기 앞면 곡면을 따라
-  if (data.pattern !== 'none') {
-    const patCol = rgbMix(glaze.light, '#FFFFFF', 0.55);
-    const midY = topY + potH * 0.5;
-    ctx.save();
-    ctx.globalAlpha = 0.92;
-    if (data.pattern === 'line') {
-      ctx.strokeStyle = patCol;
-      ctx.lineWidth = Math.max(1.6, size * 0.02);
-      ctx.lineCap = 'round';
-      for (const tt of [0.36, 0.52, 0.68]) {
-        const yy = topY + potH * (1 - tt);
-        const rr = maxR * potteryHalfWidth(data.form, data.belly, data.rim, tt);
-        ctx.beginPath();
-        ctx.ellipse(cx, yy, rr * 1.01, rr * 0.16, 0, 0, Math.PI);
-        ctx.stroke();
-      }
-    } else if (data.pattern === 'dots') {
-      ctx.fillStyle = patCol;
-      for (let r = 0; r < 2; r++) {
-        const tt = 0.4 + r * 0.24;
-        const yy = topY + potH * (1 - tt);
-        const rr = maxR * potteryHalfWidth(data.form, data.belly, data.rim, tt);
-        for (let i = -2; i <= 2; i++) {
-          const ang = Math.PI / 2 - i * 0.36;
-          ctx.beginPath();
-          ctx.ellipse(cx + rr * Math.cos(ang), yy + rr * 0.16 * Math.sin(ang), size * 0.018, size * 0.02, 0, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-    } else if (data.pattern === 'star') {
-      for (const [dx, dy, rr2] of [[-0.1, -0.03, 0.045], [0.09, 0.04, 0.036], [0.0, 0.11, 0.03]] as const) {
-        starPath(ctx, cx + dx * size, midY + dy * size, 5, rr2 * size, rr2 * size * 0.45);
-        ctx.fillStyle = patCol;
-        ctx.fill();
-      }
-    } else if (data.pattern === 'heart') {
-      for (const [dx, dy, rr2] of [[-0.08, -0.01, 0.05], [0.09, 0.07, 0.038]] as const) {
-        heartPath(ctx, cx + dx * size, midY + dy * size, rr2 * size);
-        ctx.fillStyle = patCol;
-        ctx.fill();
-      }
-    }
-    ctx.restore();
-  }
-
-  // 점토 유약 광택 — 왼쪽 넓은 반사 + 좁고 밝은 스페큘러 + 오른쪽 은은한 반사광
-  ctx.save();
-  ctx.translate(cx - rMax * 0.42, topY + potH * 0.4);
-  ctx.rotate(0.1);
-  ctx.scale(1, 2.7);
-  const hg = ctx.createRadialGradient(0, 0, 0, 0, 0, rMax * 0.24);
-  hg.addColorStop(0, 'rgba(255, 255, 255, 0.4)');
-  hg.addColorStop(0.55, 'rgba(255, 255, 255, 0.14)');
-  hg.addColorStop(1, 'rgba(255, 255, 255, 0)');
-  ctx.fillStyle = hg;
-  ctx.beginPath();
-  ctx.arc(0, 0, rMax * 0.24, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-  ctx.save();
-  ctx.translate(cx - rMax * 0.44, topY + potH * 0.32);
-  ctx.rotate(0.07);
-  ctx.scale(1, 3.6);
-  const sg = ctx.createRadialGradient(0, 0, 0, 0, 0, rMax * 0.065);
-  sg.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
-  sg.addColorStop(1, 'rgba(255, 255, 255, 0)');
-  ctx.fillStyle = sg;
-  ctx.beginPath();
-  ctx.arc(0, 0, rMax * 0.065, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-  const bl = ctx.createLinearGradient(cx + rMax * 0.5, 0, cx + rMax * 1.0, 0);
-  bl.addColorStop(0, 'rgba(255, 250, 240, 0)');
-  bl.addColorStop(0.78, 'rgba(255, 250, 240, 0.12)');
-  bl.addColorStop(1, 'rgba(255, 250, 240, 0.24)');
-  ctx.fillStyle = bl;
-  ctx.fillRect(cx + rMax * 0.5, topY, rMax * 0.55, potH);
-  ctx.restore();
-
-  // 5) 입 — 립(입술) 테두리와 안쪽 깊이
-  ctx.beginPath();
-  ctx.ellipse(cx, topY, rTop, rimRy, 0, 0, Math.PI * 2);
-  const lip = ctx.createLinearGradient(cx - rTop, 0, cx + rTop, 0);
-  lip.addColorStop(0, rgbMix(glaze.light, '#FFFFFF', 0.35));
-  lip.addColorStop(0.32, rgbMix(glaze.light, '#FFFFFF', 0.62));
-  lip.addColorStop(0.68, glaze.mid);
-  lip.addColorStop(1, glaze.dark);
-  ctx.fillStyle = lip;
-  ctx.fill();
-  // 입 안쪽 (깊은 그늘 → 앞쪽 안벽은 밝게)
-  ctx.beginPath();
-  ctx.ellipse(cx, topY + size * 0.002, rTop * 0.89, rimRy * 0.8, 0, 0, Math.PI * 2);
-  const inner = ctx.createLinearGradient(0, topY - rimRy, 0, topY + rimRy);
-  inner.addColorStop(0, rgbMix(glaze.dark, '#1E140B', 0.58));
-  inner.addColorStop(0.45, rgbMix(glaze.dark, '#2A1C10', 0.3));
-  inner.addColorStop(0.8, rgbMix(glaze.mid, glaze.dark, 0.35));
-  inner.addColorStop(1, rgbMix(glaze.mid, glaze.light, 0.4));
-  ctx.fillStyle = inner;
-  ctx.fill();
-  // 입술 하이라이트 (앞쪽 호) + 바깥 얇은 윤곽
-  ctx.beginPath();
-  ctx.ellipse(cx, topY, rTop, rimRy, 0, Math.PI * 0.08, Math.PI * 0.92);
-  ctx.strokeStyle = 'rgba(255, 253, 246, 0.72)';
-  ctx.lineWidth = Math.max(1.4, size * 0.013);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.ellipse(cx, topY, rTop, rimRy, 0, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(70, 48, 30, 0.42)';
-  ctx.lineWidth = Math.max(1.1, size * 0.007);
-  ctx.stroke();
-  // 입술 위 왼쪽 반짝임
-  ctx.beginPath();
-  ctx.ellipse(cx, topY, rTop, rimRy, 0, Math.PI * 0.92, Math.PI * 1.42);
-  ctx.strokeStyle = 'rgba(255, 255, 252, 0.6)';
-  ctx.lineWidth = Math.max(1.2, size * 0.009);
-  ctx.stroke();
-
-  // 6) 굽 하이라이트 (앞 왼쪽 밑단)
-  ctx.beginPath();
-  ctx.ellipse(cx, baseY + baseRy * 0.2, r0 * 0.84, baseRy * 0.82, 0, Math.PI * 0.2, Math.PI * 0.72);
-  ctx.strokeStyle = 'rgba(255, 250, 240, 0.45)';
-  ctx.lineWidth = Math.max(1.2, size * 0.01);
-  ctx.stroke();
-  // 밑단 굽 안쪽 그늘
-  ctx.beginPath();
-  ctx.ellipse(cx, baseY + baseRy * 0.55, r0 * 0.7, baseRy * 0.5, 0, Math.PI * 0.06, Math.PI * 0.94);
-  ctx.strokeStyle = 'rgba(52, 32, 16, 0.28)';
-  ctx.lineWidth = Math.max(1.2, size * 0.009);
-  ctx.stroke();
-
-  // 7) 아주 옅은 실루엣 윤곽 (2D 테두리 대신 부드러운 경계)
-  tracePot();
-  ctx.strokeStyle = 'rgba(72, 50, 32, 0.2)';
-  ctx.lineWidth = Math.max(1.2, size * 0.006);
-  ctx.stroke();
-
+  // 6) 사인 도장
   if (seal) {
     const r = Math.max(8, size * 0.068);
     drawArtistSealShape(ctx, seal, x + size * 0.88, y + size * 0.88, r, artistColorHex(sealColor));

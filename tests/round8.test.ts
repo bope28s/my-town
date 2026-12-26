@@ -483,6 +483,7 @@ describe('라운드8 P1-5: 구버전 주인공 변경 — 192개 조합 모두 �
 describe('라운드8 P2-7: 마을 지형 판정 — 개울·다리·건물 장애물과 경로', () => {
   const buildings = createInitialGame(1, '지형 마을', 'florist', '하늘이', APP, 1000, undefined, { plotId: 'p1', startMode: 'empty' }).buildings;
   const obstacles = buildObstacles(buildings);
+  const p1 = PLOT_LAYOUT.p1;
 
   it('시냇물 중심은 물이고, 나무다리 상자 안은 물이 아니다', () => {
     expect(isWaterAt(1700, 580)).toBe(true);
@@ -541,12 +542,12 @@ describe('라운드8 P2-7: 마을 지형 판정 — 개울·다리·건물 장�
     const end = inside.path[inside.path.length - 1];
     expect(isWalkablePoint(end.x, end.y, obstacles)).toBe(true);
     expect(end.y).toBeGreaterThan(p1.y - 268 - 30); // 지붕 영역 안으로 들어가지 않는다
-    // 건물 p1(300,740)을 사이에 두고 반대편(160,700)을 누르면 건물을 관통하지 않고 모서리로 빙 돌아간다
-    const blocked = planWalk({ x: 600, y: 900 }, { x: 160, y: 700 }, obstacles);
+    // 건물 p1(230,650)을 사이에 두고 반대편(60,620)을 누르면 건물을 관통하지 않고 모서리로 빙 돌아간다
+    const blocked = planWalk({ x: 600, y: 900 }, { x: 60, y: 620 }, obstacles);
     expect(blocked.path.length).toBeGreaterThan(1);
     const stop = blocked.path[blocked.path.length - 1];
     expect(isWalkablePoint(stop.x, stop.y, obstacles)).toBe(true);
-    expect(stop.x).toBe(160);
+    expect(stop.x).toBe(60);
     let prev = { x: 600, y: 900 };
     for (const wp of blocked.path) {
       expect(isWalkablePoint(wp.x, wp.y, obstacles)).toBe(true);
@@ -569,7 +570,7 @@ describe('라운드8 P2-7: 마을 지형 판정 — 개울·다리·건물 장�
     expect(obstacles.some((o) => o.kind === 'shop')).toBe(true);
     expect(obstacles.some((o) => o.kind === 'plot')).toBe(true);
     expect(isWalkablePoint(700, 780, obstacles)).toBe(true); // 광장
-    expect(isWalkablePoint(300, 740 - 100, obstacles)).toBe(false); // 빌트 꽃집 안
+    expect(isWalkablePoint(p1.x, p1.y - 100, obstacles)).toBe(false); // 빌트 가게(p1) 안
   });
 });
 
