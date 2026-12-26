@@ -10,6 +10,9 @@ import {
   OUTFIT_STYLE_OPTIONS,
   EXPRESSION_OPTIONS,
   ACCESSORY_OPTIONS,
+  ACCESSORY_SLOTS,
+  applyAccessories,
+  toggleAccessoryForSlot,
   residentThumbUrl,
   normalizeAppearance,
 } from '../render/resident';
@@ -17,7 +20,7 @@ import { RESIDENT_NAME_SUGGESTIONS, JOB_BY_ID } from '../data/jobs';
 import { AvatarImg } from '../components/common';
 import { Icon, jobIcon, type IconName } from '../components/Icon';
 import { StepDots } from './CreateVillageScreen';
-import type { OutfitStyleId, ResidentAppearance } from '../domain/types';
+import type { AccessoryId, AccessorySlot, OutfitStyleId, ResidentAppearance } from '../domain/types';
 import { sound } from '../audio/sound';
 import { DEFAULT_RESIDENT_NAME } from '../domain/firstJob';
 
@@ -25,9 +28,9 @@ type DressTab = 'face' | 'hair' | 'outfit' | 'accessory';
 
 const DRESS_TABS: Array<{ id: DressTab; label: string; icon: IconName; hint: string }> = [
   { id: 'face', label: '얼굴', icon: 'user', hint: '피부·머리색·표정' },
-  { id: 'hair', label: '헤어', icon: 'stars', hint: '5종' },
-  { id: 'outfit', label: '의상', icon: 'hanger', hint: '7종 · 색 7종' },
-  { id: 'accessory', label: '소품', icon: 'gift', hint: '모자·화관·청진기·브로치' },
+  { id: 'hair', label: '헤어', icon: 'stars', hint: '8종' },
+  { id: 'outfit', label: '의상', icon: 'hanger', hint: '10종 · 색 7종' },
+  { id: 'accessory', label: '소품', icon: 'gift', hint: '부위별 하나씩' },
 ];
 
 export default function CreateResidentScreen() {
@@ -77,7 +80,15 @@ export default function CreateResidentScreen() {
   const randomize = () => {
     const pick = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
     const outfitStyle = pick(OUTFIT_STYLE_OPTIONS).id;
+    // 부위별 소품 — 각 부위는 '없음'을 포함해 하나만 고른다
+    const set: Partial<Record<AccessorySlot, AccessoryId>> = {};
+    for (const slot of ACCESSORY_SLOTS) {
+      const opts: Array<{ id: AccessoryId }> = ACCESSORY_OPTIONS.filter((o) => o.slot === slot.id);
+      const choice = pick<{ id: AccessoryId } | null>([null, ...opts]);
+      if (choice) set[slot.id] = choice.id;
+    }
     setApp({
+      ...applyAccessories(set),
       skin: pick(SKIN_OPTIONS).id,
       hairStyle: pick(HAIR_STYLE_OPTIONS).id,
       hairColor: pick(HAIR_COLOR_OPTIONS).id,
@@ -85,7 +96,6 @@ export default function CreateResidentScreen() {
       // 의사 가운은 원본 흰 가운 톤인 하양(크림 화이트)으로 시작한다
       outfitColor: outfitStyle === 'vet_coat' ? OUTFIT_WHITE_COLOR : pick(OUTFIT_COLOR_OPTIONS).id,
       expression: pick(EXPRESSION_OPTIONS).id,
-      accessory: pick(ACCESSORY_OPTIONS).id,
     });
     setAutoWhite(outfitStyle === 'vet_coat');
     updateDraft({ residentName: pick(RESIDENT_NAME_SUGGESTIONS) });
@@ -416,27 +426,55 @@ export default function CreateResidentScreen() {
             )}
 
             {tab === 'accessory' && (
-              <div className="thumb-grid accessory-grid" role="group" aria-label="소품 고르기">
-                {ACCESSORY_OPTIONS.map((o) => (
-                  <button
-                    key={o.id}
-                    className={`thumb-card ${norm.accessory === o.id ? 'on' : ''}`}
-                    data-testid={`accessory-${o.id}`}
-                    aria-pressed={norm.accessory === o.id}
-                    aria-label={`소품 ${o.name}`}
-                    onClick={() => { sound.play('select'); setApp({ accessory: o.id }); }}
-                  >
-                    <span className="thumb-img">
-                      <img src={thumb('accessory', { accessory: o.id })} alt="" draggable={false} />
-                    </span>
-                    <span className="thumb-label">{o.name}</span>
-                    {norm.accessory === o.id && (
-                      <span className="thumb-check" aria-hidden="true">
-                        <Icon name="check" size={12} strokeWidth={2.4} />
+              <div className="dress-face-sections accessory-sections" data-testid="accessory-sections">
+                <span className="accessory-guide">
+                  <Icon name="info" size={13} /> 부위마다 <b>하나씩</b> 골라요 — 여러 부위를 함께 착용할 수 있어요. 같은 소품을 다시 누르면 벗어요.
+                </span>
+                {ACCESSORY_SLOTS.map((slot) => {
+                  const items = ACCESSORY_OPTIONS.filter((o) => o.slot === slot.id);
+                  const current = norm.accessories[slot.id] ?? 'none';
+                  const previewFor = (id: AccessoryId): Partial<ResidentAppearance> => {
+                    const set = { ...norm.accessories };
+                    if (id === 'none') delete set[slot.id];
+                    else set[slot.id] = id;
+                    return applyAccessories(set);
+                  };
+                  const choices: Array<{ id: AccessoryId; name: string }> = [{ id: 'none', name: '없음' }, ...items];
+                  return (
+                    <div className="accessory-section" key={slot.id} data-testid={`accessory-slot-${slot.id}`} data-worn={current}>
+                      <span className="opt-label">
+                        <Icon name={slot.icon as IconName} size={13} /> {slot.name}
+                        <small> · {slot.hint}</small>
                       </span>
-                    )}
-                  </button>
-                ))}
+                      <div className="accessory-row" role="group" aria-label={`${slot.name} 소품 고르기`}>
+                        {choices.map((o) => (
+                          <button
+                            key={o.id}
+                            className={`thumb-card small ${current === o.id ? 'on' : ''}`}
+                            data-testid={`accessory-${slot.id}-${o.id}`}
+                            aria-pressed={current === o.id}
+                            aria-label={`${slot.name} 소품 ${o.name}`}
+                            onClick={() => {
+                              const nextSet = toggleAccessoryForSlot(norm.accessories, slot.id, o.id);
+                              sound.play(o.id === 'none' || current === o.id ? 'remove' : 'select');
+                              setApp(applyAccessories(nextSet));
+                            }}
+                          >
+                            <span className="thumb-img">
+                              <img src={thumb('accessory', previewFor(o.id))} alt="" draggable={false} />
+                            </span>
+                            <span className="thumb-label">{o.name}</span>
+                            {current === o.id && (
+                              <span className="thumb-check" aria-hidden="true">
+                                <Icon name="check" size={12} strokeWidth={2.4} />
+                              </span>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

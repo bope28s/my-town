@@ -262,10 +262,10 @@ describe('v0.3.2 통짜 v2 인형 선택지 & 성장 목표', () => {
     // 피부색은 밝은 2톤(크림·꿀빛) — 입체감·볼터치가 자연스럽게 살아나는 톤만 남겼다
     expect(SKIN_OPTIONS).toHaveLength(2);
     expect(SKIN_OPTIONS.map((o) => o.id)).toEqual(['#FBE3CE', '#F1CCA9']);
-    expect(HAIR_COLOR_OPTIONS).toHaveLength(6);
-    expect(HAIR_STYLE_OPTIONS.map((o) => o.id)).toEqual(['bob', 'short', 'ponytail', 'bun', 'long']);
-    expect(OUTFIT_STYLE_OPTIONS).toHaveLength(7);
-    expect(OUTFIT_STYLE_OPTIONS.filter((o) => !o.job)).toHaveLength(4);
+    expect(HAIR_COLOR_OPTIONS).toHaveLength(7);
+    expect(HAIR_STYLE_OPTIONS.map((o) => o.id)).toEqual(['bob', 'short', 'ponytail', 'bun', 'long', 'buzz', 'side', 'curly']);
+    expect(OUTFIT_STYLE_OPTIONS).toHaveLength(10);
+    expect(OUTFIT_STYLE_OPTIONS.filter((o) => !o.job)).toHaveLength(7);
     expect(OUTFIT_STYLE_OPTIONS.filter((o) => o.job).map((o) => o.id)).toEqual(['baker_apron', 'baker_chef', 'vet_coat']);
     expect(OUTFIT_COLOR_OPTIONS).toHaveLength(7);
     // 옷 색 7번째는 '하양(크림 화이트)' — 의사 가운을 고를 때의 기본색
@@ -278,11 +278,12 @@ describe('v0.3.2 통짜 v2 인형 선택지 & 성장 목표', () => {
       'baker_hat',
       'beret',
       'hairpin',
-      'glasses',
-      'bag',
       'flower_crown',
+      'straw_hat',
+      'glasses',
       'stethoscope',
       'ribbon_brooch',
+      'bag',
     ]);
   });
 

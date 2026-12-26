@@ -226,9 +226,22 @@ export type AccessoryId =
   | 'ribbon_brooch'
   // v3 7단계 농부 밀짚모자
   | 'straw_hat';
+/** 라운드10-2차 — 소품 착용 부위(슬롯). 부위마다 1개씩 동시에 착용한다 */
+export type AccessorySlot = 'head' | 'face' | 'neck' | 'bag';
 export type ExpressionId = 'smile' | 'eyeSmile' | 'bigSmile';
-export type HairStyleId = 'bob' | 'short' | 'ponytail' | 'bun' | 'long';
-export type OutfitStyleId = 'dress' | 'overalls' | 'tee' | 'hoodie' | 'baker_apron' | 'baker_chef' | 'vet_coat';
+// 라운드10-2차 — 남자아이 헤어 3종(buzz·side·curly) · 복장 3종(shirt·vest·sweater) 추가
+export type HairStyleId = 'bob' | 'short' | 'ponytail' | 'bun' | 'long' | 'buzz' | 'side' | 'curly';
+export type OutfitStyleId =
+  | 'dress'
+  | 'overalls'
+  | 'tee'
+  | 'hoodie'
+  | 'baker_apron'
+  | 'baker_chef'
+  | 'vet_coat'
+  | 'shirt'
+  | 'vest'
+  | 'sweater';
 
 export interface ResidentAppearance {
   skin: string;
@@ -243,7 +256,10 @@ export interface ResidentAppearance {
   noseStyle?: NoseStyleId;
   mouthStyle?: MouthStyleId;
   earStyle?: EarStyleId;
+  /** 예전 단일 소품 값 — 옛 저장은 이 값 하나만 있어도 부위별 소품으로 이어진다 */
   accessory?: AccessoryId;
+  /** 라운드10-2차: 부위별 소품 착용 맵 (부위마다 1개) — 있으면 이 값이 우선한다 */
+  accessories?: Partial<Record<AccessorySlot, AccessoryId>>;
   /** v0.3.2 표정 3종 (없으면 기본 미소) */
   expression?: ExpressionId;
 }
@@ -491,8 +507,52 @@ export interface ArtistStampMark {
 
 export type ArtistMark = ArtistStrokeMark | ArtistBleedMark | ArtistStampMark;
 
+// ── 라운드10-2차: 화실 창작 확대 — 나무 조각(wood) · 물레 도자기(pottery) ──
+/** 창작 매체 — 없으면 그림(paint) (옛 저장 호환) */
+export type ArtistMedium = 'paint' | 'wood' | 'pottery';
+/** 나무 조각 모양 4종 — 고양이 · 물고기 · 별 · 나무잎 */
+export type ArtistWoodShapeId = 'cat' | 'fish' | 'star' | 'leaf';
+/** 나무 종류 3종 — 밝은 원목 · 월넛 · 벚나무 */
+export type ArtistWoodToneId = 'light' | 'walnut' | 'cherry';
+/** 물레 도자기 모양 4종 — 컵 · 밥그릇 · 화병 · 단지 */
+export type ArtistPotteryFormId = 'cup' | 'bowl' | 'vase' | 'jar';
+/** 도자기 흙 4종 — 백토 · 황토 · 분홍흙 · 먹흙 */
+export type ArtistClayId = 'white' | 'terra' | 'rosy' | 'charcoal';
+/** 유약 5종 — 크림 · 하늘 · 분홍 · 민트 · 밤빛 */
+export type ArtistGlazeId = 'cream' | 'sky' | 'pink' | 'mint' | 'night';
+/** 도자기 문양 5종 — 없음 · 줄무늬 · 점 · 별 · 하트 */
+export type ArtistPotteryPatternId = 'none' | 'line' | 'dots' | 'star' | 'heart';
+
+/** 나무 조각 끍 획 — 정규화 좌표(0~1) 기준 */
+export interface ArtistCarveMark {
+  pts: Array<[number, number]>;
+  /** 끍 굵기 (정규화 — 1 기준) */
+  size: number;
+}
+
+export interface ArtistWoodData {
+  shape: ArtistWoodShapeId;
+  wood: ArtistWoodToneId;
+  carve: ArtistCarveMark[];
+}
+
+export interface ArtistPotteryData {
+  form: ArtistPotteryFormId;
+  clay: ArtistClayId;
+  /** 높이 0.5~1 (기본 0.8) */
+  height: number;
+  /** 배 불룩함 0~1 (기본 0.5) */
+  belly: number;
+  /** 입 벌림 0~1 (기본 0.5) */
+  rim: number;
+  glaze: ArtistGlazeId;
+  pattern: ArtistPotteryPatternId;
+}
+
 export interface ArtistWorkPayload {
   kind: 'artist';
+  /** 라운드10-2차: 창작 매체 — 없으면 그림(paint) */
+  medium?: ArtistMedium;
   topic: ArtistTopicId;
   ratio: ArtistRatioId;
   /** 그린 순서대로 저장한 획·번짐·스탬프 (되돌리기·지우개 순서 그대로) */
@@ -500,6 +560,10 @@ export interface ArtistWorkPayload {
   frame: ArtistFrameId;
   seal: ArtistSealId | null;
   sealColor?: string;
+  /** medium='wood' 일 때: 나무 조각 데이터 */
+  wood?: ArtistWoodData;
+  /** medium='pottery' 일 때: 물레 도자기 데이터 */
+  pottery?: ArtistPotteryData;
 }
 
 // ── v3 7단계: 농부(햇살 농장) 작품 데이터 ────────────────────────
@@ -538,18 +602,19 @@ export interface FarmerWorkPayload {
 }
 
 // ── v3 8단계: 작곡가(별빛 음악실) 작품 데이터 ────────────────────────
-/** 1단계 악기 4종 — 피아노 · 실로폰(마림바) · 오르골 · 어쿠스틱 기타 */
-export type ComposerInstrumentId = 'piano' | 'xylophone' | 'musicbox' | 'guitar';
+/** 1단계 악기 5종 — 피아노 · 실로폰(마림바) · 오르골 · 어쿠스틱 기타 · 바이올린 */
+export type ComposerInstrumentId = 'piano' | 'xylophone' | 'musicbox' | 'guitar' | 'violin';
 /** 1단계 분위기 3종 — 경쾌한 · 포근한 · 반짝이는 */
 export type ComposerMoodId = 'bright' | 'cozy' | 'sparkly';
-/** 3단계 앨범 표지 3종 — 레코드판 · 악보 · 별빛 무대 */
-export type ComposerCoverId = 'record' | 'sheet' | 'starlight';
-/** 3단계 음표 스티커 — 없음 · 음표 · 쌍음표 · 별 · 하트 · 반짝 · 달 */
-export type ComposerStickerId = 'none' | 'note' | 'notes' | 'star' | 'heart' | 'sparkle' | 'moon';
+/** 3단계 앨범 표지 5종 — 레코드판 · 악보 · 별빛 무대 · 해님 정원 · 무지개 */
+export type ComposerCoverId = 'record' | 'sheet' | 'starlight' | 'garden' | 'rainbow';
+/** 3단계 음표 스티커 — 없음 · 음표 · 쌍음표 · 별 · 하트 · 반짝 · 달 · 구름 · 꽃 */
+export type ComposerStickerId = 'none' | 'note' | 'notes' | 'star' | 'heart' | 'sparkle' | 'moon' | 'cloud' | 'flower';
 /** 3단계 도장 4종 — 별 · 하트 · 음표 · 달 */
 export type ComposerSealId = 'star' | 'heart' | 'note' | 'moon';
 
-/** 컬러 음표 하나 — beat(0~COMPOSER_BEATS-1) 칸에 pitch(0 도 ~ 7 높은 도) 음 */
+/** 컬러 음표 하나 — beat(0~COMPOSER_BEATS-1) 칸에 pitch(0 도 ~ 7 높은 도) 음.
+ *  라운드10-2차: 같은 beat 에 음표를 2~3개 놓으면 화음이 된다 */
 export interface ComposerNote {
   beat: number;
   pitch: number;
@@ -559,10 +624,12 @@ export interface ComposerWorkPayload {
   kind: 'composer';
   instrument: ComposerInstrumentId;
   mood: ComposerMoodId;
-  /** 멜로디 — 같은 beat 에는 음표 하나만 (오름차순 정리) */
+  /** 멜로디 — 같은 beat 에는 음표를 1~3개(화음) 놓을 수 있다 (beat→pitch 오름차순 정리) */
   notes: ComposerNote[];
   cover: ComposerCoverId;
   sticker: ComposerStickerId;
+  /** 라운드10-2차: 스티커를 붙인 자리 (표지 안 정규화 좌표 0~1) — 없으면 오른쪽 위 기본 자리 */
+  stickerPos?: { x: number; y: number };
   seal: ComposerSealId | null;
   sealColor?: string;
 }

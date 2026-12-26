@@ -229,14 +229,14 @@ describe('v3 7단계 ①: 직업·크루·가게 등록 (농부 / 햇살 농장)
     expect(checkInvariants(g)).toEqual([]);
   });
 
-  it('농부 기본 복장은 텃밭 멜빵 옷(세이지빛)+밀짚모자, 전담 크루 프리셋은 「단비」이고 이름이 겹치지 않는다', () => {
+  it('농부 기본 복장은 민트 티셔츠+밀짚모자(옆가르마 금발), 전담 크루 프리셋은 「단비」이고 이름이 겹치지 않는다', () => {
     const app = defaultAppearanceForJob('farmer');
-    expect(app.outfitStyle).toBe('overalls');
+    expect(app.outfitStyle).toBe('tee');
     expect(app.outfitColor).toBe('#A8BCA1');
     expect(app.accessory).toBe('straw_hat');
     const preset = crewPresetFor('farmer', ['하늘이']);
     expect(preset.name).toBe('단비');
-    expect(preset.appearance.outfitStyle).toBe('overalls');
+    expect(preset.appearance.outfitStyle).toBe('tee');
     expect(preset.appearance.accessory).toBe('straw_hat');
     expect(preset.appearance.expression).toBe('eyeSmile');
     // 이미 「단비」가 있으면 다른 추천 이름으로 피한다
@@ -792,7 +792,7 @@ describe('v3 7단계 ④: 스토어 흐름 — 가게 짓기 · 농부 미니게
     expect(d.buildings[0].customName).toBe('햇살 농장');
     const crew = crewOfShop(d, 'farmer')!;
     expect(crew.name).toBe('단비');
-    expect(crew.appearance.outfitStyle).toBe('overalls');
+    expect(crew.appearance.outfitStyle).toBe('tee');
     expect(crew.appearance.accessory).toBe('straw_hat');
     expect(d.placements.filter((p) => p.buildingId === d.buildings[0].id)).toHaveLength(DEFAULT_FARMER_LAYOUT.length);
     expect(memoryBookOf(d.village).some((e) => e.kind === 'shop' && e.jobId === 'farmer')).toBe(true);

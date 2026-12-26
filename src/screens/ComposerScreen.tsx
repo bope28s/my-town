@@ -37,6 +37,7 @@ import {
   sanitizeComposerPayload,
   suggestComposerTitle,
   toggleNoteAt,
+  chordBeats,
 } from '../data/composer';
 import { allConditionsMet } from '../data/baker';
 import { getShopName } from '../domain/logic';
@@ -56,6 +57,7 @@ interface ComposerDraftData {
   notes: ComposerNote[];
   cover: ComposerCoverId;
   sticker: ComposerStickerId;
+  stickerPos?: { x: number; y: number };
   seal: ComposerSealId | null;
   sealColor?: string;
   history: ComposerNote[][];
@@ -267,6 +269,7 @@ export default function ComposerScreen() {
   const [notes, setNotes] = useState<ComposerNote[]>(initialDraft?.notes ?? seedWork?.notes ?? []);
   const [cover, setCover] = useState<ComposerCoverId>(initialDraft?.cover ?? seedWork?.cover ?? 'record');
   const [sticker, setSticker] = useState<ComposerStickerId>(initialDraft?.sticker ?? seedWork?.sticker ?? 'none');
+  const [stickerPos, setStickerPos] = useState<{ x: number; y: number } | undefined>(initialDraft?.stickerPos ?? seedWork?.stickerPos);
   const [seal, setSeal] = useState<ComposerSealId | null>(initialDraft?.seal ?? seedWork?.seal ?? null);
   const [sealColor, setSealColor] = useState<string | undefined>(initialDraft?.sealColor ?? seedWork?.sealColor);
   const [history, setHistory] = useState<ComposerNote[][]>(initialDraft?.history ?? []);
@@ -286,8 +289,8 @@ export default function ComposerScreen() {
   const [activePitch, setActivePitch] = useState<number | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const stateRef = useRef({ step, instrument, mood, notes, cover, sticker, seal, sealColor, playBeat, activePitch });
-  stateRef.current = { step, instrument, mood, notes, cover, sticker, seal, sealColor, playBeat, activePitch };
+  const stateRef = useRef({ step, instrument, mood, notes, cover, sticker, stickerPos, seal, sealColor, playBeat, activePitch });
+  stateRef.current = { step, instrument, mood, notes, cover, sticker, stickerPos, seal, sealColor, playBeat, activePitch };
   const animRef = useRef<number | null>(null);
   const paintRef = useRef<(now?: number) => void>(() => {});
   const popRef = useRef<{ beat: number; start: number } | null>(null);
@@ -301,6 +304,7 @@ export default function ComposerScreen() {
     notes,
     cover,
     sticker,
+    ...(stickerPos ? { stickerPos } : {}),
     seal,
     ...(sealColor ? { sealColor } : {}),
   };
@@ -319,8 +323,10 @@ export default function ComposerScreen() {
           mood: s.mood,
           notes: s.notes.map((n) => ({ beat: n.beat, pitch: n.pitch })),
           noteCount: s.notes.length,
+          chords: chordBeats(s.notes),
           cover: s.cover,
           sticker: s.sticker,
+          stickerPos: s.stickerPos ?? null,
           seal: s.seal,
           sealColor: s.sealColor ?? null,
           playBeat: s.playBeat,
@@ -375,20 +381,35 @@ export default function ComposerScreen() {
     ctx.fillText(title, 34, 54);
     ctx.restore();
 
-    // 칸 번호(비트) — 그리드 위
+    // 칸 번호(비트) — 그리드 위 (라운드10-2차: 화음이 있는 박자는 금빛 링 + 세로 띠로 표시)
     const cw = (g.w - g.gap * (g.cols - 1)) / g.cols;
+    const chordSet = new Set(chordBeats(s.notes));
     ctx.save();
+    for (const cb of chordSet) {
+      const x = g.x + cb * (cw + g.gap) + cw / 2;
+      rrPath(ctx, x - cw / 2 - 2, g.y - 6, cw + 4, g.h + 12, 16);
+      ctx.fillStyle = 'rgba(255, 224, 130, 0.16)';
+      ctx.fill();
+    }
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = `600 15px ${STAGE_FONT}`;
     for (let b = 0; b < g.cols; b++) {
       const x = g.x + b * (cw + g.gap) + cw / 2;
       const isBeat = b % 4 === 0;
+      const isChord = chordSet.has(b);
       ctx.beginPath();
       ctx.arc(x, g.y - 20, 11, 0, Math.PI * 2);
-      ctx.fillStyle = isBeat ? 'rgba(181,168,214,0.55)' : 'rgba(255,253,248,0.85)';
+      ctx.fillStyle = isChord ? '#F6D46B' : isBeat ? 'rgba(181,168,214,0.55)' : 'rgba(255,253,248,0.85)';
       ctx.fill();
-      ctx.fillStyle = isBeat ? '#4B3C63' : '#8A7B96';
+      if (isChord) {
+        ctx.strokeStyle = '#C98F27';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(x, g.y - 20, 13.5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = isChord ? '#6B4A10' : isBeat ? '#4B3C63' : '#8A7B96';
       ctx.fillText(String(b + 1), x, g.y - 19);
     }
     ctx.restore();
@@ -418,8 +439,8 @@ export default function ComposerScreen() {
 
       for (let b = 0; b < g.cols; b++) {
         const r = composerCellRect(b, p, g);
-        const placed = s.notes.find((n) => n.beat === b);
-        const isHere = placed && placed.pitch === p;
+        // 라운드10-2차: 같은 박자에 여러 음을 놓을 수 있어 (beat, pitch) 쌍으로 판정
+        const isHere = s.notes.some((n) => n.beat === b && n.pitch === p);
         // 빈 칸
         rrPath(ctx, r.x, r.y, r.w, r.h, 11);
         ctx.fillStyle = isHere ? 'transparent' : b % 4 === 0 ? hexA(def.hex, 0.14) : hexA(def.hex, 0.075);
@@ -492,7 +513,8 @@ export default function ComposerScreen() {
     ctx.fillText(`${coverDef?.name ?? '레코드판'} 앨범`, 816, 342);
     ctx.font = `600 16px ${STAGE_FONT}`;
     ctx.fillStyle = '#7A6A88';
-    ctx.fillText(`${inst?.name ?? '피아노'} · ${moodDef?.name ?? '포근한'} · 음표 ${notes.length}개`, 816, 370);
+    const chordN = chordBeats(notes).length;
+    ctx.fillText(`${inst?.name ?? '피아노'} · ${moodDef?.name ?? '포근한'} · 음표 ${notes.length}개${chordN > 0 ? ` · 화음 ${chordN}곳` : ''}`, 816, 370);
     // 라운드10: 요약 아래 의미가 모호하던 동그란 색 점 7개 표시를 제거했다.
     // 도장·스티커 표시
     ctx.font = `600 14px ${STAGE_FONT}`;
@@ -507,7 +529,7 @@ export default function ComposerScreen() {
     // 조그만 안내
     ctx.font = `600 13.5px ${STAGE_FONT}`;
     ctx.fillStyle = '#9A8AA8';
-    ctx.fillText('표지·스티커·도장을 골라 앨범을 완성해요!', 816, 466);
+    ctx.fillText(sticker !== 'none' ? '표지를 누르면 스티커가 그 자리에 붙어요!' : '표지·스티커·도장을 골라 앨범을 완성해요!', 816, 466);
     ctx.restore();
     }
   };
@@ -532,8 +554,8 @@ export default function ComposerScreen() {
   // 작업 초안 저장 (완료·저장된 작품은 제외)
   useEffect(() => {
     if (!draftKey || saved) return;
-    useGame.getState().setActivityDraft(draftKey, 'composer', { step, instrument, mood, notes, cover, sticker, seal, sealColor, history });
-  }, [draftKey, saved, step, instrument, mood, notes, cover, sticker, seal, sealColor, history]);
+    useGame.getState().setActivityDraft(draftKey, 'composer', { step, instrument, mood, notes, cover, sticker, stickerPos, seal, sealColor, history });
+  }, [draftKey, saved, step, instrument, mood, notes, cover, sticker, stickerPos, seal, sealColor, history]);
 
   if (!data || !session) return null;
 
@@ -591,13 +613,16 @@ export default function ComposerScreen() {
   };
 
   const onCellTap = (beat: number, pitch: number) => {
+    // 라운드10-2차 — 같은 세로줄(박자)에 다른 음을 누르면 화음으로 더해진다 (한 박자에 최대 3음)
     const res = toggleNoteAt(notes, beat, pitch);
     if (res.placed) {
       if (notes.length !== res.notes.length || res.replaced) setHistory((h) => [...h.slice(-39), snapshot()]);
       setNotes(res.notes);
-      // 찍을 때마다 실제 Web Audio 음이 울린다
+      // 찍을 때마다 실제 Web Audio 음이 울린다 (화음이면 여러 음이 동시에)
       sound.playPitch(instrument, composerMidiOf(instrument, pitch));
+      if (res.notes.filter((n) => n.beat === beat).length >= 2) sound.play('snap');
       spawnSparks(beat, pitch);
+      if (res.full) setToast('한 칸에는 음표를 3개까지 넣을 수 있어요! 가장 낮은 음을 새 음으로 바꿨어요.', 'info', 'soft');
     } else {
       setHistory((h) => [...h.slice(-39), snapshot()]);
       setNotes(res.notes);
@@ -615,9 +640,25 @@ export default function ComposerScreen() {
       onCellTap(cell.beat, cell.pitch);
       return;
     }
-    // 표지 미리보기를 누르면 표지가 살짝 반짝 — 소리도 한 번 울려 준다
-    if (lx >= 690 && lx <= 946 && ly >= 70 && ly <= 322 && notes.length > 0) {
-      previewPitch(notes[0]?.pitch ?? 0);
+    // 3단계: 표지 미리보기를 누르면 — 고른 스티커가 있으면 그 자리에 붙이고, 없으면 표지가 살짝 반짝
+    if (lx >= 690 && lx <= 946 && ly >= 70 && ly <= 322) {
+      if (stateRef.current.step === 3 && sticker !== 'none') {
+        const x0 = 816 - 122;
+        const y0 = 74;
+        const size = 244;
+        const px = Math.max(0.12, Math.min(0.88, (lx - x0) / size));
+        const py = Math.max(0.12, Math.min(0.88, (ly - y0) / size));
+        setStickerPos({ x: Number(px.toFixed(3)), y: Number(py.toFixed(3)) });
+        sound.play('stamp');
+        const now = performance.now();
+        sparkRef.current = [
+          ...sparkRef.current,
+          { x: lx, y: ly, vx: 0, vy: -26, born: now, dur: 560, color: '#F0C84B', size: 11 },
+        ];
+        schedulePaint();
+        return;
+      }
+      if (notes.length > 0) previewPitch(notes[0]?.pitch ?? 0);
     }
   };
 
@@ -863,14 +904,16 @@ export default function ComposerScreen() {
       : step === 2
         ? notes.length === 0
           ? '2단계 · 컬러 음표 칸을 톡톡 눌러 멜로디를 찍어요'
-          : '2단계 · ▶ 내 곡 들어보기로 멜로디를 감상해요'
+          : chordBeats(notes).length > 0
+            ? '2단계 · 같은 세로줄에 음을 더 누르면 화음! ▶ 내 곡 들어보기'
+            : '2단계 · 같은 세로줄에 다른 음을 누르면 화음! ▶ 내 곡 들어보기'
         : '3단계 · 표지·스티커·도장을 골라 앨범을 완성해요';
 
   const summaryText =
     step === 1
       ? `${instDef?.name ?? '피아노'} · ${moodDef?.name ?? '포근한'} (${moodDef?.bpm ?? 92} BPM)`
       : step === 2
-        ? `음표 ${notes.length}개 · ${COVER_BY_ID[cover]?.name ?? '레코드판'} 표지`
+        ? `음표 ${notes.length}개${chordBeats(notes).length > 0 ? ` · 화음 ${chordBeats(notes).length}곳` : ''} · ${COVER_BY_ID[cover]?.name ?? '레코드판'} 표지`
         : `${COVER_BY_ID[cover]?.name ?? '레코드판'} · 스티커 ${STICKER_BY_ID[sticker]?.name ?? '없음'} · 도장 ${seal ? SEAL_BY_ID[seal]?.name.replace(' 도장', '') : '없음'}`;
 
   return (
@@ -1101,7 +1144,7 @@ export default function ComposerScreen() {
                       <small> · {notes.length}개 음표 · {moodDef?.name ?? '포근한'} {moodDef?.bpm ?? 92} BPM</small>
                     </span>
                     <div className="composer-tip">
-                      그리드 <b>칸을 톡톡</b> 누르면 그 음이 울리며 음표가 찍혀요. 같은 칸을 다시 누르면 지워지고, 다른 줄을 누르면 음이 바뀌어요.
+                      그리드 <b>칸을 톡톡</b> 누르면 그 음이 울리며 음표가 찍혀요. <b>같은 세로줄(박자)</b>에 다른 음을 더 누르면 <b>화음</b>이 돼요(한 칸에 3개까지). 같은 칸을 다시 누르면 지워져요.
                     </div>
                   </div>
                 </>
@@ -1139,7 +1182,10 @@ export default function ComposerScreen() {
                     </HScroll>
                   </div>
                   <div className="tool-group fashion-row composer-row-full">
-                    <span className="tool-label">음표 스티커</span>
+                    <span className="tool-label">
+                      음표 스티커
+                      {sticker !== 'none' && <small> · 미리보기 표지를 눌러 붙일 자리를 정해요</small>}
+                    </span>
                     <HScroll className="fashion-tool-row" testId="composer-sticker-row">
                       <div className="composer-chip-row">
                         {COMPOSER_STICKERS.map((st) => (

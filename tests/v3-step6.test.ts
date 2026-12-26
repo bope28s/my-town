@@ -52,7 +52,9 @@ import {
   ARTIST_TOPICS,
   ARTIST_COLOR_MIN_RATIO,
   FIRST_ARTIST_ORDER,
+  artistCarveProgress,
   artistColorCoverageFallback,
+  autoCarveMarks,
   dominantArtistColor,
   emptyArtistPayload,
   evaluateArtistCondition,
@@ -541,6 +543,24 @@ describe('v3 6단계 ②: 예술가 3단계 미니게임 데이터 · 작품 저
         else if (c.key === 'seal') p = { ...p, seal: 'heart' };
         else if (c.key.startsWith('color:')) p = { ...p, marks: [...p.marks, { kind: 'stroke', color: c.key.slice('color:'.length), size: 0.06, pts: [[0.4, 0.5], [0.6, 0.5]] }] };
         else if (c.key.startsWith('stamp:')) p = { ...p, marks: [...p.marks, { kind: 'stamp', id: c.key.slice('stamp:'.length) as 'star', x: 0.5, y: 0.5, color: 'yellow' }] };
+        // 라운드10-2차 — 나무 조각 · 물레 도자기 조건
+        else if (c.key === 'medium') {
+          if (c.value === 'wood') p = { ...p, medium: 'wood', marks: [], wood: { shape: 'cat', wood: 'light', carve: autoCarveMarks('cat') } };
+          else if (c.value === 'pottery') p = { ...p, medium: 'pottery', marks: [], pottery: { form: 'cup', clay: 'white', height: 0.8, belly: 0.5, rim: 0.5, glaze: 'cream', pattern: 'none' } };
+        } else if (c.key === 'wood_shape') {
+          const shape = c.value as NonNullable<ArtistWorkPayload['wood']>['shape'];
+          p = { ...p, medium: 'wood', marks: [], wood: { shape, wood: p.wood?.wood ?? 'light', carve: autoCarveMarks(shape) } };
+        } else if (c.key === 'carve') {
+          const shape = p.wood?.shape ?? 'cat';
+          p = { ...p, medium: 'wood', marks: [], wood: { shape, wood: p.wood?.wood ?? 'light', carve: autoCarveMarks(shape) } };
+          expect(artistCarveProgress(p.wood!)).toBeGreaterThanOrEqual(0.55);
+        } else if (c.key === 'pottery_form') {
+          p = { ...p, medium: 'pottery', marks: [], pottery: { ...(p.pottery ?? { form: 'cup', clay: 'white', height: 0.8, belly: 0.5, rim: 0.5, glaze: 'cream', pattern: 'none' }), form: c.value as NonNullable<ArtistWorkPayload['pottery']>['form'] } };
+        } else if (c.key === 'glaze') {
+          p = { ...p, medium: 'pottery', marks: [], pottery: { ...(p.pottery ?? { form: 'cup', clay: 'white', height: 0.8, belly: 0.5, rim: 0.5, glaze: 'cream', pattern: 'none' }), glaze: c.value as NonNullable<ArtistWorkPayload['pottery']>['glaze'] } };
+        } else if (c.key === 'pottery_pattern') {
+          p = { ...p, medium: 'pottery', marks: [], pottery: { ...(p.pottery ?? { form: 'cup', clay: 'white', height: 0.8, belly: 0.5, rim: 0.5, glaze: 'cream', pattern: 'none' }), pattern: c.value as NonNullable<ArtistWorkPayload['pottery']>['pattern'] } };
+        }
       }
       expect(evaluateArtistOrder(t.conditions, p).every((c) => c.met), t.templateId).toBe(true);
     }

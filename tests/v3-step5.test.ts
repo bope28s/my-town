@@ -206,7 +206,7 @@ describe('v3 5단계 ①: 무직 주인공 시작 + 건물별 전담 크루', ()
   it('추천 프리셋은 가게 직업에 어울리는 옷·머리를 쓰고, 이미 있는 이름은 피한다', () => {
     const baker = crewPresetFor('baker', []);
     const vet = crewPresetFor('vet', []);
-    expect(baker.appearance.outfitStyle).toBe('baker_apron');
+    expect(baker.appearance.outfitStyle).toBe('baker_chef');
     expect(vet.appearance.outfitStyle).toBe('vet_coat');
     expect(baker.appearance.hairStyle).not.toBe(vet.appearance.hairStyle);
     const avoided = crewPresetFor('baker', [baker.name]);

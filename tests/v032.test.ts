@@ -14,8 +14,8 @@ import { ASSET_PATHS } from '../src/assets';
 import { residentImagePath } from '../src/render/resident';
 import type { ResidentAppearance } from '../src/domain/types';
 
-const HAIRS = ['bob', 'short', 'ponytail', 'bun', 'long'];
-const OUTFITS = ['dress', 'overalls', 'tee', 'hoodie', 'baker_apron', 'baker_chef', 'vet_coat'];
+const HAIRS = ['bob', 'short', 'ponytail', 'bun', 'long', 'buzz', 'side', 'curly'];
+const OUTFITS = ['dress', 'overalls', 'tee', 'hoodie', 'baker_apron', 'baker_chef', 'vet_coat', 'shirt', 'vest', 'sweater'];
 
 const APP: ResidentAppearance = {
   skin: '#FBE3CE',
@@ -35,18 +35,19 @@ describe('v0.3.2 통짜 v2 인형 메타 & 의자 4방향', () => {
       'baker_hat',
       'beret',
       'hairpin',
-      'glasses',
-      'bag',
       'flower_crown',
+      'straw_hat',
+      'glasses',
       'stethoscope',
       'ribbon_brooch',
+      'bag',
     ]);
     // 2단계 직업 소품 3종의 한국어 이름
     expect(ACCESSORY_OPTIONS.find((o) => o.id === 'flower_crown')?.name).toBe('꽃 화관');
     expect(ACCESSORY_OPTIONS.find((o) => o.id === 'stethoscope')?.name).toBe('청진기');
     expect(ACCESSORY_OPTIONS.find((o) => o.id === 'ribbon_brooch')?.name).toBe('리본 브로치');
     // 의상 이름에는 직업 이름을 넣지 않는다 (7종 모두 옷 이름만)
-    expect(OUTFIT_STYLE_OPTIONS.map((o) => o.name)).toEqual(['원피스', '멜빵', '티셔츠', '후드', '앞치마', '조리복', '의사 가운']);
+    expect(OUTFIT_STYLE_OPTIONS.map((o) => o.name)).toEqual(['원피스', '멜빵', '티셔츠', '후드', '앞치마', '조리복', '의사 가운', '남방', '조끼', '니트']);
     for (const o of OUTFIT_STYLE_OPTIONS) {
       expect(o.name, o.id).not.toMatch(/제빵사|수의사|플로리스트|패션디자이너/);
     }
@@ -62,8 +63,8 @@ describe('v0.3.2 통짜 v2 인형 메타 & 의자 4방향', () => {
     expect((HAIR_STYLE_OPTIONS as Array<{ id: string }>).some((o) => o.id === 'cap')).toBe(false);
   });
 
-  it('모든 통짜 인형(5헤어 × 7의상 = 35)에 얼굴 좌표(눈 2 · 입 1)가 있다', () => {
-    expect(Object.keys(CHAR_FACE_META)).toHaveLength(35);
+  it('모든 통짜 인형(8헤어 × 10의상 = 80)에 얼굴 좌표(눈 2 · 입 1)가 있다', () => {
+    expect(Object.keys(CHAR_FACE_META)).toHaveLength(80);
     for (const h of HAIRS) {
       for (const o of OUTFITS) {
         const m = CHAR_FACE_META[`${h}|${o}`];
@@ -106,8 +107,8 @@ describe('v0.3.2 통짜 v2 인형 메타 & 의자 4방향', () => {
 
   it('인형 에셋은 캐시 버스팅된 char-v032/ 경로만 쓴다 (옛 char/ 238×400 캐시 히트 차단)', () => {
     const charPaths = ASSET_PATHS.filter((p) => p.startsWith('char'));
-    // 통짜 인형 35×4(본체·마스크·눈패치·입패치) + 소품 9(v3 7단계 밀짚모자 포함) + 가방 끈 1 + 표정 3 = 153
-    expect(charPaths).toHaveLength(153);
+    // 통짜 인형 80×4(본체·마스크·눈패치·입패치) + 소품 9(v3 7단계 밀짚모자 포함) + 가방 끈 1 + 표정 3 = 333
+    expect(charPaths).toHaveLength(333);
     expect(charPaths.every((p) => p.startsWith('char-v032/'))).toBe(true);
     expect(ASSET_PATHS.some((p) => p.startsWith('char/'))).toBe(false);
     expect(residentImagePath(APP)).toBe('char-v032/char-bob-dress.png');

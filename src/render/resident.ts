@@ -1,5 +1,6 @@
 import type {
   AccessoryId,
+  AccessorySlot,
   ExpressionId,
   HairStyleId,
   OutfitStyleId,
@@ -50,6 +51,8 @@ export const HAIR_COLOR_OPTIONS = [
   { id: '#3F3A38', name: '흑발' },
   { id: '#D49AA8', name: '분홍' },
   { id: '#93AFC8', name: '파랑' },
+  // 라운드10-2차 — 작곡가 크루 '도레미'의 별빛 보라 머리
+  { id: '#7C6BB3', name: '보라' },
 ];
 
 /** 옷 색 기본값(분홍) — 의사 가운을 벗어날 때 자동으로만 바꿔 둔 하양은 이 값으로 돌아간다 */
@@ -68,15 +71,19 @@ export const OUTFIT_COLOR_OPTIONS = [
   { id: OUTFIT_WHITE_COLOR, name: '하양' },
 ];
 
-export const HAIR_STYLE_OPTIONS: Array<{ id: HairStyleId; name: string }> = [
+export const HAIR_STYLE_OPTIONS: Array<{ id: HairStyleId; name: string; boy?: boolean }> = [
   { id: 'bob', name: '단발' },
   { id: 'short', name: '짧은 머리' },
   { id: 'ponytail', name: '양갈래' },
   { id: 'bun', name: '동그리' },
   { id: 'long', name: '긴 웨이브' },
+  // 라운드10-2차 — 남자아이 헤어 3종
+  { id: 'buzz', name: '스포츠머리', boy: true },
+  { id: 'side', name: '옆가르마', boy: true },
+  { id: 'curly', name: '곱슬머리', boy: true },
 ];
 
-export const OUTFIT_STYLE_OPTIONS: Array<{ id: OutfitStyleId; name: string; job?: boolean; jobTag?: string }> = [
+export const OUTFIT_STYLE_OPTIONS: Array<{ id: OutfitStyleId; name: string; job?: boolean; jobTag?: string; boy?: boolean }> = [
   { id: 'dress', name: '원피스' },
   { id: 'overalls', name: '멜빵' },
   { id: 'tee', name: '티셔츠' },
@@ -84,6 +91,10 @@ export const OUTFIT_STYLE_OPTIONS: Array<{ id: OutfitStyleId; name: string; job?
   { id: 'baker_apron', name: '앞치마', job: true, jobTag: '제빵사' },
   { id: 'baker_chef', name: '조리복', job: true, jobTag: '제빵사' },
   { id: 'vet_coat', name: '의사 가운', job: true, jobTag: '수의사' },
+  // 라운드10-2차 — 남자아이 복장 3종
+  { id: 'shirt', name: '남방', boy: true },
+  { id: 'vest', name: '조끼', boy: true },
+  { id: 'sweater', name: '니트', boy: true },
 ];
 
 export const EXPRESSION_OPTIONS: Array<{ id: ExpressionId; name: string }> = [
@@ -92,32 +103,102 @@ export const EXPRESSION_OPTIONS: Array<{ id: ExpressionId; name: string }> = [
   { id: 'bigSmile', name: '활짝 웃음' },
 ];
 
-export const ACCESSORY_OPTIONS: Array<{ id: AccessoryId; name: string }> = [
-  { id: 'none', name: '없음' },
-  { id: 'baker_hat', name: '제빵사 모자' },
-  { id: 'beret', name: '베레모' },
-  { id: 'hairpin', name: '머리핀' },
-  { id: 'glasses', name: '안경' },
-  { id: 'bag', name: '작은 가방' },
-  { id: 'flower_crown', name: '꽃 화관' },
-  { id: 'stethoscope', name: '청진기' },
-  { id: 'ribbon_brooch', name: '리본 브로치' },
+export const ACCESSORY_OPTIONS: Array<{ id: AccessoryId; name: string; slot: AccessorySlot | null }> = [
+  { id: 'none', name: '없음', slot: null },
+  { id: 'baker_hat', name: '제빵사 모자', slot: 'head' },
+  { id: 'beret', name: '베레모', slot: 'head' },
+  { id: 'hairpin', name: '머리핀', slot: 'head' },
+  { id: 'flower_crown', name: '꽃 화관', slot: 'head' },
+  { id: 'straw_hat', name: '밀짚모자', slot: 'head' },
+  { id: 'glasses', name: '안경', slot: 'face' },
+  { id: 'stethoscope', name: '청진기', slot: 'neck' },
+  { id: 'ribbon_brooch', name: '리본 브로치', slot: 'neck' },
+  { id: 'bag', name: '작은 가방', slot: 'bag' },
 ];
+
+/** 라운드10-2차 — 소품 착용 부위(슬롯). 부위마다 1개씩 동시에 착용한다 */
+export const ACCESSORY_SLOTS: Array<{ id: AccessorySlot; name: string; hint: string; icon: string }> = [
+  { id: 'head', name: '머리에', hint: '모자·화관·머리핀 중 1개', icon: 'star' },
+  { id: 'face', name: '얼굴에', hint: '안경 1개', icon: 'eye' },
+  { id: 'neck', name: '목·가슴에', hint: '청진기·리본 브로치 중 1개', icon: 'heart' },
+  { id: 'bag', name: '가방', hint: '작은 가방 1개', icon: 'gift' },
+];
+
+export type AccessorySet = Partial<Record<AccessorySlot, AccessoryId>>;
+
+/** 소품 id → 착용 부위 */
+export function accessorySlotOf(id: AccessoryId): AccessorySlot | null {
+  return ACCESSORY_OPTIONS.find((o) => o.id === id)?.slot ?? null;
+}
+
+/** 부위 순서(그리기·대표 순서) */
+const SLOT_ORDER: AccessorySlot[] = ['head', 'face', 'neck', 'bag'];
 
 export type NormalizedAppearance = ResidentAppearance & {
   hairStyle: HairStyleId;
   outfitStyle: OutfitStyleId;
   expression: ExpressionId;
+  /** 대표 소품(첫 번째로 착용한 것) — 옛 단일 소품 코드와의 호환용 */
   accessory: AccessoryId;
+  /** 부위별 소품 착용 맵 */
+  accessories: AccessorySet;
 };
 
-const HAIR_IDS: HairStyleId[] = ['bob', 'short', 'ponytail', 'bun', 'long'];
-const OUTFIT_IDS: OutfitStyleId[] = ['dress', 'overalls', 'tee', 'hoodie', 'baker_apron', 'baker_chef', 'vet_coat'];
+const HAIR_IDS: HairStyleId[] = ['bob', 'short', 'ponytail', 'bun', 'long', 'buzz', 'side', 'curly'];
+const OUTFIT_IDS: OutfitStyleId[] = ['dress', 'overalls', 'tee', 'hoodie', 'baker_apron', 'baker_chef', 'vet_coat', 'shirt', 'vest', 'sweater'];
 const ACC_IDS: AccessoryId[] = ['none', 'baker_hat', 'beret', 'hairpin', 'glasses', 'bag', 'flower_crown', 'stethoscope', 'ribbon_brooch', 'straw_hat'];
 const EXPR_IDS: ExpressionId[] = ['smile', 'eyeSmile', 'bigSmile'];
 
 const pickIn = <T extends string>(value: unknown, list: T[], fallback: T): T =>
   typeof value === 'string' && (list as string[]).includes(value) ? (value as T) : fallback;
+
+/**
+ * 라운드10-2차 — 부위별 소품 맵을 안전하게 정리한다.
+ *  - 새 저장(`accessories`)이 있으면 그것만 신뢰한다 (같은 부위는 마지막 유효값 1개).
+ *  - 없으면 옛 단일 값(`accessory`)을 그 부위로 옮긴다. 예전 줄자(tape_measure)는 리본 브로치로.
+ */
+export function normalizeAccessories(app: ResidentAppearance, legacyCap = false): AccessorySet {
+  const out: AccessorySet = {};
+  const src = app.accessories;
+  if (src && typeof src === 'object') {
+    for (const slot of SLOT_ORDER) {
+      const raw = (src as Record<string, unknown>)[slot];
+      if (typeof raw !== 'string') continue;
+      const id = raw === 'tape_measure' ? 'ribbon_brooch' : raw;
+      if (ACC_IDS.includes(id as AccessoryId) && id !== 'none' && accessorySlotOf(id as AccessoryId) === slot) {
+        out[slot] = id as AccessoryId;
+      }
+    }
+    return out;
+  }
+  const rawAcc = (app.accessory as string) === 'tape_measure' ? 'ribbon_brooch' : app.accessory;
+  const id = pickIn(rawAcc, ACC_IDS, legacyCap ? 'beret' : 'none');
+  const slot = accessorySlotOf(id);
+  if (id !== 'none' && slot) out[slot] = id;
+  return out;
+}
+
+/** 부위 순서대로 실제로 착용한 소품 목록 (none 제외) */
+export function wornAccessories(app: ResidentAppearance): AccessoryId[] {
+  const set = normalizeAccessories(app);
+  return SLOT_ORDER.map((s) => set[s]).filter((v): v is AccessoryId => !!v);
+}
+
+/** 부위 하나에 소품을 토글한다 — 같은 소품을 다시 누르면 벗고, 다른 소품이면 바꾼다 */
+export function toggleAccessoryForSlot(set: AccessorySet, slot: AccessorySlot, id: AccessoryId): AccessorySet {
+  const next: AccessorySet = { ...set };
+  if (id === 'none' || next[slot] === id) delete next[slot];
+  else next[slot] = id;
+  return next;
+}
+
+/** 소품 맵을 저장용 외형으로 — `accessories`(권위)와 옛 호환 `accessory`(대표 1개)를 함께 쓴다 */
+export function applyAccessories(set: AccessorySet): Partial<ResidentAppearance> {
+  const norm: AccessorySet = {};
+  for (const slot of SLOT_ORDER) if (set[slot]) norm[slot] = set[slot];
+  const primary = SLOT_ORDER.map((s) => norm[s]).find((v): v is AccessoryId => !!v) ?? 'none';
+  return { accessories: norm, accessory: primary };
+}
 
 /** 피부색은 밝은 2톤(크림·꿀빛) — 예전 4톤 저장값(살구·카라멜 등)은 가장 가까운 톤으로 안전하게 보정한다 */
 export function normalizeSkin(hex: unknown): string {
@@ -142,18 +223,19 @@ export function normalizeSkin(hex: unknown): string {
   return best;
 }
 
-/** 예전 저장(cap 머리 · 모듈형 얼굴 파츠 · 표정 없음 · 4톤 피부)도 통짜 인형 체계로 안전하게 보정 */
+/** 예전 저장(cap 머리 · 모듈형 얼굴 파츠 · 표정 없음 · 4톤 피부 · 단일 소품)도 통짜 인형 체계로 안전하게 보정 */
 export function normalizeAppearance(app: ResidentAppearance): NormalizedAppearance {
   const legacyCap = (app.hairStyle as string) === 'cap';
-  // 옛 줄자(tape_measure) 소품은 리본 브로치로 교체됐다 — 옛 저장은 브로치로 이어 준다
-  const acc = (app.accessory as string) === 'tape_measure' ? 'ribbon_brooch' : app.accessory;
+  const accessories = normalizeAccessories(app, legacyCap);
+  const primary = SLOT_ORDER.map((s) => accessories[s]).find((v): v is AccessoryId => !!v) ?? 'none';
   return {
     ...app,
     skin: normalizeSkin(app.skin),
     hairStyle: legacyCap ? 'short' : pickIn(app.hairStyle, HAIR_IDS, 'bob'),
     outfitStyle: pickIn(app.outfitStyle, OUTFIT_IDS, 'dress'),
     expression: pickIn(app.expression, EXPR_IDS, 'smile'),
-    accessory: pickIn(acc, ACC_IDS, legacyCap ? 'beret' : 'none'),
+    accessory: primary,
+    accessories,
   };
 }
 
@@ -997,7 +1079,7 @@ function composeResident(app: NormalizedAppearance, worn?: WornLook | null): HTM
     const patch = getBlendedSkinPatch(`char-v032/${baseName}.pe.png`, baseName, app, base, meta.eyes);
     if (patch) {
       ctx.drawImage(patch, 0, 0, FW, FH);
-      drawSmileEyes(ctx, meta.eyes, app.accessory === 'glasses');
+      drawSmileEyes(ctx, meta.eyes, app.accessories.face === 'glasses');
     }
   } else if (app.expression === 'bigSmile' && meta && meta.mouth) {
     const patch = getBlendedSkinPatch(`char-v032/${baseName}.pm.png`, baseName, app, base, [meta.mouth]);
@@ -1016,8 +1098,13 @@ function composeResident(app: NormalizedAppearance, worn?: WornLook | null): HTM
   // 3) v3 3단계: 주민이 입고 있는 부티크 옷(있으면) — 표정 위, 소품(안경·가방 등) 아래에 그린다
   if (worn && worn.payload) drawWornLook(ctx, worn);
 
-  // 4) 소품 레이어 — 얼굴 좌표에 맞춰 배치
-  drawAccessory(ctx, app.accessory, app.outfitColor, meta, baseName);
+  // 4) 소품 레이어 — 부위별로 1개씩 동시에 착용한 소품을 모두 얹는다
+  //    (가방 → 목·가슴 → 머리 → 얼굴(안경) 순서: 몸에 두르는 것부터, 얼굴 앞을 가리는 안경은 맨 위에)
+  const drawOrder: AccessorySlot[] = ['bag', 'neck', 'head', 'face'];
+  for (const slot of drawOrder) {
+    const acc = app.accessories[slot];
+    if (acc) drawAccessory(ctx, acc, app.outfitColor, meta, baseName);
+  }
 
   return canvas;
 }
@@ -1040,6 +1127,7 @@ function appearanceKey(app: ResidentAppearance): string {
     a.outfitColor,
     a.expression,
     a.accessory,
+    SLOT_ORDER.map((s) => a.accessories[s] ?? '-').join(','),
   ].join('|');
 }
 
@@ -1098,6 +1186,10 @@ export function residentThumbUrl(
   patch?: Partial<ResidentAppearance>,
 ): string {
   const merged = { ...normalizeAppearance(app), ...patch } as ResidentAppearance;
+  // 예전 단일 소품 patch({ accessory })만 준 미리보기는 부위 맵보다 그 값을 우선한다 (성장 목표 썸네일 등)
+  if (patch && 'accessory' in patch && !('accessories' in patch)) {
+    merged.accessories = normalizeAccessories({ ...merged, accessories: undefined, accessory: patch.accessory } as ResidentAppearance);
+  }
   const key = `${part}|${appearanceKey(merged)}|${size}`;
   const hit = thumbCache.get(key);
   if (hit) return hit;

@@ -180,9 +180,9 @@ describe('직업별 기본 의상 세팅 (빈터·가게 고르기 → 꾸미기
     const vet = defaultAppearanceForJob('vet');
     expect(vet.outfitStyle).toBe('vet_coat');
     expect(vet.outfitColor.toUpperCase()).toBe(OUTFIT_WHITE_COLOR.toUpperCase());
-    expect(defaultAppearanceForJob('baker').outfitStyle).toBe('baker_apron');
+    expect(defaultAppearanceForJob('baker').outfitStyle).toBe('baker_chef');
     expect(defaultAppearanceForJob('florist').outfitStyle).toBe('dress');
-    expect(defaultAppearanceForJob('fashion').outfitStyle).toBe('dress');
+    expect(defaultAppearanceForJob('fashion').outfitStyle).toBe('shirt');
     expect(defaultAppearanceForJob('florist').outfitColor).not.toBe(defaultAppearanceForJob('fashion').outfitColor);
   });
 });

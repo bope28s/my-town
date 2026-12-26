@@ -43,8 +43,8 @@ DOLL_H = 300
 DOLL_TOP = 332 - DOLL_H  # 32
 SCALE = DOLL_H / 400.0   # 0.75 (논리 px / 원본 px)
 
-HAIRS = ["bob", "short", "ponytail", "bun", "long"]
-OUTFITS = ["dress", "overalls", "tee", "hoodie", "baker_apron", "baker_chef", "vet_coat"]
+HAIRS = ["bob", "short", "ponytail", "bun", "long", "buzz", "side", "curly"]
+OUTFITS = ["dress", "overalls", "tee", "hoodie", "baker_apron", "baker_chef", "vet_coat", "shirt", "vest", "sweater"]
 # 흰 가운처럼 하이라이트가 크림 배경과 거의 같은(거리 < t_bg) 옷 — 누끼에 에지 장벽을 켠다
 PALE_OUTFITS = ("vet_coat",)
 

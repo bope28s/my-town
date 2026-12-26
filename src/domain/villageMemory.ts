@@ -140,6 +140,7 @@ function sanitizeResidentTokens(raw: unknown): MemoryResidentToken[] {
         outfitColor: typeof app.outfitColor === 'string' ? app.outfitColor.slice(0, 24) : '#E8B6B5',
         ...(typeof app.expression === 'string' ? { expression: app.expression as Resident['appearance']['expression'] } : {}),
         ...(typeof app.accessory === 'string' ? { accessory: app.accessory as Resident['appearance']['accessory'] } : {}),
+        ...(isObj(app.accessories) ? { accessories: cleanAccessoryMap(app.accessories) } : {}),
       },
     });
     if (out.length >= MEMORY_RESIDENTS_MAX) break;
@@ -166,8 +167,19 @@ export function residentTokenOf(r: Resident): MemoryResidentToken {
       ...(r.appearance.earStyle ? { earStyle: r.appearance.earStyle } : {}),
       ...(r.appearance.expression ? { expression: r.appearance.expression } : {}),
       ...(r.appearance.accessory ? { accessory: r.appearance.accessory } : {}),
+      ...(r.appearance.accessories ? { accessories: cleanAccessoryMap(r.appearance.accessories) } : {}),
     },
   };
+}
+
+/** 부위별 소품 맵을 추억 토큰용으로 안전하게 추린다 (head·face·neck·bag 만) */
+function cleanAccessoryMap(raw: Record<string, unknown>): NonNullable<Resident['appearance']['accessories']> {
+  const out: NonNullable<Resident['appearance']['accessories']> = {};
+  for (const slot of ['head', 'face', 'neck', 'bag'] as const) {
+    const v = raw[slot];
+    if (typeof v === 'string' && v.length <= 24) out[slot] = v as NonNullable<Resident['appearance']['accessories']>[typeof slot];
+  }
+  return out;
 }
 
 const BAKE_NOTE: Record<string, string> = {

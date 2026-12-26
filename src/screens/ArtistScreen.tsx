@@ -6,33 +6,56 @@ import WorkResultModal from '../components/WorkResultModal';
 import WorksLimitModal from '../components/WorksLimitModal';
 import OrderCondCompact from '../components/OrderCondCompact';
 import type {
+  ArtistCarveMark,
   ArtistFrameId,
+  ArtistGlazeId,
   ArtistMark,
+  ArtistMedium,
+  ArtistPotteryData,
+  ArtistPotteryFormId,
+  ArtistPotteryPatternId,
   ArtistRatioId,
   ArtistSealId,
   ArtistStampMark,
   ArtistStrokeMark,
   ArtistTopicId,
+  ArtistWoodData,
+  ArtistWoodShapeId,
   ArtistWorkPayload,
   OrderCheck,
   RewardResult,
 } from '../domain/types';
 import {
   ARTIST_BRUSHES,
+  ARTIST_CARVE_MIN_PROGRESS,
+  ARTIST_CLAYS,
   ARTIST_COLORS,
   ARTIST_COLOR_BY_ID,
   ARTIST_FRAMES,
+  ARTIST_GLAZES,
   ARTIST_LIMITS,
+  ARTIST_MEDIUMS,
+  ARTIST_POTTERY_FORMS,
+  ARTIST_POTTERY_PATTERNS,
   ARTIST_RATIOS,
   ARTIST_SEALS,
   ARTIST_STAMPS,
   ARTIST_TOPICS,
+  ARTIST_WOOD_CHISELS,
+  ARTIST_WOOD_SHAPES,
+  ARTIST_WOOD_TONES,
   BRUSH_BY_ID,
   FRAME_BY_ID,
   RATIO_BY_ID,
   SEAL_BY_ID,
   STAMP_BY_ID,
   TOPIC_BY_ID,
+  WOOD_CHISEL_BY_ID,
+  artistCarveProgress,
+  artistMediumOf,
+  autoCarveMarks,
+  emptyArtistPotteryData,
+  emptyArtistWoodData,
   evaluateArtistCondition,
   evaluateArtistOrder,
   sanitizeArtistPayload,
@@ -45,10 +68,13 @@ import { allConditionsMet } from '../data/baker';
 import { getShopName } from '../domain/logic';
 import { josa } from '../domain/josa';
 import {
+  ARTIST_BASE_W,
   ARTIST_FRAME_RATIO,
   artistCanvasSize,
   drawArtistFrameRing,
   drawArtistSealInPaper,
+  drawPottery,
+  drawWoodCarving,
   getArtistGuideLayer,
   getArtistPaper,
   renderArtistPaintLayer,
@@ -71,6 +97,11 @@ interface ArtistDraftData {
   color: string;
   brushId: string;
   stampId: ArtistStampId;
+  /** 라운드10-2차 — 매체·나무 조각·물레 도자기 */
+  medium?: ArtistMedium;
+  wood?: ArtistWoodData;
+  pottery?: ArtistPotteryData;
+  chiselId?: string;
 }
 
 function clamp01(n: number): number {
@@ -174,6 +205,11 @@ export default function ArtistScreen() {
   const [color, setColor] = useState(initialDraft?.color ?? 'green');
   const [brushId, setBrushId] = useState(initialDraft?.brushId ?? 'medium');
   const [stampId, setStampId] = useState<ArtistStampId>(initialDraft?.stampId ?? 'star');
+  // 라운드10-2차 — 창작 매체(그림·나무 조각·물레 도자기)
+  const [medium, setMedium] = useState<ArtistMedium>(initialDraft?.medium ?? (seedWork ? artistMediumOf(seedWork) : 'paint'));
+  const [wood, setWood] = useState<ArtistWoodData>(initialDraft?.wood ?? seedWork?.wood ?? emptyArtistWoodData());
+  const [pottery, setPottery] = useState<ArtistPotteryData>(initialDraft?.pottery ?? seedWork?.pottery ?? emptyArtistPotteryData());
+  const [chiselId, setChiselId] = useState(initialDraft?.chiselId ?? 'wide');
   const [exitConfirm, setExitConfirm] = useState(false);
   const [missing, setMissing] = useState<OrderCheck[] | null>(null);
   const [checkOpen, setCheckOpen] = useState(false);
@@ -187,32 +223,36 @@ export default function ArtistScreen() {
   const [clearConfirm, setClearConfirm] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const liveRef = useRef<{ active: boolean; pointerId: number; stroke: ArtistStrokeMark | null; lastSound: number }>({
+  const liveRef = useRef<{ active: boolean; pointerId: number; stroke: ArtistStrokeMark | null; carve?: ArtistCarveMark | null; lastSound: number }>({
     active: false,
     pointerId: -1,
     stroke: null,
+    carve: null,
     lastSound: 0,
   });
+  /** 물레 도자기 — 끌기 시작점과 시작 값 (위아래=높이, 좌우=배) */
+  const potDragRef = useRef<{ pointerId: number; x: number; y: number; height: number; belly: number } | null>(null);
+  const carveDoneNotifiedRef = useRef(false);
   const rafRef = useRef<number | null>(null);
   const marksRef = useRef(marks);
   marksRef.current = marks;
-  const stateRef = useRef({ step, topic, ratio, marks, frame, seal, sealColor, tool, color, brushId, stampId });
-  stateRef.current = { step, topic, ratio, marks, frame, seal, sealColor, tool, color, brushId, stampId };
+  const stateRef = useRef({ step, topic, ratio, marks, frame, seal, sealColor, tool, color, brushId, stampId, medium, wood, pottery, chiselId });
+  stateRef.current = { step, topic, ratio, marks, frame, seal, sealColor, tool, color, brushId, stampId, medium, wood, pottery, chiselId };
 
-  const payload: ArtistWorkPayload = {
-    kind: 'artist',
-    topic,
-    ratio,
-    marks,
-    frame,
-    seal,
-    ...(seal ? { sealColor } : {}),
-  };
-  const cs = artistCanvasSize(ratio);
+  const payload: ArtistWorkPayload =
+    medium === 'wood'
+      ? { kind: 'artist', medium: 'wood', topic, ratio, marks: [], frame, seal, ...(seal ? { sealColor } : {}), wood }
+      : medium === 'pottery'
+        ? { kind: 'artist', medium: 'pottery', topic, ratio: 'square', marks: [], frame, seal, ...(seal ? { sealColor } : {}), pottery }
+        : { kind: 'artist', topic, ratio, marks, frame, seal, ...(seal ? { sealColor } : {}) };
+  // 나무 조각·물레 도자기는 정사각 무대, 그림은 캔버스 비율
+  const cs = medium === 'paint' ? artistCanvasSize(ratio) : { w: ARTIST_BASE_W, h: ARTIST_BASE_W };
   // 물감 레이어(획·번짐)에 실제로 남은 색 픽셀 비율로 조건을 판정한다 (지우개로 지우면 줄어든다)
-  const evidence = useMemo(() => measureArtistEvidence(payload), [topic, ratio, marks, frame, seal, sealColor]); // eslint-disable-line react-hooks/exhaustive-deps
+  const evidence = useMemo(() => measureArtistEvidence(payload), [medium, topic, ratio, marks, frame, seal, sealColor, wood, pottery]); // eslint-disable-line react-hooks/exhaustive-deps
   const evidenceRef = useRef(evidence);
   evidenceRef.current = evidence;
+  // 나무 조각 진행도 (0~1)
+  const carveProgress = medium === 'wood' ? artistCarveProgress(wood) : 0;
 
   useEffect(() => {
     if (session?.mode === 'order' && !mission) void ensureJobMission('artist');
@@ -222,9 +262,16 @@ export default function ArtistScreen() {
     (window as unknown as { __MT_ARTIST__?: unknown }).__MT_ARTIST__ = {
       getState: () => {
         const s = stateRef.current;
-        const p: ArtistWorkPayload = { kind: 'artist', topic: s.topic, ratio: s.ratio, marks: s.marks, frame: s.frame, seal: s.seal, ...(s.seal ? { sealColor: s.sealColor } : {}) };
+        const med = s.medium;
+        const p: ArtistWorkPayload =
+          med === 'wood'
+            ? { kind: 'artist', medium: 'wood', topic: s.topic, ratio: s.ratio, marks: [], frame: s.frame, seal: s.seal, ...(s.seal ? { sealColor: s.sealColor } : {}), wood: s.wood }
+            : med === 'pottery'
+              ? { kind: 'artist', medium: 'pottery', topic: s.topic, ratio: s.ratio, marks: [], frame: s.frame, seal: s.seal, ...(s.seal ? { sealColor: s.sealColor } : {}), pottery: s.pottery }
+              : { kind: 'artist', topic: s.topic, ratio: s.ratio, marks: s.marks, frame: s.frame, seal: s.seal, ...(s.seal ? { sealColor: s.sealColor } : {}) };
         return {
           step: s.step,
+          medium: med,
           topic: s.topic,
           ratio: s.ratio,
           marks: s.marks.length,
@@ -239,6 +286,9 @@ export default function ArtistScreen() {
           color: s.color,
           brushId: s.brushId,
           stampId: s.stampId,
+          chiselId: s.chiselId,
+          wood: { shape: s.wood.shape, wood: s.wood.wood, carveMarks: s.wood.carve.length, progress: med === 'wood' ? artistCarveProgress(s.wood) : 0 },
+          pottery: { form: s.pottery.form, clay: s.pottery.clay, height: s.pottery.height, belly: s.pottery.belly, rim: s.pottery.rim, glaze: s.pottery.glaze, pattern: s.pottery.pattern },
           coverage: evidenceRef.current.colorRatio ?? null,
           evidenceSource: evidenceRef.current.source,
         };
@@ -249,7 +299,7 @@ export default function ArtistScreen() {
     };
   }, []);
 
-  // ── 캔버스 다시 그리기 (도화지 → 밑그림 가이드 → 물감 레이어 → 사인 도장 → 액자) ──
+  // ── 캔버스 다시 그리기 (그림: 도화지→밑그림→물감→사인→액자 / 나무 조각 / 물레 도자기) ──
   const paint = () => {
     const cv = canvasRef.current;
     if (!cv) return;
@@ -258,6 +308,18 @@ export default function ArtistScreen() {
     const W = cs.w;
     const H = cs.h;
     ctx.clearRect(0, 0, W, H);
+    if (medium === 'wood') {
+      // 조각칼로 끍는 중인 획을 바로 그려 미리 보여 준다
+      const live = liveRef.current;
+      const liveCarve = live.active && live.carve ? live.carve : null;
+      const data: ArtistWoodData = { ...wood, carve: liveCarve ? [...wood.carve, liveCarve] : wood.carve };
+      drawWoodCarving(ctx, data, seal, sealColor, 0, 0, W, { showGuide: true });
+      return;
+    }
+    if (medium === 'pottery') {
+      drawPottery(ctx, pottery, seal, sealColor, 0, 0, W, { bg: true });
+      return;
+    }
     const border = Math.min(W, H) * ARTIST_FRAME_RATIO;
     const px = border;
     const py = border;
@@ -291,8 +353,8 @@ export default function ArtistScreen() {
   // 작업 초안 저장 (완료·저장된 작품은 제외)
   useEffect(() => {
     if (!draftKey || saved) return;
-    useGame.getState().setActivityDraft(draftKey, 'artist', { step, topic, ratio, marks, frame, seal, sealColor, tool, color, brushId, stampId });
-  }, [draftKey, saved, step, topic, ratio, marks, frame, seal, sealColor, tool, color, brushId, stampId]);
+    useGame.getState().setActivityDraft(draftKey, 'artist', { step, topic, ratio, marks, frame, seal, sealColor, tool, color, brushId, stampId, medium, wood, pottery, chiselId });
+  }, [draftKey, saved, step, topic, ratio, marks, frame, seal, sealColor, tool, color, brushId, stampId, medium, wood, pottery, chiselId]);
 
   if (!data || !session) return null;
 
@@ -308,7 +370,13 @@ export default function ArtistScreen() {
   const orderTitle = isFree ? '자유 창작' : mission?.orderTitle ?? '주문';
   const orderFrom = isFree ? '나의 상상' : `${mission?.fromName ?? '친구'}의 부탁`;
   const brushDef = BRUSH_BY_ID[brushId] ?? ARTIST_BRUSHES[1];
-  const hasWork = marks.length > 0 || seal !== null;
+  const chiselDef = WOOD_CHISEL_BY_ID[chiselId] ?? ARTIST_WOOD_CHISELS[1];
+  const hasWork =
+    medium === 'wood'
+      ? wood.carve.length > 0 || seal !== null
+      : medium === 'pottery'
+        ? true
+        : marks.length > 0 || seal !== null;
   const strokeCount = marks.filter((m) => m.kind === 'stroke' && !m.erase).length;
   const bleedCount = marks.filter((m) => m.kind === 'bleed').length;
   const stampCount = marks.filter((m) => m.kind === 'stamp').length;
@@ -340,6 +408,14 @@ export default function ArtistScreen() {
     return [clamp01((px - border) / pw), clamp01((py - border) / ph)];
   };
 
+  /** 나무 조각·물레 도자기 — 캔버스 전체 기준 정규화 좌표 (0~1) */
+  const normSquareFromEvent = (e: React.PointerEvent<HTMLCanvasElement>): [number, number] => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const px = ((e.clientX - rect.left) / Math.max(1, rect.width)) * cs.w;
+    const py = ((e.clientY - rect.top) / Math.max(1, rect.height)) * cs.h;
+    return [clamp01(px / cs.w), clamp01(py / cs.h)];
+  };
+
   const schedulePaint = () => {
     if (rafRef.current !== null) return;
     rafRef.current = requestAnimationFrame(() => {
@@ -355,6 +431,25 @@ export default function ArtistScreen() {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
       /* noop */
+    }
+    // 라운드10-2차 — 나무 조각: 누르고 끌면 조각칼로 끍는다
+    if (medium === 'wood') {
+      const [nx, ny] = normSquareFromEvent(e);
+      if (wood.carve.length >= ARTIST_LIMITS.carveMarks) {
+        setToast('조각이 가득 찼어요! 되돌리기나 전체 지우기로 정리해 봐요.', 'info', 'soft');
+        return;
+      }
+      const carve: ArtistCarveMark = { pts: [[nx, ny]], size: chiselDef.size };
+      liveRef.current = { active: true, pointerId: e.pointerId, stroke: null, carve, lastSound: performance.now() };
+      sound.play('brush');
+      return;
+    }
+    // 라운드10-2차 — 물레 도자기: 위아래로 끌면 높이, 좌우로 끌면 배
+    if (medium === 'pottery') {
+      const [nx, ny] = normSquareFromEvent(e);
+      potDragRef.current = { pointerId: e.pointerId, x: nx, y: ny, height: pottery.height, belly: pottery.belly };
+      sound.play('tap');
+      return;
     }
     const [nx, ny] = normFromEvent(e);
     if (marksRef.current.length >= ARTIST_LIMITS.marks) {
@@ -393,8 +488,39 @@ export default function ArtistScreen() {
   };
 
   const onCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (medium === 'pottery') {
+      const drag = potDragRef.current;
+      if (!drag || drag.pointerId !== e.pointerId) return;
+      const [nx, ny] = normSquareFromEvent(e);
+      const nextHeight = Math.max(0.5, Math.min(1, drag.height - (ny - drag.y) * 2.2));
+      const nextBelly = Math.max(0, Math.min(1, drag.belly + (nx - drag.x) * 2.4));
+      setPottery((p) =>
+        Math.abs(p.height - nextHeight) < 0.004 && Math.abs(p.belly - nextBelly) < 0.004
+          ? p
+          : { ...p, height: Number(nextHeight.toFixed(3)), belly: Number(nextBelly.toFixed(3)) },
+      );
+      return;
+    }
     const live = liveRef.current;
-    if (!live.active || !live.stroke || live.pointerId !== e.pointerId) return;
+    if (!live.active || live.pointerId !== e.pointerId) return;
+    // 나무 조각 — 끍는 중인 획을 실시간으로 늘려 간다
+    if (medium === 'wood') {
+      const c = live.carve;
+      if (!c) return;
+      const [nx, ny] = normSquareFromEvent(e);
+      const last = c.pts[c.pts.length - 1];
+      if (Math.hypot(nx - last[0], ny - last[1]) < 0.012) return;
+      if (c.pts.length >= ARTIST_LIMITS.carvePoints) return;
+      c.pts.push([nx, ny]);
+      const now = performance.now();
+      if (now - live.lastSound > 220) {
+        live.lastSound = now;
+        sound.play('brush');
+      }
+      schedulePaint();
+      return;
+    }
+    if (!live.stroke) return;
     const [nx, ny] = normFromEvent(e);
     const pts = live.stroke.pts;
     const last = pts[pts.length - 1];
@@ -410,15 +536,47 @@ export default function ArtistScreen() {
   };
 
   const finishStroke = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (medium === 'pottery') {
+      if (potDragRef.current && potDragRef.current.pointerId === e.pointerId) {
+        potDragRef.current = null;
+        try {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        } catch {
+          /* noop */
+        }
+      }
+      return;
+    }
     const live = liveRef.current;
     if (!live.active || live.pointerId !== e.pointerId) return;
     live.active = false;
     const st = live.stroke;
+    const cv = live.carve;
     live.stroke = null;
+    live.carve = null;
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
       /* noop */
+    }
+    // 나무 조각 — 획을 목록에 더하고 진행도를 확인
+    if (medium === 'wood') {
+      if (!cv || cv.pts.length === 0) return;
+      if (wood.carve.length >= ARTIST_LIMITS.carveMarks) {
+        setToast('조각이 가득 찼어요! 되돌리기나 전체 지우기로 정리해 봐요.', 'info', 'soft');
+        paintRef.current();
+        return;
+      }
+      const next = [...wood.carve, cv];
+      setWood((w) => ({ ...w, carve: next }));
+      const prog = artistCarveProgress({ shape: wood.shape, carve: next });
+      if (prog >= ARTIST_CARVE_MIN_PROGRESS && !carveDoneNotifiedRef.current) {
+        carveDoneNotifiedRef.current = true;
+        setToast('모양이 나무판 위에 드러났어요! 멋진 조각이에요 ✨', 'sparkle', 'good');
+        sound.play('select');
+      }
+      paintRef.current();
+      return;
     }
     if (!st || st.pts.length === 0) return;
     if (marksRef.current.length >= ARTIST_LIMITS.marks) {
@@ -431,19 +589,47 @@ export default function ArtistScreen() {
   };
 
   const undo = () => {
+    if (medium === 'wood') {
+      if (wood.carve.length === 0) return;
+      const next = wood.carve.slice(0, -1);
+      setWood((w) => ({ ...w, carve: next }));
+      if (artistCarveProgress({ shape: wood.shape, carve: next }) < ARTIST_CARVE_MIN_PROGRESS) carveDoneNotifiedRef.current = false;
+      sound.play('remove');
+      return;
+    }
+    if (medium === 'pottery') {
+      setPottery((p) => ({ ...emptyArtistPotteryData(), form: p.form, clay: p.clay, glaze: p.glaze, pattern: p.pattern }));
+      sound.play('remove');
+      return;
+    }
     if (marks.length === 0) return;
     commitMarks(marksRef.current.slice(0, -1));
     sound.play('remove');
   };
 
   const clearAll = () => {
-    if (marks.length === 0) return;
+    if (medium === 'wood') {
+      if (wood.carve.length === 0) return;
+    } else if (marks.length === 0) return;
     // 실수로 다 지우지 않도록 확인 창을 거친다 (그만두면 그대로 유지)
     sound.play('tap');
     setClearConfirm(true);
   };
   const doClearAll = () => {
     setClearConfirm(false);
+    if (medium === 'wood') {
+      setWood((w) => ({ ...w, carve: [] }));
+      carveDoneNotifiedRef.current = false;
+      sound.play('remove');
+      setToast('끍은 조각을 모두 지웠어요! 되돌리기로 하나씩 되살릴 수도 있어요.', 'info', 'info');
+      return;
+    }
+    if (medium === 'pottery') {
+      setPottery((p) => ({ ...emptyArtistPotteryData(), form: p.form, clay: p.clay, glaze: p.glaze, pattern: p.pattern }));
+      sound.play('remove');
+      setToast('물레 위의 흙을 처음 모양으로 되돌렸어요!', 'info', 'info');
+      return;
+    }
     commitMarks([]);
     sound.play('remove');
     setToast('그린 물감과 스탬프를 모두 지웠어요! 되돌리기로 하나씩 되살릴 수도 있어요.', 'info', 'info');
@@ -468,6 +654,11 @@ export default function ArtistScreen() {
       setMissing(checks.filter((c) => !c.met));
       return;
     }
+    if (medium === 'wood' && carveProgress < 0.2) {
+      sound.play('softError');
+      setToast('조각칼로 나무판을 끍어 모양을 만들어 보세요! 조각칼을 누르고 문질러요.', 'pencil', 'soft');
+      return;
+    }
     if (!seal) {
       sound.play('softError');
       setToast('사인 도장을 골라 주세요!', 'pencil', 'soft');
@@ -480,58 +671,94 @@ export default function ArtistScreen() {
 
   const quickComplete = () => {
     if (isFree) {
+      if (medium === 'wood' && artistCarveProgress(wood) < ARTIST_CARVE_MIN_PROGRESS) {
+        setWood((w) => ({ ...w, carve: autoCarveMarks(w.shape) }));
+        carveDoneNotifiedRef.current = true;
+      }
       if (!seal) setSeal('heart');
       setMissing(null);
       setCheckOpen(true);
       return;
     }
+    let nmed: ArtistMedium = medium;
     let nt = topic;
     let nr = ratio;
     let nf = frame;
     let ns = seal;
     let nsc = sealColor;
     let nm = [...marksRef.current];
-    for (const c of conditions) {
-      const cur: ArtistWorkPayload = { kind: 'artist', topic: nt, ratio: nr, marks: nm, frame: nf, seal: ns, ...(ns ? { sealColor: nsc } : {}) };
-      if (evaluateArtistCondition(c, cur, measureArtistEvidence(cur))) continue;
-      if (c.key === 'topic') {
-        nt = (c.value as ArtistTopicId) ?? nt;
-      } else if (c.key === 'ratio') {
-        nr = (c.value as ArtistRatioId) ?? nr;
-      } else if (c.key === 'frame') {
-        nf = (c.value as ArtistFrameId) ?? nf;
-      } else if (c.key.startsWith('frame:')) {
-        const id = c.key.slice('frame:'.length);
-        if (id in FRAME_BY_ID) nf = id as ArtistFrameId;
-      } else if (c.key === 'seal') {
-        ns = typeof c.value === 'string' && c.value in SEAL_BY_ID ? (c.value as ArtistSealId) : ns ?? 'heart';
-        if (!nsc) nsc = 'red';
-      } else if (c.key.startsWith('color:')) {
-        const col = c.key.slice('color:'.length);
-        const stroke: ArtistStrokeMark = {
-          kind: 'stroke',
-          color: col in ARTIST_COLOR_BY_ID ? col : 'green',
-          size: 0.06,
-          pts: [
-            [0.34, 0.56],
-            [0.44, 0.46],
-            [0.54, 0.52],
-            [0.64, 0.42],
-          ],
-        };
-        nm = [...nm, stroke];
-      } else if (c.key.startsWith('stamp:')) {
-        const id = c.key.slice('stamp:'.length);
-        const stamp: ArtistStampMark = { kind: 'stamp', id: id in STAMP_BY_ID ? (id as ArtistStampId) : 'star', x: 0.5, y: 0.52, color: 'yellow', size: 0.14, rot: 0 };
-        nm = [...nm, stamp];
+    let nw: ArtistWoodData = { ...wood, carve: [...wood.carve] };
+    let npo: ArtistPotteryData = { ...pottery };
+    const build = (): ArtistWorkPayload =>
+      nmed === 'wood'
+        ? { kind: 'artist', medium: 'wood', topic: nt, ratio: nr, marks: [], frame: nf, seal: ns, ...(ns ? { sealColor: nsc } : {}), wood: nw }
+        : nmed === 'pottery'
+          ? { kind: 'artist', medium: 'pottery', topic: nt, ratio: nr, marks: [], frame: nf, seal: ns, ...(ns ? { sealColor: nsc } : {}), pottery: npo }
+          : { kind: 'artist', topic: nt, ratio: nr, marks: nm, frame: nf, seal: ns, ...(ns ? { sealColor: nsc } : {}) };
+    for (let pass = 0; pass < 2; pass++) {
+      for (const c of conditions) {
+        const cur = build();
+        if (evaluateArtistCondition(c, cur, measureArtistEvidence(cur))) continue;
+        if (c.key === 'medium') {
+          nmed = (c.value as ArtistMedium) ?? nmed;
+        } else if (c.key === 'wood_shape') {
+          nw = { ...nw, shape: (c.value as ArtistWoodShapeId) ?? nw.shape };
+        } else if (c.key === 'carve') {
+          nw = { ...nw, carve: autoCarveMarks(nw.shape) };
+          carveDoneNotifiedRef.current = true;
+        } else if (c.key === 'pottery_form') {
+          npo = { ...npo, form: (c.value as ArtistPotteryFormId) ?? npo.form };
+        } else if (c.key === 'glaze') {
+          npo = { ...npo, glaze: (c.value as ArtistGlazeId) ?? npo.glaze };
+        } else if (c.key === 'pottery_pattern') {
+          npo = { ...npo, pattern: (c.value as ArtistPotteryPatternId) ?? npo.pattern };
+        } else if (c.key === 'topic') {
+          nt = (c.value as ArtistTopicId) ?? nt;
+        } else if (c.key === 'ratio') {
+          nr = (c.value as ArtistRatioId) ?? nr;
+        } else if (c.key === 'frame') {
+          nf = (c.value as ArtistFrameId) ?? nf;
+        } else if (c.key.startsWith('frame:')) {
+          const id = c.key.slice('frame:'.length);
+          if (id in FRAME_BY_ID) nf = id as ArtistFrameId;
+        } else if (c.key === 'seal') {
+          ns = typeof c.value === 'string' && c.value in SEAL_BY_ID ? (c.value as ArtistSealId) : ns ?? 'heart';
+          if (!nsc) nsc = 'red';
+        } else if (c.key.startsWith('color:')) {
+          const col = c.key.slice('color:'.length);
+          const stroke: ArtistStrokeMark = {
+            kind: 'stroke',
+            color: col in ARTIST_COLOR_BY_ID ? col : 'green',
+            size: 0.06,
+            pts: [
+              [0.34, 0.56],
+              [0.44, 0.46],
+              [0.54, 0.52],
+              [0.64, 0.42],
+            ],
+          };
+          nm = [...nm, stroke];
+        } else if (c.key.startsWith('stamp:')) {
+          const id = c.key.slice('stamp:'.length);
+          const stamp: ArtistStampMark = { kind: 'stamp', id: id in STAMP_BY_ID ? (id as ArtistStampId) : 'star', x: 0.5, y: 0.52, color: 'yellow', size: 0.14, rot: 0 };
+          nm = [...nm, stamp];
+        }
       }
     }
+    // 나무 조각으로 빠졌는데 끍은 자리가 너무 적으면 자동으로 끍어 둔다
+    if (nmed === 'wood' && artistCarveProgress(nw) < 0.2) {
+      nw = { ...nw, carve: autoCarveMarks(nw.shape) };
+      carveDoneNotifiedRef.current = true;
+    }
     if (!ns && step === 3) ns = 'heart';
+    setMedium(nmed);
     setTopic(nt);
     setRatio(nr);
     setFrame(nf);
     if (ns) setSeal(ns);
     if (nsc) setSealColor(nsc);
+    setWood(nw);
+    setPottery(npo);
     commitMarks(nm);
     if (!ns) setSeal('heart');
     sound.play('page');
@@ -544,7 +771,7 @@ export default function ArtistScreen() {
     setSavingNow(true);
     const title = (workName.trim() || suggested).slice(0, 24);
     const finalSeal = seal ?? 'heart';
-    const outPayload: ArtistWorkPayload = { kind: 'artist', topic, ratio, marks, frame, seal: finalSeal, sealColor };
+    const outPayload: ArtistWorkPayload = sanitizeArtistPayload({ ...payload, seal: finalSeal, sealColor });
     const res = isFree ? await saveFreeCreation(title, outPayload) : await completeOrder(title, outPayload);
     setSavingNow(false);
     if (res.ok) {
@@ -589,7 +816,7 @@ export default function ArtistScreen() {
     setLimitOpen(false);
     setCheckOpen(false);
     if (draftKey) {
-      useGame.getState().setActivityDraft(draftKey, 'artist', { step, topic, ratio, marks, frame, seal, sealColor, tool, color, brushId, stampId });
+      useGame.getState().setActivityDraft(draftKey, 'artist', { step, topic, ratio, marks, frame, seal, sealColor, tool, color, brushId, stampId, medium, wood, pottery, chiselId });
     }
     openAlbum({ returnToActivity: true });
   };
@@ -604,9 +831,14 @@ export default function ArtistScreen() {
   const resetForNew = () => {
     useGame.getState().clearActivityDraft(draftKey);
     setStep(1);
+    setMedium('paint');
     setTopic('landscape');
     setRatio('wide');
     commitMarks([]);
+    setWood(emptyArtistWoodData());
+    setPottery(emptyArtistPotteryData());
+    setChiselId('wide');
+    carveDoneNotifiedRef.current = false;
     setFrame('wood');
     setSeal(null);
     setSealColor('red');
@@ -637,6 +869,8 @@ export default function ArtistScreen() {
       data-step={step}
       data-topic={topic}
       data-ratio={ratio}
+      data-medium={medium}
+      data-carve={medium === 'wood' ? Math.round(carveProgress * 100) : undefined}
     >
       <TopBar
         left={
@@ -756,11 +990,18 @@ export default function ArtistScreen() {
                 ref={canvasRef}
                 width={cs.w}
                 height={cs.h}
-                className="artist-canvas"
+                className={`artist-canvas artist-canvas-${medium}`}
                 data-testid="artist-canvas"
                 data-tool={tool}
                 data-step={step}
-                aria-label="물감으로 그림을 그리는 캔버스"
+                data-medium={medium}
+                aria-label={
+                  medium === 'wood'
+                    ? '조각칼로 나무판을 끍어 모양을 만드는 무대'
+                    : medium === 'pottery'
+                      ? '물레 위에서 흙을 빚어 도자기를 만드는 무대'
+                      : '물감으로 그림을 그리는 캔버스'
+                }
                 onPointerDown={onCanvasPointerDown}
                 onPointerMove={onCanvasPointerMove}
                 onPointerUp={finishStroke}
@@ -770,19 +1011,33 @@ export default function ArtistScreen() {
             </div>
             <span className="fashion-tool-badge artist-tool-badge" data-testid="artist-tool-badge">
               {step === 1
-                ? '1단계 · 밑그림과 캔버스 모양을 골라요'
+                ? medium === 'paint'
+                  ? '1단계 · 밑그림과 캔버스 모양을 골라요'
+                  : medium === 'wood'
+                    ? '1단계 · 조각할 모양과 나무를 골라요'
+                    : '1단계 · 빚을 모양과 흙을 골라요'
                 : step === 3
-                  ? '3단계 · 액자와 사인 도장을 골라요'
-                  : tool === 'brush'
-                    ? `${brushDef.name} · 손가락으로 그려요`
-                    : tool === 'eraser'
-                      ? '지우개 · 문지르면 지워져요'
-                      : tool === 'bleed'
-                        ? '물감 번짐 · 캔버스를 눌러 번지게 해요'
-                        : `${STAMP_BY_ID[stampId]?.name ?? '스탬프'} · 캔버스를 눌러 찍어요`}
+                  ? medium === 'pottery'
+                    ? '3단계 · 유약과 문양, 사인 도장을 골라요'
+                    : '3단계 · 액자와 사인 도장을 골라요'
+                  : medium === 'wood'
+                    ? `${chiselDef.name} · 나무판을 누르고 끌어 끍어요`
+                    : medium === 'pottery'
+                      ? '위아래로 끌면 높이 · 좌우로 끌면 배가 불룩해져요'
+                      : tool === 'brush'
+                        ? `${brushDef.name} · 손가락으로 그려요`
+                        : tool === 'eraser'
+                          ? '지우개 · 문지르면 지워져요'
+                          : tool === 'bleed'
+                            ? '물감 번짐 · 캔버스를 눌러 번지게 해요'
+                            : `${STAMP_BY_ID[stampId]?.name ?? '스탬프'} · 캔버스를 눌러 찍어요`}
             </span>
             <div className="fashion-summary artist-summary" data-testid="artist-summary">
-              {TOPIC_BY_ID[topic]?.name} · {RATIO_BY_ID[ratio]?.name} · 물감 {strokeCount + bleedCount} · 스탬프 {stampCount}
+              {medium === 'wood'
+                ? `${ARTIST_WOOD_SHAPES.find((s) => s.id === wood.shape)?.name} · ${ARTIST_WOOD_TONES.find((t) => t.id === wood.wood)?.name} · 조각 ${Math.round(carveProgress * 100)}%`
+                : medium === 'pottery'
+                  ? `${ARTIST_POTTERY_FORMS.find((f) => f.id === pottery.form)?.name} · ${ARTIST_CLAYS.find((c) => c.id === pottery.clay)?.name} · 높이 ${Math.round(pottery.height * 100)}% · 배 ${Math.round(pottery.belly * 100)}%`
+                  : `${TOPIC_BY_ID[topic]?.name} · ${RATIO_BY_ID[ratio]?.name} · 물감 ${strokeCount + bleedCount} · 스탬프 ${stampCount}`}
             </div>
           </div>
 
@@ -790,59 +1045,265 @@ export default function ArtistScreen() {
             <div className="activity-tool-scroll artist-tool-scroll">
               {step === 1 && (
                 <>
-                  <div className="tool-group fashion-row">
-                    <span className="tool-label">1단계 · 어떤 밑그림을 그릴까요?</span>
-                    <HScroll className="fashion-tool-row" testId="artist-topic-row">
-                      {ARTIST_TOPICS.map((t) => (
+                  <div className="tool-group fashion-row artist-row-full">
+                    <span className="tool-label">1단계 · 무엇을 만들까요? <small>· 화실에서는 그림·나무 조각·물레 도자기를 만들 수 있어요</small></span>
+                    <div className="composer-chip-row artist-medium-row" role="group" aria-label="만들기 종류 고르기">
+                      {ARTIST_MEDIUMS.map((m) => (
                         <button
-                          key={t.id}
+                          key={m.id}
                           type="button"
-                          className={`tool-chip artist-topic-chip ${topic === t.id ? 'on' : ''}`}
-                          data-testid={`artist-topic-${t.id}`}
-                          aria-pressed={topic === t.id}
-                          title={t.hint}
+                          className={`tool-chip artist-medium-chip ${medium === m.id ? 'on' : ''}`}
+                          data-testid={`artist-medium-${m.id}`}
+                          aria-pressed={medium === m.id}
+                          title={m.hint}
                           onClick={() => {
-                            setTopic(t.id);
-                            sound.play('select');
+                            setMedium(m.id);
+                            sound.play('page');
                           }}
                         >
-                          {topic === t.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                          <Icon name={conditionIcon('topic', t.id)} size={15} /> {t.name}
-                        </button>
-                      ))}
-                    </HScroll>
-                  </div>
-                  <div className="tool-group fashion-row">
-                    <span className="tool-label">캔버스 모양</span>
-                    <div className="artist-ratio-row" role="group" aria-label="캔버스 비율 고르기">
-                      {ARTIST_RATIOS.map((r) => (
-                        <button
-                          key={r.id}
-                          type="button"
-                          className={`tool-chip artist-ratio-chip ${ratio === r.id ? 'on' : ''}`}
-                          data-testid={`artist-ratio-${r.id}`}
-                          aria-pressed={ratio === r.id}
-                          title={r.hint}
-                          onClick={() => {
-                            setRatio(r.id);
-                            sound.play('select');
-                          }}
-                        >
-                          {ratio === r.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                          <span
-                            className="artist-ratio-shape"
-                            aria-hidden="true"
-                            style={{ width: r.aspect >= 1 ? 22 : Math.round(22 * r.aspect), height: r.aspect >= 1 ? Math.round(22 / r.aspect) : 22 }}
-                          />
-                          {r.name}
+                          {medium === m.id && <Icon name="check" size={13} strokeWidth={2.4} />}
+                          <Icon name={m.icon as 'brush'} size={15} /> {m.name}
                         </button>
                       ))}
                     </div>
                   </div>
+                  {medium === 'paint' && (
+                    <>
+                      <div className="tool-group fashion-row">
+                        <span className="tool-label">1단계 · 어떤 밑그림을 그릴까요?</span>
+                        <HScroll className="fashion-tool-row" testId="artist-topic-row">
+                          {ARTIST_TOPICS.map((t) => (
+                            <button
+                              key={t.id}
+                              type="button"
+                              className={`tool-chip artist-topic-chip ${topic === t.id ? 'on' : ''}`}
+                              data-testid={`artist-topic-${t.id}`}
+                              aria-pressed={topic === t.id}
+                              title={t.hint}
+                              onClick={() => {
+                                setTopic(t.id);
+                                sound.play('select');
+                              }}
+                            >
+                              {topic === t.id && <Icon name="check" size={13} strokeWidth={2.4} />}
+                              <Icon name={conditionIcon('topic', t.id)} size={15} /> {t.name}
+                            </button>
+                          ))}
+                        </HScroll>
+                      </div>
+                      <div className="tool-group fashion-row">
+                        <span className="tool-label">캔버스 모양</span>
+                        <div className="artist-ratio-row" role="group" aria-label="캔버스 비율 고르기">
+                          {ARTIST_RATIOS.map((r) => (
+                            <button
+                              key={r.id}
+                              type="button"
+                              className={`tool-chip artist-ratio-chip ${ratio === r.id ? 'on' : ''}`}
+                              data-testid={`artist-ratio-${r.id}`}
+                              aria-pressed={ratio === r.id}
+                              title={r.hint}
+                              onClick={() => {
+                                setRatio(r.id);
+                                sound.play('select');
+                              }}
+                            >
+                              {ratio === r.id && <Icon name="check" size={13} strokeWidth={2.4} />}
+                              <span
+                                className="artist-ratio-shape"
+                                aria-hidden="true"
+                                style={{ width: r.aspect >= 1 ? 22 : Math.round(22 * r.aspect), height: r.aspect >= 1 ? Math.round(22 / r.aspect) : 22 }}
+                              />
+                              {r.name}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </>
+                  )}
+                  {medium === 'wood' && (
+                    <>
+                      <div className="tool-group fashion-row">
+                        <span className="tool-label">어떤 모양을 조각할까요? <small>· 모양 안을 조각칼로 끍어 내요</small></span>
+                        <HScroll className="fashion-tool-row" testId="artist-wood-shape-row">
+                          {ARTIST_WOOD_SHAPES.map((s) => (
+                            <button
+                              key={s.id}
+                              type="button"
+                              className={`tool-chip artist-wood-shape-chip ${wood.shape === s.id ? 'on' : ''}`}
+                              data-testid={`artist-wood-shape-${s.id}`}
+                              aria-pressed={wood.shape === s.id}
+                              title={s.hint}
+                              onClick={() => {
+                                setWood((w) => ({ ...w, shape: s.id, carve: [] }));
+                                carveDoneNotifiedRef.current = false;
+                                sound.play('select');
+                              }}
+                            >
+                              {wood.shape === s.id && <Icon name="check" size={13} strokeWidth={2.4} />}
+                              {s.name}
+                            </button>
+                          ))}
+                        </HScroll>
+                      </div>
+                      <div className="tool-group fashion-row">
+                        <span className="tool-label">나무 종류</span>
+                        <div className="artist-ratio-row" role="group" aria-label="나무 종류 고르기">
+                          {ARTIST_WOOD_TONES.map((t) => (
+                            <button
+                              key={t.id}
+                              type="button"
+                              className={`tool-chip artist-wood-tone-chip ${wood.wood === t.id ? 'on' : ''}`}
+                              data-testid={`artist-wood-tone-${t.id}`}
+                              aria-pressed={wood.wood === t.id}
+                              onClick={() => {
+                                setWood((w) => ({ ...w, wood: t.id }));
+                                sound.play('select');
+                              }}
+                            >
+                              {wood.wood === t.id && <Icon name="check" size={13} strokeWidth={2.4} />}
+                              <span className="artist-tone-dot" aria-hidden="true" style={{ background: t.mid }} />
+                              {t.name}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </>
+                  )}
+                  {medium === 'pottery' && (
+                    <>
+                      <div className="tool-group fashion-row">
+                        <span className="tool-label">무엇을 빚을까요? <small>· 물레 위에서 흙을 빚어요</small></span>
+                        <HScroll className="fashion-tool-row" testId="artist-pottery-form-row">
+                          {ARTIST_POTTERY_FORMS.map((f) => (
+                            <button
+                              key={f.id}
+                              type="button"
+                              className={`tool-chip artist-pottery-form-chip ${pottery.form === f.id ? 'on' : ''}`}
+                              data-testid={`artist-pottery-form-${f.id}`}
+                              aria-pressed={pottery.form === f.id}
+                              title={f.hint}
+                              onClick={() => {
+                                setPottery((p) => ({ ...p, form: f.id }));
+                                sound.play('select');
+                              }}
+                            >
+                              {pottery.form === f.id && <Icon name="check" size={13} strokeWidth={2.4} />}
+                              {f.name}
+                            </button>
+                          ))}
+                        </HScroll>
+                      </div>
+                      <div className="tool-group fashion-row">
+                        <span className="tool-label">흙 종류</span>
+                        <div className="artist-ratio-row" role="group" aria-label="흙 종류 고르기">
+                          {ARTIST_CLAYS.map((c) => (
+                            <button
+                              key={c.id}
+                              type="button"
+                              className={`tool-chip artist-clay-chip ${pottery.clay === c.id ? 'on' : ''}`}
+                              data-testid={`artist-clay-${c.id}`}
+                              aria-pressed={pottery.clay === c.id}
+                              onClick={() => {
+                                setPottery((p) => ({ ...p, clay: c.id }));
+                                sound.play('select');
+                              }}
+                            >
+                              {pottery.clay === c.id && <Icon name="check" size={13} strokeWidth={2.4} />}
+                              <span className="artist-tone-dot" aria-hidden="true" style={{ background: c.mid }} />
+                              {c.name}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </>
               )}
 
               {step === 2 && (
+                <>
+                  {medium === 'wood' && (
+                    <>
+                      <div className="tool-group fashion-row">
+                        <span className="tool-label">
+                          2단계 · 조각칼로 끍어요
+                          <small>
+                            {' '}
+                            · 진행도 {Math.round(carveProgress * 100)}%{' '}
+                            {carveProgress >= ARTIST_CARVE_MIN_PROGRESS
+                              ? '· 모양이 드러났어요!'
+                              : `· ${Math.round(ARTIST_CARVE_MIN_PROGRESS * 100)}%부터 모양이 드러나요`}
+                          </small>
+                        </span>
+                        <HScroll className="fashion-tool-row" testId="artist-chisel-row">
+                          {ARTIST_WOOD_CHISELS.map((c) => (
+                            <button
+                              key={c.id}
+                              type="button"
+                              className={`tool-chip artist-chisel-chip ${chiselId === c.id ? 'on' : ''}`}
+                              data-testid={`artist-chisel-${c.id}`}
+                              aria-pressed={chiselId === c.id}
+                              title={c.name}
+                              onClick={() => {
+                                setChiselId(c.id);
+                                sound.play('select');
+                              }}
+                            >
+                              {chiselId === c.id && <Icon name="check" size={13} strokeWidth={2.4} />}
+                              <span
+                                className="size-dot"
+                                style={{ width: Math.round(10 + c.size * 100), height: Math.round(10 + c.size * 100) }}
+                              />{' '}
+                              {c.name}
+                            </button>
+                          ))}
+                        </HScroll>
+                      </div>
+                      <div className="tool-group fashion-row composer-row-full">
+                        <div className="composer-tip">
+                          조각칼을 누르고 <b>나무판을 문질러</b> 모양 안을 끍어 내요. 밝은 속살이 드러나면 나무 조각 완성! (
+                          {ARTIST_WOOD_SHAPES.find((s) => s.id === wood.shape)?.name})
+                        </div>
+                      </div>
+                    </>
+                  )}
+                  {medium === 'pottery' && (
+                    <>
+                      <div className="tool-group fashion-row">
+                        <span className="tool-label">
+                          2단계 · 물레로 빚어요
+                          <small> · 높이 {Math.round(pottery.height * 100)}% · 배 {Math.round(pottery.belly * 100)}%</small>
+                        </span>
+                        <div className="composer-chip-row" role="group" aria-label="도자기 입 벌리기">
+                          {([
+                            { id: 'narrow', v: 0.18, label: '좁은 입' },
+                            { id: 'mid', v: 0.5, label: '보통 입' },
+                            { id: 'wide', v: 0.85, label: '넓은 입' },
+                          ] as const).map((r) => (
+                            <button
+                              key={r.id}
+                              type="button"
+                              className={`tool-chip artist-rim-chip ${Math.abs(pottery.rim - r.v) < 0.15 ? 'on' : ''}`}
+                              data-testid={`artist-rim-${r.id}`}
+                              aria-pressed={Math.abs(pottery.rim - r.v) < 0.15}
+                              onClick={() => {
+                                setPottery((p) => ({ ...p, rim: r.v }));
+                                sound.play('select');
+                              }}
+                            >
+                              <Icon name="drop" size={14} /> {r.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="tool-group fashion-row composer-row-full">
+                        <div className="composer-tip">
+                          도자기 <b>무대를 위아래로</b> 끌면 높이가, <b>좌우로</b> 끌면 배가 불룩해져요. 입은 위 버튼으로 넓게·좁게!
+                        </div>
+                      </div>
+                    </>
+                  )}
+                  {medium === 'paint' && (
                 <>
                   <div className="tool-group fashion-row">
                     <span className="tool-label">2단계 · 그리기 도구</span>
@@ -974,12 +1435,15 @@ export default function ArtistScreen() {
                     </div>
                   </div>
                 </>
+                  )}
+                </>
               )}
 
               {step === 3 && (
                 <>
+                  {medium !== 'pottery' && (
                   <div className="tool-group fashion-row artist-row-full">
-                    <span className="tool-label">3단계 · 어울리는 액자</span>
+                    <span className="tool-label">{medium === 'wood' ? '3단계 · 조각을 담을 액자' : '3단계 · 어울리는 액자'}</span>
                     <HScroll className="fashion-tool-row" testId="artist-frame-row">
                       {ARTIST_FRAMES.map((f) => (
                         <button
@@ -1001,6 +1465,55 @@ export default function ArtistScreen() {
                       ))}
                     </HScroll>
                   </div>
+                  )}
+                  {medium === 'pottery' && (
+                    <>
+                      <div className="tool-group fashion-row artist-row-full">
+                        <span className="tool-label">
+                          3단계 · 유약 색 <small>· {ARTIST_GLAZES.find((g) => g.id === pottery.glaze)?.name}</small>
+                        </span>
+                        <HScroll className="fashion-tool-row" testId="artist-glaze-row">
+                          {ARTIST_GLAZES.map((g) => (
+                            <button
+                              key={g.id}
+                              type="button"
+                              className={`tool-chip artist-glaze-chip ${pottery.glaze === g.id ? 'on' : ''}`}
+                              data-testid={`artist-glaze-${g.id}`}
+                              aria-pressed={pottery.glaze === g.id}
+                              onClick={() => {
+                                setPottery((p) => ({ ...p, glaze: g.id }));
+                                sound.play('select');
+                              }}
+                            >
+                              {pottery.glaze === g.id && <Icon name="check" size={13} strokeWidth={2.4} />}
+                              <span className="artist-tone-dot" aria-hidden="true" style={{ background: g.mid }} /> {g.name.replace(' 유약', '')}
+                            </button>
+                          ))}
+                        </HScroll>
+                      </div>
+                      <div className="tool-group fashion-row artist-row-full">
+                        <span className="tool-label">문양</span>
+                        <HScroll className="fashion-tool-row" testId="artist-pottery-pattern-row">
+                          {ARTIST_POTTERY_PATTERNS.map((pt) => (
+                            <button
+                              key={pt.id}
+                              type="button"
+                              className={`tool-chip artist-pottery-pattern-chip ${pottery.pattern === pt.id ? 'on' : ''}`}
+                              data-testid={`artist-pottery-pattern-${pt.id}`}
+                              aria-pressed={pottery.pattern === pt.id}
+                              onClick={() => {
+                                setPottery((p) => ({ ...p, pattern: pt.id }));
+                                sound.play('stamp');
+                              }}
+                            >
+                              {pottery.pattern === pt.id && <Icon name="check" size={13} strokeWidth={2.4} />}
+                              {pt.name}
+                            </button>
+                          ))}
+                        </HScroll>
+                      </div>
+                    </>
+                  )}
                   <div className="tool-group fashion-row artist-row-full">
                     <span className="tool-label">화가 사인 도장</span>
                     <HScroll className="fashion-tool-row artist-seal-row" testId="artist-seal-row">
@@ -1050,10 +1563,20 @@ export default function ArtistScreen() {
             </div>
 
             <div className="tool-actions fashion-actions artist-actions">
-              <button className="btn btn-ghost btn-sm" data-testid="artist-undo-btn" disabled={marks.length === 0 || step !== 2} onClick={undo}>
+              <button
+                className="btn btn-ghost btn-sm"
+                data-testid="artist-undo-btn"
+                disabled={step !== 2 || (medium === 'wood' ? wood.carve.length === 0 : medium === 'pottery' ? false : marks.length === 0)}
+                onClick={undo}
+              >
                 <Icon name="undo" size={14} /> 되돌리기
               </button>
-              <button className="btn btn-ghost btn-sm" data-testid="artist-clear-btn" disabled={marks.length === 0 || step !== 2} onClick={clearAll}>
+              <button
+                className="btn btn-ghost btn-sm"
+                data-testid="artist-clear-btn"
+                disabled={step !== 2 || (medium === 'wood' ? wood.carve.length === 0 : marks.length === 0)}
+                onClick={clearAll}
+              >
                 <Icon name="trash" size={14} /> 전체 지우기
               </button>
               <button className="btn btn-ghost btn-sm" data-testid="artist-quick-btn" onClick={quickComplete}>
@@ -1061,17 +1584,17 @@ export default function ArtistScreen() {
               </button>
               {step === 1 && (
                 <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="artist-step-next" onClick={() => goStep(2)}>
-                  다음: 그리기 <Icon name="arrowRight" size={16} />
+                  다음: {medium === 'paint' ? '그리기' : medium === 'wood' ? '조각하기' : '물레로 빚기'} <Icon name="arrowRight" size={16} />
                 </button>
               )}
               {step === 2 && (
                 <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="artist-step-next-2" onClick={() => goStep(3)}>
-                  다음: 액자 <Icon name="arrowRight" size={16} />
+                  다음: {medium === 'pottery' ? '유약·문양' : '액자'} <Icon name="arrowRight" size={16} />
                 </button>
               )}
               {step === 3 && (
                 <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="artist-complete-btn" onClick={onComplete}>
-                  {isFree ? '그림 완성!' : '그림 완성!'} <Icon name="sparkle" size={16} />
+                  {medium === 'wood' ? '조각 완성!' : medium === 'pottery' ? '도자기 완성!' : '그림 완성!'} <Icon name="sparkle" size={16} />
                 </button>
               )}
             </div>
@@ -1100,14 +1623,18 @@ export default function ArtistScreen() {
 
       {clearConfirm && (
         <Modal
-          title="그린 물감을 모두 지울까요?"
+          title={medium === 'wood' ? '끍은 조각을 모두 지울까요?' : medium === 'pottery' ? '물레 위의 흙을 처음 모양으로 되돌릴까요?' : '그린 물감을 모두 지울까요?'}
           icon="trash"
           onClose={() => setClearConfirm(false)}
           className="confirm-card"
           testId="artist-clear-confirm"
         >
           <p className="modal-text">
-            지금까지 그린 물감 {strokeCount + bleedCount}개 · 스탬프 {stampCount}개 · 지우개 {erasedStrokeCount}번이 모두 사라져요.
+            {medium === 'wood'
+              ? `지금까지 끍은 조각칼 자국 ${wood.carve.length}개가 모두 사라져요.`
+              : medium === 'pottery'
+                ? '높이·배 불룩함·입 벌림이 처음 모양으로 돌아가요. 모양·흙·유약·문양은 그대로 남아요.'
+                : `지금까지 그린 물감 ${strokeCount + bleedCount}개 · 스탬프 ${stampCount}개 · 지우개 ${erasedStrokeCount}번이 모두 사라져요.`}
           </p>
           <p className="modal-text soft">하나씩 지우고 싶으면 [되돌리기]를 눌러요.</p>
           <div className="modal-actions">

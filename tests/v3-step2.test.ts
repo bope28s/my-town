@@ -443,7 +443,7 @@ describe('v3 2단계: 화면·소스 연결 확인', () => {
     // 기존 주민 꾸미기 파츠 탭(머리·옷·색·소품)을 그대로 쓴다
     expect(createSrc).toContain("data-testid={`dress-tab-${t.id}`}");
     expect(createSrc).toContain('data-testid="resident-name-input"');
-    expect(createSrc).toContain('data-testid={`accessory-${o.id}`}');
+    expect(createSrc).toContain('data-testid={`accessory-${slot.id}-${o.id}`}');
     // 직업은 모드에서 고정 — 편집 모드에서 가게 고르기를 다시 하지 않는다
     expect(createSrc).toContain('내 주인공의 가게예요 · 직업은 그대로 유지돼요');
   });

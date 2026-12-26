@@ -78,6 +78,9 @@ import {
   sanitizeComposerPayload,
   suggestComposerTitle,
   toggleNoteAt,
+  hasChord,
+  chordBeats,
+  notesAtBeat,
   validateComposerConditions,
 } from '../src/data/composer';
 import { GROWABLE_JOB_IDS, JOB_BY_ID, JOBS, OPEN_JOB_IDS, SHOP_BUILD_COSTS, isOpenJob, nextShopCost, remainingShopJobs } from '../src/data/jobs';
@@ -254,18 +257,20 @@ describe('v3 8단계 ①: 직업·크루·가게 등록 (작곡가 / 별빛 음�
     expect(checkInvariants(g)).toEqual([]);
   });
 
-  it('작곡가 기본 복장은 라벤더 드레스+베레모, 전담 크루 프리셋은 「도레미」이고 다른 직업과 겹치지 않는다', () => {
+  it('작곡가 기본 복장은 하늘빛 니트+음표 머리핀·안경(곱슬머리 보라), 전담 크루 프리셋은 「도레미」이고 다른 직업과 겹치지 않는다', () => {
     const app = defaultAppearanceForJob('composer');
-    expect(app.outfitStyle).toBe('dress');
-    expect(app.outfitColor).toBe('#C2B1DA');
-    expect(app.accessory).toBe('beret');
+    expect(app.outfitStyle).toBe('sweater');
+    expect(app.outfitColor).toBe('#9DBBD1');
+    expect(app.accessory).toBe('hairpin');
+    expect(app.accessories).toMatchObject({ head: 'hairpin', face: 'glasses' });
     const preset = crewPresetFor('composer');
     expect(preset.name).toBe('도레미');
-    expect(preset.appearance.outfitStyle).toBe('dress');
-    expect(preset.appearance.outfitColor).toBe('#C2B1DA');
-    expect(preset.appearance.accessory).toBe('beret');
+    expect(preset.appearance.outfitStyle).toBe('sweater');
+    expect(preset.appearance.outfitColor).toBe('#9DBBD1');
+    expect(preset.appearance.accessory).toBe('hairpin');
+    expect(preset.appearance.accessories).toMatchObject({ head: 'hairpin', face: 'glasses' });
     expect(preset.appearance.expression).toBe('eyeSmile');
-    expect(preset.appearance.hairStyle).toBe('long');
+    expect(preset.appearance.hairStyle).toBe('curly');
     // 다른 직업 추천 이름과 겹치지 않는다
     const names = GROWABLE_JOB_IDS.map((j) => crewPresetFor(j).name);
     expect(new Set(names).size).toBe(names.length);
@@ -338,8 +343,8 @@ describe('v3 8단계 ①: 직업·크루·가게 등록 (작곡가 / 별빛 음�
 
 // ══════════════════════════════════════════════════════════════
 describe('v3 8단계 ②: 작곡가 3단계 미니게임 데이터 · 멜로디 · Web Audio', () => {
-  it('악기 4종 · 분위기 3종 · 컬러 음계 8개(도~높은 도) · 표지 3종 · 도장 4종 · 스티커 6종', () => {
-    expect(COMPOSER_INSTRUMENTS.map((i) => i.id)).toEqual(['piano', 'xylophone', 'musicbox', 'guitar']);
+  it('악기 5종(바이올린 포함) · 분위기 3종 · 컬러 음계 8개(도~높은 도) · 표지 5종 · 도장 4종 · 스티커 8종', () => {
+    expect(COMPOSER_INSTRUMENTS.map((i) => i.id)).toEqual(['piano', 'xylophone', 'musicbox', 'guitar', 'violin']);
     expect(COMPOSER_MOODS.map((m) => m.id)).toEqual(['bright', 'cozy', 'sparkly']);
     expect(COMPOSER_PITCHES).toHaveLength(8);
     expect(COMPOSER_PITCHES.map((p) => p.name)).toEqual(['도', '레', '미', '파', '솔', '라', '시', '도']);
@@ -347,10 +352,10 @@ describe('v3 8단계 ②: 작곡가 3단계 미니게임 데이터 · 멜로디 
     expect(new Set(COMPOSER_PITCHES.map((p) => p.hex)).size).toBe(8);
     for (let i = 1; i < COMPOSER_PITCHES.length; i++) expect(COMPOSER_PITCHES[i].midi).toBeGreaterThan(COMPOSER_PITCHES[i - 1].midi);
     expect(COMPOSER_PITCHES[0].midi).toBe(60); // 도 = C4
-    expect(COMPOSER_COVERS.map((c) => c.id)).toEqual(['record', 'sheet', 'starlight']);
+    expect(COMPOSER_COVERS.map((c) => c.id)).toEqual(['record', 'sheet', 'starlight', 'garden', 'rainbow']);
     expect(COMPOSER_SEALS.map((s) => s.id)).toEqual(['star', 'heart', 'note', 'moon']);
-    expect(COMPOSER_STICKERS.map((s) => s.id)).toEqual(['none', 'note', 'notes', 'star', 'heart', 'sparkle', 'moon']);
-    expect(COMPOSER_LIMITS).toEqual({ beats: 12, notes: 12 });
+    expect(COMPOSER_STICKERS.map((s) => s.id)).toEqual(['none', 'note', 'notes', 'star', 'heart', 'sparkle', 'moon', 'cloud', 'flower']);
+    expect(COMPOSER_LIMITS).toEqual({ beats: 12, notes: 36, chordMax: 3 });
     // 분위기 BPM 이 빠르기 순서
     expect(MOOD_BY_ID.bright.bpm).toBeGreaterThan(MOOD_BY_ID.cozy.bpm);
     expect(MOOD_BY_ID.sparkly.bpm).toBeGreaterThan(MOOD_BY_ID.cozy.bpm);
@@ -364,6 +369,10 @@ describe('v3 8단계 ②: 작곡가 3단계 미니게임 데이터 · 멜로디 
     expect(composerFreqOf('piano', 0)).toBeCloseTo(261.63, 1);
     expect(composerFreqOf('musicbox', 0)).toBeCloseTo(523.25, 1);
     expect(INSTRUMENT_BY_ID.guitar.name).toBe('어쿠스틱 기타');
+    // 라운드10-2차 — 바이올린은 피아노와 같은 음역(한 옥타브 이동 없음)
+    expect(INSTRUMENT_BY_ID.violin.name).toBe('바이올린');
+    expect(composerMidiOf('violin', 0)).toBe(60);
+    expect(composerFreqOf('violin', 0)).toBeCloseTo(261.63, 1);
     expect(PITCH_BY_INDEX[4].name).toBe('솔');
     expect(SEAL_BY_ID.star.hex).toBe('#E8B84C');
   });
@@ -393,9 +402,22 @@ describe('v3 8단계 ②: 작곡가 3단계 미니게임 데이터 · 멜로디 
     expect(big.seal).toBeNull();
     expect(big.notes.length).toBeLessThanOrEqual(COMPOSER_LIMITS.notes);
     expect(big.notes.every((n) => n.beat >= 0 && n.beat < 12 && n.pitch >= 0 && n.pitch < 8)).toBe(true);
-    expect(new Set(big.notes.map((n) => n.beat)).size).toBe(big.notes.length);
-    expect(big.notes.find((n) => n.beat === 1)).toEqual({ beat: 1, pitch: 7 });
-    expect(big.notes.find((n) => n.beat === 5)).toEqual({ beat: 5, pitch: 3 }); // 같은 비트 중복은 먼저 값 유지
+    // 라운드10-2차: 같은 비트의 다른 음은 화음으로 보존하되, 한 비트에 chordMax 개를 넘지 않는다
+    const perBeat: Record<number, number> = {};
+    for (const n of big.notes) perBeat[n.beat] = (perBeat[n.beat] ?? 0) + 1;
+    expect(Object.values(perBeat).every((c) => c <= COMPOSER_LIMITS.chordMax)).toBe(true);
+    expect(new Set(big.notes.map((n) => `${n.beat}:${n.pitch}`)).size).toBe(big.notes.length);
+    expect(big.notes.filter((n) => n.beat === 1).map((n) => n.pitch)).toEqual([0, 7]);
+    expect(big.notes.filter((n) => n.beat === 5).map((n) => n.pitch)).toEqual([0, 3, 6]); // 같은 비트 다른 음 = 화음 (3음 가득)
+    // 같은 (beat,pitch) 는 한 번만 — 중복은 먼저 값 유지
+    const dup = sanitizeComposerPayload({ notes: [{ beat: 2, pitch: 3 }, { beat: 2, pitch: 3 }, { beat: 2, pitch: 5 }] });
+    expect(dup.notes).toEqual([{ beat: 2, pitch: 3 }, { beat: 2, pitch: 5 }]);
+    // 한 비트에 4개 이상은 chordMax 개까지만
+    const crowded = sanitizeComposerPayload({ notes: [0, 1, 2, 3, 4].map((pitch) => ({ beat: 6, pitch })) });
+    expect(crowded.notes.filter((n) => n.beat === 6).map((n) => n.pitch)).toEqual([0, 1, 2]);
+    // stickerPos 는 0.08~0.92 로 조여지고, 없으면 키가 붙지 않는다
+    expect(sanitizeComposerPayload({ sticker: 'cloud' }).stickerPos).toBeUndefined();
+    expect(sanitizeComposerPayload({ sticker: 'cloud', stickerPos: { x: 2, y: -1 } }).stickerPos).toEqual({ x: 0.92, y: 0.08 });
     expect(big.notes.some((n) => n.beat === 2 && n.pitch === 9)).toBe(false);
     const sorted = big.notes.map((n) => n.beat);
     expect(sorted).toEqual([...sorted].sort((a, b) => a - b));
@@ -404,21 +426,41 @@ describe('v3 8단계 ②: 작곡가 3단계 미니게임 데이터 · 멜로디 
     expect(seal.sealColor).toBe(SEAL_BY_ID.heart.hex);
   });
 
-  it('컬러 음표 블록 톡톡 — toggleNoteAt 은 놓기 · 바꾸기 · 떼기를 하고 비트 순서를 유지한다', () => {
+  it('컬러 음표 블록 톡톡 — toggleNoteAt 은 놓기 · 화음 더하기(한 칸 3개) · 떼기를 하고 비트 순서를 유지한다', () => {
     let notes = toggleNoteAt([], 3, 4).notes;
     expect(notes).toEqual([{ beat: 3, pitch: 4 }]);
     let res = toggleNoteAt(notes, 1, 2);
     expect(res.placed).toBe(true);
     expect(res.notes).toEqual([{ beat: 1, pitch: 2 }, { beat: 3, pitch: 4 }]);
     notes = res.notes;
-    res = toggleNoteAt(notes, 3, 6); // 다른 줄 — 음이 바뀐다
+    res = toggleNoteAt(notes, 3, 6); // 같은 세로줄에 다른 음 — 화음으로 더해진다 (바꾸지 않는다)
+    expect(res.placed).toBe(true);
+    expect(res.replaced).toBe(false);
+    expect(res.notes).toEqual([{ beat: 1, pitch: 2 }, { beat: 3, pitch: 4 }, { beat: 3, pitch: 6 }]);
+    expect(hasChord(res.notes)).toBe(true);
+    expect(chordBeats(res.notes)).toEqual([3]);
+    expect(notesAtBeat(res.notes, 3).map((n) => n.pitch)).toEqual([4, 6]);
+    notes = res.notes;
+    res = toggleNoteAt(notes, 3, 0); // 세 번째 음 — 3음 화음
+    expect(res.placed).toBe(true);
+    expect(res.replaced).toBe(false);
+    expect(notesAtBeat(res.notes, 3).map((n) => n.pitch)).toEqual([0, 4, 6]);
+    notes = res.notes;
+    res = toggleNoteAt(notes, 3, 7); // 한 칸에 3개까지 — 가득 차면 가장 낮은 음이 바뀐다
     expect(res.placed).toBe(true);
     expect(res.replaced).toBe(true);
-    expect(res.notes).toEqual([{ beat: 1, pitch: 2 }, { beat: 3, pitch: 6 }]);
+    expect(res.full).toBe(true);
+    expect(notesAtBeat(res.notes, 3).map((n) => n.pitch)).toEqual([4, 6, 7]);
     notes = res.notes;
     res = toggleNoteAt(notes, 1, 2); // 같은 칸 — 지워진다
     expect(res.placed).toBe(false);
-    expect(res.notes).toEqual([{ beat: 3, pitch: 6 }]);
+    expect(res.notes).toEqual([{ beat: 3, pitch: 4 }, { beat: 3, pitch: 6 }, { beat: 3, pitch: 7 }]);
+    expect(res.notes.map((n) => n.beat)).toEqual([...res.notes.map((n) => n.beat)].sort((a, b) => a - b));
+    // 한 박자의 음을 모두 떼면 화음도 사라진다
+    let solo = toggleNoteAt(toggleNoteAt([], 0, 1).notes, 0, 5).notes;
+    expect(hasChord(solo)).toBe(true);
+    solo = toggleNoteAt(toggleNoteAt(solo, 0, 1).notes, 0, 5).notes;
+    expect(solo).toEqual([]);
   });
 
   it('주문 조건 판정 — 악기·분위기·음(pitch)·개수·표지·스티커·도장', () => {
@@ -449,7 +491,19 @@ describe('v3 8단계 ②: 작곡가 3단계 미니게임 데이터 · 멜로디 
     expect(validateComposerConditions([])).toBe(false);
     expect(validateComposerConditions([{ key: 'instrument', label: '', icon: '', hint: '', value: 'nope' }])).toBe(false);
     expect(validateComposerConditions([{ key: 'pitch', label: '', icon: '', hint: '', value: 8 }])).toBe(false);
-    expect(validateComposerConditions([{ key: 'count', label: '', icon: '', hint: '', value: 13 }])).toBe(false);
+    expect(validateComposerConditions([{ key: 'count', label: '', icon: '', hint: '', value: COMPOSER_LIMITS.notes + 1 }])).toBe(false);
+    // 라운드10-2차 — 바이올린 · 화음 · 새 표지/스티커 조건
+    expect(met('instrument', 'violin')).toBe(false);
+    expect(met('chord', true)).toBe(false);
+    expect(met('cover', 'garden')).toBe(false);
+    expect(validateComposerConditions([{ key: 'chord', label: '', icon: '', hint: '', value: true }])).toBe(true);
+    const chordy = sanitizeComposerPayload({ ...COMPOSER_OK, notes: [...COMPOSER_OK.notes, { beat: COMPOSER_OK.notes[0].beat, pitch: (COMPOSER_OK.notes[0].pitch + 2) % 8 }] });
+    expect(met('chord', true)).toBe(false);
+    expect(evaluateComposerCondition({ key: 'chord', label: '', icon: '', hint: '', value: true }, chordy)).toBe(true);
+    expect(evaluateComposerCondition({ key: 'chord', label: '', icon: '', hint: '', value: false }, chordy)).toBe(false);
+    expect(evaluateComposerCondition({ key: 'instrument', label: '', icon: '', hint: '', value: 'violin' }, sanitizeComposerPayload({ instrument: 'violin' }))).toBe(true);
+    expect(evaluateComposerCondition({ key: 'cover', label: '', icon: '', hint: '', value: 'rainbow' }, sanitizeComposerPayload({ cover: 'rainbow' }))).toBe(true);
+    expect(evaluateComposerCondition({ key: 'sticker', label: '', icon: '', hint: '', value: 'flower' }, sanitizeComposerPayload({ sticker: 'flower' }))).toBe(true);
     expect(validateComposerConditions([{ key: 'count', label: '', icon: '', hint: '', value: 3 }, { key: 'count', label: '', icon: '', hint: '', value: 4 }, { key: 'mood', label: '', icon: '', hint: '', value: 'cozy' }])).toBe(false);
     // 풀의 모든 주문은 형식이 맞고, 빠른 완성으로 조건을 채울 수 있다
     for (const t of COMPOSER_ORDER_POOL) {
@@ -938,9 +992,9 @@ describe('v3 8단계 ④: 스토어 흐름 — 가게 짓기 · 작곡가 미니
     expect(d.buildings[0].customName).toBe('별빛 음악실');
     const crew = crewOfShop(d, 'composer')!;
     expect(crew.name).toBe('도레미');
-    expect(crew.appearance.outfitStyle).toBe('dress');
-    expect(crew.appearance.outfitColor).toBe('#C2B1DA');
-    expect(crew.appearance.accessory).toBe('beret');
+    expect(crew.appearance.outfitStyle).toBe('sweater');
+    expect(crew.appearance.outfitColor).toBe('#9DBBD1');
+    expect(crew.appearance.accessory).toBe('hairpin');
     expect(d.placements.filter((p) => p.buildingId === d.buildings[0].id)).toHaveLength(DEFAULT_COMPOSER_LAYOUT.length);
     expect(memoryBookOf(d.village).some((e) => e.kind === 'shop' && e.jobId === 'composer')).toBe(true);
     expect(checkInvariants(d)).toEqual([]);

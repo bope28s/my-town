@@ -1,13 +1,107 @@
-import type { ResidentAppearance } from './types';
+import type { AccessoryId, AccessorySlot, HairStyleId, OutfitStyleId, ResidentAppearance } from './types';
 
 /** 옷 색 팔레트 값 — render/resident.ts 의 OUTFIT_* 상수와 같은 값 (순수 도메인 모듈이라 중복 정의) */
 const OUTFIT_DEFAULT_COLOR = '#E8B6B5';
 const OUTFIT_WHITE_COLOR = '#F8F4EC';
 
+/** 부위별 소품 맵 → 저장용 외형 필드(맵 + 옛 호환 대표 1개) */
+function withAccessories(map: Partial<Record<AccessorySlot, AccessoryId>>): Pick<ResidentAppearance, 'accessory' | 'accessories'> {
+  const order: AccessorySlot[] = ['head', 'face', 'neck', 'bag'];
+  const accessories: Partial<Record<AccessorySlot, AccessoryId>> = {};
+  for (const s of order) if (map[s]) accessories[s] = map[s];
+  const primary = order.map((s) => accessories[s]).find((v): v is AccessoryId => !!v) ?? 'none';
+  return { accessory: primary, accessories };
+}
+
+/** 라운드10-2차 — 7개 가게 전담 크루의 전용 외형 (헤어·복장·소품·색감을 모두 다르게) */
+export interface CrewLook {
+  hairStyle: HairStyleId;
+  hairColor: string;
+  outfitStyle: OutfitStyleId;
+  outfitColor: string;
+  accessories: Partial<Record<AccessorySlot, AccessoryId>>;
+  expression: 'smile' | 'eyeSmile' | 'bigSmile';
+  /** 한 줄 소개 (크루 말풍선·기본 외형 안내) */
+  tagline: string;
+}
+
+export const CREW_LOOKS: Record<string, CrewLook> = {
+  // 제빵사 콩이 — 동그리 머리 · 조리복(살구빛) · 제빵사 모자
+  baker: {
+    hairStyle: 'bun',
+    hairColor: '#8A5E45',
+    outfitStyle: 'baker_chef',
+    outfitColor: '#E0B394',
+    accessories: { head: 'baker_hat' },
+    expression: 'smile',
+    tagline: '갓 구운 빵 냄새가 솔솔 ~ 제빵사 모자와 조리복',
+  },
+  // 플로리스트 루루 — 양갈래(분홍) · 꽃 원피스 · 꽃 화관
+  florist: {
+    hairStyle: 'ponytail',
+    hairColor: '#D49AA8',
+    outfitStyle: 'dress',
+    outfitColor: '#E8B6B5',
+    accessories: { head: 'flower_crown' },
+    expression: 'eyeSmile',
+    tagline: '꽃밭에서 온 친구 · 꽃 화관과 분홍 원피스',
+  },
+  // 수의사 보리 — 짧은 머리(밤색) · 하얀 의사 가운 · 청진기
+  vet: {
+    hairStyle: 'short',
+    hairColor: '#5A463C',
+    outfitStyle: 'vet_coat',
+    outfitColor: OUTFIT_WHITE_COLOR,
+    accessories: { neck: 'stethoscope' },
+    expression: 'smile',
+    tagline: '동물을 돌보는 다정한 의사 · 청진기가 목에',
+  },
+  // 패션디자이너 별이 — 긴 웨이브(흑발) · 보라빛 남방 · 머리핀 + 리본 브로치
+  fashion: {
+    hairStyle: 'long',
+    hairColor: '#3F3A38',
+    outfitStyle: 'shirt',
+    outfitColor: '#C2B1DA',
+    accessories: { head: 'hairpin', neck: 'ribbon_brooch' },
+    expression: 'eyeSmile',
+    tagline: '멋을 아는 디자이너 · 머리핀과 리본 브로치를 함께',
+  },
+  // 예술가 그림이 — 단발(파랑) · 물감 묻은 멜빵(노랑) · 베레모
+  artist: {
+    hairStyle: 'bob',
+    hairColor: '#93AFC8',
+    outfitStyle: 'overalls',
+    outfitColor: '#E3CB97',
+    accessories: { head: 'beret' },
+    expression: 'eyeSmile',
+    tagline: '물감 범벅 베레모 화가 · 노란 멜빵 작업복',
+  },
+  // 농부 단비 — 옆가르마(금발) · 민트 티셔츠 · 밀짚모자
+  farmer: {
+    hairStyle: 'side',
+    hairColor: '#D9B577',
+    outfitStyle: 'tee',
+    outfitColor: '#A8BCA1',
+    accessories: { head: 'straw_hat' },
+    expression: 'eyeSmile',
+    tagline: '햇살 아래 텃밭지기 · 밀짚모자와 민트 티셔츠',
+  },
+  // 작곡가 도레미 — 곱슬머리(별빛 보라) · 하늘빛 니트 · 음표 머리핀 + 동그란 안경
+  composer: {
+    hairStyle: 'curly',
+    hairColor: '#7C6BB3',
+    outfitStyle: 'sweater',
+    outfitColor: '#9DBBD1',
+    accessories: { head: 'hairpin', face: 'glasses' },
+    expression: 'eyeSmile',
+    tagline: '별빛 음악실의 작곡가 · 곱슬머리에 안경, 음표 머리핀',
+  },
+};
+
 /**
- * 직업별 기본 의상 세팅 — 빈터에 가게를 고르면 그 가게에 어울리는 옷을 입은 채로 캐릭터 꾸미기를 시작한다.
- *  동물병원 = 하얀 의사 가운(vet_coat + 하양) · 빵집 = 제빵사 앞치마 · 꽃집 = 플로리스트 분홍 원피스 ·
- *  부티크 = 패션디자이너 보라 원피스. 꾸미기 화면에서 머리·옷·색상은 언제든 자유롭게 바꿀 수 있다.
+ * 직업별 기본 의상 세팅 — 빈터에 가게를 고르면 그 가게 전담 크루의 전용 외형으로 꾸미기를 시작한다.
+ *  7개 가게(제빵·꽃집·동물병원·부티크·화실·농장·음악실)는 헤어·복장·소품·색감이 모두 다르다.
+ *  꾸미기 화면에서 머리·옷·색상·소품은 언제든 자유롭게 바꿀 수 있다.
  */
 export function defaultAppearanceForJob(jobId: string): ResidentAppearance {
   const base: ResidentAppearance = {
@@ -21,18 +115,20 @@ export function defaultAppearanceForJob(jobId: string): ResidentAppearance {
     noseStyle: 'dot',
     mouthStyle: 'smile',
     earStyle: 'round',
-    accessory: 'none',
+    ...withAccessories({}),
   };
-  if (jobId === 'vet') return { ...base, outfitStyle: 'vet_coat', outfitColor: OUTFIT_WHITE_COLOR };
-  if (jobId === 'baker') return { ...base, outfitStyle: 'baker_apron', outfitColor: '#E0B394' };
-  if (jobId === 'florist') return { ...base, outfitStyle: 'dress', outfitColor: '#E8B6B5' };
-  if (jobId === 'fashion') return { ...base, outfitStyle: 'dress', outfitColor: '#C2B1DA' };
-  // v3 6단계 예술가 — 화실 작업복(멜빵 옷)에 물감이 묻은 듯한 살구빛, 베레모
-  if (jobId === 'artist') return { ...base, outfitStyle: 'overalls', outfitColor: '#E3CB97', accessory: 'beret' };
-  // v3 7단계 농부 — 텃밭 멜빵 옷(세이지빛)에 밀짚모자
-  if (jobId === 'farmer') return { ...base, outfitStyle: 'overalls', outfitColor: '#A8BCA1', accessory: 'straw_hat' };
-  // v3 8단계 작곡가 — 라벤더빛 음악회 드레스에 베레모
-  if (jobId === 'composer') return { ...base, outfitStyle: 'dress', outfitColor: '#C2B1DA', accessory: 'beret' };
+  const look = CREW_LOOKS[jobId];
+  if (look) {
+    return {
+      ...base,
+      hairStyle: look.hairStyle,
+      hairColor: look.hairColor,
+      outfitStyle: look.outfitStyle,
+      outfitColor: look.outfitColor,
+      expression: look.expression,
+      ...withAccessories(look.accessories),
+    };
+  }
   return base;
 }
 
@@ -53,6 +149,6 @@ export function defaultAppearanceForProtagonist(): ResidentAppearance {
     noseStyle: 'dot',
     mouthStyle: 'smile',
     earStyle: 'round',
-    accessory: 'none',
+    ...withAccessories({}),
   };
 }

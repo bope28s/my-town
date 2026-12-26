@@ -1529,6 +1529,10 @@ button {
   flex: none;
   display: flex;
   gap: 6px;
+  min-width: 0;
+}
+.create-resident {
+  overflow-x: clip;
 }
 .dress-tab {
   flex: 1;
@@ -4159,6 +4163,59 @@ button {
 }
 .accessory-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+/* 라운드10-2차 — 부위별 소품 구역 (부위마다 1개씩 동시에 착용) */
+.accessory-sections {
+  gap: clamp(4px, 0.7vh, 8px);
+}
+.accessory-guide {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: clamp(13px, 1.5vh, 14.5px);
+  color: var(--ink-soft);
+  line-height: 1.3;
+  padding: 0 2px 2px;
+}
+.accessory-guide b {
+  color: var(--sage-deep);
+}
+.accessory-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.accessory-section .opt-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.accessory-section .opt-label small {
+  font-size: clamp(12px, 1.35vh, 13.5px);
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+.accessory-row {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 1px 1px 3px;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+.accessory-row .thumb-card.small {
+  flex: 0 0 clamp(64px, 11vh, 84px);
+}
+.accessory-row .thumb-card.small .thumb-img {
+  height: clamp(38px, 7.4vh, 58px);
+}
+.accessory-row .thumb-card.small .thumb-label {
+  font-size: clamp(12.5px, 1.45vh, 14px);
+  line-height: 1.15;
+  white-space: nowrap;
 }
 .outfit-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -9273,6 +9330,42 @@ body,
 }
 .artist-tools .artist-row-full > .h-scroll-wrap {
   width: 100%;
+}
+/* 라운드10-2차 — 화실 나무 조각·물레 도자기 */
+.artist-tools .composer-row-full {
+  flex: 1 1 100%;
+  width: 100%;
+}
+.artist-medium-chip,
+.artist-wood-shape-chip,
+.artist-wood-tone-chip,
+.artist-pottery-form-chip,
+.artist-clay-chip,
+.artist-chisel-chip,
+.artist-rim-chip,
+.artist-glaze-chip,
+.artist-pottery-pattern-chip {
+  min-height: 30px;
+  white-space: nowrap;
+}
+.artist-tone-dot {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(70, 50, 30, 0.25);
+}
+.artist-canvas-wood,
+.artist-canvas-pottery {
+  border-radius: 16px;
+}
+.artist-canvas-wood {
+  touch-action: none;
+}
+.artist-canvas-pottery {
+  touch-action: none;
+  cursor: grab;
 }
 .artist-ratio-row {
   display: flex;

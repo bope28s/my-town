@@ -4,8 +4,8 @@
  * - 모든 화면·PixiJS 텍스처·Canvas 합성은 여기서 준비된 HTMLImageElement를 동기적으로 사용한다.
  */
 
-export const CHAR_HAIRS = ['bob', 'short', 'ponytail', 'bun', 'long'] as const;
-export const CHAR_OUTFITS = ['dress', 'overalls', 'tee', 'hoodie', 'baker_apron', 'baker_chef', 'vet_coat'] as const;
+export const CHAR_HAIRS = ['bob', 'short', 'ponytail', 'bun', 'long', 'buzz', 'side', 'curly'] as const;
+export const CHAR_OUTFITS = ['dress', 'overalls', 'tee', 'hoodie', 'baker_apron', 'baker_chef', 'vet_coat', 'shirt', 'vest', 'sweater'] as const;
 
 export const FURNITURE_IDS = [
   'oven', 'dough_table', 'display_case', 'mixer', 'counter', 'cake_stand',
@@ -57,7 +57,7 @@ export const BAKER_SHAPE_IDS = ['cookie', 'star', 'heart', 'toast'] as const;
 export const DISH_SHAPE_IDS = ['round', 'lace', 'wood', 'tray'] as const;
 export const TOPPING_IDS = ['strawberry', 'blueberry', 'candle', 'chocochip', 'star_candy', 'heart_candy'] as const;
 
-/** 통짜 v2 인형 베이스 35종 (char-v032/char-{hair}-{outfit}.png) + 마스크·표정 패치 — v0.2의 238×400 `char/` 캐시와 URL을 분리한다 */
+/** 통짜 v2 인형 베이스 80종 (char-v032/char-{hair}-{outfit}.png) + 마스크·표정 패치 — v0.2의 238×400 `char/` 캐시와 URL을 분리한다 */
 export const CHAR_BASE_IDS: string[] = CHAR_HAIRS.flatMap((h) => CHAR_OUTFITS.map((o) => `char-${h}-${o}`));
 /** 소품 9종 레이어 (공용 5종 + 2단계 직업 소품 3종 + v3 7단계 농부 밀짚모자) */
 export const CHAR_ACC_IDS = ['baker_hat', 'beret', 'hairpin', 'glasses', 'bag', 'flower_crown', 'stethoscope', 'ribbon_brooch', 'straw_hat'] as const;

@@ -34,8 +34,8 @@ export type SfxName =
 
 export type MusicTheme = 'village' | 'interior' | 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer' | 'composer' | 'title';
 
-/** v3 8단계 작곡가 — Web Audio 로 합성하는 악기 4종 */
-export type MelodyInstrument = 'piano' | 'xylophone' | 'musicbox' | 'guitar';
+/** v3 8단계 작곡가 — Web Audio 로 합성하는 악기 5종 (라운드10-2차 바이올린 추가) */
+export type MelodyInstrument = 'piano' | 'xylophone' | 'musicbox' | 'guitar' | 'violin';
 
 export interface MelodyState {
   tapCount: number;
@@ -370,11 +370,14 @@ export class SoundEngine {
    *  · xylophone(마림바): 사인파 + 4배·9배 막대 배음의 짧은 통통 소리
    *  · musicbox(오르골): 사인파 + 비화성 배음의 긴 반짝 종소리
    *  · guitar: 삼각파 + 2배 배음 + 짧은 플럭 노이즈
+   *  · violin(라운드10-2차): 톱니파 현 + 낮은 통과 필터 + 잔잔한 비브라토(활로 켜는 소리)
    */
   private synthNote(instrument: MelodyInstrument, midi: number, when = 0, dur = 0, gain = 1, bus: 'sfx' | 'music' = 'sfx'): void {
     const f = midi <= 0 ? 440 : 440 * Math.pow(2, (midi - 69) / 12);
     const g = Math.max(0.02, Math.min(1.5, gain));
-    if (instrument === 'piano') {
+    if (instrument === 'violin') {
+      this.violinNote(f, when, dur || 0.9, g, bus);
+    } else if (instrument === 'piano') {
       const d = dur || 0.62;
       this.tone({ freq: f, type: 'triangle', dur: d, gain: 0.2 * g, attack: 0.006, when, bus });
       this.tone({ freq: f * 2, type: 'sine', dur: d * 0.62, gain: 0.065 * g, attack: 0.004, when, bus });
@@ -401,6 +404,56 @@ export class SoundEngine {
       this.tone({ freq: f * 0.5, type: 'sine', dur: d * 0.7, gain: 0.05 * g, when, bus });
       this.noise({ dur: 0.03, gain: 0.045 * g, freq: 1700, type: 'bandpass', q: 1.4, when, bus });
     }
+  }
+
+  /**
+   * 라운드10-2차 — 바이올린 음 하나: 활로 켜는 느린 어택, 톱니파 현을 낮은 통과 필터로 감싸고,
+   * 5.4Hz 비브라토(LFO→detune)로 살짝 떨리는 현악기 소리를 만든다.
+   */
+  private violinNote(freq: number, when = 0, dur = 0.9, gain = 1, bus: 'sfx' | 'music' = 'sfx'): void {
+    if (!this.ctx) return;
+    const c = this.ctx;
+    const t0 = c.currentTime + when;
+    const d = Math.max(0.25, dur);
+    const filt = c.createBiquadFilter();
+    filt.type = 'lowpass';
+    filt.frequency.setValueAtTime(Math.min(4600, Math.max(1300, freq * 4.2)), t0);
+    filt.Q.value = 0.8;
+    const g = c.createGain();
+    const peak = 0.15 * gain;
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(peak, t0 + Math.min(0.1, d * 0.35));
+    g.gain.setValueAtTime(peak, t0 + d * 0.55);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
+    const lfo = c.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(5.4, t0);
+    const lfoGain = c.createGain();
+    lfoGain.gain.setValueAtTime(Math.min(16, Math.max(5, freq * 0.011)), t0);
+    lfo.connect(lfoGain);
+    const layers: Array<[OscillatorType, number, number]> = [
+      ['sawtooth', 1, 1],
+      ['triangle', 1, 0.55],
+      ['sawtooth', 2.003, 0.16],
+    ];
+    for (const [type, mult, level] of layers) {
+      const osc = c.createOscillator();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq * mult, t0);
+      lfoGain.connect(osc.detune);
+      const og = c.createGain();
+      og.gain.value = level;
+      osc.connect(og);
+      og.connect(filt);
+      osc.start(t0);
+      osc.stop(t0 + d + 0.06);
+    }
+    lfo.start(t0);
+    lfo.stop(t0 + d + 0.06);
+    filt.connect(g);
+    g.connect(this.bus(bus) ?? c.destination);
+    // 활이 현을 스치는 아주 약한 바람 소리
+    this.noise({ dur: 0.04, gain: 0.016 * gain, freq: 2600, type: 'bandpass', when, bus });
   }
 
   /** 음표 하나를 바로 울린다 (그리드 톡톡 · 음계 미리 듣기) — 잠금 전이어도 상태는 기록 */

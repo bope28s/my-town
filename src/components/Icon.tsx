@@ -194,6 +194,13 @@ export function conditionIcon(key: string, value: unknown): IconName {
   }
   if (key === 'ratio' || key === 'frame' || key.startsWith('frame:')) return 'frame';
   if (key === 'seal') return 'pencil';
+  // 라운드10-2차 — 화실 나무 조각·물레 도자기 조건 아이콘
+  if (key === 'medium') return 'palette';
+  if (key === 'carve') return 'pencil';
+  if (key === 'wood_shape') return 'star';
+  if (key === 'pottery_form') return 'pot';
+  if (key === 'glaze') return 'drop';
+  if (key === 'pottery_pattern') return 'star';
   if (key.startsWith('stamp:')) {
     switch (key.slice('stamp:'.length)) {
       case 'star': return 'star';
@@ -229,6 +236,7 @@ export function conditionIcon(key: string, value: unknown): IconName {
     }
   }
   if (key === 'pitch' || key.startsWith('pitch:')) return 'music';
+  if (key === 'chord') return 'music';
   if (key === 'cover' || key.startsWith('cover:')) return 'book';
   if (key === 'sticker' || key.startsWith('sticker:')) return 'star';
   if (key === 'dough') {

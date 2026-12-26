@@ -122,6 +122,42 @@ function drawSealGlyph(ctx: CanvasRenderingContext2D, seal: ComposerSealId, cx: 
   else drawNoteGlyph(ctx, cx - r * 0.25, cy + r * 0.45, r * 0.5, color);
 }
 
+function drawCloudShape(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, color: string): void {
+  ctx.save();
+  ctx.fillStyle = color;
+  const puffs: Array<[number, number, number]> = [
+    [-0.55, 0.12, 0.52],
+    [0.5, 0.14, 0.5],
+    [0, -0.18, 0.68],
+    [-0.22, 0.22, 0.5],
+    [0.26, 0.24, 0.5],
+  ];
+  for (const [dx, dy, pr] of puffs) {
+    ctx.beginPath();
+    ctx.arc(cx + dx * r, cy + dy * r, pr * r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  rrPath(ctx, cx - 0.86 * r, cy + 0.12 * r, 1.72 * r, 0.62 * r, 0.28 * r);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawFlowerShape(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, color: string): void {
+  ctx.save();
+  ctx.fillStyle = color;
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * Math.PI * 2 - Math.PI / 2;
+    ctx.beginPath();
+    ctx.arc(cx + Math.cos(a) * r * 0.5, cy + Math.sin(a) * r * 0.5, r * 0.42, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 0.36, 0, Math.PI * 2);
+  ctx.fillStyle = '#FFF2B8';
+  ctx.fill();
+  ctx.restore();
+}
+
 function drawStickerGlyph(ctx: CanvasRenderingContext2D, sticker: ComposerStickerId, cx: number, cy: number, r: number, color: string): void {
   if (sticker === 'note') drawNoteGlyph(ctx, cx - r * 0.2, cy + r * 0.4, r * 0.52, color);
   else if (sticker === 'notes') drawBeamedNotes(ctx, cx, cy + r * 0.42, r * 0.4, color);
@@ -129,6 +165,8 @@ function drawStickerGlyph(ctx: CanvasRenderingContext2D, sticker: ComposerSticke
   else if (sticker === 'heart') drawHeartShape(ctx, cx, cy, r * 1.05, color);
   else if (sticker === 'sparkle') drawSparkleShape(ctx, cx, cy, r * 1.05, color);
   else if (sticker === 'moon') drawMoonShape(ctx, cx, cy, r * 1.05, color);
+  else if (sticker === 'cloud') drawCloudShape(ctx, cx, cy, r * 0.95, color);
+  else if (sticker === 'flower') drawFlowerShape(ctx, cx, cy, r * 0.95, color);
 }
 
 /** 악기 그림 — 표지·빈 템플릿·UI 견본 공용 */
@@ -215,6 +253,61 @@ export function drawInstrumentGlyph(ctx: CanvasRenderingContext2D, instrument: s
       ctx.lineTo(i * s * 0.04, s * 0.14);
       ctx.stroke();
     }
+    ctx.restore();
+  } else if (instrument === 'violin') {
+    // 라운드10-2차 — 바이올린: 두 동그란 몸판 + 허리 + 목 + 꼬리 + f 구멍 + 줄
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-0.38);
+    // 몸통 (아래 큰 판 + 위 작은 판 + 허리)
+    ctx.beginPath();
+    ctx.arc(0, s * 0.3, s * 0.32, 0, Math.PI * 2);
+    ctx.fillStyle = '#C98B52';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, -s * 0.02, s * 0.25, 0, Math.PI * 2);
+    ctx.fill();
+    rrPath(ctx, -s * 0.14, -s * 0.16, s * 0.28, s * 0.36, s * 0.1);
+    ctx.fill();
+    // 윤곽 테두리
+    ctx.strokeStyle = 'rgba(85,60,40,0.55)';
+    ctx.lineWidth = Math.max(1, s * 0.028);
+    ctx.beginPath();
+    ctx.arc(0, s * 0.3, s * 0.32, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, -s * 0.02, s * 0.25, 0, Math.PI * 2);
+    ctx.stroke();
+    // 목 + 꼬리
+    rrPath(ctx, -s * 0.055, -s * 0.98, s * 0.11, s * 0.86, s * 0.035);
+    ctx.fillStyle = '#7C4F2B';
+    ctx.fill();
+    rrPath(ctx, -s * 0.1, -s * 1.1, s * 0.2, s * 0.2, s * 0.08);
+    ctx.fillStyle = '#8A5E45';
+    ctx.fill();
+    // f 구멍 두 개
+    ctx.strokeStyle = 'rgba(85,55,35,0.8)';
+    ctx.lineWidth = Math.max(1.2, s * 0.04);
+    ctx.lineCap = 'round';
+    for (const sx of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(sx * s * 0.13, s * 0.08);
+      ctx.quadraticCurveTo(sx * s * 0.2, s * 0.24, sx * s * 0.13, s * 0.4);
+      ctx.stroke();
+    }
+    // 줄 4개
+    ctx.strokeStyle = 'rgba(255,253,248,0.8)';
+    ctx.lineWidth = Math.max(0.7, s * 0.016);
+    for (let i = -1.5; i <= 1.5; i++) {
+      ctx.beginPath();
+      ctx.moveTo(i * s * 0.035, -s * 0.98);
+      ctx.lineTo(i * s * 0.035, s * 0.34);
+      ctx.stroke();
+    }
+    // 턱판 + 브릿지
+    ctx.fillStyle = '#554B45';
+    rrPath(ctx, -s * 0.07, s * 0.28, s * 0.14, s * 0.05, s * 0.02);
+    ctx.fill();
     ctx.restore();
   } else {
     // 피아노 건반
@@ -515,13 +608,17 @@ function drawStarlightCover(ctx: CanvasRenderingContext2D, payload: ComposerWork
   }
 }
 
-/** 표지 위 스티커(오른쪽 위)와 도장(오른쪽 아래) */
+/** 표지 위 스티커(기본 오른쪽 위 — stickerPos 로 옮길 수 있다)와 도장(오른쪽 아래) */
 function drawStickerAndSeal(ctx: CanvasRenderingContext2D, payload: ComposerWorkPayload, x: number, y: number, size: number): void {
   if (payload.sticker !== 'none') {
     const def = STICKER_BY_ID[payload.sticker];
     if (def) {
-      const cx = x + size * 0.845;
-      const cy = y + size * 0.155;
+      const pos = payload.stickerPos;
+      // 표지 안에 들어오도록 가장자리를 조금 안쪽으로 제한
+      const nx = pos ? Math.max(0.12, Math.min(0.88, pos.x)) : 0.845;
+      const ny = pos ? Math.max(0.12, Math.min(0.88, pos.y)) : 0.155;
+      const cx = x + size * nx;
+      const cy = y + size * ny;
       const r = size * 0.095;
       ctx.beginPath();
       ctx.arc(cx + size * 0.008, cy + size * 0.012, r, 0, Math.PI * 2);
@@ -565,6 +662,141 @@ function drawStickerAndSeal(ctx: CanvasRenderingContext2D, payload: ComposerWork
   }
 }
 
+/** 해님 정원 표지 (라운드10-2차) — 크림 하늘·해님·초록 언덕 위에 내 음표가 꽃처럼 피어난다 */
+function drawGardenCover(ctx: CanvasRenderingContext2D, payload: ComposerWorkPayload, x: number, y: number, size: number): void {
+  // 하늘 — 부드러운 크림→하늘 그라데이션
+  const sky = ctx.createLinearGradient(x, y, x, y + size);
+  sky.addColorStop(0, '#DDF0F6');
+  sky.addColorStop(0.55, '#F7F4DC');
+  sky.addColorStop(1, '#FBF1DA');
+  ctx.fillStyle = sky;
+  ctx.fillRect(x, y, size, size);
+  // 해님
+  const sx = x + size * 0.24;
+  const sy = y + size * 0.23;
+  ctx.save();
+  ctx.fillStyle = 'rgba(250, 214, 110, 0.35)';
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.ellipse(sx + Math.cos(a) * size * 0.13, sy + Math.sin(a) * size * 0.13, size * 0.03, size * 0.016, a, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.beginPath();
+  ctx.arc(sx, sy, size * 0.095, 0, Math.PI * 2);
+  ctx.fillStyle = '#F6CE63';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(sx - size * 0.025, sy - size * 0.025, size * 0.035, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255, 247, 214, 0.7)';
+  ctx.fill();
+  ctx.restore();
+  // 구름 두 조각
+  drawCloudShape(ctx, x + size * 0.72, y + size * 0.2, size * 0.075, 'rgba(255,255,255,0.9)');
+  drawCloudShape(ctx, x + size * 0.46, y + size * 0.34, size * 0.05, 'rgba(255,255,255,0.8)');
+  // 초록 언덕 두 겹
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(x + size * 0.25, y + size * 1.05, size * 0.62, size * 0.34, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#A8C79B';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(x + size * 0.82, y + size * 1.03, size * 0.6, size * 0.3, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#8FB57F';
+  ctx.fill();
+  ctx.restore();
+  // 음표 꽃밭 — 내 음표들이 꽃줄기 위에 피어난다
+  const notes = payload.notes.slice(0, 8);
+  notes.forEach((n, i) => {
+    const def = PITCH_BY_INDEX[n.pitch];
+    if (!def) return;
+    const bx = x + size * (0.18 + i * 0.095);
+    const by = y + size * (0.78 - (n.pitch / 7) * 0.26) - (i % 2) * size * 0.045;
+    // 꽃줄기
+    ctx.strokeStyle = '#6F9A63';
+    ctx.lineWidth = Math.max(1.4, size * 0.012);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(bx, y + size * 0.88);
+    ctx.quadraticCurveTo(bx - size * 0.02, (by + y + size * 0.88) / 2, bx, by + size * 0.04);
+    ctx.stroke();
+    // 꽃잎
+    for (let k = 0; k < 5; k++) {
+      const a = (k / 5) * Math.PI * 2 - Math.PI / 2 + i;
+      ctx.beginPath();
+      ctx.arc(bx + Math.cos(a) * size * 0.032, by + Math.sin(a) * size * 0.032, size * 0.024, 0, Math.PI * 2);
+      ctx.fillStyle = rgba(def.hex, 0.85);
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.arc(bx, by, size * 0.02, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFF4C4';
+    ctx.fill();
+  });
+  if (notes.length === 0) {
+    // 음표가 없으면 작은 새싹 셋
+    for (let i = 0; i < 3; i++) {
+      const bx = x + size * (0.3 + i * 0.2);
+      const by = y + size * 0.8;
+      ctx.strokeStyle = '#6F9A63';
+      ctx.lineWidth = Math.max(1.4, size * 0.012);
+      ctx.beginPath();
+      ctx.moveTo(bx, y + size * 0.88);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(bx - size * 0.024, by, size * 0.03, size * 0.018, -0.7, 0, Math.PI * 2);
+      ctx.ellipse(bx + size * 0.024, by, size * 0.03, size * 0.018, 0.7, 0, Math.PI * 2);
+      ctx.fillStyle = '#9CC38C';
+      ctx.fill();
+    }
+  }
+  // 아래쪽 악기 그림 — 정원 한가운데
+  drawInstrumentGlyph(ctx, payload.instrument, x + size * 0.82, y + size * 0.44, size * 0.15, '#FFF6DE');
+}
+
+/** 무지개 표지 (라운드10-2차) — 파스텔 무지개가 표지를 둥글게 감싼다 */
+function drawRainbowCover(ctx: CanvasRenderingContext2D, payload: ComposerWorkPayload, x: number, y: number, size: number): void {
+  const bg = ctx.createLinearGradient(x, y, x + size, y + size);
+  bg.addColorStop(0, '#FFF7E8');
+  bg.addColorStop(1, '#EAF2FA');
+  ctx.fillStyle = bg;
+  ctx.fillRect(x, y, size, size);
+  const cx = x + size * 0.5;
+  const cy = y + size * 0.78;
+  const bands = ['#F29B9B', '#F6C77A', '#F3E07E', '#A8D49B', '#94C6E4', '#B7A4DE'];
+  bands.forEach((col, i) => {
+    ctx.beginPath();
+    ctx.arc(cx, cy, size * (0.46 - i * 0.042), Math.PI, Math.PI * 2);
+    ctx.strokeStyle = col;
+    ctx.lineWidth = size * 0.045;
+    ctx.lineCap = 'butt';
+    ctx.stroke();
+  });
+  // 무지개 끝 구름
+  drawCloudShape(ctx, cx - size * 0.46, cy, size * 0.085, '#FFFFFF');
+  drawCloudShape(ctx, cx + size * 0.46, cy, size * 0.085, '#FFFFFF');
+  // 가운데 — 내 음표들이 무지개 아래를 날아간다
+  const notes = payload.notes.slice(0, 10);
+  if (notes.length > 0) {
+    notes.forEach((n, i) => {
+      const def = PITCH_BY_INDEX[n.pitch];
+      if (!def) return;
+      const nx = x + size * (0.2 + (i % 5) * 0.15);
+      const ny = y + size * (0.5 + Math.floor(i / 5) * 0.13) - (n.pitch / 7) * size * 0.14;
+      drawNoteGlyph(ctx, nx, ny, size * 0.036, def.hex, { light: rgba('#FFFFFF', 0.5) });
+    });
+  } else {
+    drawNoteGlyph(ctx, cx - size * 0.08, y + size * 0.58, size * 0.045, '#F0C84B');
+    drawNoteGlyph(ctx, cx + size * 0.1, y + size * 0.52, size * 0.04, '#E88BB5');
+  }
+  // 가운데 악기 그림
+  drawInstrumentGlyph(ctx, payload.instrument, cx, y + size * 0.66, size * 0.17, '#FFF9EC');
+  // 반짝이
+  drawSparkleShape(ctx, x + size * 0.16, y + size * 0.16, size * 0.05, '#F0C84B');
+  drawSparkleShape(ctx, x + size * 0.86, y + size * 0.2, size * 0.04, '#B7A4DE');
+}
+
 /** 정사각 앨범 표지 한 장을 (x,y)에서 size×size로 그린다 */
 export function drawComposerCover(ctx: CanvasRenderingContext2D, raw: ComposerWorkPayload, x: number, y: number, size: number): void {
   const payload = sanitizeComposerPayload(raw);
@@ -573,6 +805,8 @@ export function drawComposerCover(ctx: CanvasRenderingContext2D, raw: ComposerWo
   ctx.clip();
   if (payload.cover === 'sheet') drawSheetCover(ctx, payload, x, y, size);
   else if (payload.cover === 'starlight') drawStarlightCover(ctx, payload, x, y, size);
+  else if (payload.cover === 'garden') drawGardenCover(ctx, payload, x, y, size);
+  else if (payload.cover === 'rainbow') drawRainbowCover(ctx, payload, x, y, size);
   else drawRecordCover(ctx, payload, x, y, size);
   drawStickerAndSeal(ctx, payload, x, y, size);
   // 표지 테두리

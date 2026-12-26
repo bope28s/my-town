@@ -69,6 +69,8 @@ export const COMPOSER_INSTRUMENTS: ComposerInstrumentDef[] = [
   { id: 'xylophone', name: '실로폰', noun: '실로폰', hint: '통통 튀는 나무 건반 소리', transpose: 12, iconKey: 'stars' },
   { id: 'musicbox', name: '오르골', noun: '오르골', hint: '반짝반짝 작은 음악 상자 소리', transpose: 12, iconKey: 'sparkle' },
   { id: 'guitar', name: '어쿠스틱 기타', noun: '기타', hint: '살랑살랑 따뜻한 나일론 줄 소리', transpose: 0, iconKey: 'heart' },
+  // 라운드10-2차 — 활로 켜는 현악기
+  { id: 'violin', name: '바이올린', noun: '바이올린', hint: '아름답게 떨리는 활 현악기 소리', transpose: 0, iconKey: 'music' },
 ];
 export const INSTRUMENT_BY_ID: Record<string, ComposerInstrumentDef> = Object.fromEntries(COMPOSER_INSTRUMENTS.map((i) => [i.id, i]));
 
@@ -100,6 +102,9 @@ export const COMPOSER_COVERS: ComposerCoverDef[] = [
   { id: 'record', name: '레코드판', hint: '동글동글 판을 돌려 듣는 레코드 표지', },
   { id: 'sheet', name: '악보', hint: '꽃무늬 액자에 담긴 악보 표지' },
   { id: 'starlight', name: '별빛 무대', hint: '별이 쏟아지는 쪽빛 무대 표지' },
+  // 라운드10-2차 — 새 표지 2종
+  { id: 'garden', name: '해님 정원', hint: '햇살 가득한 초록 정원에 음표가 피어나는 표지' },
+  { id: 'rainbow', name: '무지개', hint: '파스텔 무지개가 둥글게 감싸는 표지' },
 ];
 export const COVER_BY_ID: Record<string, ComposerCoverDef> = Object.fromEntries(COMPOSER_COVERS.map((c) => [c.id, c]));
 
@@ -133,12 +138,18 @@ export const COMPOSER_STICKERS: ComposerStickerDef[] = [
   { id: 'heart', name: '하트', glyph: '♥', hex: '#E8757F' },
   { id: 'sparkle', name: '반짝', glyph: '✦', hex: '#F0C84B' },
   { id: 'moon', name: '달', glyph: '☾', hex: '#6C7FD8' },
+  // 라운드10-2차 — 새 스티커 2종
+  { id: 'cloud', name: '구름', glyph: '☁', hex: '#8FB8D8' },
+  { id: 'flower', name: '꽃', glyph: '✿', hex: '#E88BB5' },
 ];
 export const STICKER_BY_ID: Record<string, ComposerStickerDef> = Object.fromEntries(COMPOSER_STICKERS.map((s) => [s.id, s]));
 
 export const COMPOSER_LIMITS = {
   beats: COMPOSER_BEATS,
-  notes: COMPOSER_BEATS,
+  /** 전체 음표 상한 = 12박 × 화음 최대 3개 */
+  notes: COMPOSER_BEATS * 3,
+  /** 한 세로줄(박자)에 동시에 놓을 수 있는 음표(화음) 수 */
+  chordMax: 3,
 } as const;
 
 export function emptyComposerPayload(): ComposerWorkPayload {
@@ -160,16 +171,25 @@ export function sanitizeComposerPayload(p: Partial<ComposerWorkPayload> | null |
     p && typeof p.instrument === 'string' && p.instrument in INSTRUMENT_BY_ID ? (p.instrument as ComposerInstrumentId) : 'piano';
   const mood: ComposerMoodId = p && typeof p.mood === 'string' && p.mood in MOOD_BY_ID ? (p.mood as ComposerMoodId) : 'cozy';
   const rawNotes = Array.isArray(p?.notes) ? p!.notes : [];
-  const byBeat = new Map<number, ComposerNote>();
+  // 라운드10-2차: 같은 beat 에 여러 음을 화음으로 둘 수 있다 — (beat,pitch) 중복만 버리고, beat 마다 chordMax 개까지
+  const seen = new Set<string>();
+  const perBeat = new Map<number, number>();
+  const out: ComposerNote[] = [];
   for (const n of rawNotes) {
     if (!n || typeof n !== 'object') continue;
     const beat = Math.floor(Number((n as ComposerNote).beat));
     const pitch = Math.floor(Number((n as ComposerNote).pitch));
     if (!Number.isFinite(beat) || !Number.isFinite(pitch)) continue;
     if (beat < 0 || beat >= COMPOSER_BEATS || pitch < 0 || pitch >= COMPOSER_PITCH_COUNT) continue;
-    if (!byBeat.has(beat)) byBeat.set(beat, { beat, pitch });
+    const key = `${beat}:${pitch}`;
+    if (seen.has(key)) continue;
+    const cnt = perBeat.get(beat) ?? 0;
+    if (cnt >= COMPOSER_LIMITS.chordMax) continue;
+    seen.add(key);
+    perBeat.set(beat, cnt + 1);
+    out.push({ beat, pitch });
   }
-  const notes = Array.from(byBeat.values()).sort((a, b) => a.beat - b.beat).slice(0, COMPOSER_LIMITS.notes);
+  const notes = out.sort((a, b) => a.beat - b.beat || a.pitch - b.pitch).slice(0, COMPOSER_LIMITS.notes);
   const cover: ComposerCoverId = p && typeof p.cover === 'string' && p.cover in COVER_BY_ID ? (p.cover as ComposerCoverId) : 'record';
   const sticker: ComposerStickerId =
     p && typeof p.sticker === 'string' && p.sticker in STICKER_BY_ID ? (p.sticker as ComposerStickerId) : 'none';
@@ -180,24 +200,81 @@ export function sanitizeComposerPayload(p: Partial<ComposerWorkPayload> | null |
       : seal
         ? SEAL_BY_ID[seal].hex
         : undefined;
-  return { kind: 'composer', instrument, mood, notes, cover, sticker, seal, ...(sealColor ? { sealColor } : {}) };
-}
-
-/** beat 칸에 놓인 음표 (없으면 null) */
-export function noteAtBeat(notes: ComposerNote[], beat: number): ComposerNote | null {
-  return notes.find((n) => n.beat === beat) ?? null;
-}
-
-/** beat 칸을 톡톡 — 빈 칸이면 그 음을 놓고, 같은 음이 있으면 떼고, 다른 음이 있으면 바꾼다 */
-export function toggleNoteAt(notes: ComposerNote[], beat: number, pitch: number): { notes: ComposerNote[]; placed: boolean; replaced: boolean } {
-  const cur = notes.find((n) => n.beat === beat) ?? null;
-  if (cur && cur.pitch === pitch) {
-    return { notes: notes.filter((n) => n.beat !== beat).sort((a, b) => a.beat - b.beat), placed: false, replaced: false };
+  // 스티커 자리(표지 안 정규화 0~1) — 없으면 기본 자리(오른쪽 위)
+  let stickerPos: { x: number; y: number } | undefined;
+  const sp = (p as { stickerPos?: unknown } | null | undefined)?.stickerPos as { x?: unknown; y?: unknown } | undefined;
+  if (sp && typeof sp === 'object' && Number.isFinite(Number(sp.x)) && Number.isFinite(Number(sp.y))) {
+    stickerPos = { x: Math.max(0.08, Math.min(0.92, Number(sp.x))), y: Math.max(0.08, Math.min(0.92, Number(sp.y))) };
   }
-  const next = notes.filter((n) => n.beat !== beat);
-  next.push({ beat, pitch });
-  next.sort((a, b) => a.beat - b.beat);
-  return { notes: next.slice(-COMPOSER_LIMITS.notes), placed: true, replaced: !!cur };
+  return {
+    kind: 'composer',
+    instrument,
+    mood,
+    notes,
+    cover,
+    sticker,
+    ...(stickerPos ? { stickerPos } : {}),
+    seal,
+    ...(sealColor ? { sealColor } : {}),
+  };
+}
+
+/** beat 칸에 놓인 음표들 (화음이면 2~3개) */
+export function notesAtBeat(notes: ComposerNote[], beat: number): ComposerNote[] {
+  return notes.filter((n) => n.beat === beat).sort((a, b) => a.pitch - b.pitch);
+}
+
+/** beat 칸에 놓인 음표 (없으면 null — 첫 번째 음) */
+export function noteAtBeat(notes: ComposerNote[], beat: number): ComposerNote | null {
+  return notesAtBeat(notes, beat)[0] ?? null;
+}
+
+/** 한 박자에 2개 이상 음표가 겹쳐 있는지 (화음) */
+export function hasChord(notes: ComposerNote[]): boolean {
+  const cnt = new Map<number, number>();
+  for (const n of notes) {
+    const c = (cnt.get(n.beat) ?? 0) + 1;
+    cnt.set(n.beat, c);
+    if (c >= 2) return true;
+  }
+  return false;
+}
+
+/** 화음이 된 박자(beat) 번호 목록 */
+export function chordBeats(notes: ComposerNote[]): number[] {
+  const cnt = new Map<number, number>();
+  for (const n of notes) cnt.set(n.beat, (cnt.get(n.beat) ?? 0) + 1);
+  return Array.from(cnt.entries())
+    .filter(([, c]) => c >= 2)
+    .map(([b]) => b)
+    .sort((a, b) => a - b);
+}
+
+/**
+ * beat 칸을 톡톡 — 라운드10-2차 화음 지원:
+ *  · 그 칸에 같은 음이 있으면 떼고 (placed=false)
+ *  · 없으면 이 칸의 화음에 더한다 (같은 세로줄에 2~3개 → 화음, placed=true)
+ *  · 이 칸이 이미 chordMax 개로 가득 차면 가장 낮은 음을 새 음으로 바꾼다 (replaced=true)
+ */
+export function toggleNoteAt(notes: ComposerNote[], beat: number, pitch: number): { notes: ComposerNote[]; placed: boolean; replaced: boolean; full?: boolean } {
+  const at = notes.filter((n) => n.beat === beat);
+  if (at.some((n) => n.pitch === pitch)) {
+    return {
+      notes: notes.filter((n) => !(n.beat === beat && n.pitch === pitch)).sort((a, b) => a.beat - b.beat || a.pitch - b.pitch),
+      placed: false,
+      replaced: false,
+    };
+  }
+  if (at.length >= COMPOSER_LIMITS.chordMax) {
+    const victim = [...at].sort((a, b) => a.pitch - b.pitch)[0];
+    const next = notes.filter((n) => n !== victim);
+    next.push({ beat, pitch });
+    next.sort((a, b) => a.beat - b.beat || a.pitch - b.pitch);
+    return { notes: next.slice(-COMPOSER_LIMITS.notes), placed: true, replaced: true, full: true };
+  }
+  const next = [...notes.map((n) => ({ ...n })), { beat, pitch }];
+  next.sort((a, b) => a.beat - b.beat || a.pitch - b.pitch);
+  return { notes: next.slice(-COMPOSER_LIMITS.notes), placed: true, replaced: false };
 }
 
 export function composerNoteCount(payload: ComposerWorkPayload): number {
@@ -342,7 +419,7 @@ export function suggestComposerTitle(payload: ComposerWorkPayload): string {
 // ──────────────────────────────────────────────────────────
 
 export function isComposerConditionKeyValid(key: string): boolean {
-  if (key === 'instrument' || key === 'mood' || key === 'pitch' || key === 'count' || key === 'cover' || key === 'sticker' || key === 'seal') return true;
+  if (key === 'instrument' || key === 'mood' || key === 'pitch' || key === 'count' || key === 'cover' || key === 'sticker' || key === 'seal' || key === 'chord') return true;
   if (key.startsWith('instrument:')) return key.slice('instrument:'.length) in INSTRUMENT_BY_ID;
   if (key.startsWith('mood:')) return key.slice('mood:'.length) in MOOD_BY_ID;
   if (key.startsWith('pitch:')) {
@@ -386,6 +463,7 @@ export function evaluateComposerCondition(condition: MissionCondition, payload: 
   if (key === 'pitch') return composerHasPitch(payload, Number(val));
   if (key.startsWith('pitch:')) return composerHasPitch(payload, Number(key.slice('pitch:'.length)));
   if (key === 'count') return payload.notes.length >= Number(val);
+  if (key === 'chord') return val === 'false' ? !hasChord(payload.notes) : hasChord(payload.notes);
   if (key === 'cover') return payload.cover === val;
   if (key.startsWith('cover:')) return payload.cover === key.slice('cover:'.length);
   if (key === 'sticker') return payload.sticker === val;
@@ -419,6 +497,7 @@ export function completeComposerConditions(payload: ComposerWorkPayload, conditi
   let sealColor = payload.sealColor;
   let notes = payload.notes.map((n) => ({ ...n }));
   const asPayload = (): ComposerWorkPayload => sanitizeComposerPayload({ kind: 'composer', instrument, mood, notes, cover, sticker, seal, sealColor });
+  const beatCount = (b: number) => notes.filter((x) => x.beat === b).length;
 
   for (const c of conditions) {
     if (evaluateComposerCondition(c, asPayload())) continue;
@@ -438,7 +517,7 @@ export function completeComposerConditions(payload: ComposerWorkPayload, conditi
   }
   if (seal) sealColor = SEAL_BY_ID[seal].hex;
 
-  // 음표 조건(개수·음) 채우기 — 프리셋 멜로디를 바탕으로
+  // 음표 조건(개수·음·화음) 채우기 — 프리셋 멜로디를 바탕으로
   const needCount = Math.max(
     0,
     ...conditions.filter((c) => c.key === 'count').map((c) => Number(c.value) || 0),
@@ -447,46 +526,54 @@ export function completeComposerConditions(payload: ComposerWorkPayload, conditi
     .filter((c) => c.key === 'pitch' || c.key.startsWith('pitch:'))
     .map((c) => (c.key === 'pitch' ? Number(c.value) : Number(c.key.slice('pitch:'.length))))
     .filter((n) => Number.isInteger(n) && n >= 0 && n < COMPOSER_PITCH_COUNT);
-  const hasNoteCondition = needCount > 0 || needPitches.length > 0;
+  const needChord = conditions.some((c) => c.key === 'chord' && String(c.value) !== 'false');
+  const hasNoteCondition = needCount > 0 || needPitches.length > 0 || needChord;
 
   if (notes.length === 0 || hasNoteCondition) {
     const preset = presetMelodyFor(mood);
     if (notes.length === 0) notes = preset.map((n) => ({ ...n }));
     if (needCount > notes.length) {
-      // 빈 칸에 프리셋 음표를 채워 개수를 맞춘다
+      // 화음으로 한 박자에 최대 chordMax 개까지 더 채운다 — 프리셋 음표가 없는 박자부터
+      const tryAdd = (b: number, p: number) => {
+        if (beatCount(b) >= COMPOSER_LIMITS.chordMax) return false;
+        if (notes.some((x) => x.beat === b && x.pitch === p)) return false;
+        notes.push({ beat: b, pitch: p });
+        return true;
+      };
       for (const n of preset) {
         if (notes.length >= needCount) break;
-        if (!notes.some((x) => x.beat === n.beat)) notes.push({ ...n });
+        for (let b = 0; b < COMPOSER_BEATS && notes.length < needCount; b++) tryAdd(b, n.pitch);
       }
-      // 그래도 모자라면 빈 칸에 도를 채운다
-      let b = 0;
-      while (notes.length < needCount && b < COMPOSER_BEATS) {
-        if (!notes.some((x) => x.beat === b)) notes.push({ beat: b, pitch: 0 });
-        b += 1;
+      // 그래도 모자라면 같은 박자에 높은 도 화음을 더한다
+      for (let b = 0; b < COMPOSER_BEATS && notes.length < needCount; b++) {
+        for (const p of [7, 4, 0]) if (notes.length < needCount) tryAdd(b, p);
       }
-      // 모든 칸이 찼는데 더 필요하면 뒤에서부터 조용히 그대로 둔다(최대 12개)
     }
     for (const p of needPitches) {
       if (notes.some((n) => n.pitch === p)) continue;
-      let guard = 0;
-      while (guard < COMPOSER_BEATS * 2) {
-        guard += 1;
-        if (notes.some((n) => n.pitch === p)) break;
-        // 1) 빈 칸에 더하기
-        const empty = Array.from({ length: COMPOSER_BEATS }, (_, i) => i).find((b) => !notes.some((n) => n.beat === b));
-        if (empty !== undefined) {
-          notes.push({ beat: empty, pitch: p });
-          continue;
+      // 1) 빈 박자 또는 화음 자리가 있는 박자에 더하기
+      let added = false;
+      for (let b = 0; b < COMPOSER_BEATS && !added; b++) {
+        if (beatCount(b) < COMPOSER_LIMITS.chordMax && !notes.some((x) => x.beat === b && x.pitch === p)) {
+          notes.push({ beat: b, pitch: p });
+          added = true;
         }
-        // 2) 빈 칸이 없으면 다른 필수 음이 아닌 음표 하나를 바꾼다 (뒤쪽 칸부터)
-        const protect = new Set(needPitches.filter((q) => q !== p && notes.some((n) => n.pitch === q)));
-        const candidates = [...notes].sort((a, b) => b.beat - a.beat);
-        const victim = candidates.find((n) => !protect.has(n.pitch)) ?? candidates[0];
-        if (!victim) {
-          notes.push({ beat: 0, pitch: p });
-          break;
-        }
-        victim.pitch = p;
+      }
+      if (added) continue;
+      // 2) 모든 박자가 가득 차면 필수 음이 아닌 음표 하나를 바꾼다 (뒤쪽 박자부터)
+      const protect = new Set(needPitches.filter((q) => q !== p && notes.some((n) => n.pitch === q)));
+      const candidates = [...notes].sort((a, b) => b.beat - a.beat || a.pitch - b.pitch);
+      const victim = candidates.find((n) => !protect.has(n.pitch)) ?? candidates[0];
+      if (victim) victim.pitch = p;
+    }
+    if (needChord) {
+      // 화음이 아직 없다면 — 첫 박자에 다른 음을 하나 더해 2음 화음으로
+      if (!hasChord(notes)) {
+        const firstBeat = notes.length > 0 ? [...notes].sort((a, b) => a.beat - b.beat)[0].beat : 0;
+        if (notes.length === 0) notes.push({ beat: 0, pitch: 0 });
+        const taken = new Set(notes.filter((x) => x.beat === firstBeat).map((x) => x.pitch));
+        const partner = [4, 2, 7, 0, 5, 1, 3, 6].find((p) => !taken.has(p)) ?? 4;
+        if (beatCount(firstBeat) < COMPOSER_LIMITS.chordMax) notes.push({ beat: firstBeat, pitch: partner });
       }
     }
   }
@@ -612,6 +699,55 @@ export const COMPOSER_ORDER_POOL: ComposerOrderTemplate[] = [
     conditions: [
       { key: 'sticker', label: '하트 스티커 붙이기', icon: '💝', value: 'heart', hint: '3단계에서 하트 스티커를 골라요' },
       { key: 'mood', label: '반짝이는 분위기 고르기', icon: '✨', value: 'sparkly', hint: '1단계에서 반짝이는 분위기를 골라요' },
+    ],
+    reward: { coins: 34, xp: 18 },
+  },
+  // 라운드10-2차 — 바이올린 · 화음 · 새 표지/스티커 주문
+  {
+    templateId: 'composer-violin-cozy',
+    title: '바이올린 달빛 자장가',
+    icon: '🎻',
+    fromName: '토토',
+    type: 'normal',
+    conditions: [
+      { key: 'instrument', label: '바이올린 고르기', icon: '🎻', value: 'violin', hint: '1단계에서 바이올린을 골라요' },
+      { key: 'mood', label: '포근한 분위기 고르기', icon: '💗', value: 'cozy', hint: '1단계에서 포근한 분위기를 골라요' },
+    ],
+    reward: { coins: 34, xp: 18 },
+  },
+  {
+    templateId: 'composer-chord-bright',
+    title: '두 음이 함께 울리는 화음 곡',
+    icon: '🎶',
+    fromName: '미나',
+    type: 'normal',
+    conditions: [
+      { key: 'chord', label: '화음 넣기 (한 칸에 음표 2개)', icon: '🎶', value: true, hint: '2단계에서 같은 세로줄에 다른 음을 하나 더 찍어요' },
+      { key: 'count', label: '음표 6개 이상 넣기', icon: '🎵', value: 6, hint: '2단계 그리드에 음표를 6개 이상 찍어요' },
+    ],
+    reward: { coins: 36, xp: 18 },
+  },
+  {
+    templateId: 'composer-garden-cover',
+    title: '해님 정원 표지 앨범',
+    icon: '🌻',
+    fromName: '꽃님이',
+    type: 'normal',
+    conditions: [
+      { key: 'cover', label: '해님 정원 표지 고르기', icon: '🌻', value: 'garden', hint: '3단계에서 해님 정원 표지를 골라요' },
+      { key: 'count', label: '음표 4개 이상 넣기', icon: '🎵', value: 4, hint: '2단계 그리드에 음표를 4개 이상 찍어요' },
+    ],
+    reward: { coins: 34, xp: 18 },
+  },
+  {
+    templateId: 'composer-rainbow-flower',
+    title: '무지개 표지 꽃 스티커 앨범',
+    icon: '🌈',
+    fromName: '토토',
+    type: 'normal',
+    conditions: [
+      { key: 'cover', label: '무지개 표지 고르기', icon: '🌈', value: 'rainbow', hint: '3단계에서 무지개 표지를 골라요' },
+      { key: 'sticker', label: '꽃 스티커 붙이기', icon: '✿', value: 'flower', hint: '3단계에서 꽃 스티커를 골라요' },
     ],
     reward: { coins: 34, xp: 18 },
   },
