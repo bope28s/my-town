@@ -622,7 +622,7 @@ export function eventAttractionLine(data: GameData, guest: GuestDef, building: B
     return `광장에 전시된 「${title}」${josa(title, '을/를')} 보고 찾아왔어요!`;
   }
   if (building) {
-    const ps = data.placements.filter((p) => p.buildingId === building.id && p.itemId && p.surfaceId !== 'wall');
+    const ps = data.placements.filter((p) => p.buildingId === building.id && p.itemId && p.surfaceId === 'floor');
     const sorted = [...ps].sort((a, b) => b.y - a.y || b.x - a.x);
     const item = sorted[0]?.itemId ? ITEM_BY_ID[sorted[0].itemId] : null;
     if (item) return `${item.name}${josa(item.name, '이/가')} 놓인 아늑한 분위기에 끌렸어요!`;

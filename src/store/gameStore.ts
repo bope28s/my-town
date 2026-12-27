@@ -57,6 +57,7 @@ import {
 } from '../db/repository';
 import { buildBackup, buildCompactBackupForExport } from '../domain/logic';
 import { homeJobIdOf, protagonistOf } from '../domain/firstJob';
+import { addTabletopPlacement as domAddTabletopPlacement, moveTabletopPlacement as domMoveTabletopPlacement } from '../domain/tabletop';
 import { getDb } from '../db/db';
 import { BAKER_ORDER_POOL, FIRST_BAKER_ORDER } from '../data/baker';
 import { FLORIST_ORDER_POOL, FIRST_FLORIST_ORDER } from '../data/florist';
@@ -256,7 +257,11 @@ export interface GameStore {
 
   selectPlacement: (id: string | null) => void;
   addPlacement: (itemId: string, x: number, y: number, rotation: Rotation, surface: SurfaceId) => Promise<boolean>;
+  /** 탁자(상판) 위에 소품을 올린다 — hostPlacementId = 받침 가구, slot = surfaceTop.slots 자리 번호 */
+  addTabletopPlacement: (itemId: string, hostPlacementId: string, slot: number) => Promise<boolean>;
   movePlacement: (placementId: string, x: number, y: number, rotation?: Rotation, recordHistory?: boolean) => Promise<boolean>;
+  /** 탁자 위 소품을 다른 자리(또는 다른 탁자 위)로 옮긴다 */
+  movePlacementToTabletop: (placementId: string, hostPlacementId: string, slot: number) => Promise<boolean>;
   rotatePlacement: (placementId: string) => Promise<boolean>;
   removePlacement: (placementId: string) => Promise<void>;
   undoPlacement: () => Promise<void>;
@@ -1511,6 +1516,23 @@ export const useGame = create<GameStore>()((set, get) => {
       return true;
     },
 
+    async addTabletopPlacement(itemId, hostPlacementId, slot) {
+      const cur = get().data;
+      if (!cur) return false;
+      const buildingId = activeBuildingIdOf(cur, get().activeJobId);
+      if (!buildingId) return false;
+      const { data: next, ok, reason } = domAddTabletopPlacement(cur, buildingId, itemId, hostPlacementId, slot);
+      if (!ok) {
+        if (reason === 'not_unlocked') get().setToast('아직 열리지 않은 소품이에요. 상점에서 열어 봐요!', 'lock', 'soft');
+        return false;
+      }
+      const prevBuilding = cur.placements.filter((p) => p.buildingId === buildingId);
+      const history = { past: [...get().history.past.slice(-29), prevBuilding], future: [] };
+      set({ data: next, history });
+      queuePersist(next);
+      return true;
+    },
+
     async movePlacement(placementId, x, y, rotation, recordHistory = true) {
       const cur = get().data;
       if (!cur) return false;
@@ -1522,6 +1544,20 @@ export const useGame = create<GameStore>()((set, get) => {
       const history = recordHistory
         ? { past: [...get().history.past.slice(-29), prevBuilding], future: [] }
         : get().history;
+      set({ data: next, history });
+      queuePersist(next);
+      return true;
+    },
+
+    async movePlacementToTabletop(placementId, hostPlacementId, slot) {
+      const cur = get().data;
+      if (!cur) return false;
+      const { data: next, ok } = domMoveTabletopPlacement(cur, placementId, hostPlacementId, slot);
+      if (!ok) return false;
+      const pl = cur.placements.find((p) => p.placementId === placementId);
+      const buildingId = pl?.buildingId ?? activeBuildingIdOf(cur, get().activeJobId);
+      const prevBuilding = cur.placements.filter((p) => p.buildingId === buildingId);
+      const history = { past: [...get().history.past.slice(-29), prevBuilding], future: [] };
       set({ data: next, history });
       queuePersist(next);
       return true;
@@ -1549,9 +1585,12 @@ export const useGame = create<GameStore>()((set, get) => {
       const buildingId = pl?.buildingId ?? activeBuildingIdOf(cur, get().activeJobId);
       const prevBuilding = cur.placements.filter((p) => p.buildingId === buildingId);
       const next = domRemovePlacement(cur, placementId);
+      const selected = get().selectedPlacementId;
+      // 상판 받침 가구를 치우면 그 위 소품도 함께 사라진다 — 없어진 배치를 선택한 채로 두지 않는다
+      const selectedGone = selected === placementId || !next.placements.some((p) => p.placementId === selected);
       set({
         data: next,
-        selectedPlacementId: get().selectedPlacementId === placementId ? null : get().selectedPlacementId,
+        selectedPlacementId: selectedGone ? null : selected,
         history: { past: [...get().history.past.slice(-29), prevBuilding], future: [] },
       });
       queuePersist(next);

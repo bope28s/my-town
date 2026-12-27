@@ -38,6 +38,7 @@ import {
 import { ITEM_BY_ID, ITEM_CATALOG, STARTER_UNLOCK_ITEM_IDS, defaultLayoutFor, DEFAULT_THEME_BY_JOB } from '../data/catalog';
 import { JOB_BY_ID, JOBS, VILLAGE_PLOT_IDS, OPEN_JOB_IDS, GROWABLE_JOB_IDS, EMPTY_START_COINS, GROWTH_ORDER_BONUS, nextShopCost, remainingShopJobs } from '../data/jobs';
 import { ROOM_COLS, ROOM_ROWS, validateMissionConditions, evaluateBakerOrder, allConditionsMet, normalizeDish } from '../data/baker';
+import { canBeTabletop, isTabletopHost, normalizeTabletopPlacements } from './tabletop';
 import { FIRST_FLORIST_ORDER, validateFloristConditions, evaluateFloristOrder } from '../data/florist';
 import { FIRST_VET_ORDER, validateVetConditions, evaluateVetOrder } from '../data/vet';
 import { FIRST_FASHION_ORDER, validateFashionConditions, evaluateFashionOrder, sanitizeFashionPayload } from '../data/fashion';
@@ -646,6 +647,12 @@ export function migrateGameData(data: GameData, now = Date.now()): GameData {
       ...itemUnlocks,
       ...missingItems.map((itemId) => ({ id: `u-s${slotId}-${itemId}`, villageId, itemId, unlockedAt: now, source: 'default' as const })),
     ];
+    changed = true;
+  }
+  // 탁자 위 소품 연결 점검 — 받침 가구가 없어진 유령 배치를 정리하고, 옛 저장(상판 배치 없음)은 건드리지 않는다
+  const norm = normalizeTabletopPlacements(placements);
+  if (norm.changed) {
+    placements = norm.placements;
     changed = true;
   }
   if (!changed) return data;
@@ -1339,7 +1346,8 @@ export function placementCollides(
     if (!pl.itemId) continue;
     const other = ITEM_BY_ID[pl.itemId];
     if (!other || !other.blocks) continue;
-    if ((pl.surfaceId === 'wall') !== (surface === 'wall')) continue;
+    // 같은 면끼리만 부딪힌다: 벽은 벽끼리, 바닥은 바닥끼리 (상판 위 소품 surfaceId='table' 은 바닥을 막지 않는다)
+    if (surface === 'wall' ? pl.surfaceId !== 'wall' : pl.surfaceId !== 'floor') continue;
     const ofp = footprintOf(other, pl.x, pl.y, pl.rotation);
     if (rectsOverlap(fp, ofp)) return true;
   }
@@ -1453,11 +1461,16 @@ export function movePlacement(
   const rot = rotation ?? pl.rotation;
   const check = canPlace(data, pl.buildingId, pl.itemId, x, y, rot, pl.surfaceId, placementId);
   if (!check.ok) return { data, ok: false, reason: check.reason };
+  // 상판을 받쳐 주는 가구를 옮기면 위에 올린 소품도 함께 따라간다 (같은 x,y 를 적어 두고 화면 위치는 받침 가구 기준으로 그린다)
   return {
     data: touch(
       {
         ...data,
-        placements: data.placements.map((p) => (p.placementId === placementId ? { ...p, x, y, rotation: rot } : p)),
+        placements: data.placements.map((p) => {
+          if (p.placementId === placementId) return { ...p, x, y, rotation: rot };
+          if (p.surfaceId === 'table' && p.hostPlacementId === placementId) return { ...p, x, y };
+          return p;
+        }),
       },
       now,
     ),
@@ -1490,7 +1503,17 @@ export function rotatePlacement(
 }
 
 export function removePlacement(data: GameData, placementId: string, now = Date.now()): GameData {
-  return touch({ ...data, placements: data.placements.filter((p) => p.placementId !== placementId) }, now);
+  // 상판을 받쳐 주는 가구를 치우면 그 위에 올린 소품도 함께 치운다(인벤토리·도크에는 그대로 남아 다시 놓을 수 있고, 되돌리기로
+  // 치우기 전 상태(가구+소품)를 통째로 되살릴 수 있다)
+  return touch(
+    {
+      ...data,
+      placements: data.placements.filter(
+        (p) => p.placementId !== placementId && !(p.surfaceId === 'table' && p.hostPlacementId === placementId),
+      ),
+    },
+    now,
+  );
 }
 
 export function applyTheme(
@@ -2049,11 +2072,17 @@ export function validateBackupObject(raw: unknown, opts?: { targetSlotId?: SlotI
   if (!Array.isArray(placements) || placements.length > maxTotalPlacements) {
     errors.push('배치 목록이 너무 많거나 잘못됐어요.');
   } else {
+    const placementById = new Map<string, Placement>();
     for (const p of placements) {
       if (!isObj(p) || typeof p.placementId !== 'string' || typeof p.buildingId !== 'string' || !buildingIds.has(p.buildingId)) {
         errors.push('배치가 알 수 없는 건물을 가리켜요.');
         break;
       }
+      if (placementById.has(p.placementId)) {
+        errors.push('배치 ID가 겹쳐요.');
+        break;
+      }
+      placementById.set(p.placementId, p as unknown as Placement);
       const cnt = (placementCountByBuilding.get(p.buildingId) ?? 0) + 1;
       if (cnt > MAX_PLACEMENTS_PER_BUILDING) {
         errors.push('가게별 배치가 너무 많아요.');
@@ -2083,6 +2112,27 @@ export function validateBackupObject(raw: unknown, opts?: { targetSlotId?: SlotI
       if (p.surfaceId !== 'floor' && p.surfaceId !== 'wall' && p.surfaceId !== 'table') {
         errors.push('배치 표면 값이 잘못됐어요.');
         break;
+      }
+    }
+    // 탁자 위 소품(surfaceId 'table') — 받침 가구와 자리 번호가 실제로 맞는지 확인한다
+    if (errors.length === 0) {
+      for (const p of placements) {
+        if (p.surfaceId !== 'table') continue;
+        const host = typeof p.hostPlacementId === 'string' ? placementById.get(p.hostPlacementId) : undefined;
+        const hostItem = host?.itemId ? ITEM_BY_ID[host.itemId] : null;
+        if (!host || host.buildingId !== p.buildingId || host.surfaceId !== 'floor' || !isTabletopHost(hostItem)) {
+          errors.push('탁자 위 소품이 받침 가구와 맞지 않아요.');
+          break;
+        }
+        const slotCount = hostItem!.surfaceTop!.slots.length;
+        if (typeof p.tabletopSlot !== 'number' || !Number.isInteger(p.tabletopSlot) || p.tabletopSlot < 0 || p.tabletopSlot >= slotCount) {
+          errors.push('탁자 위 소품 자리가 잘못됐어요.');
+          break;
+        }
+        if (p.itemId && !canBeTabletop(ITEM_BY_ID[p.itemId])) {
+          errors.push('탁자 위에 올릴 수 없는 소품이에요.');
+          break;
+        }
       }
     }
   }
@@ -2316,14 +2366,31 @@ export function importBackupToData(backup: BackupFile, targetSlotId: SlotId, now
     };
   }
 
-  const placements: Placement[] = b.data.placements.map((p, i) => ({
-    ...p,
-    placementId: `pl-${prefix}${i}-${p.placementId.replace(/[^a-zA-Z0-9]/g, '').slice(-8)}`,
-    villageId: newVillageId,
-    buildingId: buildingMap.get(p.buildingId) ?? buildings[0]?.id ?? '',
-    workId: p.workId ? workMap.get(p.workId) ?? null : null,
-    itemId: p.itemId && ITEM_BY_ID[p.itemId] ? p.itemId : null,
-  }));
+  // 배치 ID를 새로 만들면서 옛 ID → 새 ID 대응표를 만든다 — 탁자 위 소품의 hostPlacementId 도 새 받침 가구 ID로 바꾼다
+  const placementIdMap = new Map<string, string>();
+  b.data.placements.forEach((p, i) => {
+    placementIdMap.set(p.placementId, `pl-${prefix}${i}-${p.placementId.replace(/[^a-zA-Z0-9]/g, '').slice(-8)}`);
+  });
+  const placements: Placement[] = b.data.placements.map((p, i) => {
+    const next: Placement = {
+      ...p,
+      placementId: placementIdMap.get(p.placementId) ?? `pl-${prefix}${i}`,
+      villageId: newVillageId,
+      buildingId: buildingMap.get(p.buildingId) ?? buildings[0]?.id ?? '',
+      workId: p.workId ? workMap.get(p.workId) ?? null : null,
+      itemId: p.itemId && ITEM_BY_ID[p.itemId] ? p.itemId : null,
+    };
+    if (p.hostPlacementId !== undefined) {
+      const mapped = placementIdMap.get(p.hostPlacementId);
+      if (mapped) next.hostPlacementId = mapped;
+      else delete next.hostPlacementId;
+    }
+    if (next.surfaceId !== 'table') {
+      delete next.hostPlacementId;
+      delete next.tabletopSlot;
+    }
+    return next;
+  });
 
   const jobProgress: JobProgress[] = b.data.jobProgress.map((jp) => ({
     ...jp,

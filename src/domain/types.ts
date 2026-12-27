@@ -25,6 +25,27 @@ export type JobId =
 
 export type EngineId = 'A' | 'B' | 'C' | 'D';
 export type SurfaceId = 'floor' | 'wall' | 'table';
+/** 소품을 어디에 놓을 수 있는지 — 'tabletop' 이면 평평한 상판(테이블·책상·카운터 등) 위에 올릴 수 있다 */
+export type ItemPlacement = 'floor' | 'tabletop';
+
+/**
+ * 평평한 상판이 있는 가구의 윗면 정의 — 가구 그림(스프라이트 상자) 기준 0~1 정규화 좌표.
+ * 상판 위 소품은 (u,v) ∈ [-1,1]² 정규화 좌표로 자리를 잡는다 (u=가로 반지름, v=세로 반지름).
+ */
+export interface SurfaceTop {
+  /** 상판 윗면 중심 (그림 폭·높이 대비 0~1) */
+  cx: number;
+  cy: number;
+  /** 상판 윗면의 가로·세로 반지름 (그림 폭·높이 대비) */
+  halfW: number;
+  halfH: number;
+  /** 상판 모양 — 'round' = 동그란 상판(타원), 'rect' = 네모 상판(아이소메트릭 마름모) */
+  shape: 'round' | 'rect';
+  /** 상판 위 소품의 기준 높이 — 받침 가구 그림 높이 대비 배율 */
+  itemScale: number;
+  /** 상판 위 소품 자리 — 정규화 (u,v). u=가로, v=세로(양수=앞쪽) */
+  slots: Array<{ u: number; v: number }>;
+}
 export type ItemCategory = 'equipment' | 'furniture' | 'rug' | 'decor' | 'plant' | 'wallpaper' | 'floor';
 export type LayerId = 'wall' | 'ground' | 'object';
 export type Rotation = 0 | 90 | 180 | 270;
@@ -311,6 +332,14 @@ export interface ItemDefinition {
   blocks: boolean;
   description: string;
   catalogVersion: string;
+  /** 평평한 상판이 있어 위에 소품을 올릴 수 있는 가구면 true (+ surfaceTop) */
+  supportsTabletop?: boolean;
+  /** 상판 윗면 위치·크기·소품 자리 — supportsTabletop 인 가구에만 있다 */
+  surfaceTop?: SurfaceTop;
+  /** 놓을 수 있는 곳 — 없으면 allowedSurfaces(바닥/벽) 기준. 'tabletop' 이면 상판 위에 올릴 수 있다 */
+  placement?: ItemPlacement[];
+  /** 상판 위에 올렸을 때의 크기 배율 (1 = 받침 가구의 surfaceTop.itemScale) */
+  tabletopScale?: number;
 }
 
 export interface ItemUnlock {
@@ -349,6 +378,10 @@ export interface Placement {
   rotation: Rotation;
   variant: string;
   surfaceId: SurfaceId;
+  /** surfaceId==='table' 일 때 — 상판을 받쳐 주는 가구(테이블·책상·카운터 등)의 placementId */
+  hostPlacementId?: string;
+  /** surfaceId==='table' 일 때 — 받침 가구 surfaceTop.slots 의 자리 번호 */
+  tabletopSlot?: number;
 }
 
 export interface BakerToppingPlacement {

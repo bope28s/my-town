@@ -5,6 +5,17 @@ import type { Building, GameData, ItemDefinition, JobId, Placement, Resident, Ro
 import { ITEM_BY_ID, JOB_DISPLAY_ITEM, DEFAULT_THEME_BY_JOB, roomShellPath, INITIAL_PLAYER_SPOT_PREF } from '../data/catalog';
 import { ROOM_COLS, ROOM_ROWS } from '../data/baker';
 import { canPlace, footprintOf } from '../domain/logic';
+import {
+  canBeTabletop,
+  isTabletopHost,
+  nearestTabletopSlot,
+  surfaceTopPoint,
+  surfaceTopUV,
+  surfaceTopContains,
+  tabletopPropSize,
+  tabletopSlotOccupant,
+  type HostSpriteBox,
+} from '../domain/tabletop';
 import { crewOfShop, protagonistOf } from '../domain/firstJob';
 import {
   VISITOR_FIRST_DELAY,
@@ -187,6 +198,10 @@ export interface PreviewState {
   surface: SurfaceId;
   valid: boolean;
   reason?: string;
+  /** surface==='table' 일 때 — 받침 가구 placementId */
+  hostPlacementId?: string;
+  /** surface==='table' 일 때 — 받침 가구의 소품 자리 번호 */
+  tabletopSlot?: number;
 }
 
 export interface GuideState {
@@ -218,7 +233,7 @@ export interface InteriorApi {
   getView(): { scale: number; ox: number; oy: number; vw: number; vh: number; zoom: number; baseScale: number; cx: number; cy: number };
   getGuideState(): GuideState;
   getSnapshot(): {
-    placements: Array<{ placementId: string; itemId: string | null; x: number; y: number; rotation: Rotation; surfaceId: SurfaceId }>;
+    placements: Array<{ placementId: string; itemId: string | null; x: number; y: number; rotation: Rotation; surfaceId: SurfaceId; hostPlacementId?: string; tabletopSlot?: number }>;
     player: { col: number; row: number; x: number; y: number; moving: boolean; selected: boolean; bob: number; reaction: boolean } | null;
     visitor: VisitorSnapshot | null;
     /** 라운드9: 실내 담당 크루(주인공과 다른 전담 크루가 있을 때) */
@@ -232,6 +247,14 @@ export interface InteriorApi {
   endVisit(): void;
   /** 방문 크루·손님이 설 수 있는 고정 자리 목록 */
   getVisitorSlots(): ReadonlyArray<readonly [number, number]>;
+  /** 탁자 위 소품 자리의 화면 좌표 — 누르기·검증용 (slot 생략 시 0번 자리) */
+  hostSlotToClient(hostPlacementId: string, slot?: number): { x: number; y: number } | null;
+  /** 상판이 있는 가구들과 그 위 소품 자리 목록 — 검증·자리 안내용 */
+  getTabletopTargets(): Array<{
+    placementId: string;
+    itemId: string;
+    slots: Array<{ index: number; u: number; v: number; x: number; y: number; occupiedBy: string | null }>;
+  }>;
 }
 
 export interface VisitorScreenRect {
@@ -269,7 +292,7 @@ interface Props {
   /** 플레이어 캐릭터가 지금 선택(이동 대기) 상태인지 */
   playerSelected: boolean;
   onSelect: (placementId: string | null) => void;
-  onRequestMove: (placementId: string, x: number, y: number) => void;
+  onRequestMove: (placementId: string, x: number, y: number, tabletop?: { hostPlacementId: string; slot: number }) => void;
   onRequestAdd: (preview: PreviewState) => void;
   /** 플레이어 캐릭터를 바닥 칸으로 옮긴 결과를 저장소에 전달 */
   onRequestPlayerPos: (col: number, row: number) => void;
@@ -600,6 +623,18 @@ function itemMetrics(p: Placement, item: ItemDefinition, canvas: HTMLCanvasEleme
   return { cx: rr.cx, bottom: rr.bottom + 4, w, h, rr };
 }
 
+/** 탁자(상판) 받침 가구의 화면 상자 — renderItems 와 같은 itemMetrics 값에 선택 시 떠오름(lift 3px)을 맞춘다 */
+function hostSpriteBoxOf(host: Placement, hostItem: ItemDefinition, hostCanvas: HTMLCanvasElement, lift = 0): HostSpriteBox {
+  const hm = itemMetrics(host, hostItem, hostCanvas);
+  return {
+    cx: hm.cx,
+    bottom: hm.bottom - lift,
+    w: hm.w,
+    h: hm.h,
+    flipped: host.rotation === 90 || host.rotation === 270,
+  };
+}
+
 export default function InteriorScene({
   data,
   building,
@@ -632,7 +667,7 @@ export default function InteriorScene({
   const bindApiRef = useRef(bindApi);
   bindApiRef.current = bindApi;
 
-  const key = placements.map((p) => `${p.placementId}:${p.itemId}:${p.x},${p.y},${p.rotation},${p.surfaceId}`).join('|');
+  const key = placements.map((p) => `${p.placementId}:${p.itemId}:${p.x},${p.y},${p.rotation},${p.surfaceId}:${p.hostPlacementId ?? ''}:${p.tabletopSlot ?? ''}`).join('|');
   const displayKey = (building.displayedWorkIds ?? [])
     .map((id) => {
       const w = data.works.find((x) => x.id === id);
@@ -823,12 +858,63 @@ export default function InteriorScene({
       };
     };
 
+    // ── 탁자 위 소품(상판) 도우미 ──
+    /** 받침 가구의 상판 상자 — 화면에서는 선택된 가구가 3px 떠오르므로 그만큼 함께 올린다 */
+    const hostBoxFor = (host: Placement): { box: HostSpriteBox; item: ItemDefinition } | null => {
+      const item = host.itemId ? ITEM_BY_ID[host.itemId] : null;
+      if (!item || !isTabletopHost(item) || !host.itemId) return null;
+      const canvas = getItemArtCanvas(host.itemId, host.rotation);
+      if (!canvas) return null;
+      const lift = host.placementId === latest.current.selectedPlacementId ? 3 : 0;
+      return { box: hostSpriteBoxOf(host, item, canvas, lift), item };
+    };
+    /** 논리 좌표 아래에 있는 상판(가장 가까운 상판 중심)을 찾아 정규화 자리 (u,v) 를 돌려준다 */
+    const findTabletopHostAt = (lx: number, ly: number, ignorePlacementId?: string): { placement: Placement; u: number; v: number } | null => {
+      let best: { placement: Placement; u: number; v: number; score: number } | null = null;
+      for (const p of latest.current.placements) {
+        if (p.surfaceId !== 'floor' || !p.itemId || p.placementId === ignorePlacementId) continue;
+        const item = ITEM_BY_ID[p.itemId];
+        if (!isTabletopHost(item)) continue;
+        const hb = hostBoxFor(p);
+        if (!hb) continue;
+        const st = hb.item.surfaceTop!;
+        const { u, v } = surfaceTopUV(st, hb.box, lx, ly);
+        if (!surfaceTopContains(st, u, v, 1.1)) continue;
+        const score = u * u + v * v;
+        if (!best || score < best.score) best = { placement: p, u, v, score };
+      }
+      return best ? { placement: best.placement, u: best.u, v: best.v } : null;
+    };
+
     const computePreviewAt = (itemId: string, lx: number, ly: number, rotation: Rotation = 0, existing?: Placement): PreviewState => {
       const item = ITEM_BY_ID[itemId];
       const d = latest.current.data;
       const buildingId = latest.current.building.id;
       if (!item) {
         return { itemId, x: 0, y: 0, rotation, surface: 'floor', valid: false, reason: 'no_item' };
+      }
+      // 탁자 위에 올릴 수 있는 소품이면: 포인터가 받침 가구의 상판 위에 있을 때 가장 가까운 빈 자리로 스냅한다
+      if (canBeTabletop(item)) {
+        const selfTabletop = existing?.surfaceId === 'table' ? existing.placementId : undefined;
+        const hostHit = findTabletopHostAt(lx, ly, selfTabletop);
+        if (hostHit) {
+          const pick = nearestTabletopSlot(d, buildingId, itemId, hostHit.placement.placementId, hostHit.u, hostHit.v, existing?.placementId);
+          return {
+            itemId,
+            x: hostHit.placement.x,
+            y: hostHit.placement.y,
+            rotation: 0,
+            surface: 'table',
+            valid: pick.ok,
+            reason: pick.reason,
+            hostPlacementId: hostHit.placement.placementId,
+            tabletopSlot: pick.slot,
+          };
+        }
+        if (!item.allowedSurfaces.includes('floor')) {
+          // 상판 전용 소품은 바닥에 놓을 수 없다
+          return { itemId, x: existing?.x ?? 0, y: existing?.y ?? 0, rotation, surface: 'table', valid: false, reason: 'needs_tabletop' };
+        }
       }
       const cell = cellAtLogical(lx, ly);
       const surface: SurfaceId = cell.surface === 'wall' ? 'wall' : 'floor';
@@ -863,7 +949,7 @@ export default function InteriorScene({
         if (!item) continue;
         if (p.surfaceId === 'wall') {
           for (let i = 0; i < Math.max(1, item.size.w); i++) wall.add(p.x + i);
-        } else if (item.blocks) {
+        } else if (p.surfaceId === 'floor' && item.blocks) {
           const fp = footprintOf(item, p.x, p.y, p.rotation);
           for (let dy = 0; dy < fp.h; dy++) for (let dx = 0; dx < fp.w; dx++) floor.add(`${p.x + dx},${p.y + dy}`);
         }
@@ -940,6 +1026,36 @@ export default function InteriorScene({
               else green += 1;
             }
           }
+        }
+      }
+      // 탁자 위 올리기 안내 — 상판이 있는 가구마다 소품 자리(초록=빈 자리 / 빨강=찬 자리)를 보여 준다
+      if (item && canBeTabletop(item)) {
+        const canvas = getItemArtCanvas(itemId, 0);
+        const aspect = canvas ? canvas.width / Math.max(1, canvas.height) : 1;
+        const dragIgnoreId = dragState?.placementId;
+        for (const host of latest.current.placements) {
+          if (host.surfaceId !== 'floor' || !host.itemId) continue;
+          const hostItem = ITEM_BY_ID[host.itemId];
+          if (!isTabletopHost(hostItem)) continue;
+          const hb = hostBoxFor(host);
+          if (!hb) continue;
+          const st = hb.item.surfaceTop!;
+          const size = tabletopPropSize(st, hb.box, item, aspect);
+          st.slots.forEach((s, si) => {
+            const taken = tabletopSlotOccupant(latest.current.placements, host.placementId, si, dragIgnoreId) !== null;
+            const isTarget = !!preview && preview.surface === 'table' && preview.hostPlacementId === host.placementId && preview.tabletopSlot === si;
+            if (!placing && !isTarget) return;
+            const pt = surfaceTopPoint(st, hb.box, s.u, s.v);
+            const rx = Math.max(10, size.w * (isTarget ? 0.66 : 0.54));
+            const ry = Math.max(5, rx * 0.48);
+            const color = isTarget ? (preview!.valid ? GREEN : RED) : taken ? RED : GREEN;
+            guideGfx.ellipse(pt.x, pt.y + 1, rx, ry).fill({ color, alpha: isTarget ? 0.5 : taken ? 0.16 : 0.24 });
+            guideGfx.ellipse(pt.x, pt.y + 1, rx, ry).stroke({ width: isTarget ? 3 : 1.5, color, alpha: isTarget ? 1 : 0.75 });
+            if (isTarget) {
+              if (preview!.valid) targetGreen += 1;
+              else targetRed += 1;
+            }
+          });
         }
       }
       guideState = { active: true, mode, placing, targetValid: preview ? preview.valid : null, green, red, targetGreen, targetRed };
@@ -1431,6 +1547,14 @@ export default function InteriorScene({
       const item = p.itemId ? ITEM_BY_ID[p.itemId] : null;
       if (!item) return 0;
       if (p.surfaceId === 'wall') return -1000;
+      if (p.surfaceId === 'table') {
+        // 상판 위 소품은 받침 가구보다 바로 앞(위)에 그린다
+        const host = p.hostPlacementId ? latest.current.placements.find((x) => x.placementId === p.hostPlacementId) : undefined;
+        const hostItem = host?.itemId ? ITEM_BY_ID[host.itemId] : null;
+        if (!host || !hostItem) return 0;
+        const hfp = footprintOf(hostItem, host.x, host.y, host.rotation);
+        return regionRect(host.x, host.y, hfp.w, hfp.h).bottom + 0.2;
+      }
       const fp = footprintOf(item, p.x, p.y, p.rotation);
       return regionRect(p.x, p.y, fp.w, fp.h).bottom;
     };
@@ -1462,6 +1586,7 @@ export default function InteriorScene({
       });
 
       const built: Array<{ cont: Container; z: number; px: number }> = [];
+      const placementById = new Map(list.map((pl) => [pl.placementId, pl]));
       for (const p of list) {
         if (!p.itemId) continue;
         const item = ITEM_BY_ID[p.itemId];
@@ -1470,6 +1595,41 @@ export default function InteriorScene({
         const isSelected = p.placementId === selectedId;
         const cont = makeLayer('pl-' + p.placementId);
         const m = itemMetrics(p, item, canvas);
+
+        // 탁자 위 소품 — 받침 가구의 상판 자리(slot) 위에 얹어 그린다 (z는 받침 가구보다 앞, 앞쪽 자리일수록 더 앞)
+        if (p.surfaceId === 'table') {
+          const host = p.hostPlacementId ? placementById.get(p.hostPlacementId) : undefined;
+          const hb = host ? hostBoxFor(host) : null;
+          if (!host || !hb) continue;
+          const st = hb.item.surfaceTop!;
+          const slot = st.slots[p.tabletopSlot ?? 0] ?? st.slots[0];
+          const pos = surfaceTopPoint(st, hb.box, slot.u, slot.v);
+          const size = tabletopPropSize(st, hb.box, item, canvas.width / Math.max(1, canvas.height));
+          const shadow = new Sprite(shadowTex);
+          shadow.anchor.set(0.5, 0.5);
+          shadow.width = size.w * 0.8;
+          shadow.height = size.w * 0.3;
+          shadow.position.set(pos.x, pos.y + 1.5);
+          shadow.alpha = 0.62;
+          cont.addChild(shadow);
+          if (isSelected) {
+            const rx = Math.max(11, size.w * 0.6);
+            const glow = new Graphics();
+            glow.ellipse(pos.x, pos.y + 1, rx, rx * 0.48).fill({ color: 0xa8bca1, alpha: 0.32 });
+            glow.ellipse(pos.x, pos.y + 1, rx, rx * 0.48).stroke({ width: 2.6, color: 0x7e9578 });
+            cont.addChild(glow);
+          }
+          const sp = new Sprite(texFromCanvas(canvas));
+          sp.anchor.set(0.5, 1);
+          sp.width = size.w;
+          sp.height = size.h;
+          sp.position.set(pos.x, pos.y - (isSelected ? 2 : 0));
+          cont.addChild(sp);
+          if (draggingId === p.placementId) cont.alpha = 0.25;
+          else if (draggingId === host.placementId) cont.alpha = 0.4;
+          built.push({ cont, z: bottomOf(host) + 0.2 + (slot.v + 1) * 0.05, px: slot.u });
+          continue;
+        }
 
         if (p.surfaceId === 'wall') {
           if (isSelected) {
@@ -1753,13 +1913,34 @@ export default function InteriorScene({
         return;
       }
       ghostContainer.visible = true;
-      const gKey = `${preview.itemId}|${preview.x}|${preview.y}|${preview.rotation}|${preview.surface}|${preview.valid}`;
+      const gKey = `${preview.itemId}|${preview.x}|${preview.y}|${preview.rotation}|${preview.surface}|${preview.valid}|${preview.hostPlacementId ?? ''}|${preview.tabletopSlot ?? ''}`;
       if (gKey === currentGhostKey) return;
       currentGhostKey = gKey;
       ghostGfx.clear();
       ghostSpriteHolder.removeChildren().forEach((c) => c.destroy({ children: true }));
 
       const color = preview.valid ? 0x6f9d67 : 0xcf7c78;
+      if (preview.surface === 'table' && preview.hostPlacementId) {
+        // 탁자 위 고스트 — 받침 가구 상판 자리 위에 소품을 얹은 모습으로 미리 보여 준다
+        const host = latest.current.placements.find((x) => x.placementId === preview.hostPlacementId);
+        const hb = host ? hostBoxFor(host) : null;
+        if (host && hb) {
+          const st = hb.item.surfaceTop!;
+          const slot = st.slots[preview.tabletopSlot ?? 0] ?? st.slots[0];
+          const pos = surfaceTopPoint(st, hb.box, slot.u, slot.v);
+          const size = tabletopPropSize(st, hb.box, item, canvas.width / Math.max(1, canvas.height));
+          const sp = new Sprite(texFromCanvas(canvas));
+          sp.anchor.set(0.5, 1);
+          sp.width = size.w;
+          sp.height = size.h;
+          sp.position.set(pos.x, pos.y);
+          sp.alpha = preview.valid ? 0.95 : 0.55;
+          ghostSpriteHolder.addChild(sp);
+          drawValidMark(ghostGfx, pos.x + size.w * 0.42, pos.y - size.h * 0.62, preview.valid);
+          void color;
+          return;
+        }
+      }
       if (preview.surface === 'wall' && item.allowedSurfaces.includes('wall')) {
         const wr = wallRect(preview.x, item.size.w);
         const aspect = canvas.width / Math.max(1, canvas.height);
@@ -1872,10 +2053,22 @@ export default function InteriorScene({
       const nonGround: Array<{ p: Placement; z: number }> = [];
       for (const { p, z } of withZ) {
         const item = ITEM_BY_ID[p.itemId!];
-        const isGround = p.surfaceId !== 'wall' && item.layer === 'ground';
+        const isGround = p.surfaceId === 'floor' && item.layer === 'ground';
         if (isGround) continue;
         let hitIt = false;
-        if (p.surfaceId === 'wall') {
+        if (p.surfaceId === 'table') {
+          // 탁자 위 소품 — 상판 자리 위에 그려진 그림 상자로 판정한다
+          const host = p.hostPlacementId ? latest.current.placements.find((x) => x.placementId === p.hostPlacementId) : undefined;
+          const hb = host ? hostBoxFor(host) : null;
+          const canvas = getItemArtCanvas(p.itemId!, 0);
+          if (host && hb && canvas) {
+            const st = hb.item.surfaceTop!;
+            const slot = st.slots[p.tabletopSlot ?? 0] ?? st.slots[0];
+            const pos = surfaceTopPoint(st, hb.box, slot.u, slot.v);
+            const size = tabletopPropSize(st, hb.box, item, canvas.width / Math.max(1, canvas.height));
+            hitIt = lx >= pos.x - size.w / 2 - 8 && lx <= pos.x + size.w / 2 + 8 && ly >= pos.y - size.h - 2 && ly <= pos.y + 9;
+          }
+        } else if (p.surfaceId === 'wall') {
           const wr = wallRect(p.x, item.size.w);
           hitIt = lx >= wr.x - 6 && lx <= wr.x + wr.w + 6 && ly >= wr.y - 6 && ly <= wr.y + wr.h + 6;
         } else {
@@ -1903,7 +2096,7 @@ export default function InteriorScene({
       }
       // 바닥 러그(ground 레이어)는 다른 가구가 없을 때만 고른다
       for (const { p } of withZ) {
-        if (p.surfaceId === 'wall') continue;
+        if (p.surfaceId !== 'floor') continue;
         const item = ITEM_BY_ID[p.itemId!];
         if (item.layer !== 'ground') continue;
         const canvas = getItemArtCanvas(p.itemId!, p.rotation);
@@ -2011,6 +2204,9 @@ export default function InteriorScene({
         let grabOffsetY = 0;
         if (hit.surfaceId === 'wall') {
           grabOffsetX = cell.col - hit.x;
+        } else if (hit.surfaceId === 'table') {
+          grabOffsetX = 0;
+          grabOffsetY = 0;
         } else if (cell.surface === 'floor') {
           grabOffsetX = cell.col - hit.x;
           grabOffsetY = cell.row - hit.y;
@@ -2109,6 +2305,42 @@ export default function InteriorScene({
       hostRect = host.getBoundingClientRect();
       const { lx, ly } = logicalFromClient(e.clientX, e.clientY);
       const item = ITEM_BY_ID[dragState.itemId];
+      // 탁자 위에 올릴 수 있는 소품을 받침 가구의 상판 위로 끌면 가장 가까운 빈 자리로 스냅한다
+      if (canBeTabletop(item)) {
+        const selfTabletop = dragState.surface === 'table' ? dragState.placementId : undefined;
+        const hostHit = findTabletopHostAt(lx, ly, selfTabletop);
+        if (hostHit) {
+          const pick = nearestTabletopSlot(
+            latest.current.data,
+            latest.current.building.id,
+            dragState.itemId,
+            hostHit.placement.placementId,
+            hostHit.u,
+            hostHit.v,
+            dragState.placementId,
+          );
+          const preview: PreviewState = {
+            itemId: dragState.itemId,
+            x: hostHit.placement.x,
+            y: hostHit.placement.y,
+            rotation: 0,
+            surface: 'table',
+            valid: pick.ok,
+            reason: pick.reason,
+            hostPlacementId: hostHit.placement.placementId,
+            tabletopSlot: pick.slot,
+          };
+          dragState.preview = preview;
+          renderGhost(preview);
+          drawGuide(preview, dragState.itemId);
+          const snapKey = `t:${hostHit.placement.placementId}:${pick.slot}:${pick.ok}`;
+          if (snapKey !== dragState.lastSnapKey) {
+            dragState.lastSnapKey = snapKey;
+            sound.play(preview.valid ? 'snap' : 'softError');
+          }
+          return;
+        }
+      }
       const cell = cellAtLogical(lx, ly);
       const surface: SurfaceId = cell.surface === 'wall' ? 'wall' : 'floor';
       const targetX = cell.col - dragState.grabOffsetX;
@@ -2228,7 +2460,14 @@ export default function InteriorScene({
       if (ds && wasMoved) {
         if (ds.preview && ds.preview.valid) {
           sound.play('place');
-          latest.current.onRequestMove(ds.placementId, ds.preview.x, ds.preview.y);
+          if (ds.preview.surface === 'table' && ds.preview.hostPlacementId !== undefined && ds.preview.tabletopSlot !== undefined) {
+            latest.current.onRequestMove(ds.placementId, ds.preview.x, ds.preview.y, {
+              hostPlacementId: ds.preview.hostPlacementId,
+              slot: ds.preview.tabletopSlot,
+            });
+          } else {
+            latest.current.onRequestMove(ds.placementId, ds.preview.x, ds.preview.y);
+          }
         } else {
           sound.play('softError');
           latest.current.onSelect(ds.placementId);
@@ -2241,10 +2480,9 @@ export default function InteriorScene({
           hostRect = host.getBoundingClientRect();
           const { lx, ly } = logicalFromClient(e.clientX, e.clientY);
           const cell = cellAtLogical(lx, ly);
-          if (cell.surface !== 'outside') {
-            const preview = computePreviewAt(pending, lx, ly, 0);
-            latest.current.onRequestAdd(preview);
-          }
+          const preview = computePreviewAt(pending, lx, ly, 0);
+          // 탁자 위 소품은 바닥 칸 밖이어도(뒤줄 탁자의 상판은 방 뒤 경계를 넘어 보인다) 상판 자리를 누른 것이면 놓는다
+          if (cell.surface !== 'outside' || preview.surface === 'table') latest.current.onRequestAdd(preview);
         } else if (latest.current.selectedPlacementId !== null) {
           // 빈 배경을 그냥 누르면 선택 해제 (캐릭터는 움직이지 않는다)
           latest.current.onSelect(null);
@@ -2309,6 +2547,17 @@ export default function InteriorScene({
           const wr = wallRect(p.x, item.size.w);
           lx = wr.cx;
           ly = wr.cy;
+        } else if (p.surfaceId === 'table') {
+          const host = p.hostPlacementId ? latest.current.placements.find((x) => x.placementId === p.hostPlacementId) : undefined;
+          const hb = host ? hostBoxFor(host) : null;
+          const canvas = getItemArtCanvas(p.itemId, 0);
+          if (!hb || !canvas) return null;
+          const st = hb.item.surfaceTop!;
+          const slot = st.slots[p.tabletopSlot ?? 0] ?? st.slots[0];
+          const pos = surfaceTopPoint(st, hb.box, slot.u, slot.v);
+          const size = tabletopPropSize(st, hb.box, item, canvas.width / Math.max(1, canvas.height));
+          lx = pos.x;
+          ly = pos.y - size.h * 0.5;
         } else {
           const fp = footprintOf(item, p.x, p.y, p.rotation);
           const rr = regionRect(p.x, p.y, fp.w, fp.h);
@@ -2352,7 +2601,16 @@ export default function InteriorScene({
       },
       getSnapshot() {
         return {
-          placements: latest.current.placements.map((p) => ({ placementId: p.placementId, itemId: p.itemId, x: p.x, y: p.y, rotation: p.rotation, surfaceId: p.surfaceId })),
+          placements: latest.current.placements.map((p) => ({
+            placementId: p.placementId,
+            itemId: p.itemId,
+            x: p.x,
+            y: p.y,
+            rotation: p.rotation,
+            surfaceId: p.surfaceId,
+            ...(p.hostPlacementId !== undefined ? { hostPlacementId: p.hostPlacementId } : {}),
+            ...(p.tabletopSlot !== undefined ? { tabletopSlot: p.tabletopSlot } : {}),
+          })),
           player: playerAnim
             ? {
                 col: playerAnim.col,
@@ -2450,6 +2708,43 @@ export default function InteriorScene({
       },
       getVisitorSlots() {
         return VISITOR_SPOT_SLOTS;
+      },
+      hostSlotToClient(hostPlacementId, slot = 0) {
+        const hostPl = latest.current.placements.find((p) => p.placementId === hostPlacementId);
+        const hb = hostPl ? hostBoxFor(hostPl) : null;
+        if (!hostPl || !hb) return null;
+        const st = hb.item.surfaceTop!;
+        const s = st.slots[slot] ?? st.slots[0];
+        if (!s) return null;
+        hostRect = host.getBoundingClientRect();
+        const pos = surfaceTopPoint(st, hb.box, s.u, s.v);
+        return { x: hostRect.left + view.ox + pos.x * view.scale, y: hostRect.top + view.oy + pos.y * view.scale };
+      },
+      getTabletopTargets() {
+        hostRect = host.getBoundingClientRect();
+        const out: ReturnType<InteriorApi['getTabletopTargets']> = [];
+        for (const hostPl of latest.current.placements) {
+          if (hostPl.surfaceId !== 'floor' || !hostPl.itemId) continue;
+          const hb = hostBoxFor(hostPl);
+          if (!hb) continue;
+          const st = hb.item.surfaceTop!;
+          out.push({
+            placementId: hostPl.placementId,
+            itemId: hostPl.itemId,
+            slots: st.slots.map((s, index) => {
+              const pos = surfaceTopPoint(st, hb.box, s.u, s.v);
+              return {
+                index,
+                u: s.u,
+                v: s.v,
+                x: hostRect.left + view.ox + pos.x * view.scale,
+                y: hostRect.top + view.oy + pos.y * view.scale,
+                occupiedBy: tabletopSlotOccupant(latest.current.placements, hostPl.placementId, index)?.placementId ?? null,
+              };
+            }),
+          });
+        }
+        return out;
       },
     };
     resetViewRef.current = () => {

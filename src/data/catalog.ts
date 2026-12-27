@@ -1,4 +1,4 @@
-import type { ItemDefinition, LayerId, ItemCategory, SurfaceId, JobId } from '../domain/types';
+import type { ItemDefinition, LayerId, ItemCategory, SurfaceId, JobId, ItemPlacement, SurfaceTop } from '../domain/types';
 import { CATALOG_VERSION } from '../domain/types';
 
 interface ItemSeed {
@@ -15,19 +15,52 @@ interface ItemSeed {
   rotatable?: boolean;
   blocks?: boolean;
   job?: JobId | null;
+  /** 평평한 상판(테이블·책상·카운터 등) — 위에 소품을 올릴 수 있다 */
+  surfaceTop?: SurfaceTop;
+  /** 놓을 수 있는 곳 (없으면 surfaces 기준 바닥·벽) — ['floor','tabletop'] 이면 탁자 위에도 올린다 */
+  placement?: ItemPlacement[];
+  /** 상판 위에서의 크기 배율 */
+  tabletopScale?: number;
 }
+
+// 상판 윗면 좌표(surfaceTop)는 public/assets/furniture/*.png 그림을 0~1 격자로 재어 적었다.
+//   cx·cy = 상판 윗면 중심, halfW·halfH = 가로·세로 반지름 (그림 상자 대비 비율)
+//   slots = 소품 자리 (u=가로, v=세로 — 양수일수록 앞쪽). 그림에 이미 놓인 물건(화병·화분·금전함)을 피해 잡았다.
+const TOP_TABLE_ROUND: SurfaceTop = {
+  cx: 0.49, cy: 0.225, halfW: 0.41, halfH: 0.17, shape: 'round', itemScale: 0.42,
+  slots: [{ u: -0.44, v: 0.12 }, { u: 0.44, v: 0.12 }, { u: 0, v: -0.42 }],
+};
+const TOP_TABLE_LONG: SurfaceTop = {
+  cx: 0.515, cy: 0.28, halfW: 0.37, halfH: 0.2, shape: 'rect', itemScale: 0.38,
+  // 가운데는 그림의 작은 꽃병 자리라 앞뒤 가장자리와 양쪽 끝에 놓는다
+  slots: [{ u: -0.56, v: 0.02 }, { u: 0.56, v: 0.02 }, { u: -0.02, v: 0.62 }],
+};
+const TOP_COUNTER: SurfaceTop = {
+  cx: 0.5, cy: 0.435, halfW: 0.455, halfH: 0.15, shape: 'rect', itemScale: 0.36,
+  // 왼쪽 화분과 오른쪽 금전함 사이 빈 상판에 놓는다
+  slots: [{ u: -0.36, v: -0.08 }, { u: 0.03, v: 0.5 }],
+};
+const TOP_DOUGH_TABLE: SurfaceTop = {
+  cx: 0.435, cy: 0.375, halfW: 0.385, halfH: 0.185, shape: 'rect', itemScale: 0.36,
+  // 밀대·반죽·그릇을 피해 왼쪽 앞과 오른쪽에 놓는다
+  slots: [{ u: -0.66, v: 0.28 }, { u: 0.74, v: 0.02 }],
+};
+const TOP_MEDICINE_SHELF: SurfaceTop = {
+  cx: 0.47, cy: 0.16, halfW: 0.33, halfH: 0.122, shape: 'rect', itemScale: 0.36,
+  slots: [{ u: -0.42, v: 0.02 }, { u: 0.42, v: 0.02 }],
+};
 
 const SEEDS: ItemSeed[] = [
   // ── 제빵 설비 ────────────────────────────────────────────────
   { id: 'oven', name: '포근 오븐', category: 'equipment', description: '빵을 맛있게 구워요', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true },
-  { id: 'dough_table', name: '반죽대', category: 'equipment', description: '반죽을 밀고 펴는 곳', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
+  { id: 'dough_table', name: '반죽대', category: 'equipment', description: '반죽을 밀고 펴는 곳', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true, surfaceTop: TOP_DOUGH_TABLE },
   { id: 'display_case', name: '빵 진열장', category: 'equipment', description: '갓 구운 빵을 보여 줘요', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
   { id: 'mixer', name: '몽글 반죽기', category: 'equipment', description: '반죽을 부드럽게 섞어요', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 40, shop: true, blocks: true },
-  { id: 'counter', name: '주문 카운터', category: 'equipment', description: '손님을 반갑게 맞아요', w: 2, h: 1, layer: 'object', surfaces: ['floor'], cost: 50, shop: true, blocks: true, rotatable: true },
+  { id: 'counter', name: '주문 카운터', category: 'equipment', description: '손님을 반갑게 맞아요', w: 2, h: 1, layer: 'object', surfaces: ['floor'], cost: 50, shop: true, blocks: true, rotatable: true, surfaceTop: TOP_COUNTER },
   { id: 'cake_stand', name: '케이크 진열대', category: 'equipment', description: '케이크를 높이 놓아요', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 35, shop: true, blocks: true },
   // ── 가구 ────────────────────────────────────────────────────
-  { id: 'table_round', name: '동그란 테이블', category: 'furniture', description: '우유빛 동그란 탁자', w: 1, h: 1, layer: 'object', surfaces: ['floor'], blocks: true },
-  { id: 'table_long', name: '긴 나무 테이블', category: 'furniture', description: '친구들이 함께 앉아요', w: 2, h: 1, layer: 'object', surfaces: ['floor'], cost: 40, shop: true, blocks: true, rotatable: true },
+  { id: 'table_round', name: '동그란 테이블', category: 'furniture', description: '우유빛 동그란 탁자', w: 1, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, surfaceTop: TOP_TABLE_ROUND },
+  { id: 'table_long', name: '긴 나무 테이블', category: 'furniture', description: '친구들이 함께 앉아요', w: 2, h: 1, layer: 'object', surfaces: ['floor'], cost: 40, shop: true, blocks: true, rotatable: true, surfaceTop: TOP_TABLE_LONG },
   { id: 'chair_pink', name: '분홍 의자', category: 'furniture', description: '말랑말랑 분홍 의자', w: 1, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
   { id: 'chair_mint', name: '민트 의자', category: 'furniture', description: '산뜻한 민트 의자', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 20, shop: true, blocks: true, rotatable: true },
   { id: 'bench', name: '포근 벤치', category: 'furniture', description: '나무 벤치에 잠깐 앉아요', w: 2, h: 1, layer: 'object', surfaces: ['floor'], cost: 30, shop: true, blocks: true, rotatable: true },
@@ -41,10 +74,10 @@ const SEEDS: ItemSeed[] = [
   { id: 'rug_rainbow', name: '무지개 러그', category: 'rug', description: '무지개가 쭉- 펼쳐져요', w: 3, h: 2, layer: 'ground', surfaces: ['floor'], cost: 45, shop: true, blocks: false },
   // ── 소품(바닥) ──────────────────────────────────────────────
   { id: 'balloon', name: '풍선 세트', category: 'decor', description: '둥실둥실 풍선 다발', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 30, shop: true },
-  { id: 'teddy', name: '곰인형', category: 'decor', description: '안아 주고 싶은 곰인형', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 35, shop: true },
-  { id: 'cake_model', name: '케이크 모형', category: 'decor', description: '탐스러운 딸기 케이크', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 25, shop: true },
-  { id: 'lamp', name: '스탠드 조명', category: 'decor', description: '방을 따뜻하게 비춰요', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 40, shop: true },
-  { id: 'star_lamp', name: '별 조명', category: 'decor', description: '반짝이는 별 전구', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 50, shop: true },
+  { id: 'teddy', name: '곰인형', category: 'decor', description: '안아 주고 싶은 곰인형', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 35, shop: true, placement: ['floor', 'tabletop'], tabletopScale: 1.0 },
+  { id: 'cake_model', name: '케이크 모형', category: 'decor', description: '탐스러운 딸기 케이크', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 25, shop: true, placement: ['floor', 'tabletop'], tabletopScale: 1.1 },
+  { id: 'lamp', name: '스탠드 조명', category: 'decor', description: '방을 따뜻하게 비춰요', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 40, shop: true, placement: ['floor', 'tabletop'], tabletopScale: 1.05 },
+  { id: 'star_lamp', name: '별 조명', category: 'decor', description: '반짝이는 별 전구', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 50, shop: true, placement: ['floor', 'tabletop'], tabletopScale: 0.8 },
   // ── 소품(벽) ────────────────────────────────────────────────
   { id: 'frame_croissant', name: '크루아상 액자', category: 'decor', description: '맛있어 보이는 그림', w: 1, h: 1, layer: 'wall', surfaces: ['wall'] },
   { id: 'window_round', name: '동그란 창문', category: 'decor', description: '햇살이 쏙 들어와요', w: 2, h: 1, layer: 'wall', surfaces: ['wall'] },
@@ -55,11 +88,11 @@ const SEEDS: ItemSeed[] = [
   // ── 2단계 전용: 꽃집 ────────────────────────────────────────
   { id: 'florist_table', name: '꽃 작업대', category: 'equipment', description: '꽃다발과 화분을 다듬는 곳', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
   { id: 'flower_display', name: '꽃 진열대', category: 'equipment', description: '완성한 꽃 작품을 보여 줘요', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
-  { id: 'watering_can', name: '민트 물뿌리개', category: 'decor', description: '꽃에 촉촉한 물을 줘요', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 30, shop: true },
+  { id: 'watering_can', name: '민트 물뿌리개', category: 'decor', description: '꽃에 촉촉한 물을 줘요', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 30, shop: true, placement: ['floor', 'tabletop'], tabletopScale: 0.7 },
   { id: 'blossom_stand', name: '해바라기 꽃대', category: 'plant', description: '큼직한 해바라기 꽃다발', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 40, shop: true, blocks: true },
   // ── 2단계 전용: 동물병원 ────────────────────────────────────
   { id: 'exam_table', name: '진찰대', category: 'equipment', description: '아픈 동물 친구를 살펴보는 곳', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
-  { id: 'medicine_shelf', name: '약품 선반', category: 'equipment', description: '작은 약병과 붕대를 정리해요', w: 1, h: 1, layer: 'object', surfaces: ['floor'], blocks: true },
+  { id: 'medicine_shelf', name: '약품 선반', category: 'equipment', description: '작은 약병과 붕대를 정리해요', w: 1, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, surfaceTop: TOP_MEDICINE_SHELF },
   { id: 'pet_bed', name: '동물 침대', category: 'furniture', description: '폭신폭신 회복 침대', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
   { id: 'cat_tree', name: '고양이 캣타워', category: 'decor', description: '올라가 노는 캣타워', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 50, shop: true, blocks: true },
   // ── 2단계 전용: 패션 부티크 ─────────────────────────────────
@@ -86,9 +119,9 @@ const SEEDS: ItemSeed[] = [
   { id: 'composing_desk', name: '작곡 책상', category: 'equipment', description: '완성한 곡 악보를 펼쳐 놓고 보여 줘요', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
   { id: 'gramophone', name: '축음기 스탠드', category: 'decor', description: '황금 나팔 축음기와 작은 오르골 상자', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 35, shop: true, blocks: true },
   { id: 'plant_monstera', name: '몬스테라 화분', category: 'plant', description: '싱그러운 초록 잎', w: 1, h: 1, layer: 'object', surfaces: ['floor'], blocks: true },
-  { id: 'plant_tulip', name: '튤립 화분', category: 'plant', description: '봄 햇살 같은 튤립', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 25, shop: true, blocks: true },
-  { id: 'plant_cactus', name: '선인장', category: 'plant', description: '동글동글 가시 없는 선인장', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 20, shop: true, blocks: true },
-  { id: 'plant_sunflower', name: '해바라기', category: 'plant', description: '해님을 닮은 꽃', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 30, shop: true, blocks: true },
+  { id: 'plant_tulip', name: '튤립 화분', category: 'plant', description: '봄 햇살 같은 튤립', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 25, shop: true, blocks: true, placement: ['floor', 'tabletop'], tabletopScale: 0.95 },
+  { id: 'plant_cactus', name: '선인장', category: 'plant', description: '동글동글 가시 없는 선인장', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 20, shop: true, blocks: true, placement: ['floor', 'tabletop'], tabletopScale: 0.85 },
+  { id: 'plant_sunflower', name: '해바라기', category: 'plant', description: '해님을 닮은 꽃', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 30, shop: true, blocks: true, placement: ['floor', 'tabletop'], tabletopScale: 1.0 },
   { id: 'flower_stand', name: '꽃 진열대', category: 'plant', description: '꽃이 가득한 작은 선반', w: 2, h: 1, layer: 'object', surfaces: ['floor'], cost: 60, shop: true, blocks: true, rotatable: true },
   // ── 벽지 테마 ────────────────────────────────────────────────
   { id: 'wp_cream', name: '크림 콕콕 벽지', category: 'wallpaper', description: '포근한 크림색 벽지', w: 0, h: 0, layer: 'wall', surfaces: [] },
@@ -118,7 +151,16 @@ export const ITEM_CATALOG: ItemDefinition[] = SEEDS.map((s) => ({
   blocks: s.blocks ?? s.category !== 'rug',
   description: s.description,
   catalogVersion: CATALOG_VERSION,
+  ...(s.surfaceTop ? { supportsTabletop: true, surfaceTop: s.surfaceTop } : {}),
+  ...(s.placement ? { placement: s.placement } : {}),
+  ...(s.tabletopScale !== undefined ? { tabletopScale: s.tabletopScale } : {}),
 }));
+
+/** 상판(테이블·책상·카운터 등) 위에 소품을 올릴 수 있는 가구 ID 목록 */
+export const TABLETOP_HOST_IDS: string[] = ITEM_CATALOG.filter((i) => i.supportsTabletop && i.surfaceTop).map((i) => i.id);
+
+/** 탁자 위에 올릴 수 있는 소품 ID 목록 */
+export const TABLETOP_PROP_IDS: string[] = ITEM_CATALOG.filter((i) => i.placement?.includes('tabletop')).map((i) => i.id);
 
 export const ITEM_BY_ID: Record<string, ItemDefinition> = Object.fromEntries(ITEM_CATALOG.map((i) => [i.id, i]));
 

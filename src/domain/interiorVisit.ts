@@ -50,7 +50,8 @@ export const VISITOR_SPOT_SLOTS: ReadonlyArray<readonly [number, number]> = [
 export function blockedFloorCells(placements: Placement[]): Set<string> {
   const floor = new Set<string>();
   for (const p of placements) {
-    if (!p.itemId || p.surfaceId === 'wall') continue;
+    // 바닥 칸을 막는 것은 바닥 가구뿐 — 벽 장식과 탁자 위 소품(surfaceId 'table')은 바닥을 막지 않는다
+    if (!p.itemId || p.surfaceId !== 'floor') continue;
     const item = ITEM_BY_ID[p.itemId];
     if (!item || !item.blocks) continue;
     const fp = footprintOf(item, p.x, p.y, p.rotation);
@@ -142,7 +143,7 @@ export function visitFeaturedWorkTitle(data: GameData, building: Building): stri
 
 /** 이 가게에 놓인 대표 가구 이름 — 진열장·작업대 같은 핵심 가구(blocks) 우선, 없으면 아무 가구 */
 export function visitFeaturedFurnitureName(_data: GameData, building: Building, placements: Placement[]): string | null {
-  const buildingPlacements = placements.filter((p) => p.buildingId === building.id && p.itemId && p.surfaceId !== 'wall');
+  const buildingPlacements = placements.filter((p) => p.buildingId === building.id && p.itemId && p.surfaceId === 'floor');
   if (buildingPlacements.length === 0) return null;
   const blocking = buildingPlacements.filter((p) => p.itemId && ITEM_BY_ID[p.itemId]?.blocks);
   const pool = blocking.length > 0 ? blocking : buildingPlacements;

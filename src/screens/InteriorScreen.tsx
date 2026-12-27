@@ -7,6 +7,7 @@ import { Icon, jobIcon, tabIcon } from '../components/Icon';
 import { DOCK_TABS, ITEM_BY_ID, JOB_EQUIPMENT_IDS, itemsForTab, type DockTab } from '../data/catalog';
 import { JOB_BY_ID } from '../data/jobs';
 import type { ItemDefinition } from '../domain/types';
+import { canBeTabletop, isTabletopHost } from '../domain/tabletop';
 import { getShopName, displayedWorkIdsOf, visiblePlacementsForBuilding } from '../domain/logic';
 import { greeterOfShop, protagonistNameOf, protagonistOf } from '../domain/firstJob';
 import { interiorQuestForJob, SHOP_SHORT } from '../domain/villageEvents';
@@ -54,6 +55,7 @@ const REASON_TEXT: Record<string, string> = {
   occupied: '여기는 다른 가구가 있어요! 다른 칸을 눌러 봐요.',
   out_of_bounds: '방 안에 놓아 주세요!',
   wrong_surface: '벽에 거는 소품은 벽에, 바닥 가구는 바닥에 놓아요!',
+  needs_tabletop: '이 소품은 테이블·책상 위에만 올릴 수 있어요!',
   limit: '가구가 너무 많아요! 하나를 치우고 놓아요.',
   not_unlocked: '아직 열리지 않은 가구예요. 상점에서 열어 봐요!',
   no_item: '이 가구는 놓을 수 없어요.',
@@ -64,7 +66,9 @@ export default function InteriorScreen() {
   const selectedPlacementId = useGame((s) => s.selectedPlacementId);
   const selectPlacement = useGame((s) => s.selectPlacement);
   const addPlacement = useGame((s) => s.addPlacement);
+  const addTabletopPlacement = useGame((s) => s.addTabletopPlacement);
   const movePlacement = useGame((s) => s.movePlacement);
+  const movePlacementToTabletop = useGame((s) => s.movePlacementToTabletop);
   const rotatePlacement = useGame((s) => s.rotatePlacement);
   const removePlacement = useGame((s) => s.removePlacement);
   const undoPlacement = useGame((s) => s.undoPlacement);
@@ -259,7 +263,11 @@ export default function InteriorScreen() {
       showReason(preview.reason);
       return;
     }
-    const ok = await addPlacement(preview.itemId, preview.x, preview.y, preview.rotation, preview.surface);
+    // 탁자 위 소품 — 받침 가구의 자리(slot)에 올린다
+    const ok =
+      preview.surface === 'table' && preview.hostPlacementId !== undefined && preview.tabletopSlot !== undefined
+        ? await addTabletopPlacement(preview.itemId, preview.hostPlacementId, preview.tabletopSlot)
+        : await addPlacement(preview.itemId, preview.x, preview.y, preview.rotation, preview.surface);
     if (ok) {
       sound.play('place');
       setPendingItemId(null);
@@ -267,8 +275,9 @@ export default function InteriorScreen() {
     }
   }
 
-  const onRequestMove = async (placementId: string, x: number, y: number) => {
-    await movePlacement(placementId, x, y);
+  const onRequestMove = async (placementId: string, x: number, y: number, tabletop?: { hostPlacementId: string; slot: number }) => {
+    if (tabletop) await movePlacementToTabletop(placementId, tabletop.hostPlacementId, tabletop.slot);
+    else await movePlacement(placementId, x, y);
     finishTutorial();
   };
 
@@ -313,7 +322,11 @@ export default function InteriorScreen() {
     if (!api) return;
     const preview = api.computePreview(d.itemId, e.clientX, e.clientY, 0);
     if (preview.valid) {
-      const ok = await addPlacement(d.itemId, preview.x, preview.y, preview.rotation, preview.surface);
+      // 도크에서 끌어다 탁자 위에 놓은 경우 — 상판 자리로 올린다
+      const ok =
+        preview.surface === 'table' && preview.hostPlacementId !== undefined && preview.tabletopSlot !== undefined
+          ? await addTabletopPlacement(d.itemId, preview.hostPlacementId, preview.tabletopSlot)
+          : await addPlacement(d.itemId, preview.x, preview.y, preview.rotation, preview.surface);
       if (ok) {
         sound.play('place');
         setPendingItemId(null);
@@ -463,7 +476,7 @@ export default function InteriorScreen() {
             reducedMotion={data.settings.reducedMotion}
             playerSelected={playerSelected}
             onSelect={handleSelectPlacement}
-            onRequestMove={(id, x, y) => void onRequestMove(id, x, y)}
+            onRequestMove={(id, x, y, tabletop) => void onRequestMove(id, x, y, tabletop)}
             onRequestAdd={(p) => void onRequestAdd(p)}
             onRequestPlayerPos={(col, row) => void onRequestPlayerPos(col, row)}
             onPlayerSelectChange={onPlayerSelectChange}
@@ -633,6 +646,11 @@ export default function InteriorScreen() {
           {selected && selectedItem && (
             <div className="placement-bar" data-testid="placement-bar" data-rot={selected.rotation}>
               <span className="placement-name">{selectedItem.name}</span>
+              {isTabletopHost(selectedItem) && (
+                <span className="placement-dir" data-testid="tabletop-host-chip" title="소품을 골라 이 가구의 상판을 누르면 위에 올라가요">
+                  위에 소품 올리기
+                </span>
+              )}
               {selectedItem.rotatable && (
                 <span
                   className="placement-dir"
@@ -678,7 +696,13 @@ export default function InteriorScreen() {
 
           {pendingItemId && !dragGhost && (
             <div className="pending-banner" data-testid="pending-banner">
-              <Icon name="tap" size={16} /> 방에서 놓고 싶은 칸을 눌러 주세요! <span className="pending-name">{ITEM_BY_ID[pendingItemId]?.name}</span>
+              <Icon name="tap" size={16} />{' '}
+              {canBeTabletop(ITEM_BY_ID[pendingItemId]) ? (
+                <>탁자를 누르면 <b>탁자 위</b>에, 바닥 칸을 누르면 바닥에 놓아요!</>
+              ) : (
+                <>방에서 놓고 싶은 칸을 눌러 주세요!</>
+              )}{' '}
+              <span className="pending-name">{ITEM_BY_ID[pendingItemId]?.name}</span>
               <button className="btn btn-ghost btn-xs" onClick={() => setPendingItemId(null)}>
                 취소
               </button>
