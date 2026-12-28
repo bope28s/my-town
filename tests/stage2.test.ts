@@ -30,12 +30,13 @@ import {
   FLORIST_ORDER_POOL,
   WATER_SWEET_MAX,
   WATER_SWEET_MIN,
+  buildFloristPayload,
   evaluateFloristOrder,
   validateFloristConditions,
   waterLevelFromMeter,
 } from '../src/data/florist';
 import { FIRST_VET_ORDER, VET_ORDER_POOL, evaluateVetOrder, validateVetConditions } from '../src/data/vet';
-import { FIRST_FASHION_ORDER, FASHION_ORDER_POOL, evaluateFashionOrder, sanitizeFashionPayload, validateFashionConditions } from '../src/data/fashion';
+import { FIRST_FASHION_ORDER, FASHION_ORDER_POOL, buildFashionPayload, evaluateFashionOrder, fashionMixedHex, mixDyeHex, sanitizeFashionPayload, validateFashionConditions } from '../src/data/fashion';
 import { ITEM_CATALOG, DEFAULT_ITEM_IDS, defaultLayoutFor } from '../src/data/catalog';
 import { jobGrowthGoal } from '../src/data/growth';
 
@@ -47,18 +48,21 @@ const APP: ResidentAppearance = {
   outfitColor: '#E8B6B5',
 };
 
-const FLORIST_OK: FloristWorkPayload = {
-  kind: 'florist',
-  style: 'bouquet',
-  flower: 'rose',
-  leaf: 'green',
-  trimmed: 3,
-  water: 0.7,
-  waterLevel: 'perfect',
-  wrap: 'cream',
+// 3차 개편(v2) 꽃꽂이 — 첫 주문(높은 꽃병 · 버터빛 튤립 2송이)을 만족하는 조합
+const FLORIST_OK: FloristWorkPayload = buildFloristPayload({
+  vessel: 'vase',
+  vesselColor: 'cream',
+  stems: [
+    { flower: 'tulip', tint: 'butter', slot: 1, bloom: 3 },
+    { flower: 'rose', tint: 'pink', slot: 2, bloom: 3 },
+    { flower: 'tulip', tint: 'butter', slot: 3, bloom: 3 },
+  ],
+  leaves: [{ kind: 'green', slot: 0 }],
+  care: { water: 50, sun: 50, nutrient: 45 },
+  trimmedLeaves: 2,
   ribbon: 'lavender',
   card: 'heart',
-};
+});
 
 const VET_OK: VetWorkPayload = {
   kind: 'vet',
@@ -75,7 +79,10 @@ const VET_OK: VetWorkPayload = {
   card: 'heart',
 };
 
-const FASHION_OK: FashionWorkPayload = {
+// 3차 개편(v2) 부티크 — 첫 주문(분홍빛 면 원피스)을 만족하는 조합
+const FASHION_OK: FashionWorkPayload = buildFashionPayload('dress', 'cotton', { a: 'berry', b: 'cream', mix: 55 }, 'solid', []);
+// 예전 자유 드로잉 페이로드(옛 저장 호환 확인용)
+const LEGACY_FASHION: FashionWorkPayload = {
   kind: 'fashion',
   base: 'tee',
   strokes: [{ color: 'blue', size: 0.05, pts: [[0.4, 0.5], [0.6, 0.5]] }],
@@ -151,7 +158,12 @@ describe('2단계: 플로리스트(엔진 B) 주문·성장·작품', () => {
     expect(data.jobProgress.find((p) => p.jobId === 'baker')?.xp).toBe(0);
     expect(data.works[0].jobId).toBe('florist');
     expect(data.works[0].type).toBe('florist');
-    expect((data.works[0].payload as unknown as FloristWorkPayload).flower).toBe('rose');
+    const fp = data.works[0].payload as unknown as FloristWorkPayload;
+    expect(fp.rev).toBe(2);
+    expect(fp.vessel).toBe('vase');
+    expect(fp.flower).toBe('tulip');
+    expect(fp.stems).toHaveLength(3);
+    expect(fp.stems?.[0].bloom).toBe(3);
     expect(checkInvariants(data)).toEqual([]);
   });
 
@@ -159,21 +171,32 @@ describe('2단계: 플로리스트(엔진 B) 주문·성장·작품', () => {
     const g = baseGame();
     const m = makeJobMissionFromTemplate(g.village.id, 1, 'florist', FIRST_FLORIST_ORDER, 1, 2_000);
     const withM = { ...g, missions: [...g.missions, m] };
-    const bad: FloristWorkPayload = { ...FLORIST_OK, flower: 'tulip' };
-    const { result } = applyMissionCompletion(withM, { missionId: m.id, work: { title: '튤립', payload: bad } });
+    const bad: FloristWorkPayload = buildFloristPayload({
+      vessel: 'vase',
+      vesselColor: 'cream',
+      stems: [{ flower: 'rose', tint: 'pink', slot: 2, bloom: 3 }],
+      leaves: [],
+      care: { water: 50, sun: 50, nutrient: 70 },
+      trimmedLeaves: 2,
+      ribbon: 'pink',
+      card: 'heart',
+    });
+    const { result } = applyMissionCompletion(withM, { missionId: m.id, work: { title: '장미', payload: bad } });
     expect(result.ok).toBe(false);
     expect(result.reason).toBe('conditions_not_met');
-    expect(result.checks.find((c) => c.key === 'flower')?.met).toBe(false);
+    expect(result.checks.find((c) => c.key === 'flower:tulip')?.met).toBe(false);
+    expect(result.checks.find((c) => c.key === 'vessel')?.met).toBe(true);
   });
 
   it('물주기 게이지 구간과 주문 풀·조건 검증이 올바르다', () => {
     expect(waterLevelFromMeter(WATER_SWEET_MIN - 0.01)).toBe('thirsty');
     expect(waterLevelFromMeter((WATER_SWEET_MIN + WATER_SWEET_MAX) / 2)).toBe('perfect');
     expect(waterLevelFromMeter(WATER_SWEET_MAX + 0.01)).toBe('over');
-    expect(FLORIST_ORDER_POOL).toHaveLength(6);
+    expect(FLORIST_ORDER_POOL).toHaveLength(8);
     expect(validateFloristConditions(FIRST_FLORIST_ORDER.conditions)).toBe(true);
     for (const o of FLORIST_ORDER_POOL) expect(validateFloristConditions(o.conditions), o.templateId).toBe(true);
     expect(validateFloristConditions([{ key: 'flower', label: 'x', icon: '', value: 'tulip2', hint: '' }])).toBe(false);
+    expect(validateFloristConditions([{ key: 'tint', label: 'x', icon: '', value: 'pink', hint: '' }])).toBe(false);
     expect(validateFloristConditions([{ key: 'bogus', label: 'x', icon: '', value: 'a', hint: '' }])).toBe(false);
     const checks = evaluateFloristOrder(FIRST_FLORIST_ORDER.conditions, FLORIST_OK);
     expect(checks.every((c) => c.met)).toBe(true);
@@ -271,40 +294,56 @@ describe('2단계: 수의사(엔진 C) 진료 주문·작품', () => {
   });
 });
 
-describe('2단계: 패션디자이너(엔진 A) 드로잉 주문·작품', () => {
-  it('파란색이 들어간 티셔츠 주문을 완성하면 패션 XP와 의상 작품이 저장된다', () => {
+describe('2단계: 패션디자이너(엔진 A) 원단·염색·패치 주문·작품', () => {
+  it('분홍빛 면 원피스 주문을 완성하면 패션 XP·의상 작품이 저장되고 주인공이 바로 입는다', () => {
     const g = baseGame();
     const m = makeJobMissionFromTemplate(g.village.id, 1, 'fashion', FIRST_FASHION_ORDER, 1, 5_000);
-    const { data, result } = applyMissionCompletion({ ...g, missions: [...g.missions, m] }, { missionId: m.id, work: { title: '파랑 티셔츠', payload: FASHION_OK }, now: 5_100 });
+    const { data, result } = applyMissionCompletion({ ...g, missions: [...g.missions, m] }, { missionId: m.id, work: { title: '분홍 원피스', payload: FASHION_OK }, now: 5_100 });
     expect(result.ok).toBe(true);
     expect(data.jobProgress.find((p) => p.jobId === 'fashion')?.xp).toBe(20);
     expect(data.works[0].jobId).toBe('fashion');
     const p = data.works[0].payload as unknown as FashionWorkPayload;
-    expect(p.base).toBe('tee');
-    expect(p.strokes[0].color).toBe('blue');
+    expect(p.rev).toBe(2);
+    expect(p.base).toBe('dress');
+    expect(p.fabric).toBe('cotton');
+    expect(p.dye).toEqual({ a: 'berry', b: 'cream', mix: 55 });
+    expect(fashionMixedHex(p)).toBe(mixDyeHex('berry', 'cream', 55));
+    expect(p.strokes).toHaveLength(0);
+    // 3차 개편 보상: 새로 만든 옷(v2)은 주인공이 바로 입고 마을을 걸어 다닌다
+    const hero = data.residents.find((r) => r.id === data.village.protagonistId)!;
+    expect(hero.wornWorkId).toBe(data.works[0].id);
     expect(checkInvariants(data)).toEqual([]);
   });
 
-  it('색이 빠지면 조건 미달, 장식(와펜) 조건은 decos 로 판정한다', () => {
+  it('색이 빠지면 조건 미달, 장식(와펜) 조건은 decos 로 판정한다(옛 드로잉 페이로드 호환 포함)', () => {
     const g = baseGame();
     const m = makeJobMissionFromTemplate(g.village.id, 1, 'fashion', FIRST_FASHION_ORDER, 1, 5_000);
-    const noBlue: FashionWorkPayload = { ...FASHION_OK, strokes: [{ color: 'pink', size: 0.05, pts: [[0.4, 0.5], [0.5, 0.5]] }] };
-    const res = applyMissionCompletion({ ...g, missions: [...g.missions, m] }, { missionId: m.id, work: { title: '분홍', payload: noBlue } });
+    const noPink = buildFashionPayload('dress', 'cotton', { a: 'sky', b: 'cream', mix: 40 }, 'solid', []);
+    const res = applyMissionCompletion({ ...g, missions: [...g.missions, m] }, { missionId: m.id, work: { title: '하늘', payload: noPink } });
     expect(res.result.ok).toBe(false);
-    expect(res.result.checks.find((c) => c.key === 'color:blue')?.met).toBe(false);
+    expect(res.result.checks.find((c) => c.key === 'color')?.met).toBe(false);
 
     const decoCond = [{ key: 'deco:star', label: '별 와펜', icon: '', value: true, hint: '' }];
     expect(validateFashionConditions([{ key: 'base', label: '재킷', icon: '', value: 'jacket', hint: '' }, ...decoCond])).toBe(true);
     const withDeco: FashionWorkPayload = { ...FASHION_OK, decos: [{ id: 'star', x: 0.5, y: 0.5 }] };
     expect(evaluateFashionOrder(decoCond, withDeco)[0].met).toBe(true);
     expect(evaluateFashionOrder(decoCond, FASHION_OK)[0].met).toBe(false);
+    // 구역 조건(위쪽/아래쪽) — v2 장식은 의상 본 기준 구역으로 판정한다
+    const topCond = [{ key: 'deco:star', label: '위쪽에 별', icon: '', value: 'top', hint: '' }];
+    expect(evaluateFashionOrder(topCond, withDeco)[0].met).toBe(false);
+    const topDeco: FashionWorkPayload = { ...FASHION_OK, decos: [{ id: 'star', x: 0.5, y: 0.22 }] };
+    expect(evaluateFashionOrder(topCond, topDeco)[0].met).toBe(true);
+    // 옛 자유 드로잉 페이로드도 그대로 판정된다 (옛 저장 호환)
+    expect(evaluateFashionOrder(decoCond, { ...LEGACY_FASHION, decos: [{ id: 'star', x: 0.5, y: 0.5 }] })[0].met).toBe(true);
   });
 
   it('주문 풀 조건이 모두 유효하고 패션 페이로드가 안전하게 정리된다', () => {
-    expect(FASHION_ORDER_POOL).toHaveLength(6);
+    expect(FASHION_ORDER_POOL).toHaveLength(8);
     for (const o of FASHION_ORDER_POOL) expect(validateFashionConditions(o.conditions), o.templateId).toBe(true);
     expect(validateFashionConditions([{ key: 'color:rainbow', label: 'x', icon: '', value: true, hint: '' }])).toBe(false);
     expect(validateFashionConditions([{ key: 'deco:dragon', label: 'x', icon: '', value: true, hint: '' }])).toBe(false);
+    expect(validateFashionConditions([{ key: 'fabric', label: 'x', icon: '', value: 'silk', hint: '' }])).toBe(false);
+    expect(validateFashionConditions([{ key: 'color', label: 'x', icon: '', value: 'rainbow', hint: '' }])).toBe(false);
     const dirty = {
       kind: 'fashion',
       base: 'dress',
@@ -326,6 +365,16 @@ describe('2단계: 패션디자이너(엔진 A) 드로잉 주문·작품', () =>
     expect(clean.decos[0].scale).toBe(2);
     const viaLogic = sanitizeWorkPayload(FASHION_OK) as FashionWorkPayload;
     expect(viaLogic.kind).toBe('fashion');
+    expect(viaLogic.rev).toBe(2);
+    // v2 페이로드 정리 — 알 수 없는 원단·물감 값은 안전한 기본값으로
+    const dirtyV2 = sanitizeFashionPayload({ kind: 'fashion', base: 'hat', rev: 2, fabric: 'silk' as never, dye: { a: 'neon' as never, b: 'lemon', mix: 999 }, dyeStyle: 'polka' as never, decos: [{ id: 'ribbon', x: 0.4, y: 0.3 }] });
+    expect(dirtyV2.rev).toBeUndefined();
+    expect(dirtyV2.base).toBe('hat');
+    const cleanV2 = sanitizeFashionPayload({ kind: 'fashion', base: 'hat', rev: 2, fabric: 'denim', dye: { a: 'neon' as never, b: 'lemon', mix: 999 }, dyeStyle: 'polka' as never, decos: [{ id: 'ribbon', x: 0.4, y: 0.3 }] });
+    expect(cleanV2.rev).toBe(2);
+    expect(cleanV2.fabric).toBe('denim');
+    expect(cleanV2.dye).toEqual({ a: 'berry', b: 'lemon', mix: 100 });
+    expect(cleanV2.dyeStyle).toBe('solid');
   });
 });
 
@@ -342,6 +391,8 @@ describe('2단계: 자유 창작 · 백업 · 예전 저장 이전 · 성장 목
     expect(f2.data.jobProgress.find((p) => p.jobId === 'vet')?.xp).toBe(0);
     const f3 = applyFreeWork(f2.data, FASHION_OK, '내 티셔츠', 6_200);
     expect(f3.data.works.map((w) => w.jobId)).toEqual(['florist', 'vet', 'fashion']);
+    // 자유 창작 v2 옷도 주인공이 입는다
+    expect(f3.data.residents.find((r) => r.id === f3.data.village.protagonistId)?.wornWorkId).toBe(f3.data.works[2].id);
     expect(checkInvariants(f3.data)).toEqual([]);
   });
 

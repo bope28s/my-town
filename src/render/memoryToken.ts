@@ -5,7 +5,7 @@
 import type { MemoryWorkToken } from '../domain/types';
 import { CAKE_CREAM_BY_ID, CAKE_SPONGES, DISH_COLOR_BY_ID, ICING_BY_ID, SPONGE_BY_ID } from '../data/baker';
 import { FLOWER_BY_ID } from '../data/florist';
-import { BASE_BY_ID, COLOR_BY_ID } from '../data/fashion';
+import { BASE_BY_ID, COLOR_BY_ID, DYE_BY_ID } from '../data/fashion';
 import { ARTIST_COLOR_BY_ID, TOPIC_BY_ID as ARTIST_TOPIC_BY_ID } from '../data/artist';
 import { CROP_BY_ID as FARMER_CROP_BY_ID } from '../data/farmer';
 import { INSTRUMENT_BY_ID as COMPOSER_INSTRUMENT_BY_ID, PITCH_BY_INDEX as COMPOSER_PITCH_BY_INDEX } from '../data/composer';
@@ -22,6 +22,8 @@ const FLORIST_TOKEN_HEX: Record<string, string> = {
   silver: '#B8C4C0',
   heart: '#7FA96F',
   terracotta: '#D4957A',
+  peach: '#FFB585',
+  berry: '#D3729E',
 };
 
 const VET_CARD_HEX: Record<string, string> = {
@@ -48,7 +50,7 @@ export function memoryWorkView(token: MemoryWorkToken): MemoryWorkView {
       if (token.jobId === 'artist') return ARTIST_COLOR_BY_ID[c]?.hex;
       if (token.jobId === 'farmer') return FARMER_CROP_BY_ID[c]?.hex;
       if (token.jobId === 'composer') return COMPOSER_PITCH_BY_INDEX[Number(c)]?.hex ?? c;
-      return COLOR_BY_ID[c]?.hex;
+      return COLOR_BY_ID[c]?.hex ?? DYE_BY_ID[c]?.hex;
     })
     .filter((c): c is string => !!c)
     .slice(0, 3);

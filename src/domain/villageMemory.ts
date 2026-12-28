@@ -28,6 +28,7 @@ import { guestDefOf } from '../data/guests';
 import { FRAME_BY_ID } from '../data/artist';
 import { BASKET_BY_ID, dominantFarmerCrop, sanitizeFarmerPayload } from '../data/farmer';
 import { COVER_BY_ID as COMPOSER_COVER_BY_ID, INSTRUMENT_BY_ID as COMPOSER_INSTRUMENT_BY_ID, MOOD_BY_ID as COMPOSER_MOOD_BY_ID, composerNoteCount, composerTopPitchIds, sanitizeComposerPayload } from '../data/composer';
+import { FABRIC_BY_ID as FASHION_FABRIC_BY_ID, mixDyeHex, nearestTargetColor } from '../data/fashion';
 import { josa } from './josa';
 import { crewOfShop, greeterOfShop, protagonistOf } from './firstJob';
 import { GROWTH_LEVELS, clampGrowthLevel, growthInfoOf, MAX_GROWTH_LEVEL } from './villageGrowth';
@@ -211,6 +212,28 @@ export function workTokenOf(work: Pick<Work, 'jobId' | 'title' | 'payload'>): Me
     };
   }
   if (jobId === 'florist') {
+    if (p.rev === 2 && Array.isArray(p.stems)) {
+      // 3차 개편(v2) — 꽃꽂이: 대표 꽃·꽃 색·그릇을 작은 토큰으로 남긴다
+      const stems = (p.stems as Array<{ flower?: string; tint?: string }>).filter((s) => isObj(s));
+      const counts = new Map<string, number>();
+      for (const s of stems) if (typeof s.flower === 'string') counts.set(s.flower, (counts.get(s.flower) ?? 0) + 1);
+      let look = typeof p.flower === 'string' ? p.flower : 'rose';
+      let best = -1;
+      for (const [f, n] of counts) if (n > best) {
+        look = f;
+        best = n;
+      }
+      const tints = Array.from(new Set(stems.map((s) => (typeof s.tint === 'string' ? s.tint : '')).filter(Boolean)));
+      const vessel = typeof p.vessel === 'string' ? p.vessel : 'vase';
+      const vesselName = vessel === 'bouquet' ? '꽃다발' : vessel === 'pot' ? '화분' : '꽃병';
+      return {
+        jobId: 'florist',
+        title,
+        look,
+        colors: tints.slice(0, MEMORY_COLORS_MAX),
+        note: `${stems.length}송이 · ${vesselName}`,
+      };
+    }
     const wrap = typeof p.wrap === 'string' && p.wrap !== 'none' ? p.wrap : null;
     const ribbon = typeof p.ribbon === 'string' && p.ribbon !== 'none' ? p.ribbon : null;
     const pot = typeof p.pot === 'string' ? p.pot : null;
@@ -298,6 +321,23 @@ export function workTokenOf(work: Pick<Work, 'jobId' | 'title' | 'payload'>): Me
     };
   }
   // fashion
+  if (p.rev === 2 && isObj(p.dye)) {
+    // 3차 개편(v2) — 부티크: 원단·염색 색·장식을 작은 토큰으로 남긴다
+    const dye = p.dye as { a?: string; b?: string; mix?: number };
+    const decosV2 = Array.isArray(p.decos) ? p.decos : [];
+    const colors = [dye.a, dye.b].filter((c): c is string => typeof c === 'string' && !!c);
+    const fabricId = typeof p.fabric === 'string' ? p.fabric : 'cotton';
+    const fabricName = FASHION_FABRIC_BY_ID[fabricId]?.name ?? '면';
+    const hex = colors.length === 2 ? mixDyeHex(colors[0] as never, colors[1] as never, Number(dye.mix) || 0) : null;
+    const colorName = hex ? nearestTargetColor(hex).target.name : '';
+    return {
+      jobId: 'fashion',
+      title,
+      look: typeof p.base === 'string' ? p.base : 'dress',
+      colors: colors.slice(0, MEMORY_COLORS_MAX),
+      note: [colorName, `${fabricName} 원단`, decosV2.length > 0 ? `장식 ${decosV2.length}개` : null].filter(Boolean).join(' · ') || undefined,
+    };
+  }
   const strokes = Array.isArray(p.strokes) ? p.strokes : [];
   const patterns = Array.isArray(p.patterns) ? p.patterns : [];
   const decos = Array.isArray(p.decos) ? p.decos : [];

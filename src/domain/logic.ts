@@ -46,7 +46,7 @@ import { ITEM_BY_ID, ITEM_CATALOG, STARTER_UNLOCK_ITEM_IDS, defaultLayoutFor, DE
 import { JOB_BY_ID, JOBS, VILLAGE_PLOT_IDS, OPEN_JOB_IDS, GROWABLE_JOB_IDS, EMPTY_START_COINS, GROWTH_ORDER_BONUS, nextShopCost, remainingShopJobs } from '../data/jobs';
 import { ROOM_COLS, ROOM_ROWS, validateMissionConditions, evaluateBakerOrder, allConditionsMet, normalizeDish, normalizeLayers, normalizeFillings, normalizeIcing, normalizeIcingStyle, sanitizePayloadToppings, BAKE_LEVELS } from '../data/baker';
 import { canBeTabletop, isTabletopHost, normalizeTabletopPlacements } from './tabletop';
-import { FIRST_FLORIST_ORDER, validateFloristConditions, evaluateFloristOrder } from '../data/florist';
+import { FIRST_FLORIST_ORDER, validateFloristConditions, evaluateFloristOrder, sanitizeFloristPayload } from '../data/florist';
 import { FIRST_VET_ORDER, validateVetConditions, evaluateVetOrder, INGREDIENT_BY_ID, VET_HEAT_BY_ID, SYMPTOM_BY_ID, VET_GRIND_MAX, summarizeFormula, reactionFor, recipeKeyOf, animalDisplayName } from '../data/vet';
 import { FIRST_FASHION_ORDER, validateFashionConditions, evaluateFashionOrder, sanitizeFashionPayload } from '../data/fashion';
 import { FIRST_ARTIST_ORDER, validateArtistConditions, evaluateArtistOrder, sanitizeArtistPayload } from '../data/artist';
@@ -817,23 +817,7 @@ export function evaluateConditionsForJob(jobId: JobId, conditions: MissionCondit
 
 export function sanitizeWorkPayload(p: AnyWorkPayload): AnyWorkPayload {
   if (p.kind === 'baker') return sanitizeBakerPayload(p);
-  if (p.kind === 'florist') {
-    const style = p.style === 'pot' ? 'pot' : 'bouquet';
-    return {
-      kind: 'florist',
-      style,
-      flower: ['rose', 'tulip', 'sunflower', 'daisy'].includes(p.flower) ? p.flower : 'rose',
-      leaf: ['green', 'silver', 'heart'].includes(p.leaf) ? p.leaf : 'green',
-      trimmed: Math.max(0, Math.min(3, Math.floor(Number(p.trimmed) || 0))),
-      water: Math.max(0, Math.min(1, Number(p.water) || 0)),
-      waterLevel: ['thirsty', 'perfect', 'over'].includes(p.waterLevel) ? p.waterLevel : 'thirsty',
-      // 화분에는 포장지가 렌더링되지 않으므로 저장할 때도 'none' 으로 맞춘다
-      wrap: style === 'pot' ? 'none' : String(p.wrap || 'none'),
-      ribbon: String(p.ribbon || 'none'),
-      card: String(p.card || 'none'),
-      ...(p.pot ? { pot: String(p.pot) } : {}),
-    };
-  }
+  if (p.kind === 'florist') return sanitizeFloristPayload(p);
   if (p.kind === 'vet') return sanitizeVetPayload(p);
   if (p.kind === 'artist') return sanitizeArtistPayload(p);
   if (p.kind === 'farmer') return sanitizeFarmerPayload(p);
@@ -970,9 +954,11 @@ export function applyMissionCompletion(
   const withVet = jobId === 'vet' && opts.work.payload.kind === 'vet'
     ? applyVetOutcome(withMemory, opts.work.payload as VetWorkPayload, title, now)
     : withMemory;
+  // 3차 개편(부티크): 새로 만든 옷(v2)은 주인공이 바로 입고 마을을 걸어 다닌다
+  const withWardrobe = jobId === 'fashion' && isNewFashionPayload(opts.work.payload) ? applyFashionWear(withVet, workId) : withVet;
 
   return {
-    data: touch(withVet, now),
+    data: touch(withWardrobe, now),
     result: {
       ok: true,
       checks,
@@ -1032,8 +1018,10 @@ export function applyFreeWork(
   const withMemory = data.works.some((w) => w.jobId === jobId) ? next : recordFirstWorkMemory(next, work, now);
   // 2차 개편: 자유 창작으로 만든 영양제도 도감에 기록하고, 모든 단서에 맞으면 완치 동물이 놀러 온다
   const withVet = jobId === 'vet' && payload.kind === 'vet' ? applyVetOutcome(withMemory, payload as VetWorkPayload, work.title, now) : withMemory;
+  // 3차 개편(부티크): 자유 창작으로 만든 옷(v2)도 주인공이 바로 입는다
+  const withWardrobe = jobId === 'fashion' && isNewFashionPayload(payload) ? applyFashionWear(withVet, workId) : withVet;
   return {
-    data: touch(withVet, now),
+    data: touch(withWardrobe, now),
     result: {
       ok: true,
       checks: [],
@@ -1168,6 +1156,21 @@ export function applyVetOutcome(data: GameData, payload: VetWorkPayload, workTit
   return {
     ...data,
     village: { ...data.village, vetCodex: trimmedCodex, curedVisitors },
+  };
+}
+
+/** 3차 개편(부티크) 새 페이로드인지 — 개편 전 자유 드로잉 옷은 자동 착용하지 않는다 */
+export function isNewFashionPayload(payload: AnyWorkPayload | null | undefined): boolean {
+  return !!payload && payload.kind === 'fashion' && (payload as FashionWorkPayload).rev === 2 && !!(payload as FashionWorkPayload).fabric;
+}
+
+/** 새로 만든 옷을 주인공에게 입힌다 (마을에서 걸어 다니는 모습으로 바로 보인다) */
+export function applyFashionWear(data: GameData, workId: string): GameData {
+  const protagonist = protagonistOf(data);
+  if (!protagonist) return data;
+  return {
+    ...data,
+    residents: data.residents.map((r) => (r.id === protagonist.id ? { ...r, wornWorkId: workId } : r)),
   };
 }
 

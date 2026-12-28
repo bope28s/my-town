@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createInitialGame, applyMissionCompletion, evaluateConditionsForJob, sanitizeWorkPayload } from '../src/domain/logic';
 import { playerJobIdOf, isFirstOrderDone, firstOrderTemplateId } from '../src/domain/firstJob';
 import { josa, withJosa } from '../src/domain/josa';
-import { evaluateFloristOrder } from '../src/data/florist';
+import { buildFloristPayload, evaluateFloristOrder } from '../src/data/florist';
 import {
   FASHION_COLOR_MIN_RATIO,
   evaluateFashionCondition,
@@ -131,18 +131,20 @@ describe('P1 #6: 첫 직업에 맞는 첫 주문이 만들어진다', () => {
 
   it('플로리스트로 시작해 첫 주문을 완료하면 그 직업의 첫 주문 완료로 집계된다', () => {
     const g = createInitialGame(1, '꽃잎 마을', 'florist', '루루', APP, 1_700_000_000_000);
-    const payload: FloristWorkPayload = {
-      kind: 'florist',
-      style: 'bouquet',
-      flower: 'rose',
-      leaf: 'green',
-      trimmed: 3,
-      water: 0.7,
-      waterLevel: 'perfect',
-      wrap: 'cream',
-      ribbon: 'lavender',
+    // 3차 개편 첫 주문은 꽃병 + 버터빛 튤립 2송이 — 새 꽃꽂이 페이로드로 완성한다
+    const payload: FloristWorkPayload = buildFloristPayload({
+      vessel: 'vase',
+      vesselColor: 'cream',
+      stems: [
+        { flower: 'tulip', tint: 'butter', slot: 1, bloom: 3 },
+        { flower: 'tulip', tint: 'butter', slot: 3, bloom: 3 },
+      ],
+      leaves: [],
+      care: { water: 50, sun: 50, nutrient: 45 },
+      trimmedLeaves: 2,
+      ribbon: 'pink',
       card: 'heart',
-    };
+    });
     const { data, result } = applyMissionCompletion(g, { missionId: g.missions[0].id, work: { title: '첫 꽃다발', payload } });
     expect(result.ok).toBe(true);
     expect(isFirstOrderDone(data)).toBe(true);

@@ -729,19 +729,17 @@ describe('라운드6 10~13 + 2단계 UI: CSS·기본 이름·첫 등장 위치·
     expect(src).toContain('DEFAULT_RESIDENT_NAME');
   });
 
-  it('12: 좁은 가로 화면 보정 규칙(667×320 진료 단서, 부티크 붓 안내 분리, 가구 안내·확대 버튼)이 적용돼 있다', () => {
+  it('12: 좁은 가로 화면 보정 규칙(667×320 진료 단서, 부티크 장면 프레임, 가구 안내·확대 버튼)이 적용돼 있다', () => {
     expect(css).toContain('@media (max-height: 340px)');
     expect(css).toContain('.vet-clue-ico {\n    width: 25px;');
-    expect(css).toContain('.fashion-screen:not(.fashion-big) .fashion-canvas-wrap');
-    expect(css).toContain('max-height: calc(100% - 34px)');
     expect(css).toContain('.interior-hint {\n  left: 152px;\n  right: 8px;');
     expect(css).toContain('.interior-stage .pending-banner {\n  left: 152px;\n  right: 8px;');
+    // 3차 개편: 부티크는 16:9 장면 프레임(useCoverFrame)으로 옷·물감·버터를 탁자 위에 앉힌다
     const fashion = fs.readFileSync(path.resolve(process.cwd(), 'src/screens/FashionScreen.tsx')).toString('utf8');
-    // 붓 안내 배지가 캔버스 래퍼 바깥(무대 아래 띠)에 있다
-    const wrapStart = fashion.indexOf('className="fashion-canvas-wrap"');
-    const badge = fashion.indexOf('className="fashion-tool-badge"');
-    const wrapEnd = fashion.indexOf('</div>', fashion.indexOf('<canvas', wrapStart));
-    expect(badge).toBeGreaterThan(wrapEnd);
+    expect(fashion).toContain('useCoverFrame');
+    expect(fashion).toContain('fa-scene-frame');
+    expect(css).toContain('.fa-stage-scene');
+    expect(css).toContain('.fa-scene-frame');
   });
 
   it('2단계 3: 부티크 장식 칩 선택 체크가 글자와 겹치지 않게 오른쪽 여백을 확보한다', () => {

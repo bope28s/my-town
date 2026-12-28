@@ -1,7 +1,13 @@
 import type {
+  FloristBloomStage,
+  FloristCare,
   FloristFlowerId,
   FloristLeafId,
+  FloristLeafPlacement,
+  FloristStem,
   FloristStyleId,
+  FloristTintId,
+  FloristVesselId,
   FloristWorkPayload,
   MissionCondition,
   MissionType,
@@ -9,7 +15,7 @@ import type {
   WaterLevel,
 } from '../domain/types';
 
-/** 물주기 게이지: 0.55~0.85 가 '촉촉 싱그러움' 구간 */
+/** 물주기 게이지: 0.55~0.85 가 '촉촉 싱그러움' 구간 (예전 꽃집 저장·옛 주문 호환) */
 export const WATER_SWEET_MIN = 0.55;
 export const WATER_SWEET_MAX = 0.85;
 export const WATER_FILL_PER_SEC = 0.62;
@@ -66,6 +72,7 @@ export interface FloristStyleDef {
   hint: string;
 }
 
+/** 예전 꽃집 스타일 (옛 저장·옛 주문 호환용) */
 export const FLORIST_STYLES: FloristStyleDef[] = [
   { id: 'bouquet', name: '꽃다발', hint: '포장지에 싸서 선물하기 좋아요' },
   { id: 'pot', name: '화분', hint: '화분에 심어 오래오래 곁에 둬요' },
@@ -136,6 +143,420 @@ export const RIBBON_BY_ID: Record<string, FloristOptionDef> = Object.fromEntries
 export const CARD_BY_ID: Record<string, FloristOptionDef> = Object.fromEntries(FLORIST_CARDS.map((c) => [c.id, c]));
 export const POT_BY_ID: Record<string, FloristOptionDef> = Object.fromEntries(FLORIST_POTS.map((p) => [p.id, p]));
 
+// ════════════════════════════════════════════════════════════════════
+// 3차 개편(v2) — 「꽃내음 화원 · 봉오리 개화 꽃꽂이」
+//  1단계: 그릇(꽃병·화분·꽃다발) 고르기 + 봉오리(종류·색·자리)와 잎 꽂기
+//  2단계: 물·햇빛·영양 조절 + 시든 잎 정리 → 봉오리가 단계적으로 활짝
+//  3단계: 리본·카드 마무리 + 개화 서프라이즈 공개
+// ════════════════════════════════════════════════════════════════════
+
+/** 꽃 색(파스텔 틴트) 8종 — 흰 클레이 봉오리·꽃·그릇을 이 색으로 물들인다 */
+export interface FloristTintDef {
+  id: FloristTintId;
+  name: string;
+  hex: string;
+}
+
+export const FLORIST_TINTS: FloristTintDef[] = [
+  { id: 'pink', name: '분홍', hex: '#F2A0B8' },
+  { id: 'peach', name: '복숭아', hex: '#FFB585' },
+  { id: 'butter', name: '버터', hex: '#F6D96E' },
+  { id: 'sky', name: '하늘', hex: '#95C6EF' },
+  { id: 'mint', name: '민트', hex: '#9BD9B8' },
+  { id: 'lavender', name: '라벤더', hex: '#BFA6EC' },
+  { id: 'berry', name: '베리', hex: '#D3729E' },
+  { id: 'cream', name: '크림', hex: '#FBF0DC' },
+];
+
+export const TINT_BY_ID: Record<string, FloristTintDef> = Object.fromEntries(FLORIST_TINTS.map((t) => [t.id, t]));
+
+/** 그릇 4종 */
+export interface FloristVesselDef {
+  id: FloristVesselId;
+  name: string;
+  hint: string;
+  /** 이 그릇에 고를 수 있는 색 목록 (id → 이름) */
+  colors: Array<{ id: string; name: string }>;
+}
+
+export const FLORIST_VESSELS: FloristVesselDef[] = [
+  {
+    id: 'vase',
+    name: '높은 꽃병',
+    hint: '길쭉한 도자기 꽃병에 꽂아요',
+    colors: [
+      { id: 'cream', name: '크림' },
+      { id: 'pink', name: '분홍' },
+      { id: 'sky', name: '하늘' },
+      { id: 'lavender', name: '라벤더' },
+    ],
+  },
+  {
+    id: 'bowl',
+    name: '동그란 꽃병',
+    hint: '볼록한 도자기 꽃병에 담아요',
+    colors: [
+      { id: 'cream', name: '크림' },
+      { id: 'pink', name: '분홍' },
+      { id: 'sky', name: '하늘' },
+      { id: 'mint', name: '민트' },
+    ],
+  },
+  {
+    id: 'pot',
+    name: '화분',
+    hint: '흙빛 화분에 심어요',
+    colors: [
+      { id: 'terracotta', name: '테라코타' },
+      { id: 'sage', name: '세이지' },
+    ],
+  },
+  {
+    id: 'bouquet',
+    name: '꽃다발',
+    hint: '포장지에 싸서 선물해요',
+    colors: [
+      { id: 'cream', name: '크림 포장지' },
+      { id: 'pink', name: '분홍 포장지' },
+      { id: 'mint', name: '민트 포장지' },
+      { id: 'sky', name: '하늘 포장지' },
+    ],
+  },
+];
+
+export const VESSEL_BY_ID: Record<string, FloristVesselDef> = Object.fromEntries(FLORIST_VESSELS.map((v) => [v.id, v]));
+
+/** 꽂는 자리 5곳 — 좌우 대칭 부채꼴. x·y 는 무대 장면 프레임 기준(%)의 꽃 중심, scale 은 크기 배율 */
+export interface FloristSlotDef {
+  id: number;
+  name: string;
+  x: number;
+  y: number;
+  scale: number;
+  rot: number;
+}
+
+export const FLORIST_FLOWER_SLOTS: FloristSlotDef[] = [
+  { id: 0, name: '왼쪽 아래', x: 40.5, y: 54.5, scale: 0.8, rot: -18 },
+  { id: 1, name: '왼쪽 위', x: 46, y: 48.5, scale: 0.9, rot: -9 },
+  { id: 2, name: '가운데 위', x: 50, y: 43.5, scale: 1, rot: 0 },
+  { id: 3, name: '오른쪽 위', x: 54, y: 48.5, scale: 0.9, rot: 9 },
+  { id: 4, name: '오른쪽 아래', x: 59.5, y: 54.5, scale: 0.8, rot: 18 },
+];
+
+export const FLORIST_SLOT_BY_ID: Record<number, FloristSlotDef> = Object.fromEntries(FLORIST_FLOWER_SLOTS.map((s) => [s.id, s]));
+
+/** 잎 가지 자리 2곳 — 꽃 뒤쪽 좌우 */
+export const FLORIST_LEAF_SLOTS: Array<{ id: number; x: number; y: number; rot: number; scale: number }> = [
+  { id: 0, x: 36.5, y: 52.5, rot: -36, scale: 0.92 },
+  { id: 1, x: 63.5, y: 52.5, rot: 36, scale: 0.92 },
+];
+
+/** 꽃 종류별 가꾸기 특성 (0~100 목표 중심값) — 조합에 따라 알맞은 구간이 달라진다 */
+export const FLORIST_FLOWER_TRAITS: Record<FloristFlowerId, FloristCare> = {
+  rose: { water: 55, sun: 55, nutrient: 70 },
+  tulip: { water: 45, sun: 50, nutrient: 45 },
+  sunflower: { water: 55, sun: 75, nutrient: 55 },
+  daisy: { water: 50, sun: 60, nutrient: 42 },
+};
+
+/** 꽃별 한 줄 성격 안내 (2단계 화면의 '꽃들의 부탁' 카드) */
+export const FLORIST_FLOWER_NEEDS: Record<FloristFlowerId, { water: string; sun: string; nutrient: string }> = {
+  rose: { water: '보통', sun: '보통', nutrient: '듬뿍' },
+  tulip: { water: '조금', sun: '보통', nutrient: '조금' },
+  sunflower: { water: '보통', sun: '듬뿍', nutrient: '보통' },
+  daisy: { water: '보통', sun: '듬뿍', nutrient: '조금' },
+};
+
+export const FLORIST_CARE_KEYS: Array<keyof FloristCare> = ['water', 'sun', 'nutrient'];
+export const FLORIST_CARE_LABELS: Record<keyof FloristCare, { name: string; icon: string; unit: string }> = {
+  water: { name: '물', icon: '💧', unit: '컵' },
+  sun: { name: '햇빛', icon: '☀️', unit: '시간' },
+  nutrient: { name: '영양제', icon: '🌿', unit: '방울' },
+};
+/** 가꾸기 조절 단위 (%) */
+export const FLORIST_CARE_STEP = 10;
+/** 시든 잎 개수 — 2단계에서 모두 정리한다 */
+export const FLORIST_WILTED_COUNT = 2;
+
+/** 꽃 조합에 맞는 가꾸기 목표 구간 — 평균 특성 ± 허용폭. 한 종류만 있으면 넉넉하고, 섞을수록 촘촘하다 */
+export interface FloristCareZone {
+  water: { center: number; tol: number };
+  sun: { center: number; tol: number };
+  nutrient: { center: number; tol: number };
+  /** 여러 꽃이 섞였는지 (안내용) */
+  mixed: boolean;
+  /** 꽂힌 꽃 종류 목록 */
+  flowers: FloristFlowerId[];
+}
+
+export function floristCareZone(stems: Pick<FloristStem, 'flower'>[]): FloristCareZone {
+  const list = stems.length > 0 ? stems : [{ flower: 'rose' as FloristFlowerId }];
+  const kinds = Array.from(new Set(list.map((s) => s.flower)));
+  const mixed = kinds.length > 1;
+  const avg = (key: keyof FloristCare) => list.reduce((a, s) => a + FLORIST_FLOWER_TRAITS[s.flower][key], 0) / list.length;
+  const clamp = (n: number) => Math.max(15, Math.min(85, Math.round(n * 10) / 10));
+  const tol = mixed ? 8 : 12;
+  return {
+    water: { center: clamp(avg('water')), tol },
+    sun: { center: clamp(avg('sun')), tol },
+    nutrient: { center: clamp(avg('nutrient')), tol },
+    mixed,
+    flowers: kinds,
+  };
+}
+
+/** 한 게이지 값이 알맞은 구간 안에 있는지 */
+export function floristCareInZone(value: number, zone: { center: number; tol: number }): boolean {
+  return Math.abs(value - zone.center) <= zone.tol + 0.001;
+}
+
+export function floristCareOk(care: FloristCare, zone: FloristCareZone): boolean {
+  return FLORIST_CARE_KEYS.every((k) => floristCareInZone(care[k], zone[k]));
+}
+
+/** 게이지 표 시작을 위한 기본값 */
+export const EMPTY_CARE: FloristCare = { water: 0, sun: 0, nutrient: 0 };
+
+/** 꽃다발 포장지 이름·화분 색 이름을 한글 이름으로 */
+export function floristVesselColorName(vessel: FloristVesselId, color: string): string {
+  const def = VESSEL_BY_ID[vessel];
+  return def?.colors.find((c) => c.id === color)?.name ?? color;
+}
+
+export function floristVesselName(vessel: FloristVesselId): string {
+  return VESSEL_BY_ID[vessel]?.name ?? '꽃병';
+}
+
+/** 꽂은 자리 순서대로 정리한 꽃 목록 */
+export function sortedStems(stems: FloristStem[]): FloristStem[] {
+  return [...stems].sort((a, b) => a.slot - b.slot);
+}
+
+/** 가장 많은 꽃 종류 (동률이면 먼저 꽂힌 쪽) */
+export function dominantFlower(stems: FloristStem[]): FloristFlowerId {
+  const counts = new Map<FloristFlowerId, number>();
+  for (const s of stems) counts.set(s.flower, (counts.get(s.flower) ?? 0) + 1);
+  let best: FloristFlowerId = stems[0]?.flower ?? 'rose';
+  let bestN = 0;
+  for (const [f, n] of counts) {
+    if (n > bestN) {
+      best = f;
+      bestN = n;
+    }
+  }
+  return best;
+}
+
+/** 개화 서프라이즈 — 조합에 따라 달라지는 한 줄 */
+export interface FloristSurprise {
+  id: string;
+  title: string;
+  line: string;
+}
+
+const TINT_LINES: Record<FloristTintId, string> = {
+  pink: '분홍빛이 몽글몽글 번져요. 봄날의 정원이 집으로 들어왔어요!',
+  peach: '복숭아빛 햇살이 감도는, 달콤한 꽃꽂이가 됐어요!',
+  butter: '버터빛 꽃잎이 반짝반짝, 해님을 닮은 꽃꽂이예요!',
+  sky: '하늘빛 꽃잎이 시원하게 트였어요. 맑은 바람이 솔솔~',
+  mint: '민트빛 꽃잎이 상큼해요. 숲속 산책 같은 기분이에요!',
+  lavender: '라벤더빛 꽃잎이 은은해요. 향기가 날 것 같은 꽃꽂이예요!',
+  berry: '베리빛 꽃잎이 쨍하게 빛나요. 화려한 무대에 올라갈 만해요!',
+  cream: '크림빛 꽃잎이 부드러워요. 포근한 우유빛 정원 같아요!',
+};
+
+const VESSEL_LINES: Record<FloristVesselId, string> = {
+  vase: '도자기 꽃병 위로 꽃들이 살랑살랑 고개를 내밀었어요.',
+  bowl: '동그란 꽃병에 꽃들이 옹기종기 모여 예쁜 둥지를 이뤘어요.',
+  pot: '화분 위로 꽃들이 활짝 피어나 향긋한 화분이 됐어요.',
+  bouquet: '포장지 위로 꽃다발이 활짝 피어나 선물하기 딱 좋아요!',
+};
+
+export function floristSurpriseOf(stems: FloristStem[], vessel: FloristVesselId): FloristSurprise {
+  const list = stems.length > 0 ? stems : [{ flower: 'rose' as FloristFlowerId, tint: 'pink' as FloristTintId, slot: 2, bloom: 3 as FloristBloomStage }];
+  const kinds = Array.from(new Set(list.map((s) => s.flower)));
+  const tints = list.map((s) => s.tint);
+  const tintCounts = new Map<FloristTintId, number>();
+  for (const t of tints) tintCounts.set(t, (tintCounts.get(t) ?? 0) + 1);
+  let topTint: FloristTintId = tints[0];
+  let topN = 0;
+  for (const [t, n] of tintCounts) {
+    if (n > topN) {
+      topTint = t;
+      topN = n;
+    }
+  }
+  const flowerNames = (kinds.length === 1 ? [FLOWER_BY_ID[kinds[0]].name] : kinds.map((k) => FLOWER_BY_ID[k].name)).join('·');
+  const vesselNoun = vessel === 'bouquet' ? '꽃다발' : vessel === 'pot' ? '화분' : '꽃꽂이';
+  let title: string;
+  if (kinds.length === 1) {
+    title = `${flowerNames} 활짝 ${vesselNoun}`;
+  } else if (kinds.length === 2) {
+    title = `${flowerNames} 하모니 ${vesselNoun}`;
+  } else {
+    title = `알록달록 ${flowerNames} ${vesselNoun}`;
+  }
+  const line = `${TINT_LINES[topTint]} ${VESSEL_LINES[vessel]}`;
+  return { id: `${vessel}-${kinds.join('-')}-${topTint}`, title, line };
+}
+
+export interface FloristBuildInput {
+  vessel: FloristVesselId;
+  vesselColor: string;
+  stems: FloristStem[];
+  leaves: FloristLeafPlacement[];
+  care?: FloristCare;
+  trimmedLeaves?: number;
+  ribbon: string;
+  card: string;
+}
+
+/**
+ * 화면에서 만든 조합을 저장용 FloristWorkPayload(v2)로 만든다.
+ * 옛 화면·옛 주문 호환을 위해 style·flower·leaf·water·waterLevel·wrap·pot 필드도 함께 채운다.
+ */
+export function buildFloristPayload(input: FloristBuildInput): FloristWorkPayload {
+  const stems = input.stems.map((s) => ({ ...s }));
+  const leaves = (input.leaves ?? []).map((l) => ({ ...l }));
+  const vessel = input.vessel;
+  const vesselColor = input.vesselColor || VESSEL_BY_ID[vessel]?.colors[0]?.id || 'cream';
+  const flowers = stems.map((s) => s.flower);
+  const flower = dominantFlower(stems);
+  const leafCounts = new Map<FloristLeafId, number>();
+  for (const l of leaves) leafCounts.set(l.kind, (leafCounts.get(l.kind) ?? 0) + 1);
+  let leaf: FloristLeafId = leaves[0]?.kind ?? 'green';
+  let leafN = 0;
+  for (const [k, n] of leafCounts) {
+    if (n > leafN) {
+      leaf = k;
+      leafN = n;
+    }
+  }
+  const zone = floristCareZone(stems);
+  const care = input.care;
+  let waterLevel: WaterLevel = 'thirsty';
+  let water = 0;
+  if (care) {
+    water = Math.max(0, Math.min(1, care.water / 100));
+    if (floristCareInZone(care.water, zone.water)) waterLevel = 'perfect';
+    else waterLevel = care.water < zone.water.center ? 'thirsty' : 'over';
+  }
+  const surprise = floristSurpriseOf(stems, vessel);
+  const payload: FloristWorkPayload = {
+    kind: 'florist',
+    style: vessel === 'pot' ? 'pot' : 'bouquet',
+    flower,
+    leaf,
+    trimmed: Math.max(0, Math.min(3, Math.floor(Number(input.trimmedLeaves) || 0))),
+    water,
+    waterLevel,
+    wrap: vessel === 'bouquet' ? vesselColor : 'none',
+    ribbon: input.ribbon || 'none',
+    card: input.card || 'none',
+    ...(vessel === 'pot' ? { pot: vesselColor } : {}),
+    rev: 2,
+    vessel,
+    vesselColor,
+    stems: sortedStems(stems),
+    leaves,
+    ...(care ? { care: { water: care.water, sun: care.sun, nutrient: care.nutrient } } : {}),
+    trimmedLeaves: Math.max(0, Math.min(FLORIST_WILTED_COUNT, Math.floor(Number(input.trimmedLeaves) || 0))),
+    surpriseId: surprise.id,
+    surpriseTitle: surprise.title,
+    surpriseLine: surprise.line,
+  };
+  if (!payload.flower) payload.flower = flower;
+  void flowers;
+  return payload;
+}
+
+/** v2 페이로드인지 */
+export function isFloristV2(p: Partial<FloristWorkPayload> | null | undefined): boolean {
+  return !!p && p.rev === 2 && Array.isArray(p.stems);
+}
+
+const V2_FLOWER_IDS: FloristFlowerId[] = ['rose', 'tulip', 'sunflower', 'daisy'];
+const V2_TINT_IDS: FloristTintId[] = ['pink', 'peach', 'butter', 'sky', 'mint', 'lavender', 'berry', 'cream'];
+const V2_LEAF_IDS: FloristLeafId[] = ['green', 'silver', 'heart'];
+
+/** 저장·불러오기용 v2 꽃집 페이로드 정리 — 알 수 없는 값은 안전한 기본값으로 되돌린다 */
+export function sanitizeFloristPayload(p: Partial<FloristWorkPayload> | null | undefined): FloristWorkPayload {
+  const raw = (p ?? {}) as Partial<FloristWorkPayload>;
+  if (!isFloristV2(raw)) {
+    const style: FloristStyleId = raw.style === 'pot' ? 'pot' : 'bouquet';
+    return {
+      kind: 'florist',
+      style,
+      flower: V2_FLOWER_IDS.includes(raw.flower as FloristFlowerId) ? (raw.flower as FloristFlowerId) : 'rose',
+      leaf: V2_LEAF_IDS.includes(raw.leaf as FloristLeafId) ? (raw.leaf as FloristLeafId) : 'green',
+      trimmed: Math.max(0, Math.min(3, Math.floor(Number(raw.trimmed) || 0))),
+      water: Math.max(0, Math.min(1, Number(raw.water) || 0)),
+      waterLevel: ['thirsty', 'perfect', 'over'].includes(String(raw.waterLevel)) ? (raw.waterLevel as WaterLevel) : 'thirsty',
+      // 화분에는 포장지가 렌더링되지 않으므로 저장할 때도 'none' 으로 맞춘다
+      wrap: style === 'pot' ? 'none' : String(raw.wrap || 'none'),
+      ribbon: String(raw.ribbon || 'none'),
+      card: String(raw.card || 'none'),
+      ...(raw.pot ? { pot: String(raw.pot) } : {}),
+    };
+  }
+  const vessel: FloristVesselId = raw.vessel && raw.vessel in VESSEL_BY_ID ? raw.vessel : 'vase';
+  const colorDef = VESSEL_BY_ID[vessel];
+  const vesselColor = colorDef.colors.some((c) => c.id === raw.vesselColor) ? String(raw.vesselColor) : colorDef.colors[0].id;
+  const seenSlots = new Set<number>();
+  const stems: FloristStem[] = [];
+  for (const s of Array.isArray(raw.stems) ? raw.stems : []) {
+    if (!s || typeof s !== 'object') continue;
+    const flower = s.flower;
+    const tint = s.tint;
+    const slot = Number(s.slot);
+    if (!V2_FLOWER_IDS.includes(flower) || !V2_TINT_IDS.includes(tint)) continue;
+    if (!Number.isInteger(slot) || slot < 0 || slot > 4 || seenSlots.has(slot)) continue;
+    seenSlots.add(slot);
+    const b = Math.floor(Number(s.bloom) || 1);
+    stems.push({ flower, tint, slot, bloom: (b >= 3 ? 3 : b === 2 ? 2 : 1) as FloristBloomStage });
+    if (stems.length >= 5) break;
+  }
+  const seenLeaf = new Set<number>();
+  const leaves: FloristLeafPlacement[] = [];
+  for (const l of Array.isArray(raw.leaves) ? raw.leaves : []) {
+    if (!l || typeof l !== 'object') continue;
+    const kind = l.kind;
+    const slot = Number(l.slot);
+    if (!V2_LEAF_IDS.includes(kind) || (slot !== 0 && slot !== 1) || seenLeaf.has(slot)) continue;
+    seenLeaf.add(slot);
+    leaves.push({ kind, slot });
+    if (leaves.length >= 2) break;
+  }
+  const clampCare = (n: unknown) => Math.max(0, Math.min(100, Math.round((Number(n) || 0) / 5) * 5));
+  const care: FloristCare | undefined = raw.care
+    ? { water: clampCare(raw.care.water), sun: clampCare(raw.care.sun), nutrient: clampCare(raw.care.nutrient) }
+    : undefined;
+  const ribbon = raw.ribbon && String(raw.ribbon) in RIBBON_BY_ID ? String(raw.ribbon) : 'none';
+  const card = raw.card && String(raw.card) in CARD_BY_ID ? String(raw.card) : 'none';
+  const trimmedLeaves = Math.max(0, Math.min(FLORIST_WILTED_COUNT, Math.floor(Number(raw.trimmedLeaves ?? raw.trimmed) || 0)));
+  return buildFloristPayload({ vessel, vesselColor, stems, leaves, care, trimmedLeaves, ribbon, card });
+}
+
+/** v2 꽃 목록에서 조건별 개수 세기 */
+export function floristCounts(stems: FloristStem[]): {
+  byFlower: Record<string, number>;
+  byTint: Record<string, number>;
+  kinds: number;
+  center: FloristFlowerId | null;
+} {
+  const byFlower: Record<string, number> = {};
+  const byTint: Record<string, number> = {};
+  for (const s of stems) {
+    byFlower[s.flower] = (byFlower[s.flower] ?? 0) + 1;
+    byTint[s.tint] = (byTint[s.tint] ?? 0) + 1;
+  }
+  const centerStem = stems.find((s) => s.slot === 2);
+  return { byFlower, byTint, kinds: Object.keys(byFlower).length, center: centerStem?.flower ?? null };
+}
+
+// ── 주문 템플릿 (3차 개편) ──────────────────────────────────────────
+
 export interface FloristOrderTemplate {
   templateId: string;
   title: string;
@@ -148,98 +569,133 @@ export interface FloristOrderTemplate {
 
 export const FIRST_FLORIST_ORDER: FloristOrderTemplate = {
   templateId: 'florist-first',
-  title: '라벤더 리본 장미 꽃다발',
-  icon: '💐',
+  title: '봄 햇살 튤립 꽃병',
+  icon: '🌷',
   fromName: '미나',
   type: 'normal',
   conditions: [
-    { key: 'flower', label: '장미 꽃', icon: '🌹', value: 'rose', hint: '꽃 고르기에서 장미를 골라요' },
-    { key: 'ribbon', label: '라벤더 리본', icon: '🎀', value: 'lavender', hint: '꾸미기에서 라벤더 리본을 달아요' },
+    { key: 'vessel', label: '도자기 꽃병에 꽂기', icon: '🏺', value: 'vase', hint: '1단계에서 그릇을 [높은 꽃병]으로 골라요' },
+    { key: 'flower:tulip', label: '튤립 봉오리 2송이', icon: '🌷', value: 2, hint: '튤립 봉오리를 두 자리 이상 꽂아요' },
+    { key: 'tint:butter', label: '버터빛 튤립 2송이', icon: '💛', value: 2, hint: '꽃 색에서 [버터]를 골라 튤립을 꽂아요' },
   ],
   reward: { coins: 35, xp: 20 },
 };
 
 export const FLORIST_ORDER_POOL: FloristOrderTemplate[] = [
   {
-    templateId: 'florist-tulip-pot',
-    title: '봄 햇살 튤립 화분',
-    icon: '🌷',
+    templateId: 'florist-pink-rose-pot',
+    title: '분홍 장미 화분',
+    icon: '🌹',
     fromName: '토토',
     type: 'normal',
     conditions: [
-      { key: 'flower', label: '튤립 꽃', icon: '🌷', value: 'tulip', hint: '꽃 고르기에서 튤립을 골라요' },
-      { key: 'style', label: '화분 스타일', icon: '🪴', value: 'pot', hint: '꽃 스타일에서 화분을 골라요' },
-    ],
-    reward: { coins: 30, xp: 15 },
-  },
-  {
-    templateId: 'florist-sunflower-star',
-    title: '해바라기 별 카드',
-    icon: '🌻',
-    fromName: '미나',
-    type: 'normal',
-    conditions: [
-      { key: 'flower', label: '해바라기', icon: '🌻', value: 'sunflower', hint: '꽃 고르기에서 해바라기를 골라요' },
-      { key: 'card', label: '별 카드', icon: '⭐', value: 'star', hint: '꾸미기에서 별 카드를 달아요' },
+      { key: 'vessel', label: '화분에 심기', icon: '🪴', value: 'pot', hint: '1단계에서 그릇을 [화분]으로 골라요' },
+      { key: 'flower:rose', label: '장미 봉오리 2송이', icon: '🌹', value: 2, hint: '장미 봉오리를 두 자리 이상 꽂아요' },
+      { key: 'tint:pink', label: '분홍빛 꽃 2송이', icon: '💗', value: 2, hint: '꽃 색에서 [분홍]을 골라 꽂아요' },
     ],
     reward: { coins: 32, xp: 16 },
   },
   {
-    templateId: 'florist-daisy-sky',
-    title: '하늘 포장지 데이지',
+    templateId: 'florist-sunflower-center',
+    title: '가운데 해바라기 꽃다발',
+    icon: '🌻',
+    fromName: '미나',
+    type: 'normal',
+    conditions: [
+      { key: 'vessel', label: '꽃다발 포장지에 싸기', icon: '💐', value: 'bouquet', hint: '1단계에서 그릇을 [꽃다발]로 골라요' },
+      { key: 'center', label: '가운데 위에 해바라기', icon: '🌻', value: 'sunflower', hint: '가운데 위 자리에 해바라기를 꽂아요' },
+      { key: 'flower:sunflower', label: '해바라기 2송이', icon: '🌻', value: 2, hint: '해바라기를 두 자리 이상 꽂아요' },
+    ],
+    reward: { coins: 34, xp: 18 },
+  },
+  {
+    templateId: 'florist-sky-daisy-vase',
+    title: '하늘빛 데이지 꽃병',
     icon: '🌼',
     fromName: '토토',
     type: 'normal',
     conditions: [
-      { key: 'flower', label: '데이지', icon: '🌼', value: 'daisy', hint: '꽃 고르기에서 데이지를 골라요' },
-      { key: 'wrap', label: '하늘 포장지', icon: '💙', value: 'sky', hint: '꾸미기에서 하늘 포장지를 골라요' },
+      { key: 'vessel', label: '동그란 꽃병에 담기', icon: '🏺', value: 'bowl', hint: '1단계에서 그릇을 [동그란 꽃병]으로 골라요' },
+      { key: 'flower:daisy', label: '데이지 봉오리 3송이', icon: '🌼', value: 3, hint: '데이지를 세 자리 이상 꽂아요' },
+      { key: 'tint:sky', label: '하늘빛 꽃 3송이', icon: '💙', value: 3, hint: '꽃 색에서 [하늘]을 골라 꽂아요' },
+    ],
+    reward: { coins: 34, xp: 18 },
+  },
+  {
+    templateId: 'florist-lavender-leaf',
+    title: '잎이 싱그러운 라벤더 꽃병',
+    icon: '🌿',
+    fromName: '미나',
+    type: 'normal',
+    conditions: [
+      { key: 'tint:lavender', label: '라벤더빛 꽃 3송이', icon: '💜', value: 3, hint: '꽃 색에서 [라벤더]를 골라 꽂아요' },
+      { key: 'leaves', label: '잎 가지 2개', icon: '🌿', value: 2, hint: '꽃 뒤 왼쪽·오른쪽 자리에 잎을 꽂아요' },
     ],
     reward: { coins: 30, xp: 15 },
   },
   {
-    templateId: 'florist-silver-leaf-pot',
-    title: '은빛 잎 화분',
-    icon: '🍃',
-    fromName: '미나',
-    type: 'normal',
-    conditions: [
-      { key: 'style', label: '화분 스타일', icon: '🪴', value: 'pot', hint: '꽃 스타일에서 화분을 골라요' },
-      { key: 'leaf', label: '은빛 잎', icon: '🍃', value: 'silver', hint: '잎 고르기에서 은빛 잎을 골라요' },
-    ],
-    reward: { coins: 28, xp: 14 },
-  },
-  {
-    templateId: 'florist-water-perfect',
-    title: '촉촉 물주기 꽃다발',
-    icon: '💧',
+    templateId: 'florist-mix-bouquet',
+    title: '알록달록 봄 꽃다발',
+    icon: '💐',
     fromName: '토토',
     type: 'normal',
     conditions: [
-      { key: 'style', label: '꽃다발', icon: '💐', value: 'bouquet', hint: '꽃 스타일에서 꽃다발을 골라요' },
-      { key: 'water', label: '촉촉 싱그러움', icon: '💧', value: 'perfect', hint: '물주기 게이지를 초록 구간에서 멈춰요' },
+      { key: 'vessel', label: '꽃다발로 싸기', icon: '💐', value: 'bouquet', hint: '1단계에서 그릇을 [꽃다발]로 골라요' },
+      { key: 'mix', label: '꽃 3가지를 섞기', icon: '🌈', value: 3, hint: '서로 다른 꽃을 세 가지 이상 꽂아요' },
+      { key: 'ribbon', label: '분홍 리본 달기', icon: '🎀', value: 'pink', hint: '3단계에서 [분홍 리본]을 골라요' },
     ],
-    reward: { coins: 25, xp: 12 },
+    reward: { coins: 32, xp: 16 },
   },
   {
-    templateId: 'florist-butter-daisy',
-    title: '버터 리본 데이지',
-    icon: '🎀',
+    templateId: 'florist-peach-rose-vase',
+    title: '복숭아빛 장미 꽃병',
+    icon: '🌹',
     fromName: '미나',
     type: 'normal',
     conditions: [
-      { key: 'flower', label: '데이지', icon: '🌼', value: 'daisy', hint: '꽃 고르기에서 데이지를 골라요' },
-      { key: 'ribbon', label: '버터 리본', icon: '🎀', value: 'butter', hint: '꾸미기에서 버터 리본을 달아요' },
+      { key: 'vessel', label: '높은 꽃병에 꽂기', icon: '🏺', value: 'vase', hint: '1단계에서 그릇을 [높은 꽃병]으로 골라요' },
+      { key: 'flower:rose', label: '장미 봉오리 3송이', icon: '🌹', value: 3, hint: '장미를 세 자리 이상 꽂아요' },
+      { key: 'tint:peach', label: '복숭아빛 꽃 3송이', icon: '🧡', value: 3, hint: '꽃 색에서 [복숭아]를 골라 꽂아요' },
+    ],
+    reward: { coins: 34, xp: 18 },
+  },
+  {
+    templateId: 'florist-heart-card-pot',
+    title: '하트 카드 장미 화분',
+    icon: '💌',
+    fromName: '토토',
+    type: 'normal',
+    conditions: [
+      { key: 'vessel', label: '화분에 심기', icon: '🪴', value: 'pot', hint: '1단계에서 그릇을 [화분]으로 골라요' },
+      { key: 'flower:rose', label: '장미 봉오리 2송이', icon: '🌹', value: 2, hint: '장미를 두 자리 이상 꽂아요' },
+      { key: 'card', label: '하트 카드 달기', icon: '💌', value: 'heart', hint: '3단계에서 [하트 카드]를 골라요' },
+    ],
+    reward: { coins: 30, xp: 15 },
+  },
+  {
+    templateId: 'florist-star-daisy-bouquet',
+    title: '별 카드 데이지 꽃다발',
+    icon: '⭐',
+    fromName: '미나',
+    type: 'normal',
+    conditions: [
+      { key: 'vessel', label: '꽃다발로 싸기', icon: '💐', value: 'bouquet', hint: '1단계에서 그릇을 [꽃다발]로 골라요' },
+      { key: 'flower:daisy', label: '데이지 봉오리 2송이', icon: '🌼', value: 2, hint: '데이지를 두 자리 이상 꽂아요' },
+      { key: 'tint:butter', label: '버터빛 꽃 2송이', icon: '💛', value: 2, hint: '꽃 색에서 [버터]를 골라 꽂아요' },
     ],
     reward: { coins: 30, xp: 15 },
   },
 ];
 
 export function isFloristConditionKeyValid(key: string): boolean {
-  return ['style', 'flower', 'leaf', 'water', 'wrap', 'ribbon', 'card'].includes(key);
+  if (['style', 'flower', 'leaf', 'water', 'wrap', 'ribbon', 'card', 'vessel', 'center', 'leaves', 'mix', 'bloom'].includes(key)) return true;
+  if (key.startsWith('flower:')) return key.slice('flower:'.length) in FLOWER_BY_ID;
+  if (key.startsWith('tint:')) return key.slice('tint:'.length) in TINT_BY_ID;
+  return false;
 }
 
 export function validateFloristConditions(conditions: MissionCondition[]): boolean {
-  if (conditions.length < 1 || conditions.length > 2) return false;
+  if (conditions.length < 1 || conditions.length > 3) return false;
   for (const c of conditions) {
     if (!isFloristConditionKeyValid(c.key)) return false;
     const v = String(c.value);
@@ -250,11 +706,27 @@ export function validateFloristConditions(conditions: MissionCondition[]): boole
     if (c.key === 'wrap' && !(v in WRAP_BY_ID)) return false;
     if (c.key === 'ribbon' && !(v in RIBBON_BY_ID)) return false;
     if (c.key === 'card' && !(v in CARD_BY_ID)) return false;
+    if (c.key === 'vessel' && !(v in VESSEL_BY_ID)) return false;
+    if (c.key === 'center' && !(v in FLOWER_BY_ID)) return false;
+    if (c.key === 'leaves' || c.key === 'mix' || c.key === 'bloom') {
+      const n = Number(c.value);
+      if (!Number.isFinite(n) || n < 1 || n > 5) return false;
+    }
+    if (c.key.startsWith('flower:')) {
+      const n = Number(c.value);
+      if (!Number.isFinite(n) || n < 1 || n > 5) return false;
+    }
+    if (c.key.startsWith('tint:')) {
+      const n = Number(c.value);
+      if (!Number.isFinite(n) || n < 1 || n > 5) return false;
+    }
   }
   return true;
 }
 
+/** 예전(v1) 꽃집 조건 판정 — 옛 저장·옛 주문 호환 */
 export function evaluateFloristCondition(condition: MissionCondition, payload: FloristWorkPayload): boolean {
+  if (isFloristV2(payload)) return evaluateFloristConditionV2(condition, payload);
   switch (condition.key) {
     case 'style':
       return payload.style === condition.value;
@@ -276,18 +748,81 @@ export function evaluateFloristCondition(condition: MissionCondition, payload: F
   }
 }
 
+export function evaluateFloristConditionV2(condition: MissionCondition, payload: FloristWorkPayload): boolean {
+  const stems = payload.stems ?? [];
+  const counts = floristCounts(stems);
+  const vessel = payload.vessel ?? (payload.style === 'pot' ? 'pot' : 'bouquet');
+  switch (condition.key) {
+    case 'vessel':
+      return vessel === condition.value;
+    case 'center':
+      return counts.center === condition.value;
+    case 'mix':
+      return counts.kinds >= Number(condition.value);
+    case 'leaves':
+      return (payload.leaves?.length ?? 0) >= Number(condition.value);
+    case 'bloom':
+      return stems.length > 0 && stems.every((s) => s.bloom >= Number(condition.value || 3));
+    case 'ribbon':
+      return payload.ribbon === condition.value;
+    case 'card':
+      return payload.card === condition.value;
+    case 'wrap':
+      return vessel === 'bouquet' && payload.vesselColor === condition.value;
+    case 'flower':
+      return payload.flower === condition.value;
+    case 'style':
+      return payload.style === condition.value;
+    case 'leaf':
+      return payload.leaf === condition.value;
+    case 'water':
+      return payload.waterLevel === condition.value;
+    default:
+      if (condition.key.startsWith('flower:')) {
+        const id = condition.key.slice('flower:'.length);
+        return (counts.byFlower[id] ?? 0) >= Number(condition.value);
+      }
+      if (condition.key.startsWith('tint:')) {
+        const id = condition.key.slice('tint:'.length);
+        return (counts.byTint[id] ?? 0) >= Number(condition.value);
+      }
+      return false;
+  }
+}
+
 export function evaluateFloristOrder(conditions: MissionCondition[], payload: FloristWorkPayload): OrderCheck[] {
   return conditions.map((c) => ({
     key: c.key,
     label: c.label,
     icon: c.icon,
     // 화분 스타일에서 포장지 조건이 남아 있으면 왜 안 되는지 알려 준다
-    hint: c.key === 'wrap' && payload.style === 'pot' ? '꽃다발 스타일로 바꾸고 꾸미기에서 포장지를 골라요' : c.hint,
+    hint: c.key === 'wrap' && payload.style === 'pot' && !isFloristV2(payload) ? '꽃다발 스타일로 바꾸고 꾸미기에서 포장지를 골라요' : c.hint,
     met: evaluateFloristCondition(c, payload),
   }));
 }
 
 export function suggestFloristTitle(payload: FloristWorkPayload): string {
+  if (isFloristV2(payload)) {
+    const stems = payload.stems ?? [];
+    const vessel = payload.vessel ?? 'vase';
+    const flower = FLOWER_BY_ID[dominantFlower(stems)]?.name ?? '꽃';
+    const tints = stems.map((s) => s.tint);
+    const tintCounts = new Map<string, number>();
+    for (const t of tints) tintCounts.set(t, (tintCounts.get(t) ?? 0) + 1);
+    let topTint: string = tints[0] ?? 'pink';
+    let topN = 0;
+    for (const [t, n] of tintCounts) {
+      if (n > topN) {
+        topTint = t;
+        topN = n;
+      }
+    }
+    const tintName = TINT_BY_ID[topTint]?.name ?? '';
+    const vesselName = vessel === 'bouquet' ? '꽃다발' : vessel === 'pot' ? '화분' : '꽃병';
+    const parts = [tintName, flower, vesselName].filter(Boolean);
+    const base = parts.join(' ');
+    return base.length > 16 ? base.slice(0, 16) : base;
+  }
   const ribbon = payload.ribbon !== 'none' ? RIBBON_BY_ID[payload.ribbon]?.name.replace(' 리본', '') : '';
   const flower = FLOWER_BY_ID[payload.flower]?.name ?? '꽃';
   const style = STYLE_BY_ID[payload.style]?.name ?? '꽃다발';

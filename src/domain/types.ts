@@ -463,6 +463,36 @@ export type FloristFlowerId = 'rose' | 'tulip' | 'sunflower' | 'daisy';
 export type FloristLeafId = 'green' | 'silver' | 'heart';
 export type WaterLevel = 'thirsty' | 'perfect' | 'over';
 
+// ── 3차 개편: 꽃집 「꽃내음 화원 · 봉오리 개화 꽃꽂이」 ──────────────
+/** 꽃을 꽂는 그릇 4종 — 높은 꽃병 · 동그란 꽃병 · 화분 · 꽃다발 포장 */
+export type FloristVesselId = 'vase' | 'bowl' | 'pot' | 'bouquet';
+/** 꽃 색(파스텔 틴트) 8종 */
+export type FloristTintId = 'pink' | 'peach' | 'butter' | 'sky' | 'mint' | 'lavender' | 'berry' | 'cream';
+/** 개화 단계 — 1 봉오리 · 2 반쯤 핌 · 3 활짝 */
+export type FloristBloomStage = 1 | 2 | 3;
+
+/** 꽃꽂이 한 송이 — 종류·색·꽂은 자리(0~4)·개화 단계 */
+export interface FloristStem {
+  flower: FloristFlowerId;
+  tint: FloristTintId;
+  /** 꽂은 자리 번호 (FLORIST_FLOWER_SLOTS 의 id) */
+  slot: number;
+  bloom: FloristBloomStage;
+}
+
+/** 잎 가지 하나 — 종류·자리(0 왼쪽 뒤 · 1 오른쪽 뒤) */
+export interface FloristLeafPlacement {
+  kind: FloristLeafId;
+  slot: number;
+}
+
+/** 2단계 가꾸기 게이지 3종 (0~100) */
+export interface FloristCare {
+  water: number;
+  sun: number;
+  nutrient: number;
+}
+
 export interface FloristWorkPayload {
   kind: 'florist';
   style: FloristStyleId;
@@ -481,6 +511,25 @@ export interface FloristWorkPayload {
   card: string;
   /** 화분 색 ('terracotta'|'sage') — 화분 스타일에서만 쓴다 */
   pot?: string;
+  // ── 3차 개편(v2) — 예전 저장(rev 없음)은 위의 옛 필드만으로 그려진다 ──
+  /** 3차 개편 페이로드 표시 */
+  rev?: 2;
+  /** 꽂은 그릇 */
+  vessel?: FloristVesselId;
+  /** 그릇·포장지 색 (꽃병: 'cream'|'pink'|'sky'|'lavender' · 화분: 'terracotta'|'sage' · 꽃다발: wrap id) */
+  vesselColor?: string;
+  /** 꽂은 꽃 목록 (자리 번호 순서 아님 — 꽂은 순서) */
+  stems?: FloristStem[];
+  /** 잎 가지 */
+  leaves?: FloristLeafPlacement[];
+  /** 2단계 가꾸기 결과 */
+  care?: FloristCare;
+  /** 시든 잎 정리 개수 (0~2) */
+  trimmedLeaves?: number;
+  /** 개화 서프라이즈 한 줄 */
+  surpriseId?: string;
+  surpriseTitle?: string;
+  surpriseLine?: string;
 }
 
 export type VetAnimalId = 'dog' | 'cat' | 'rabbit';
@@ -606,12 +655,34 @@ export interface FashionDecoPlacement {
   rot?: number;
 }
 
+// ── 3차 개편: 부티크 「별빛 부티크 · 원단·염색·패치 실험실」 ──────────
+/** 원단 질감 6종 — 면 · 데님 · 벨벳 · 니트 · 체크 · 줄무늬 */
+export type FashionFabricId = 'cotton' | 'denim' | 'velvet' | 'knit' | 'check' | 'stripe';
+/** 염색 물감 8종 */
+export type FashionDyeId = 'berry' | 'peach' | 'lemon' | 'mint' | 'sky' | 'grape' | 'cocoa' | 'cream';
+/** 염색 스타일 3종 — 한 가지 색으로 섞기 · 위아래 투톤 · 물들임 그라데이션 */
+export type FashionDyeStyleId = 'solid' | 'twotone' | 'gradient';
+
+/** 염색 배합 — 물감 A·B와 B의 비율(%) */
+export interface FashionDyeMix {
+  a: FashionDyeId;
+  b: FashionDyeId;
+  /** 0~100 — B 물감의 비율 (0 이면 A 그대로, 100 이면 B 그대로) */
+  mix: number;
+}
+
 export interface FashionWorkPayload {
   kind: 'fashion';
   base: FashionBaseId;
+  /** 예전 자유 드로잉 흔적 — 3차 개편(v2) 작품에서는 비어 있다 */
   strokes: FashionStroke[];
   patterns: FashionPatternPlacement[];
   decos: FashionDecoPlacement[];
+  // ── 3차 개편(v2) — 예전 저장(rev 없음)은 위의 옛 필드만으로 그려진다 ──
+  rev?: 2;
+  fabric?: FashionFabricId;
+  dye?: FashionDyeMix;
+  dyeStyle?: FashionDyeStyleId;
 }
 
 // ── v3 6단계: 예술가(화실) 작품 데이터 ──────────────────────────

@@ -1,105 +1,110 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useGame, activityDraftKey } from '../store/gameStore';
-import { CoinPill, Modal, XpPill, TopBar } from '../components/common';
+import { AvatarImg, CoinPill, Modal, XpPill, TopBar } from '../components/common';
 import { Icon, conditionIcon } from '../components/Icon';
 import WorkResultModal from '../components/WorkResultModal';
 import WorksLimitModal from '../components/WorksLimitModal';
+import { josa } from '../domain/josa';
 import type {
   FashionBaseId,
   FashionDecoPlacement,
-  FashionPatternPlacement,
-  FashionStroke,
+  FashionDyeId,
+  FashionDyeStyleId,
+  FashionFabricId,
   FashionWorkPayload,
   OrderCheck,
   RewardResult,
 } from '../domain/types';
 import {
-  BASE_BY_ID,
   DECO_BY_ID,
+  DYE_BY_ID,
+  FABRIC_BY_ID,
   FASHION_BASES,
-  FASHION_BRUSHES,
-  FASHION_COLORS,
   FASHION_DECOS,
-  FASHION_LIMITS,
-  FASHION_PATTERNS,
-  PATTERN_BY_ID,
+  FASHION_DYES,
+  FASHION_DYE_STYLES,
+  FASHION_FABRICS,
+  FASHION_V2_MAX_DECOS,
+  TARGET_COLOR_BY_ID,
+  buildFashionPayload,
   evaluateFashionOrder,
-  sanitizeFashionPayload,
+  fashionBaseBox,
+  isFashionV2,
+  mixDyeHex,
+  nearestTargetColor,
   suggestFashionTitle,
-  toolWhenEnteringBig,
-  usedFashionColors,
 } from '../data/fashion';
 import { allConditionsMet } from '../data/baker';
 import { getShopName } from '../domain/logic';
-import { josa } from '../domain/josa';
-import { FASHION_CANVAS, drawFashionBase, drawFashionDecos, renderFashionLayer } from '../render/fashion';
-import { measureFashionEvidence } from '../render/fashionCoverage';
+import { fashionPointOnGarment, renderFashionTransparentCanvas } from '../render/fashion';
+import { tintClaySprite } from '../render/florist';
 import { assetUrl } from '../assets';
 import { sound } from '../audio/sound';
 
-type Tool = 'brush' | 'eraser' | 'pattern' | 'deco';
+type Stage = 'dye' | 'deco' | 'runway';
+const STAGES: Array<{ id: Stage; label: string }> = [
+  { id: 'dye', label: '염색' },
+  { id: 'deco', label: '패치' },
+  { id: 'runway', label: '런웨이' },
+];
+
+/** 무대 배경(stage-fashion.jpg) 비율 */
+const FASHION_SCENE_ASPECT = 1344 / 756;
+
+function useCoverFrame(aspect: number) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) return;
+      const w = Math.max(r.width, r.height * aspect);
+      const h = w / aspect;
+      setSize((p) => (Math.abs(p.w - w) < 0.5 && Math.abs(p.h - h) < 0.5 ? p : { w, h }));
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    window.addEventListener('resize', update);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, [aspect]);
+  return { ref, size };
+}
+
+function FashionScene({ children, className }: { children: ReactNode; className?: string }) {
+  const { ref, size } = useCoverFrame(FASHION_SCENE_ASPECT);
+  return (
+    <div className="fa-stage-scene" ref={ref}>
+      <div
+        className={`fa-scene-frame ${className ?? ''}`}
+        style={{ width: size.w || undefined, height: size.h || undefined, visibility: size.w ? 'visible' : 'hidden' }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
 
 interface FashionDraftData {
+  [key: string]: unknown;
+  stage: Stage;
   base: FashionBaseId;
-  strokes: FashionStroke[];
-  patterns: FashionPatternPlacement[];
+  fabric: FashionFabricId;
+  dyeA: FashionDyeId;
+  dyeB: FashionDyeId;
+  mix: number;
+  dyeStyle: FashionDyeStyleId;
   decos: FashionDecoPlacement[];
-  ops: Array<'stroke' | 'pattern' | 'deco'>;
-  tool: Tool;
-  color: string;
-  brushId: string;
-  patternId: string;
-  decoId: string;
+  selectedDeco: string;
 }
 
 function clamp01(n: number): number {
   return Math.max(0, Math.min(1, n));
-}
-
-/** 가로 스크롤 줄 — 내용이 넘칠 때만 양끝 화살표(스크롤 단서)를 보여 준다 */
-function HScroll({ className = '', testId, children }: { className?: string; testId: string; children: React.ReactNode }) {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const [ov, setOv] = useState({ left: false, right: false });
-  const update = () => {
-    const el = ref.current;
-    if (!el) return;
-    const max = el.scrollWidth - el.clientWidth;
-    const left = el.scrollLeft > 2;
-    const right = max > 2 && el.scrollLeft < max - 2;
-    setOv((cur) => (cur.left === left && cur.right === right ? cur : { left, right }));
-  };
-  useEffect(() => {
-    update();
-    const el = ref.current;
-    if (!el) return;
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [children]);
-  const nudge = (dir: -1 | 1) => {
-    const el = ref.current;
-    if (!el) return;
-    const step = Math.max(110, el.clientWidth - 8);
-    el.scrollLeft = Math.max(0, Math.min(el.scrollWidth - el.clientWidth, el.scrollLeft + dir * step));
-    update();
-  };
-  return (
-    <div className={`h-scroll-wrap ${ov.left ? 'more-left' : ''} ${ov.right ? 'more-right' : ''}`}>
-      {ov.left && (
-        <button type="button" className="h-scroll-arrow left" data-testid={`${testId}-left`} aria-label="왼쪽으로 더 보기" onClick={() => nudge(-1)}>
-          <Icon name="arrowLeft" size={14} />
-        </button>
-      )}
-      <div className={`h-scroll ${className}`} ref={ref} onScroll={update} data-testid={testId}>
-        {children}
-      </div>
-      {ov.right && (
-        <button type="button" className="h-scroll-arrow right" data-testid={`${testId}-right`} aria-label="오른쪽으로 더 보기" onClick={() => nudge(1)}>
-          <Icon name="arrowRight" size={14} />
-        </button>
-      )}
-    </div>
-  );
 }
 
 export default function FashionScreen() {
@@ -122,32 +127,38 @@ export default function FashionScreen() {
     if (session?.mode === 'free' && session.seedWorkId && data) {
       const w = data.works.find((x) => x.id === session.seedWorkId);
       if (w && w.payload && (w.payload as { kind?: string }).kind === 'fashion') {
-        return sanitizeFashionPayload(w.payload as unknown as FashionWorkPayload);
+        return w.payload as unknown as FashionWorkPayload;
       }
     }
     return null;
   }, [session, data]);
+  const seedV2 = !!seedWork && isFashionV2(seedWork);
 
   const isFree = session?.mode === 'free';
   const draftKey = activityDraftKey('fashion', session);
-  // 앨범·설정을 잠깐 다녀와도 만들던 옷·붓질·패턴·장식이 그대로 남도록 메모리 초안에서 복원한다
   const [initialDraft] = useState<FashionDraftData | null>(() => {
     const d = draftKey ? useGame.getState().activityDrafts[draftKey]?.data : undefined;
     return (d as FashionDraftData | undefined) ?? null;
   });
-  const [base, setBase] = useState<FashionBaseId>(initialDraft?.base ?? seedWork?.base ?? 'dress');
-  const [strokes, setStrokes] = useState<FashionStroke[]>(initialDraft?.strokes ?? seedWork?.strokes ?? []);
-  const [patterns, setPatterns] = useState<FashionPatternPlacement[]>(initialDraft?.patterns ?? seedWork?.patterns ?? []);
-  const [decos, setDecos] = useState<FashionDecoPlacement[]>(initialDraft?.decos ?? seedWork?.decos ?? []);
-  const [ops, setOps] = useState<Array<'stroke' | 'pattern' | 'deco'>>(() =>
-    initialDraft?.ops ??
-    (seedWork ? [...seedWork.strokes.map(() => 'stroke' as const), ...seedWork.patterns.map(() => 'pattern' as const), ...seedWork.decos.map(() => 'deco' as const)] : []),
+
+  const [stage, setStage] = useState<Stage>(initialDraft?.stage ?? (seedWork ? 'runway' : 'dye'));
+  const [base, setBase] = useState<FashionBaseId>(
+    initialDraft?.base ?? (seedV2 ? (seedWork!.base as FashionBaseId) : 'dress'),
   );
-  const [tool, setTool] = useState<Tool>(initialDraft?.tool ?? 'brush');
-  const [color, setColor] = useState(initialDraft?.color ?? 'pink');
-  const [brushId, setBrushId] = useState(initialDraft?.brushId ?? 'medium');
-  const [patternId, setPatternId] = useState(initialDraft?.patternId ?? 'dots');
-  const [decoId, setDecoId] = useState(initialDraft?.decoId ?? 'ribbon');
+  const [fabric, setFabric] = useState<FashionFabricId>(
+    initialDraft?.fabric ?? (seedV2 ? (seedWork!.fabric as FashionFabricId) : 'cotton'),
+  );
+  const [dyeA, setDyeA] = useState<FashionDyeId>(initialDraft?.dyeA ?? (seedV2 ? (seedWork!.dye?.a as FashionDyeId) : 'berry'));
+  const [dyeB, setDyeB] = useState<FashionDyeId>(initialDraft?.dyeB ?? (seedV2 ? (seedWork!.dye?.b as FashionDyeId) : 'cream'));
+  const [mix, setMix] = useState<number>(initialDraft?.mix ?? (seedV2 ? seedWork!.dye?.mix ?? 50 : 55));
+  const [dyeStyle, setDyeStyle] = useState<FashionDyeStyleId>(
+    initialDraft?.dyeStyle ?? (seedV2 ? seedWork!.dyeStyle ?? 'solid' : 'solid'),
+  );
+  const [decos, setDecos] = useState<FashionDecoPlacement[]>(
+    initialDraft?.decos ?? (seedV2 ? (seedWork!.decos ?? []).map((d) => ({ ...d })) : []),
+  );
+  const [selectedDeco, setSelectedDeco] = useState<string>(initialDraft?.selectedDeco ?? 'ribbon');
+
   const [exitConfirm, setExitConfirm] = useState(false);
   const [missing, setMissing] = useState<OrderCheck[] | null>(null);
   const [checkOpen, setCheckOpen] = useState(false);
@@ -155,32 +166,13 @@ export default function FashionScreen() {
   const [reward, setReward] = useState<RewardResult | null>(null);
   const [workName, setWorkName] = useState('');
   const [savingNow, setSavingNow] = useState(false);
-  const [big, setBig] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
-  const [, setLimitTried] = useState(false);
-  const [clearConfirm, setClearConfirm] = useState(false);
 
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const liveRef = useRef<{ active: boolean; pointerId: number; stroke: FashionStroke | null; lastSound: number }>({
-    active: false,
-    pointerId: -1,
-    stroke: null,
-    lastSound: 0,
-  });
-  const rafRef = useRef<number | null>(null);
-  const strokesRef = useRef(strokes);
-  const patternsRef = useRef(patterns);
-  const decosRef = useRef(decos);
-  strokesRef.current = strokes;
-  patternsRef.current = patterns;
-  decosRef.current = decos;
-  const stateRef = useRef({ base, strokes, patterns, decos, tool, color });
-  stateRef.current = { base, strokes, patterns, decos, tool, color };
-  const payload: FashionWorkPayload = { kind: 'fashion', base, strokes, patterns, decos };
-  // 의상 마스크 안에 실제로 남은 색상 픽셀로 조건을 판정한다 (바깥 빈 곳 터치·지우개로 지우기 → 미충족)
-  const evidence = useMemo(() => measureFashionEvidence(payload), [base, strokes, patterns, decos]); // eslint-disable-line react-hooks/exhaustive-deps
-  const evidenceRef = useRef(evidence);
-  evidenceRef.current = evidence;
+  const garmentAreaRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{ index: number; moved: boolean; startX: number; startY: number } | null>(null);
+
+  const stateRef = useRef({ stage, base, fabric, dyeA, dyeB, mix, dyeStyle, decos, selectedDeco });
+  stateRef.current = { stage, base, fabric, dyeA, dyeB, mix, dyeStyle, decos, selectedDeco };
 
   useEffect(() => {
     if (session?.mode === 'order' && !mission) void ensureJobMission('fashion');
@@ -190,60 +182,48 @@ export default function FashionScreen() {
     (window as unknown as { __MT_FASHION__?: unknown }).__MT_FASHION__ = {
       getState: () => {
         const s = stateRef.current;
-        const payload: FashionWorkPayload = { kind: 'fashion', base: s.base, strokes: s.strokes, patterns: s.patterns, decos: s.decos };
+        const hex = mixDyeHex(s.dyeA, s.dyeB, s.mix);
         return {
+          stage: s.stage,
           base: s.base,
-          strokes: s.strokes.length,
-          patterns: s.patterns.length,
-          decos: s.decos.length,
-          colors: usedFashionColors(payload),
-          tool: s.tool,
-          color: s.color,
-          coverage: evidenceRef.current.colorRatio ?? null,
-          decoOnCloth: evidenceRef.current.decoOnCloth ?? null,
-          evidenceSource: evidenceRef.current.source,
+          fabric: s.fabric,
+          dyeA: s.dyeA,
+          dyeB: s.dyeB,
+          mix: s.mix,
+          dyeStyle: s.dyeStyle,
+          mixedHex: hex,
+          colorName: nearestTargetColor(hex).target.name,
+          colorTarget: nearestTargetColor(hex).target.id,
+          decos: s.decos.map((d) => ({ ...d })),
+          selectedDeco: s.selectedDeco,
         };
       },
     };
-    return () => {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-    };
   }, []);
 
-  // ── 캔버스 다시 그리기 (의상 본 → 마스킹된 드로잉 레이어 → 입체 장식) ──
-  const paint = () => {
-    const cv = canvasRef.current;
-    if (!cv) return;
-    const ctx = cv.getContext('2d');
-    if (!ctx) return;
-    ctx.clearRect(0, 0, FASHION_CANVAS, FASHION_CANVAS);
-    drawFashionBase(ctx, base, FASHION_CANVAS);
-    const live = liveRef.current;
-    const allStrokes = live.active && live.stroke ? [...strokes, live.stroke] : strokes;
-    if (allStrokes.length > 0 || patterns.length > 0) {
-      const layer = renderFashionLayer(base, allStrokes, patterns, FASHION_CANVAS);
-      ctx.drawImage(layer, 0, 0);
-    }
-    drawFashionDecos(ctx, decos, FASHION_CANVAS);
-  };
-  const paintRef = useRef(paint);
-  paintRef.current = paint;
-
-  useEffect(() => {
-    paintRef.current();
-  }); // 상태가 바뀔 때마다 다시 그린다
-
-  // 작업 초안 저장 (완료·저장된 작품은 제외)
+  // 작업 초안 저장
   useEffect(() => {
     if (!draftKey || saved) return;
-    useGame.getState().setActivityDraft(draftKey, 'fashion', { base, strokes, patterns, decos, ops, tool, color, brushId, patternId, decoId });
-  }, [draftKey, saved, base, strokes, patterns, decos, ops, tool, color, brushId, patternId, decoId]);
+    const d: FashionDraftData = { stage, base, fabric, dyeA, dyeB, mix, dyeStyle, decos, selectedDeco };
+    useGame.getState().setActivityDraft(draftKey, 'fashion', d);
+  }, [draftKey, saved, stage, base, fabric, dyeA, dyeB, mix, dyeStyle, decos, selectedDeco]);
+
+  const payload: FashionWorkPayload = useMemo(
+    () => buildFashionPayload(base, fabric, { a: dyeA, b: dyeB, mix }, dyeStyle, decos),
+    [base, fabric, dyeA, dyeB, mix, dyeStyle, decos],
+  );
+  const mixedHex = useMemo(() => mixDyeHex(dyeA, dyeB, mix), [dyeA, dyeB, mix]);
+  const nearest = useMemo(() => nearestTargetColor(mixedHex), [mixedHex]);
+  const garmentUrl = useMemo(() => renderFashionTransparentCanvas(payload, 320).toDataURL('image/png'), [payload]);
+  const bottleAUrl = useMemo(() => tintClaySprite('vet2/potion-empty.png', DYE_BY_ID[dyeA]?.hex ?? '#E0536E')?.toDataURL('image/png') ?? '', [dyeA]);
+  const bottleBUrl = useMemo(() => tintClaySprite('vet2/potion-empty.png', DYE_BY_ID[dyeB]?.hex ?? '#FFF3DD')?.toDataURL('image/png') ?? '', [dyeB]);
+  const bowlUrl = useMemo(() => tintClaySprite('vet2/mortar.png', mixedHex)?.toDataURL('image/png') ?? '', [mixedHex]);
 
   if (!data || !session) return null;
 
   const conditions = !isFree && mission ? mission.concreteConditions : [];
   const condDefByKey = new Map(conditions.map((c) => [c.key, c]));
-  const checks = conditions.length > 0 ? evaluateFashionOrder(conditions, payload, evidence) : [];
+  const checks = conditions.length > 0 ? evaluateFashionOrder(conditions, payload) : [];
   const suggested = suggestFashionTitle(payload);
   const firstFree = !data.settings.tutorialState.includes('free-created');
   const freeXp = firstFree ? 5 : 0;
@@ -252,204 +232,171 @@ export default function FashionScreen() {
   const jobProgress = data.jobProgress.find((p) => p.jobId === 'fashion');
   const orderTitle = isFree ? '자유 창작' : mission?.orderTitle ?? '주문';
   const orderFrom = isFree ? '나의 상상' : `${mission?.fromName ?? '친구'}의 부탁`;
-  const brushDef = FASHION_BRUSHES.find((b) => b.id === brushId) ?? FASHION_BRUSHES[1];
-  const hasWork =
-    base !== (seedWork?.base ?? 'dress') || strokes.length > 0 || patterns.length > 0 || decos.length > 0;
-  const onBack = () => {
-    if (!saved && hasWork) {
-      sound.play('tap');
-      setExitConfirm(true);
-      return;
-    }
-    sound.play('whoosh');
-    leaveBaker();
+  const colorCond = conditions.find((c) => c.key === 'color');
+  const colorTarget = colorCond ? TARGET_COLOR_BY_ID[String(colorCond.value)] ?? null : null;
+  const colorCondMet = colorTarget ? nearest.distance <= 25 : false;
+  const decoCondZones = conditions.filter((c) => c.key.startsWith('deco:') && ['top', 'middle', 'bottom'].includes(String(c.value)));
+
+  // 무대에 표시할 꾸밈 구역 안내 (조건이 요구하는 위/아래 구역)
+  const zoneBoxes = decoCondZones.map((c) => {
+    const box = fashionBaseBox(base, 512);
+    const z = String(c.value);
+    const y0 = z === 'top' ? box.y : z === 'bottom' ? box.y + box.h * 0.6 : box.y + box.h * 0.42;
+    const y1 = z === 'top' ? box.y + box.h * 0.42 : z === 'bottom' ? box.y + box.h : box.y + box.h * 0.6;
+    return {
+      key: c.key,
+      label: z === 'top' ? '위쪽' : z === 'bottom' ? '아래쪽' : '가운데',
+      left: (box.x / 512) * 100,
+      top: (y0 / 512) * 100,
+      width: (box.w / 512) * 100,
+      height: ((y1 - y0) / 512) * 100,
+      met: checks.find((k) => k.key === c.key)?.met ?? false,
+    };
+  });
+
+  // ── 1단계: 실루엣·원단·염색 ──────────────────────────────────────
+  const stepMix = (delta: number) => {
+    setMix((m) => {
+      const next = Math.max(0, Math.min(100, m + delta));
+      if (next !== m) sound.play('water');
+      return next;
+    });
+  };
+  const swapDyes = () => {
+    setDyeA(dyeB);
+    setDyeB(dyeA);
+    setMix((m) => 100 - m);
+    sound.play('snap');
   };
 
-  const commitStrokes = (next: FashionStroke[]) => {
-    strokesRef.current = next;
-    setStrokes(next);
+  const goDeco = () => {
+    setMissing(null);
+    sound.play('page');
+    setStage('deco');
   };
-  const commitPatterns = (next: FashionPatternPlacement[]) => {
-    patternsRef.current = next;
-    setPatterns(next);
+  const goRunway = () => {
+    setMissing(null);
+    sound.play('fanfare');
+    setStage('runway');
   };
-  const commitDecos = (next: FashionDecoPlacement[]) => {
-    decosRef.current = next;
-    setDecos(next);
+  const goDye = () => {
+    setMissing(null);
+    sound.play('page');
+    setStage('dye');
+  };
+  const goDecoBack = () => {
+    setMissing(null);
+    sound.play('page');
+    setStage('deco');
   };
 
-  const normFromEvent = (e: React.PointerEvent<HTMLCanvasElement>): [number, number] => {
+  // ── 2단계: 패치 배치 ─────────────────────────────────────────────
+  const normFromPointer = (e: React.PointerEvent<HTMLDivElement>): [number, number] => {
     const rect = e.currentTarget.getBoundingClientRect();
     return [clamp01((e.clientX - rect.left) / Math.max(1, rect.width)), clamp01((e.clientY - rect.top) / Math.max(1, rect.height))];
   };
-
-  const schedulePaint = () => {
-    if (rafRef.current !== null) return;
-    rafRef.current = requestAnimationFrame(() => {
-      rafRef.current = null;
-      paintRef.current();
-    });
+  const hitDecoIndex = (nx: number, ny: number): number => {
+    for (let i = decos.length - 1; i >= 0; i--) {
+      const d = decos[i];
+      if (Math.hypot(d.x - nx, d.y - ny) <= 0.085) return i;
+    }
+    return -1;
   };
-
-  const onCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const onGarmentPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      /* noop */
-    }
-    const [nx, ny] = normFromEvent(e);
-    if (tool === 'pattern') {
-      if (patternsRef.current.length >= FASHION_LIMITS.patterns) {
-        setToast('도장이 가득 찼어요! 되돌리기나 전체 지우기로 정리해 봐요.', 'info', 'soft');
-        return;
+    const [nx, ny] = normFromPointer(e);
+    const hit = hitDecoIndex(nx, ny);
+    if (hit >= 0) {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        /* noop */
       }
-      const pt: FashionPatternPlacement = { id: patternId, x: nx, y: ny, color, size: 0.1 };
-      commitPatterns([...patternsRef.current, pt]);
-      setOps((o) => [...o, 'pattern']);
-      sound.play('stamp');
+      dragRef.current = { index: hit, moved: false, startX: nx, startY: ny };
       return;
     }
-    if (tool === 'deco') {
-      if (decosRef.current.length >= FASHION_LIMITS.decos) {
-        setToast('장식이 가득 찼어요! 되돌리기나 전체 지우기로 정리해 봐요.', 'info', 'soft');
-        return;
-      }
-      const d: FashionDecoPlacement = { id: decoId, x: nx, y: ny, scale: 1, rot: 0 };
-      commitDecos([...decosRef.current, d]);
-      setOps((o) => [...o, 'deco']);
-      sound.play('place');
+    if (!fashionPointOnGarment(base, nx, ny)) {
+      sound.play('softError');
+      setToast('옷 위에 올려 주세요! 옷 모양 안쪽을 누르면 패치가 붙어요.', 'info', 'soft');
       return;
     }
-    // 붓 / 지우개 — 손가락·마우스 드래그로 실시간 드로잉
-    const stroke: FashionStroke = {
-      color,
-      size: brushDef.size,
-      ...(tool === 'eraser' ? { erase: true } : {}),
-      pts: [[nx, ny]],
-    };
-    liveRef.current = { active: true, pointerId: e.pointerId, stroke, lastSound: performance.now() };
-    sound.play('brush');
-  };
-
-  const onCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const live = liveRef.current;
-    if (!live.active || !live.stroke || live.pointerId !== e.pointerId) return;
-    const [nx, ny] = normFromEvent(e);
-    const pts = live.stroke.pts;
-    const last = pts[pts.length - 1];
-    if (Math.hypot(nx - last[0], ny - last[1]) < 0.006) return;
-    if (pts.length >= FASHION_LIMITS.pointsPerStroke) return;
-    pts.push([nx, ny]);
-    const now = performance.now();
-    if (now - live.lastSound > 260) {
-      live.lastSound = now;
-      sound.play('brush');
+    if (decos.length >= FASHION_V2_MAX_DECOS) {
+      sound.play('softError');
+      setToast(`장식은 ${FASHION_V2_MAX_DECOS}개까지 달 수 있어요! 하나를 빼고 달아요.`, 'info', 'soft');
+      return;
     }
-    schedulePaint();
+    setDecos((prev) => [...prev, { id: selectedDeco, x: nx, y: ny, scale: 1, rot: 0 }]);
+    sound.play('place');
   };
-
-  const finishStroke = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const live = liveRef.current;
-    if (!live.active || live.pointerId !== e.pointerId) return;
-    live.active = false;
-    const st = live.stroke;
-    live.stroke = null;
+  const onGarmentPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    const [nx, ny] = normFromPointer(e);
+    if (Math.hypot(nx - drag.startX, ny - drag.startY) > 0.012) drag.moved = true;
+    if (!fashionPointOnGarment(base, nx, ny)) return;
+    setDecos((prev) => prev.map((d, i) => (i === drag.index ? { ...d, x: nx, y: ny } : d)));
+  };
+  const onGarmentPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    dragRef.current = null;
+    if (!drag) return;
+    if (!drag.moved) {
+      // 콕 누르면 빼기
+      setDecos((prev) => prev.filter((_, i) => i !== drag.index));
+      sound.play('remove');
+    } else {
+      sound.play('snap');
+    }
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
       /* noop */
     }
-    if (!st || st.pts.length === 0) return;
-    if (strokesRef.current.length >= FASHION_LIMITS.strokes) {
-      setToast('그림이 가득 찼어요! 되돌리기나 전체 지우기로 정리해 봐요.', 'info', 'soft');
-      paintRef.current();
-      return;
-    }
-    commitStrokes([...strokesRef.current, st]);
-    setOps((o) => [...o, 'stroke']);
-    paintRef.current();
   };
-
-  const undo = () => {
-    if (ops.length === 0) return;
-    const last = ops[ops.length - 1];
-    if (last === 'stroke') commitStrokes(strokesRef.current.slice(0, -1));
-    else if (last === 'pattern') commitPatterns(patternsRef.current.slice(0, -1));
-    else commitDecos(decosRef.current.slice(0, -1));
-    setOps(ops.slice(0, -1));
+  const undoDeco = () => {
+    if (decos.length === 0) return;
+    setDecos((prev) => prev.slice(0, -1));
     sound.play('remove');
   };
-
-  const clearAll = () => {
-    if (strokes.length === 0 && patterns.length === 0 && decos.length === 0) return;
-    // 실수로 다 지우지 않도록 확인 창을 거친다 (그만두면 그대로 유지)
-    sound.play('tap');
-    setClearConfirm(true);
-  };
-  const doClearAll = () => {
-    setClearConfirm(false);
-    commitStrokes([]);
-    commitPatterns([]);
-    commitDecos([]);
-    setOps([]);
+  const clearDecos = () => {
+    if (decos.length === 0) return;
+    setDecos([]);
     sound.play('remove');
-    setToast('그림과 장식을 모두 지웠어요! 되돌리기로 하나씩 되살릴 수도 있어요.', 'info', 'info');
   };
 
   const onComplete = () => {
-    if (!isFree && !allConditionsMet(checks)) {
-      sound.play('softError');
-      setMissing(checks.filter((c) => !c.met));
-      return;
+    if (!isFree) {
+      const cks = evaluateFashionOrder(conditions, payload);
+      if (!allConditionsMet(cks)) {
+        sound.play('softError');
+        setMissing(cks.filter((c) => !c.met));
+        return;
+      }
     }
-    sound.play('page');
     setMissing(null);
+    sound.play('page');
     setCheckOpen(true);
   };
 
-  const quickComplete = () => {
-    if (isFree) {
-      setMissing(null);
-      setCheckOpen(true);
+  /** 자유 창작 — 빠르게 예쁜 조합을 채워 준다 */
+  const quickFill = () => {
+    if (stage === 'dye') {
+      setFabric('velvet');
+      setDyeStyle('gradient');
+      sound.play('sparkle');
+      setStage('deco');
       return;
     }
-    const strokesBefore = strokesRef.current.length;
-    const decosBefore = decosRef.current.length;
-    let nb = base;
-    let ns = strokesRef.current;
-    let np = patternsRef.current;
-    let nd = decosRef.current;
-    for (const c of conditions) {
-      const cur: FashionWorkPayload = { kind: 'fashion', base: nb, strokes: ns, patterns: np, decos: nd };
-      if (evaluateFashionOrder([c], cur, measureFashionEvidence(cur))[0]?.met) continue;
-      if (c.key === 'base') {
-        nb = (c.value as FashionBaseId) ?? nb;
-      } else if (c.key.startsWith('color:')) {
-        const col = c.key.slice('color:'.length);
-        const line: FashionStroke = {
-          color: col,
-          size: 0.05,
-          pts: [[0.38, 0.56], [0.5, 0.5], [0.62, 0.56]],
-        };
-        ns = [...ns, line];
-      } else if (c.key.startsWith('deco:')) {
-        const id = c.key.slice('deco:'.length);
-        nd = [...nd, { id: id in DECO_BY_ID ? id : 'star', x: 0.5, y: 0.52, scale: 1, rot: 0 }];
-      }
+    if (stage === 'deco') {
+      const box = fashionBaseBox(base, 512);
+      const cx = (box.x + box.w / 2) / 512;
+      const ty = (box.y + box.h * 0.26) / 512;
+      setDecos((prev) => (prev.length > 0 ? prev : [{ id: selectedDeco, x: cx, y: ty, scale: 1, rot: 0 }]));
+      sound.play('place');
+      setStage('runway');
+      return;
     }
-    setBase(nb);
-    commitStrokes(ns);
-    commitPatterns(np);
-    commitDecos(nd);
-    setOps((o) => [
-      ...o,
-      ...Array.from({ length: Math.max(0, ns.length - strokesBefore) }, () => 'stroke' as const),
-      ...Array.from({ length: Math.max(0, nd.length - decosBefore) }, () => 'deco' as const),
-    ]);
-    sound.play('page');
-    setMissing(null);
-    setCheckOpen(true);
+    onComplete();
   };
 
   const doSave = async () => {
@@ -465,17 +412,15 @@ export default function FashionScreen() {
       sound.play('fanfare');
       setTimeout(() => sound.play('coin'), 340);
       if (res.leveledUp) setTimeout(() => sound.play('levelUp'), 950);
+      setToast('주인공이 새 옷을 입었어요! 마을에서 걸어 다니는 모습을 볼 수 있어요.', 'hanger', 'good');
     } else if (res.reason === 'order_taken' || res.reason === 'already_completed') {
-      // 다른 창이 같은 주문을 먼저 끝내 이 작품은 실제로 저장되지 않았다 — 성공으로 안내하지 않는다
       sound.play('softError');
       setSaved(false);
       setReward(null);
       setCheckOpen(false);
       setToast('이 주문은 다른 곳에서 먼저 마무리돼서 이 작품은 저장되지 않았어요.', 'info', 'soft');
     } else if (res.reason === 'works_limit') {
-      // 앨범 200개 만석: 갇히지 않도록 선택지 창을 띄운다 (임시 초안은 activityDrafts 에 남아 있다)
       sound.play('softError');
-      setLimitTried(true);
       setLimitOpen(true);
     } else if (res.reason === 'save_failed') {
       sound.play('softError');
@@ -495,42 +440,32 @@ export default function FashionScreen() {
     }
   };
 
-  /** 만석 창 — 앨범 정리하러 가기 전에 지금 작업을 임시 초안으로 확실히 남긴다 */
   const limitCleanup = () => {
     setLimitOpen(false);
     setCheckOpen(false);
     if (draftKey) {
-      useGame.getState().setActivityDraft(draftKey, 'fashion', { base, strokes, patterns, decos, ops, tool, color, brushId, patternId, decoId });
+      const d: FashionDraftData = { stage, base, fabric, dyeA, dyeB, mix, dyeStyle, decos, selectedDeco };
+      useGame.getState().setActivityDraft(draftKey, 'fashion', d);
     }
     openAlbum({ returnToActivity: true });
-  };
-  const limitContinue = () => {
-    setLimitOpen(false);
-    setCheckOpen(false);
-  };
-  const limitClose = () => {
-    setLimitOpen(false);
   };
 
   const resetForNew = () => {
     useGame.getState().clearActivityDraft(draftKey);
+    setStage('dye');
     setBase('dress');
-    commitStrokes([]);
-    commitPatterns([]);
-    commitDecos([]);
-    setOps([]);
-    setTool('brush');
-    setColor('pink');
-    setBrushId('medium');
-    setPatternId('dots');
-    setDecoId('ribbon');
-    setMissing(null);
+    setFabric('cotton');
+    setDyeA('berry');
+    setDyeB('cream');
+    setMix(55);
+    setDyeStyle('solid');
+    setDecos([]);
     setSaved(false);
     setReward(null);
     setWorkName('');
     setCheckOpen(false);
+    setMissing(null);
     setLimitOpen(false);
-    setLimitTried(false);
   };
 
   const again = async () => {
@@ -539,8 +474,33 @@ export default function FashionScreen() {
     else await openBaker('order', null, 'fashion');
   };
 
+  const hasWork = !seedWork && (stage !== 'dye' || decos.length > 0 || fabric !== 'cotton' || dyeStyle !== 'solid' || base !== 'dress');
+  const onBack = () => {
+    if (!saved && hasWork) {
+      sound.play('tap');
+      setExitConfirm(true);
+      return;
+    }
+    sound.play('whoosh');
+    leaveBaker();
+  };
+
+  const decoDef = DECO_BY_ID[selectedDeco];
+  const protagonist = data.residents.find((r) => r.id === data.village.protagonistId && !r.isGuide) ?? data.residents.find((r) => !r.isGuide) ?? data.residents[0];
+  const crew = data.residents.find((r) => r.jobId === 'fashion' && !r.isGuide) ?? null;
+  const audience = [protagonist, crew].filter(Boolean) as typeof data.residents;
+
+  const speech =
+    stage === 'dye'
+      ? `물감 A·B를 골라 섞어 봐요! 지금 색은 「${nearest.target.name}」${nearest.distance <= 25 ? ' — 딱 좋아요!' : ''}`
+      : stage === 'deco'
+        ? decos.length === 0
+          ? '옷 위를 누르면 패치가 붙어요! 붙은 패치는 끌어서 옮기고, 콕 누르면 빠져요.'
+          : `패치 ${decos.length}개 — 끌어서 옮기고, 콕 누르면 빠져요`
+        : '런웨이 조명이 켜졌어요! 완성한 옷을 무대에 뽐내 볼까요?';
+
   return (
-    <div className={`screen baker-screen activity-screen fashion-screen ${big ? 'fashion-big' : ''}`} data-testid="fashion-screen" data-tool={tool} data-big={big ? 'true' : 'false'}>
+    <div className="screen baker-screen activity-screen fashion-screen fashion-lab" data-testid="fashion-screen" data-stage={stage}>
       <TopBar
         left={
           <>
@@ -548,7 +508,7 @@ export default function FashionScreen() {
               <Icon name="arrowLeft" size={15} /> <span>{shopName}{josa(shopName, '으로/로')}</span>
             </button>
             <span className="hud-village">
-              <Icon name={isFree ? 'palette' : 'hanger'} size={16} /> {isFree ? '자유 창작' : '패션디자이너 주문'}
+              <Icon name={isFree ? 'palette' : 'hanger'} size={16} /> {isFree ? '자유 창작' : '별빛 부티크 · 원단·염색·패치'}
             </span>
           </>
         }
@@ -573,320 +533,411 @@ export default function FashionScreen() {
       />
 
       <div className="baker-body">
-        <aside className="order-panel" data-testid="order-panel">
-          <div className="order-head">
-            <span className="order-icon" data-testid="order-icon">
-              <Icon name={isFree ? 'palette' : 'hanger'} size={26} strokeWidth={1.4} />
-            </span>
-            <div>
-              <div className="order-from">{orderFrom}</div>
-              <div className="order-title" data-testid="order-title">
-                {orderTitle}
+        <aside className="order-panel florist-order fashion-order" data-testid="order-panel">
+          <div className="order-panel-scroll">
+            <div className="order-head">
+              <span className="order-icon" data-testid="order-icon">
+                <Icon name={isFree ? 'palette' : 'hanger'} size={26} strokeWidth={1.4} />
+              </span>
+              <div>
+                <div className="order-from">{orderFrom}</div>
+                <div className="order-title" data-testid="order-title">
+                  {orderTitle}
+                </div>
               </div>
             </div>
-          </div>
-          {!isFree && (
-            <>
-              <div className="order-label">꼭 필요한 것 {conditions.length}가지</div>
-              <ul className="cond-list">
-                {checks.map((c) => (
-                  <li key={c.key} className={`cond-item ${c.met ? 'ok' : ''}`} data-testid={`cond-${c.key}`} data-met={c.met ? 'true' : 'false'}>
-                    <span className="cond-mark" aria-hidden="true">
-                      {c.met ? <Icon name="check" size={12} strokeWidth={2.2} /> : null}
-                    </span>
-                    <span className="cond-ico" aria-hidden="true">
-                      <Icon name={conditionIcon(c.key, condDefByKey.get(c.key)?.value)} size={17} />
-                    </span>
-                    <span className="cond-text">
-                      <b>{c.label}</b>
-                      <small>{c.met ? '했어요!' : c.hint}</small>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <div className="free-ribbon">
-                <Icon name="heart" size={16} />
+            {!isFree && (
+              <>
+                <div className="order-label">꼭 필요한 것 {conditions.length}가지</div>
+                <ul className="cond-list">
+                  {checks.map((c) => (
+                    <li key={c.key} className={`cond-item ${c.met ? 'ok' : ''}`} data-testid={`cond-${c.key}`} data-met={c.met ? 'true' : 'false'}>
+                      <span className="cond-mark" aria-hidden="true">
+                        {c.met ? <Icon name="check" size={12} strokeWidth={2.2} /> : null}
+                      </span>
+                      <span className="cond-ico" aria-hidden="true">
+                        <Icon name={conditionIcon(c.key, condDefByKey.get(c.key)?.value)} size={17} />
+                      </span>
+                      <span className="cond-text">
+                        <b>{c.label}</b>
+                        <small>{c.met ? '했어요!' : c.hint}</small>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="free-ribbon">
+                  <Icon name="heart" size={16} />
+                  <span>
+                    나머지는 <b>마음대로!</b>
+                    <small>원단 · 색 비율 · 염색 스타일 · 패치를 자유롭게</small>
+                  </span>
+                </div>
+              </>
+            )}
+            {isFree && (
+              <div className="free-ribbon big">
+                <Icon name="palette" size={20} />
                 <span>
-                  나머지는 <b>마음대로!</b>
-                  <small>색·무늬·장식·이름 모두 내 마음</small>
+                  무엇이든 <b>마음대로!</b>
+                  <small>옷 모양·원단·물감·패치를 내 마음껏 꾸며요.</small>
                 </span>
               </div>
-            </>
-          )}
-          {isFree && (
-            <div className="free-ribbon big">
-              <Icon name="palette" size={20} />
-              <span>
-                무엇이든 <b>마음대로!</b>
-                <small>옷 모양에 직접 그리고 장식도 올려요.</small>
-              </span>
+            )}
+            {/* 부티크 메모 — 지금 디자인 */}
+            <div className="fa-memo-card" data-testid="fa-memo-card">
+              <div className="fa-memo-head">
+                <img src={garmentUrl} alt="" draggable={false} />
+                <div>
+                  <b>{FASHION_BASES.find((b) => b.id === base)?.name} · {FABRIC_BY_ID[fabric]?.name} 원단</b>
+                  <small>
+                    <i className="fa-swatch" style={{ background: mixedHex }} /> {nearest.target.name} · 패치 {decos.length}개
+                  </small>
+                </div>
+              </div>
+              {colorTarget && (
+                <div className="fa-target-row" data-testid="fa-target-row" data-met={colorCondMet ? 'true' : 'false'}>
+                  <span className="fa-target-label">주문 색</span>
+                  <i className="fa-swatch big" style={{ background: colorTarget.hex }} />
+                  <b>{colorTarget.name}</b>
+                  <span className="fa-target-now">
+                    지금 <i className="fa-swatch" style={{ background: mixedHex }} /> {nearest.target.name}
+                  </span>
+                  <span className={`fa-match ${colorCondMet ? 'ok' : ''}`}>{colorCondMet ? '딱 맞아요!' : nearest.distance < 60 ? '거의 다 됐어요' : '더 비슷하게!'}</span>
+                </div>
+              )}
             </div>
-          )}
-          <div className="baker-steps" aria-label="디자인 순서">
-            <span className={`bstep ${strokes.length + patterns.length > 0 ? 'done' : 'now'}`}>
-              <b>1</b>그리기
-            </span>
-            <span className={`bstep ${decos.length > 0 ? 'done' : strokes.length + patterns.length > 0 ? 'now' : ''}`}>
-              <b>2</b>장식
-            </span>
-            <span className={`bstep ${strokes.length + patterns.length + decos.length > 0 ? 'now' : ''}`}>
-              <b>3</b>완성
-            </span>
           </div>
-          {data.works.length >= 200 && (
-            <div className="works-limit-pill" data-testid="works-limit-pill">
-              <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 새 작품 저장 전에 하나를 정리해요
+          <div className="order-panel-foot">
+            <div className="baker-steps" aria-label="부티크 순서">
+              {STAGES.map((s, i) => (
+                <span key={s.id} className={`bstep ${stage === s.id ? 'now' : ''} ${STAGES.findIndex((x) => x.id === stage) > i ? 'done' : ''}`} data-testid={`fashion-stage-${s.id}`}>
+                  <b>{i + 1}</b>
+                  {s.label}
+                </span>
+              ))}
             </div>
-          )}
+            {data.works.length >= 200 && (
+              <div className="works-limit-pill" data-testid="works-limit-pill">
+                <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 새 작품 저장 전에 하나를 정리해요
+              </div>
+            )}
+          </div>
         </aside>
 
         <div className="baker-stage-wrap">
-          <div className="activity-stage fashion-stage" style={{ backgroundImage: `url(${assetUrl('img/stage-fashion.jpg')})` }}>
-            <button
-              type="button"
-              className="fashion-big-toggle"
-              data-testid="fashion-big-toggle"
-              aria-pressed={big}
-              onClick={() => {
-                sound.play('tap');
-                const next = !big;
-                // 크게 그리기 바에는 붓·지우개만 있다 — 장식/도장 상태로 들어가면 보이는 도구와 드래그 동작이 어긋나므로 붓으로 맞춘다
-                if (next) setTool((t) => toolWhenEnteringBig(t));
-                setBig(next);
-              }}
-            >
-              <Icon name={big ? 'undo' : 'eye'} size={14} /> {big ? '도구 보이기' : '크게 그리기'}
-            </button>
-            <div className="fashion-canvas-wrap">
-              <canvas
-                ref={canvasRef}
-                width={FASHION_CANVAS}
-                height={FASHION_CANVAS}
-                className="fashion-canvas"
-                data-testid="fashion-canvas"
-                data-tool={tool}
-                aria-label="옷 위에 그리고 꾸미는 캔버스"
-                onPointerDown={onCanvasPointerDown}
-                onPointerMove={onCanvasPointerMove}
-                onPointerUp={finishStroke}
-                onPointerCancel={finishStroke}
-                onLostPointerCapture={finishStroke}
-              />
+          <div
+            className={`activity-stage fa-stage fa-stage-${stage}`}
+            data-testid="fa-stage"
+            style={{ backgroundImage: `url(${assetUrl('img/stage-fashion.jpg')})` }}
+          >
+            <div className="vet-speech" data-testid="fa-speech">
+              {speech}
             </div>
-            {/* 도구 안내는 캔버스 바깥(무대 아래 띠)에 둔다 — 옷 밑단을 가리지 않는다 */}
-            <span className="fashion-tool-badge" data-testid="fashion-tool-badge">
-              {tool === 'brush' ? '붓' : tool === 'eraser' ? '지우개' : tool === 'pattern' ? `${PATTERN_BY_ID[patternId]?.name ?? '도장'}` : `${DECO_BY_ID[decoId]?.name ?? '장식'}`}
-              {tool === 'deco' ? ' · 옷을 눌러 올려요' : tool === 'pattern' ? ' · 옷을 눌러 찍어요' : ' · 손가락으로 그려요'}
-            </span>
-            <div className="fashion-summary" data-testid="fashion-summary">
-              {BASE_BY_ID[base]?.name} · 붓질 {strokes.length} · 도장 {patterns.length} · 장식 {decos.length}
-            </div>
+
+            {stage === 'dye' && (
+              <FashionScene>
+                <div className="fa-garment-wrap fa-garment-dye">
+                  <span className="fa-contact-shadow" aria-hidden="true" />
+                  <img src={garmentUrl} alt="만드는 중인 옷" data-testid="fa-garment-img" draggable={false} />
+                </div>
+                <div className="fa-dye-bottle bottle-a" data-testid="fa-bottle-a">
+                  <span className="fa-contact-shadow small" aria-hidden="true" />
+                  <img src={bottleAUrl} alt="물감 A" draggable={false} />
+                  <b>A</b>
+                </div>
+                <div className="fa-dye-bottle bottle-b" data-testid="fa-bottle-b">
+                  <span className="fa-contact-shadow small" aria-hidden="true" />
+                  <img src={bottleBUrl} alt="물감 B" draggable={false} />
+                  <b>B</b>
+                </div>
+                <div className="fa-dye-bowl" data-testid="fa-bowl">
+                  <span className="fa-contact-shadow small" aria-hidden="true" />
+                  <img src={bowlUrl} alt="섞은 염색물" draggable={false} />
+                </div>
+              </FashionScene>
+            )}
+
+            {stage === 'deco' && (
+              <FashionScene>
+                <div
+                  className="fa-garment-area"
+                  ref={garmentAreaRef}
+                  data-testid="fa-garment-area"
+                  onPointerDown={onGarmentPointerDown}
+                  onPointerMove={onGarmentPointerMove}
+                  onPointerUp={onGarmentPointerUp}
+                  onPointerCancel={onGarmentPointerUp}
+                >
+                  <img src={garmentUrl} alt="패치를 다는 옷" data-testid="fa-garment-deco-img" draggable={false} />
+                  {zoneBoxes.map((z) => (
+                    <div
+                      key={z.key}
+                      className={`fa-zone-hint ${z.met ? 'met' : ''}`}
+                      data-testid={`fa-zone-hint-${z.key}`}
+                      style={{ left: `${z.left}%`, top: `${z.top}%`, width: `${z.width}%`, height: `${z.height}%` }}
+                    >
+                      <span>{z.label}</span>
+                    </div>
+                  ))}
+                </div>
+              </FashionScene>
+            )}
+
+            {stage === 'runway' && (
+              <div className="fa-runway" data-testid="fa-runway">
+                <div className="fa-runway-glow" aria-hidden="true" />
+                <span className="fa-spot fa-spot-l" aria-hidden="true" />
+                <span className="fa-spot fa-spot-r" aria-hidden="true" />
+                <div className="fa-runway-floor" aria-hidden="true" />
+                <div className="fa-runway-look" data-testid="fa-runway-look">
+                  <span className="fa-contact-shadow" aria-hidden="true" />
+                  <img src={garmentUrl} alt="완성한 옷" draggable={false} />
+                </div>
+                <div className="fa-sparkles" aria-hidden="true">
+                  {[0, 1, 2, 3, 4, 5, 6].map((i) => (
+                    <span key={i} className={`fa-spark s${i}`} style={{ animationDelay: `${0.2 + i * 0.13}s` }}>
+                      <Icon name="sparkle" size={i % 2 ? 14 : 20} />
+                    </span>
+                  ))}
+                </div>
+                <div className="fa-audience" aria-hidden="true">
+                  {audience.map((r, i) => (
+                    <span key={r.id} className={`fa-fan fan-${i} ${i === 0 ? 'clap' : ''}`}>
+                      <AvatarImg appearance={r.appearance} size={64} />
+                    </span>
+                  ))}
+                </div>
+                <div className="fa-runway-caption" data-testid="fa-runway-caption">
+                  <b>{suggested}</b>
+                  <span>{FABRIC_BY_ID[fabric]?.name} 원단 · {nearest.target.name} · 패치 {decos.length}개</span>
+                </div>
+              </div>
+            )}
           </div>
 
-          {big && (
-            <div className="fashion-big-bar" data-testid="fashion-big-bar" role="toolbar" aria-label="크게 그리기 간소화 도구">
-              <button className={`tool-chip ${tool === 'brush' ? 'on' : ''}`} data-testid="fashion-big-brush" aria-pressed={tool === 'brush'} onClick={() => { setTool('brush'); sound.play('select'); }}>
-                <Icon name="palette" size={14} /> 붓
-              </button>
-              <button className={`tool-chip ${tool === 'eraser' ? 'on' : ''}`} data-testid="fashion-big-eraser" aria-pressed={tool === 'eraser'} onClick={() => { setTool('eraser'); sound.play('select'); }}>
-                <Icon name="refresh" size={14} /> 지우개
-              </button>
-              <span className="fashion-sep" aria-hidden="true" />
-              {FASHION_COLORS.map((c) => (
-                <button
-                  key={c.id}
-                  className={`color-dot fashion-color ${color === c.id && tool !== 'eraser' ? 'on' : ''}`}
-                  data-testid={`fashion-big-color-${c.id}`}
-                  aria-label={`색 ${c.name}`}
-                  aria-pressed={color === c.id}
-                  title={c.name}
-                  style={{ background: `radial-gradient(circle at 35% 30%, #ffffff88, ${c.hex} 58%, #00000022)` }}
-                  onClick={() => {
-                    setColor(c.id);
-                    if (tool === 'eraser') setTool('brush');
-                    sound.play('snap');
-                  }}
-                >
-                  {color === c.id && tool !== 'eraser' ? <Icon name="check" size={12} strokeWidth={2.6} /> : null}
-                </button>
-              ))}
-              <span className="fashion-sep" aria-hidden="true" />
-              <button className="tool-chip" data-testid="fashion-big-undo" disabled={ops.length === 0} onClick={undo}>
-                <Icon name="undo" size={14} /> 되돌리기
-              </button>
-            </div>
-          )}
-
-          <div className="baker-tools activity-tools fashion-tools" data-testid="fashion-tools">
-            <div className="activity-tool-scroll fashion-tool-scroll">
-              <div className="tool-group fashion-row">
-                <span className="tool-label">옷 모양</span>
-                <HScroll className="fashion-base-row" testId="fashion-base-row">
-                  <div className="shape-row">
+          {/* ── 단계별 도구판 ── */}
+          {stage === 'dye' && (
+            <div className="baker-tools activity-tools fa-tools fa-dye-tools" data-testid="fa-dye-tools">
+              <div className="activity-tool-scroll">
+                <div className="tool-group scroll-x">
+                  <span className="tool-label">
+                    옷 모양 <small>실루엣을 골라요</small>
+                  </span>
+                  <div className="chip-row">
                     {FASHION_BASES.map((b) => (
                       <button
                         key={b.id}
-                        className={`shape-card pick-card fashion-base-card ${base === b.id ? 'on' : ''}`}
-                        data-testid={`fashion-base-${b.id}`}
+                        className={`shape-card pick-card fa-base-btn ${base === b.id ? 'on' : ''}`}
+                        data-testid={`fa-base-${b.id}`}
                         aria-pressed={base === b.id}
                         title={b.hint}
                         onClick={() => {
                           setBase(b.id);
-                          sound.play('snap');
+                          sound.play('select');
                         }}
                       >
                         <span className="pick-thumb">
                           <img src={assetUrl(`fashion/base-${b.id}.png`)} alt="" draggable={false} />
                         </span>
                         <span className="shape-name">{b.name}</span>
-                        {base === b.id && (
-                          <span className="thumb-check" aria-hidden="true">
-                            <Icon name="check" size={11} strokeWidth={2.4} />
-                          </span>
-                        )}
                       </button>
                     ))}
-                  </div>
-                </HScroll>
-              </div>
-
-              <div className="tool-group fashion-row">
-                <span className="tool-label">그리기 도구</span>
-                <HScroll className="fashion-tool-row" testId="fashion-tool-row">
-                  <button className={`tool-chip ${tool === 'brush' ? 'on' : ''}`} data-testid="fashion-tool-brush" aria-pressed={tool === 'brush'} onClick={() => { setTool('brush'); sound.play('select'); }}>
-                    {tool === 'brush' && <Icon name="check" size={13} strokeWidth={2.4} />}
-                    <Icon name="palette" size={15} /> 붓
-                  </button>
-                  <button className={`tool-chip ${tool === 'eraser' ? 'on' : ''}`} data-testid="fashion-tool-eraser" aria-pressed={tool === 'eraser'} onClick={() => { setTool('eraser'); sound.play('select'); }}>
-                    {tool === 'eraser' && <Icon name="check" size={13} strokeWidth={2.4} />}
-                    <Icon name="refresh" size={15} /> 지우개
-                  </button>
-                  <button className={`tool-chip ${tool === 'pattern' ? 'on' : ''}`} data-testid="fashion-tool-pattern" aria-pressed={tool === 'pattern'} onClick={() => { setTool('pattern'); sound.play('select'); }}>
-                    {tool === 'pattern' && <Icon name="check" size={13} strokeWidth={2.4} />}
-                    <Icon name="stars" size={15} /> 패턴 도장
-                  </button>
-                  <button className={`tool-chip ${tool === 'deco' ? 'on' : ''}`} data-testid="fashion-tool-deco" aria-pressed={tool === 'deco'} onClick={() => { setTool('deco'); sound.play('select'); }}>
-                    {tool === 'deco' && <Icon name="check" size={13} strokeWidth={2.4} />}
-                    <Icon name="gift" size={15} /> 입체 장식
-                  </button>
-                  {tool === 'pattern' && (
-                    <>
-                      <span className="fashion-sep" aria-hidden="true" />
-                      <span className="fashion-sub-label">무늬</span>
-                      {FASHION_PATTERNS.map((p) => (
-                        <button
-                          key={p.id}
-                          className={`tool-chip ${patternId === p.id ? 'on' : ''}`}
-                          data-testid={`fashion-pattern-${p.id}`}
-                          aria-pressed={patternId === p.id}
-                          title={p.hint}
-                          onClick={() => {
-                            setPatternId(p.id);
-                            sound.play('select');
-                          }}
-                        >
-                          {patternId === p.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                          {p.name}
-                        </button>
-                      ))}
-                    </>
-                  )}
-                  {tool === 'deco' && (
-                    <>
-                      <span className="fashion-sep" aria-hidden="true" />
-                      <span className="fashion-sub-label">장식</span>
-                      {FASHION_DECOS.map((d) => (
-                        <button
-                          key={d.id}
-                          className={`shape-card pick-card deco-card ${decoId === d.id ? 'on' : ''}`}
-                          data-testid={`fashion-deco-${d.id}`}
-                          aria-pressed={decoId === d.id}
-                          title={d.hint}
-                          onClick={() => {
-                            setDecoId(d.id);
-                            sound.play('select');
-                          }}
-                        >
-                          <span className="pick-thumb">
-                            <img src={assetUrl(`fashion/deco-${d.id}.png`)} alt="" draggable={false} />
-                          </span>
-                          <span className="shape-name">{d.name}</span>
-                          {decoId === d.id && (
-                            <span className="thumb-check" aria-hidden="true">
-                              <Icon name="check" size={11} strokeWidth={2.4} />
-                            </span>
-                          )}
-                        </button>
-                      ))}
-                    </>
-                  )}
-                </HScroll>
-              </div>
-
-              {/* 색깔 · 붓 굵기 — 좁은 화면에서도 스크롤 없이 한눈에 보이게 별도 줄로 분리 */}
-              {tool !== 'deco' && (
-                <div className="tool-group fashion-row fashion-color-group">
-                  <span className="tool-label">
-                    색깔 {tool === 'eraser' ? <small>· 지우개는 색 없이</small> : <small>· {FASHION_COLORS.find((c) => c.id === color)?.name ?? ''}</small>}
-                  </span>
-                  <div className="fashion-palette" data-testid="fashion-palette">
-                    {FASHION_COLORS.map((c) => (
+                    <span className="fa-chip-sep" aria-hidden="true" />
+                    {FASHION_FABRICS.map((f) => (
                       <button
-                        key={c.id}
-                        className={`color-dot fashion-color ${color === c.id && tool !== 'eraser' ? 'on' : ''}`}
-                        data-testid={`fashion-color-${c.id}`}
-                        aria-label={`색 ${c.name}`}
-                        aria-pressed={color === c.id}
-                        title={c.name}
-                        style={{ background: `radial-gradient(circle at 35% 30%, #ffffff88, ${c.hex} 58%, #00000022)` }}
+                        key={f.id}
+                        className={`fa-fabric-chip fabric-${f.id} ${fabric === f.id ? 'on' : ''}`}
+                        data-testid={`fa-fabric-${f.id}`}
+                        aria-pressed={fabric === f.id}
+                        title={f.hint}
                         onClick={() => {
-                          setColor(c.id);
-                          if (tool === 'eraser') setTool('brush');
+                          setFabric(f.id);
                           sound.play('snap');
                         }}
                       >
-                        {color === c.id && tool !== 'eraser' ? <Icon name="check" size={13} strokeWidth={2.6} /> : null}
-                      </button>
-                    ))}
-                    <span className="fashion-sep" aria-hidden="true" />
-                    <span className="fashion-sub-label">굵기</span>
-                    {FASHION_BRUSHES.map((b) => (
-                      <button
-                        key={b.id}
-                        className={`tool-chip size-chip ${brushId === b.id && tool !== 'eraser' ? 'on' : ''}`}
-                        data-testid={`fashion-size-${b.id}`}
-                        aria-label={`${b.name}`}
-                        aria-pressed={brushId === b.id}
-                        title={b.name}
-                        onClick={() => {
-                          setBrushId(b.id);
-                          if (tool === 'pattern') setTool('brush');
-                          sound.play('snap');
-                        }}
-                      >
-                        <span className="size-dot" style={{ width: 6 + b.size * 120, height: 6 + b.size * 120 }} />
+                        <i className={`fa-fabric-sw fabric-${f.id}`} /> {f.name}
                       </button>
                     ))}
                   </div>
                 </div>
-              )}
+                <div className="tool-group scroll-x">
+                  <span className="tool-label">
+                    물감 A · B <small>두 물감을 골라요 — A와 B를 바꿔도 돼요</small>
+                  </span>
+                  <div className="chip-row">
+                    {FASHION_DYES.map((d) => (
+                      <button
+                        key={`a-${d.id}`}
+                        className={`fa-dye-chip ${dyeA === d.id ? 'on' : ''}`}
+                        data-testid={`fa-dye-a-${d.id}`}
+                        aria-pressed={dyeA === d.id}
+                        title={`물감 A: ${d.name}`}
+                        onClick={() => {
+                          setDyeA(d.id);
+                          sound.play('snap');
+                        }}
+                      >
+                        <i style={{ background: d.hex }} /> A {d.name}
+                      </button>
+                    ))}
+                    <button className="fa-swap-btn" data-testid="fa-swap-dyes" title="물감 A와 B 바꾸기" onClick={swapDyes}>
+                      <Icon name="refresh" size={14} />
+                    </button>
+                    {FASHION_DYES.map((d) => (
+                      <button
+                        key={`b-${d.id}`}
+                        className={`fa-dye-chip ${dyeB === d.id ? 'on' : ''}`}
+                        data-testid={`fa-dye-b-${d.id}`}
+                        aria-pressed={dyeB === d.id}
+                        title={`물감 B: ${d.name}`}
+                        onClick={() => {
+                          setDyeB(d.id);
+                          sound.play('snap');
+                        }}
+                      >
+                        <i style={{ background: d.hex }} /> B {d.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="tool-group scroll-x">
+                  <span className="tool-label">
+                    섞기 <small>B 물감을 얼마나 넣을까?</small>
+                  </span>
+                  <div className="chip-row">
+                    <div className="fa-mix-ctrl" data-testid="fa-mix-ctrl">
+                      <button className="btn btn-ghost btn-sm" data-testid="fa-mix-minus" onClick={() => stepMix(-10)}>
+                        <Icon name="minus" size={14} />
+                      </button>
+                      <div className="fa-mix-bar" aria-hidden="true">
+                        <span className="fa-mix-fill" style={{ width: `${mix}%`, background: mixedHex }} />
+                        <span className="fa-mix-knob" style={{ left: `${mix}%` }} />
+                      </div>
+                      <button className="btn btn-wood btn-sm" data-testid="fa-mix-plus" onClick={() => stepMix(10)}>
+                        <Icon name="plus" size={14} />
+                      </button>
+                      <span className="fa-mix-val" data-testid="fa-mix-val">
+                        A {100 - mix}% · B {mix}%
+                      </span>
+                      <i className="fa-swatch big" style={{ background: mixedHex }} />
+                      <b className="fa-mix-name" data-testid="fa-mix-name">{nearest.target.name}</b>
+                    </div>
+                    <span className="fa-chip-sep" aria-hidden="true" />
+                    {FASHION_DYE_STYLES.map((s) => (
+                      <button
+                        key={s.id}
+                        className={`cake-chip ${dyeStyle === s.id ? 'on' : ''}`}
+                        data-testid={`fa-style-${s.id}`}
+                        aria-pressed={dyeStyle === s.id}
+                        title={s.hint}
+                        onClick={() => {
+                          setDyeStyle(s.id);
+                          sound.play('snap');
+                        }}
+                      >
+                        {s.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <div className="tool-actions">
+                {isFree && (
+                  <button className="btn btn-ghost" data-testid="fa-quick-btn" onClick={quickFill}>
+                    <Icon name="sparkle" size={15} /> 빠르게 염색
+                  </button>
+                )}
+                <button className="btn btn-primary btn-lg tool-next" data-testid="fa-next-btn" data-step="dye" onClick={goDeco}>
+                  패치 달기 <Icon name="arrowRight" size={16} />
+                </button>
+              </div>
             </div>
+          )}
 
-            <div className="tool-actions fashion-actions">
-              <button className="btn btn-ghost btn-sm" data-testid="fashion-undo-btn" disabled={ops.length === 0} onClick={undo}>
-                <Icon name="undo" size={14} /> 되돌리기
-              </button>
-              <button className="btn btn-ghost btn-sm" data-testid="fashion-clear-btn" disabled={strokes.length + patterns.length + decos.length === 0} onClick={clearAll}>
-                <Icon name="trash" size={14} /> 전체 지우기
-              </button>
-              <button className="btn btn-ghost btn-sm" data-testid="fashion-quick-btn" onClick={quickComplete}>
-                <Icon name="sparkle" size={14} /> 빠른 완성
-              </button>
-              <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="fashion-complete-btn" onClick={onComplete}>
-                {isFree ? '작품 완성!' : '의상 완성!'} <Icon name="sparkle" size={16} />
-              </button>
+          {stage === 'deco' && (
+            <div className="baker-tools activity-tools fa-tools fa-deco-tools" data-testid="fa-deco-tools">
+              <div className="activity-tool-scroll">
+                <div className="tool-group scroll-x">
+                  <span className="tool-label">
+                    패치·단추·리본 <small>{decoDef?.hint} — 고르고 옷 위를 누르면 붙어요 ({decos.length}/{FASHION_V2_MAX_DECOS})</small>
+                  </span>
+                  <div className="chip-row">
+                    {FASHION_DECOS.map((d) => (
+                      <button
+                        key={d.id}
+                        className={`shape-card pick-card deco-card ${selectedDeco === d.id ? 'on' : ''}`}
+                        data-testid={`fa-deco-${d.id}`}
+                        aria-pressed={selectedDeco === d.id}
+                        title={d.hint}
+                        onClick={() => {
+                          setSelectedDeco(d.id);
+                          sound.play('select');
+                        }}
+                      >
+                        <span className="pick-thumb">
+                          <img src={assetUrl(`fashion/deco-${d.id}.png`)} alt="" draggable={false} />
+                        </span>
+                        <span className="shape-name">{d.name}</span>
+                      </button>
+                    ))}
+                    <button className="cake-chip" data-testid="fa-deco-undo" onClick={undoDeco} disabled={decos.length === 0}>
+                      <Icon name="undo" size={13} /> 되돌리기
+                    </button>
+                    <button className="cake-chip" data-testid="fa-deco-clear" onClick={clearDecos} disabled={decos.length === 0}>
+                      <Icon name="trash" size={13} /> 모두 빼기
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div className="tool-actions">
+                <button className="btn btn-ghost btn-sm" data-testid="fa-prev-btn" onClick={goDye}>
+                  <Icon name="arrowLeft" size={14} /> 염색으로
+                </button>
+                {isFree && (
+                  <button className="btn btn-ghost" data-testid="fa-quick-btn" onClick={quickFill}>
+                    <Icon name="sparkle" size={15} /> 빠르게 달기
+                  </button>
+                )}
+                <button className="btn btn-primary btn-lg tool-next" data-testid="fa-next-btn" data-step="deco" onClick={goRunway}>
+                  런웨이로 <Icon name="arrowRight" size={16} />
+                </button>
+              </div>
             </div>
-          </div>
+          )}
+
+          {stage === 'runway' && (
+            <div className="baker-tools activity-tools fa-tools fa-runway-tools" data-testid="fa-runway-tools">
+              <div className="activity-tool-scroll">
+                <div className="tool-group scroll-x">
+                  <span className="tool-label">
+                    완성 의상 <small>{suggested} — 저장하면 주인공이 이 옷을 입고 마을을 걸어 다녀요!</small>
+                  </span>
+                  <div className="chip-row">
+                    {!isFree &&
+                      checks.map((c) => (
+                        <span key={c.key} className={`vet-cover-chip ${c.met ? 'ok' : 'no'}`} data-testid={`fa-check-${c.key}`} data-met={c.met ? 'true' : 'false'}>
+                          <Icon name={c.met ? 'check' : 'close'} size={12} strokeWidth={2.2} /> {c.label}
+                        </span>
+                      ))}
+                    {isFree && <span className="fa-free-note">자유롭게 만든 옷이에요. 어떤 모습도 멋져요!</span>}
+                  </div>
+                </div>
+              </div>
+              <div className="tool-actions">
+                <button className="btn btn-ghost btn-sm" data-testid="fa-edit-btn" onClick={goDecoBack}>
+                  <Icon name="arrowLeft" size={14} /> 패치로
+                </button>
+                {isFree && (
+                  <button className="btn btn-ghost" data-testid="fa-quick-btn" onClick={quickFill}>
+                    <Icon name="sparkle" size={15} /> 빠르게 완성
+                  </button>
+                )}
+                <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="fa-complete-btn" onClick={onComplete}>
+                  {isFree ? '작품 완성!' : '런웨이 완성!'} <Icon name="sparkle" size={16} />
+                </button>
+              </div>
+            </div>
+          )}
 
           {missing && missing.length > 0 && (
             <div className="missing-card" data-testid="missing-card">
@@ -900,6 +951,15 @@ export default function FashionScreen() {
               </ul>
               <div className="missing-note">나머지는 정말 마음대로 해도 돼요!</div>
               <div className="modal-actions">
+                <button
+                  className="btn btn-info btn-sm"
+                  onClick={() => {
+                    setMissing(null);
+                    setStage(missing.some((m) => m.key === 'color' || m.key === 'fabric' || m.key === 'base' || m.key === 'dyeStyle') ? 'dye' : 'deco');
+                  }}
+                >
+                  <Icon name="palette" size={14} /> 고치러 가기
+                </button>
                 <button className="btn btn-primary btn-sm" onClick={() => setMissing(null)} data-testid="missing-ok-btn">
                   알겠어요!
                 </button>
@@ -908,58 +968,6 @@ export default function FashionScreen() {
           )}
         </div>
       </div>
-
-      {clearConfirm && (
-        <Modal
-          title="그림과 장식을 모두 지울까요?"
-          icon="trash"
-          onClose={() => setClearConfirm(false)}
-          className="confirm-card"
-          testId="fashion-clear-confirm"
-        >
-          <p className="modal-text">
-            지금까지 그린 붓질 {strokes.length}개 · 도장 {patterns.length}개 · 장식 {decos.length}개가 모두 사라져요.
-          </p>
-          <p className="modal-text soft">하나씩 지우고 싶으면 [되돌리기]를 눌러요.</p>
-          <div className="modal-actions">
-            <button className="btn btn-ghost" data-testid="fashion-clear-cancel" onClick={() => setClearConfirm(false)}>
-              그만두기
-            </button>
-            <button className="btn btn-rose" data-testid="fashion-clear-confirm-btn" onClick={doClearAll}>
-              <Icon name="trash" size={14} /> 모두 지우기
-            </button>
-          </div>
-        </Modal>
-      )}
-
-      {exitConfirm && (
-        <Modal
-          title="만들던 옷을 그만둘까요?"
-          icon="hanger"
-          onClose={() => setExitConfirm(false)}
-          className="confirm-card"
-          testId="work-exit-confirm"
-        >
-          <p className="modal-text">지금 나가면 지금까지 그린 붓질·패턴·장식이 사라져요.</p>
-          <div className="modal-actions">
-            <button className="btn btn-ghost" data-testid="work-exit-cancel" onClick={() => setExitConfirm(false)}>
-              계속 만들기
-            </button>
-            <button
-              className="btn btn-rose"
-              data-testid="work-exit-confirm-btn"
-              onClick={() => {
-                setExitConfirm(false);
-                useGame.getState().clearActivityDraft(draftKey);
-                sound.play('whoosh');
-                leaveBaker();
-              }}
-            >
-              그만두기
-            </button>
-          </div>
-        </Modal>
-      )}
 
       <WorkResultModal
         open={checkOpen}
@@ -982,7 +990,6 @@ export default function FashionScreen() {
           leaveBaker();
         }}
         onClose={() => {
-          // 저장 완료 창 X → 가게 화면으로 정상 복귀 (뒤에서 이어 그린 데이터가 유실되지 않게)
           setCheckOpen(false);
           leaveBaker();
         }}
@@ -996,11 +1003,40 @@ export default function FashionScreen() {
 
       {limitOpen && (
         <WorksLimitModal
-          jobLabel="반짝 부티크"
-          onClose={limitClose}
-          onContinue={limitContinue}
+          jobLabel="별빛 부티크"
+          onClose={() => setLimitOpen(false)}
+          onContinue={() => setLimitOpen(false)}
           onCleanup={limitCleanup}
         />
+      )}
+
+      {exitConfirm && (
+        <Modal
+          title="디자인을 그만둘까요?"
+          icon="hanger"
+          onClose={() => setExitConfirm(false)}
+          className="confirm-card"
+          testId="work-exit-confirm"
+        >
+          <p className="modal-text">지금 나가면 지금까지 고른 원단·염색·패치가 사라져요.</p>
+          <div className="modal-actions">
+            <button className="btn btn-ghost" data-testid="work-exit-cancel" onClick={() => setExitConfirm(false)}>
+              계속 꾸미기
+            </button>
+            <button
+              className="btn btn-rose"
+              data-testid="work-exit-confirm-btn"
+              onClick={() => {
+                setExitConfirm(false);
+                useGame.getState().clearActivityDraft(draftKey);
+                sound.play('whoosh');
+                leaveBaker();
+              }}
+            >
+              그만두기
+            </button>
+          </div>
+        </Modal>
       )}
     </div>
   );

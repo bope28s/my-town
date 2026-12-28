@@ -1,6 +1,10 @@
 import type {
   FashionBaseId,
   FashionDecoPlacement,
+  FashionDyeId,
+  FashionDyeMix,
+  FashionDyeStyleId,
+  FashionFabricId,
   FashionPatternPlacement,
   FashionStroke,
   FashionWorkPayload,
@@ -31,12 +35,37 @@ export const FASHION_BASES: FashionBaseDef[] = [
 
 export const BASE_BY_ID: Record<string, FashionBaseDef> = Object.fromEntries(FASHION_BASES.map((b) => [b.id, b]));
 
+/** 의상 본 그림의 가로÷세로 비율 — 3D 클레이 에셋 원본 크기 기준 (도메인 계산과 렌더러가 같은 배치를 쓴다) */
+export const FASHION_BASE_ASPECT: Record<FashionBaseId, number> = {
+  dress: 385 / 420,
+  tee: 420 / 358,
+  jacket: 420 / 314,
+  hat: 420 / 286,
+};
+
+/** 512 캔버스 안에서 의상 본이 차지하는 사각형 (정규화 0~1 아님, 캔버스 픽셀 좌표) */
+export function fashionBaseBox(base: FashionBaseId, S = 512): { x: number; y: number; w: number; h: number } {
+  const aspect = FASHION_BASE_ASPECT[base] ?? FASHION_BASE_ASPECT.dress;
+  // 가로:세로 = aspect:1, 긴 쪽이 0.82*S 를 넘지 않게
+  let w: number;
+  let h: number;
+  if (aspect >= 1) {
+    w = S * 0.82;
+    h = w / aspect;
+  } else {
+    h = S * 0.82;
+    w = h * aspect;
+  }
+  return { x: (S - w) / 2, y: S * 0.52 - h / 2, w, h };
+}
+
 export interface FashionColorDef {
   id: string;
   name: string;
   hex: string;
 }
 
+/** 예전 자유 그리기 팔레트 (옛 저장·옛 주문 호환) */
 export const FASHION_COLORS: FashionColorDef[] = [
   { id: 'pink', name: '분홍', hex: '#F28FA8' },
   { id: 'blue', name: '파랑', hex: '#6FA8E8' },
@@ -102,6 +131,9 @@ export const FASHION_LIMITS = {
   decos: 16,
 };
 
+/** 3차 개편(v2) 부티크에서 옷 한 벌에 달 수 있는 장식 최대 개수 */
+export const FASHION_V2_MAX_DECOS = 8;
+
 export function emptyFashionPayload(base: FashionBaseId = 'dress'): FashionWorkPayload {
   return { kind: 'fashion', base, strokes: [], patterns: [], decos: [] };
 }
@@ -110,6 +142,175 @@ function clamp01(n: unknown): number {
   const v = Number(n);
   if (!Number.isFinite(v)) return 0;
   return Math.max(0, Math.min(1, v));
+}
+
+// ════════════════════════════════════════════════════════════════════
+// 3차 개편(v2) — 「별빛 부티크 · 원단·염색·패치 실험실」
+//  1단계: 실루엣 + 원단 질감 + 두 물감 염색 배합(섞기·투톤·물들임)
+//  2단계: 3D 클레이 패치·단추·리본·브로치를 옷 위에 배치
+//  3단계: 런웨이에서 완성 의상 공개 → 저장하면 주인공이 마을에서 입고 다닌다
+// ════════════════════════════════════════════════════════════════════
+
+export interface FashionFabricDef {
+  id: FashionFabricId;
+  name: string;
+  hint: string;
+}
+
+export const FASHION_FABRICS: FashionFabricDef[] = [
+  { id: 'cotton', name: '면', hint: '보들보들 매끈한 면 원단' },
+  { id: 'denim', name: '데님', hint: '사선 결이 보이는 튼튼한 데님' },
+  { id: 'velvet', name: '벨벳', hint: '빛이 스며드는 부드러운 벨벳' },
+  { id: 'knit', name: '니트', hint: '골골 짜인 포근한 니트' },
+  { id: 'check', name: '체크', hint: '커다란 격자무늬 체크' },
+  { id: 'stripe', name: '줄무늬', hint: '나란히 선 세로 줄무늬' },
+];
+
+export const FABRIC_BY_ID: Record<string, FashionFabricDef> = Object.fromEntries(FASHION_FABRICS.map((f) => [f.id, f]));
+
+export interface FashionDyeDef {
+  id: FashionDyeId;
+  name: string;
+  hex: string;
+}
+
+/** 염색 물감 8종 */
+export const FASHION_DYES: FashionDyeDef[] = [
+  { id: 'berry', name: '딸기', hex: '#E0536E' },
+  { id: 'peach', name: '복숭아', hex: '#FFA35C' },
+  { id: 'lemon', name: '레몬', hex: '#F7D94A' },
+  { id: 'mint', name: '민트', hex: '#5BC48F' },
+  { id: 'sky', name: '하늘', hex: '#4F9BE8' },
+  { id: 'grape', name: '포도', hex: '#8F6BE3' },
+  { id: 'cocoa', name: '코코아', hex: '#8A5F47' },
+  { id: 'cream', name: '크림', hex: '#FFF3DD' },
+];
+
+export const DYE_BY_ID: Record<string, FashionDyeDef> = Object.fromEntries(FASHION_DYES.map((d) => [d.id, d]));
+
+export interface FashionDyeStyleDef {
+  id: FashionDyeStyleId;
+  name: string;
+  hint: string;
+}
+
+export const FASHION_DYE_STYLES: FashionDyeStyleDef[] = [
+  { id: 'solid', name: '한 가지 색', hint: '두 물감을 섞어 한 가지 색으로 염색해요' },
+  { id: 'twotone', name: '투톤', hint: '위는 섞은 색, 아래는 물감 B 색으로 나눠요' },
+  { id: 'gradient', name: '물들임', hint: '위는 진하게, 아래로 갈수록 옅게 물들여요' },
+];
+
+export const DYE_STYLE_BY_ID: Record<string, FashionDyeStyleDef> = Object.fromEntries(FASHION_DYE_STYLES.map((d) => [d.id, d]));
+
+function hexToRgb(hex: string): [number, number, number] {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return [240, 180, 190];
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function rgbToHex(rgb: [number, number, number]): string {
+  const c = (v: number) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0').toUpperCase();
+  return `#${c(rgb[0])}${c(rgb[1])}${c(rgb[2])}`;
+}
+
+/** 두 물감을 비율(mix = B 의 %, 0~100)로 섞은 색 */
+export function mixDyeHex(a: FashionDyeId, b: FashionDyeId, mix: number): string {
+  const A = hexToRgb(DYE_BY_ID[a]?.hex ?? '#E0536E');
+  const B = hexToRgb(DYE_BY_ID[b]?.hex ?? '#FFF3DD');
+  const t = Math.max(0, Math.min(100, Number(mix) || 0)) / 100;
+  return rgbToHex([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t]);
+}
+
+export function colorDistanceHex(a: string, b: string): number {
+  const A = hexToRgb(a);
+  const B = hexToRgb(b);
+  return Math.hypot(A[0] - B[0], A[1] - B[1], A[2] - B[2]);
+}
+
+/** 목표 색 이름 팔레트 — 모두 두 물감을 섞어 만든 색이라 직접 배합해 맞출 수 있다 */
+export interface FashionColorTarget {
+  id: string;
+  name: string;
+  hex: string;
+}
+
+export const FASHION_TARGET_COLORS: FashionColorTarget[] = [
+  { id: 'pink', name: '분홍', hex: mixDyeHex('berry', 'cream', 55) },
+  { id: 'coral', name: '산호', hex: mixDyeHex('berry', 'peach', 50) },
+  { id: 'apricot', name: '살구', hex: mixDyeHex('peach', 'cream', 45) },
+  { id: 'butter', name: '버터', hex: mixDyeHex('lemon', 'cream', 50) },
+  { id: 'lime', name: '연두', hex: mixDyeHex('lemon', 'mint', 50) },
+  { id: 'mint', name: '민트', hex: mixDyeHex('mint', 'cream', 40) },
+  { id: 'sky', name: '하늘', hex: mixDyeHex('sky', 'cream', 40) },
+  { id: 'lavender', name: '라벤더', hex: mixDyeHex('grape', 'cream', 55) },
+  { id: 'plum', name: '자줏빛', hex: mixDyeHex('grape', 'berry', 50) },
+  { id: 'cocoa', name: '코코아', hex: mixDyeHex('cocoa', 'cream', 30) },
+];
+
+export const TARGET_COLOR_BY_ID: Record<string, FashionColorTarget> = Object.fromEntries(FASHION_TARGET_COLORS.map((c) => [c.id, c]));
+
+/** 목표 색과 이만큼 가까우면(색 공간 거리) 맞춘 것으로 본다 */
+export const FASHION_COLOR_TOLERANCE = 25;
+
+/** 지금 섞은 색과 가장 비슷한 색 이름 */
+export function nearestTargetColor(hex: string): { target: FashionColorTarget; distance: number } {
+  let best = FASHION_TARGET_COLORS[0];
+  let bestD = Infinity;
+  for (const t of FASHION_TARGET_COLORS) {
+    const d = colorDistanceHex(hex, t.hex);
+    if (d < bestD) {
+      bestD = d;
+      best = t;
+    }
+  }
+  return { target: best, distance: bestD };
+}
+
+/** v2 페이로드인지 */
+export function isFashionV2(p: Partial<FashionWorkPayload> | null | undefined): boolean {
+  return !!p && p.rev === 2 && !!p.fabric && !!p.dye;
+}
+
+/** 지금 섞은 염색 색 (hex) — v2 가 아니면 null */
+export function fashionMixedHex(payload: Partial<FashionWorkPayload> | null | undefined): string | null {
+  if (!payload || !payload.dye) return null;
+  const { a, b, mix } = payload.dye;
+  if (!(a in DYE_BY_ID) || !(b in DYE_BY_ID)) return null;
+  return mixDyeHex(a, b, mix);
+}
+
+export function defaultDyeMix(): FashionDyeMix {
+  return { a: 'berry', b: 'cream', mix: 50 };
+}
+
+/** 옷 위 장식 자리 구역 — 의상 본 사각형 기준 위/가운데/아래 */
+export type FashionDecoZone = 'top' | 'middle' | 'bottom' | 'outside';
+
+/** 512 캔버스 기준 꾸밈 좌표가 의상 본 사각형 안 어디쯤인지 */
+export function decoZoneOf(base: FashionBaseId, x: number, y: number, S = 512): FashionDecoZone {
+  const box = fashionBaseBox(base, S);
+  const gx = (x * S - box.x) / box.w;
+  const gy = (y * S - box.y) / box.h;
+  if (gx < -0.02 || gx > 1.02 || gy < -0.02 || gy > 1.02) return 'outside';
+  if (gy <= 0.42) return 'top';
+  if (gy >= 0.6) return 'bottom';
+  return 'middle';
+}
+
+export const FASHION_DECO_ZONE_NAMES: Record<FashionDecoZone, string> = {
+  top: '위쪽',
+  middle: '가운데',
+  bottom: '아래쪽',
+  outside: '옷 밖',
+};
+
+function sanitizeDye(p: Partial<FashionWorkPayload>): FashionDyeMix {
+  const raw = (p.dye ?? {}) as Partial<FashionDyeMix>;
+  const a: FashionDyeId = raw.a && raw.a in DYE_BY_ID ? (raw.a as FashionDyeId) : 'berry';
+  const b: FashionDyeId = raw.b && raw.b in DYE_BY_ID ? (raw.b as FashionDyeId) : 'cream';
+  const mix = Math.max(0, Math.min(100, Math.round((Number(raw.mix) || 0) / 5) * 5));
+  return { a, b, mix };
 }
 
 export function sanitizeFashionPayload(p: Partial<FashionWorkPayload> | null | undefined): FashionWorkPayload {
@@ -142,10 +343,36 @@ export function sanitizeFashionPayload(p: Partial<FashionWorkPayload> | null | u
         rot: Number.isFinite(Number(d?.rot)) ? Number(d?.rot) : 0,
       }))
     : [];
-  return { kind: 'fashion', base, strokes, patterns, decos };
+  const out: FashionWorkPayload = { kind: 'fashion', base, strokes, patterns, decos };
+  if (p && p.rev === 2 && p.fabric && p.fabric in FABRIC_BY_ID && p.dye) {
+    out.rev = 2;
+    out.fabric = p.fabric;
+    out.dye = sanitizeDye(p);
+    out.dyeStyle = p.dyeStyle && p.dyeStyle in DYE_STYLE_BY_ID ? p.dyeStyle : 'solid';
+  }
+  return out;
+}
+
+/** v2 페이로드를 만든다 (화면 저장용) */
+export function buildFashionPayload(
+  base: FashionBaseId,
+  fabric: FashionFabricId,
+  dye: FashionDyeMix,
+  dyeStyle: FashionDyeStyleId,
+  decos: FashionDecoPlacement[],
+): FashionWorkPayload {
+  return sanitizeFashionPayload({ kind: 'fashion', base, rev: 2, fabric, dye, dyeStyle, strokes: [], patterns: [], decos });
 }
 
 export function usedFashionColors(payload: FashionWorkPayload): string[] {
+  if (isFashionV2(payload)) {
+    const set = new Set<string>();
+    if (payload.dye) {
+      set.add(payload.dye.a);
+      set.add(payload.dye.b);
+    }
+    return [...set];
+  }
   const set = new Set<string>();
   for (const s of payload.strokes) if (!s.erase) set.add(s.color);
   for (const pt of payload.patterns) set.add(pt.color);
@@ -153,6 +380,12 @@ export function usedFashionColors(payload: FashionWorkPayload): string[] {
 }
 
 export function dominantFashionColor(payload: FashionWorkPayload): string | null {
+  if (isFashionV2(payload) && payload.dye) {
+    const hex = fashionMixedHex(payload);
+    if (!hex) return null;
+    const { target } = nearestTargetColor(hex);
+    return target.id;
+  }
   const counts = new Map<string, number>();
   for (const s of payload.strokes) {
     if (s.erase) continue;
@@ -264,6 +497,8 @@ export function fashionDecoOnClothFallback(payload: FashionWorkPayload): boolean
   return payload.decos.map((d) => inFallbackCloth(d.x, d.y));
 }
 
+// ── 주문 템플릿 (3차 개편) ──────────────────────────────────────────
+
 export interface FashionOrderTemplate {
   templateId: string;
   title: string;
@@ -276,109 +511,155 @@ export interface FashionOrderTemplate {
 
 export const FIRST_FASHION_ORDER: FashionOrderTemplate = {
   templateId: 'fashion-first',
-  title: '파랑 물결 티셔츠',
-  icon: '👕',
+  title: '분홍빛 면 원피스',
+  icon: '👗',
   fromName: '토토',
   type: 'normal',
   conditions: [
-    { key: 'base', label: '티셔츠', icon: '👕', value: 'tee', hint: '옷 모양에서 티셔츠를 골라요' },
-    { key: 'color:blue', label: '파란색 그리기', icon: '🖌️', value: true, hint: '파랑 팔레트로 옷 위에 그려요' },
+    { key: 'base', label: '원피스 실루엣', icon: '👗', value: 'dress', hint: '1단계에서 [원피스]를 골라요' },
+    { key: 'fabric', label: '면 원단', icon: '🧵', value: 'cotton', hint: '원단에서 [면]을 골라요' },
+    { key: 'color', label: '분홍빛으로 염색', icon: '🎨', value: 'pink', hint: '두 물감을 섞어 분홍빛을 만들어요' },
   ],
   reward: { coins: 35, xp: 20 },
 };
 
 export const FASHION_ORDER_POOL: FashionOrderTemplate[] = [
   {
-    templateId: 'fashion-pink-dress',
-    title: '분홍빛 원피스',
-    icon: '👗',
+    templateId: 'fashion-sky-denim-jacket',
+    title: '하늘빛 데님 재킷',
+    icon: '🧥',
     fromName: '미나',
     type: 'normal',
     conditions: [
-      { key: 'base', label: '원피스', icon: '👗', value: 'dress', hint: '옷 모양에서 원피스를 골라요' },
-      { key: 'color:pink', label: '분홍색 그리기', icon: '🖌️', value: true, hint: '분홍 팔레트로 옷 위에 그려요' },
+      { key: 'base', label: '재킷 실루엣', icon: '🧥', value: 'jacket', hint: '1단계에서 [재킷]을 골라요' },
+      { key: 'fabric', label: '데님 원단', icon: '🧵', value: 'denim', hint: '원단에서 [데님]을 골라요' },
+      { key: 'color', label: '하늘빛으로 염색', icon: '🎨', value: 'sky', hint: '두 물감을 섞어 하늘빛을 만들어요' },
     ],
-    reward: { coins: 30, xp: 15 },
+    reward: { coins: 34, xp: 18 },
   },
   {
-    templateId: 'fashion-star-jacket',
-    title: '별 와펜 재킷',
-    icon: '🧥',
+    templateId: 'fashion-lavender-velvet-dress',
+    title: '라벤더 벨벳 원피스',
+    icon: '👗',
     fromName: '토토',
     type: 'normal',
     conditions: [
-      { key: 'base', label: '재킷', icon: '🧥', value: 'jacket', hint: '옷 모양에서 재킷을 골라요' },
-      { key: 'deco:star', label: '별 와펜 달기', icon: '⭐', value: true, hint: '장식에서 별 와펜을 골라 옷에 올려요' },
+      { key: 'base', label: '원피스 실루엣', icon: '👗', value: 'dress', hint: '1단계에서 [원피스]를 골라요' },
+      { key: 'fabric', label: '벨벳 원단', icon: '🧵', value: 'velvet', hint: '원단에서 [벨벳]을 골라요' },
+      { key: 'color', label: '라벤더빛으로 염색', icon: '🎨', value: 'lavender', hint: '두 물감을 섞어 라벤더빛을 만들어요' },
+    ],
+    reward: { coins: 34, xp: 18 },
+  },
+  {
+    templateId: 'fashion-butter-knit-tee',
+    title: '버터빛 니트 티셔츠',
+    icon: '👕',
+    fromName: '미나',
+    type: 'normal',
+    conditions: [
+      { key: 'base', label: '티셔츠 실루엣', icon: '👕', value: 'tee', hint: '1단계에서 [티셔츠]를 골라요' },
+      { key: 'fabric', label: '니트 원단', icon: '🧵', value: 'knit', hint: '원단에서 [니트]를 골라요' },
+      { key: 'color', label: '버터빛으로 염색', icon: '🎨', value: 'butter', hint: '두 물감을 섞어 버터빛을 만들어요' },
     ],
     reward: { coins: 32, xp: 16 },
   },
   {
-    templateId: 'fashion-flower-hat',
-    title: '꽃 장식 모자',
+    templateId: 'fashion-check-flower-hat',
+    title: '꽃 장식 체크 모자',
     icon: '👒',
-    fromName: '미나',
-    type: 'normal',
-    conditions: [
-      { key: 'base', label: '모자', icon: '👒', value: 'hat', hint: '옷 모양에서 모자를 골라요' },
-      { key: 'deco:flower', label: '꽃 와펜 달기', icon: '🌸', value: true, hint: '장식에서 꽃 와펜을 골라 모자에 올려요' },
-    ],
-    reward: { coins: 30, xp: 15 },
-  },
-  {
-    templateId: 'fashion-ribbon-tee',
-    title: '리본 달린 티셔츠',
-    icon: '👕',
     fromName: '토토',
     type: 'normal',
     conditions: [
-      { key: 'base', label: '티셔츠', icon: '👕', value: 'tee', hint: '옷 모양에서 티셔츠를 골라요' },
-      { key: 'deco:ribbon', label: '리본 장식 달기', icon: '🎀', value: true, hint: '장식에서 리본을 골라 옷에 올려요' },
+      { key: 'base', label: '모자 실루엣', icon: '👒', value: 'hat', hint: '1단계에서 [모자]를 골라요' },
+      { key: 'fabric', label: '체크 원단', icon: '🧵', value: 'check', hint: '원단에서 [체크]를 골라요' },
+      { key: 'deco:flower', label: '꽃 와펜 달기', icon: '🌸', value: 'top', hint: '2단계에서 꽃 와펜을 모자 위쪽에 달아요' },
     ],
-    reward: { coins: 30, xp: 15 },
+    reward: { coins: 32, xp: 16 },
   },
   {
-    templateId: 'fashion-heart-jacket',
-    title: '하트 와펜 재킷',
-    icon: '🧥',
+    templateId: 'fashion-star-stripe-jacket',
+    title: '별 패치 줄무늬 재킷',
+    icon: '⭐',
     fromName: '미나',
     type: 'normal',
     conditions: [
-      { key: 'base', label: '재킷', icon: '🧥', value: 'jacket', hint: '옷 모양에서 재킷을 골라요' },
-      { key: 'deco:heart', label: '하트 와펜 달기', icon: '💗', value: true, hint: '장식에서 하트 와펜을 골라 옷에 올려요' },
+      { key: 'base', label: '재킷 실루엣', icon: '🧥', value: 'jacket', hint: '1단계에서 [재킷]을 골라요' },
+      { key: 'fabric', label: '줄무늬 원단', icon: '🧵', value: 'stripe', hint: '원단에서 [줄무늬]를 골라요' },
+      { key: 'deco:star', label: '위쪽에 별 와펜', icon: '⭐', value: 'top', hint: '2단계에서 별 와펜을 옷 위쪽에 달아요' },
     ],
-    reward: { coins: 30, xp: 15 },
+    reward: { coins: 32, xp: 16 },
   },
   {
-    templateId: 'fashion-yellow-dress',
-    title: '노란 도트 원피스',
+    templateId: 'fashion-mint-twotone-dress',
+    title: '민트 투톤 원피스',
     icon: '👗',
     fromName: '토토',
     type: 'normal',
     conditions: [
-      { key: 'base', label: '원피스', icon: '👗', value: 'dress', hint: '옷 모양에서 원피스를 골라요' },
-      { key: 'color:yellow', label: '노란색 그리기', icon: '🖌️', value: true, hint: '노랑 팔레트로 옷 위에 그려요' },
+      { key: 'base', label: '원피스 실루엣', icon: '👗', value: 'dress', hint: '1단계에서 [원피스]를 골라요' },
+      { key: 'dyeStyle', label: '투톤 염색', icon: '🎨', value: 'twotone', hint: '염색 스타일에서 [투톤]을 골라요' },
+      { key: 'color', label: '민트빛으로 염색', icon: '🎨', value: 'mint', hint: '두 물감을 섞어 민트빛을 만들어요' },
     ],
-    reward: { coins: 28, xp: 14 },
+    reward: { coins: 32, xp: 16 },
+  },
+  {
+    templateId: 'fashion-ribbon-apricot-tee',
+    title: '리본 단 살구빛 티셔츠',
+    icon: '🎀',
+    fromName: '미나',
+    type: 'normal',
+    conditions: [
+      { key: 'base', label: '티셔츠 실루엣', icon: '👕', value: 'tee', hint: '1단계에서 [티셔츠]를 골라요' },
+      { key: 'color', label: '살구빛으로 염색', icon: '🎨', value: 'apricot', hint: '두 물감을 섞어 살구빛을 만들어요' },
+      { key: 'deco:ribbon', label: '리본 달기', icon: '🎀', value: true, hint: '2단계에서 리본을 달아요' },
+    ],
+    reward: { coins: 30, xp: 15 },
+  },
+  {
+    templateId: 'fashion-coral-gradient-hat',
+    title: '산호빛 물들임 모자',
+    icon: '👒',
+    fromName: '토토',
+    type: 'normal',
+    conditions: [
+      { key: 'base', label: '모자 실루엣', icon: '👒', value: 'hat', hint: '1단계에서 [모자]를 골라요' },
+      { key: 'dyeStyle', label: '물들임 염색', icon: '🎨', value: 'gradient', hint: '염색 스타일에서 [물들임]을 골라요' },
+      { key: 'color', label: '산호빛으로 염색', icon: '🎨', value: 'coral', hint: '두 물감을 섞어 산호빛을 만들어요' },
+    ],
+    reward: { coins: 30, xp: 15 },
   },
 ];
 
 export function isFashionConditionKeyValid(key: string): boolean {
-  if (key === 'base') return true;
+  if (key === 'base' || key === 'fabric' || key === 'color' || key === 'dyeStyle' || key === 'decoCount') return true;
   if (key.startsWith('color:')) return key.slice('color:'.length) in COLOR_BY_ID;
   if (key.startsWith('deco:')) return key.slice('deco:'.length) in DECO_BY_ID;
   return false;
 }
 
 export function validateFashionConditions(conditions: MissionCondition[]): boolean {
-  if (conditions.length < 1 || conditions.length > 2) return false;
+  if (conditions.length < 1 || conditions.length > 3) return false;
   for (const c of conditions) {
     if (!isFashionConditionKeyValid(c.key)) return false;
     if (c.key === 'base' && !(String(c.value) in BASE_BY_ID)) return false;
+    if (c.key === 'fabric' && !(String(c.value) in FABRIC_BY_ID)) return false;
+    if (c.key === 'color' && !(String(c.value) in TARGET_COLOR_BY_ID)) return false;
+    if (c.key === 'dyeStyle' && !(String(c.value) in DYE_STYLE_BY_ID)) return false;
+    if (c.key === 'decoCount') {
+      const n = Number(c.value);
+      if (!Number.isFinite(n) || n < 1 || n > FASHION_V2_MAX_DECOS) return false;
+    }
+    if (c.key.startsWith('deco:')) {
+      const v = c.value;
+      const okZone = v === true || v === 'true' || ['top', 'middle', 'bottom'].includes(String(v));
+      if (!okZone) return false;
+    }
   }
   return true;
 }
 
 export function evaluateFashionCondition(condition: MissionCondition, payload: FashionWorkPayload, evidence?: FashionEvidence): boolean {
+  if (isFashionV2(payload)) return evaluateFashionConditionV2(condition, payload);
   if (condition.key === 'base') return payload.base === condition.value;
   if (condition.key.startsWith('color:')) {
     const id = condition.key.slice('color:'.length);
@@ -394,6 +675,42 @@ export function evaluateFashionCondition(condition: MissionCondition, payload: F
   return false;
 }
 
+export function evaluateFashionConditionV2(condition: MissionCondition, payload: FashionWorkPayload): boolean {
+  switch (condition.key) {
+    case 'base':
+      return payload.base === condition.value;
+    case 'fabric':
+      return payload.fabric === condition.value;
+    case 'dyeStyle':
+      return (payload.dyeStyle ?? 'solid') === condition.value;
+    case 'color': {
+      const hex = fashionMixedHex(payload);
+      const target = TARGET_COLOR_BY_ID[String(condition.value)];
+      if (!hex || !target) return false;
+      return colorDistanceHex(hex, target.hex) <= FASHION_COLOR_TOLERANCE;
+    }
+    case 'decoCount':
+      return payload.decos.length >= Number(condition.value);
+    case 'wrap':
+      return false;
+    default: {
+      if (condition.key.startsWith('deco:')) {
+        const id = condition.key.slice('deco:'.length);
+        const v = condition.value;
+        const needZone = v === true || v === 'true' || v === undefined ? null : String(v);
+        return payload.decos.some((d) => {
+          if (d.id !== id) return false;
+          const zone = decoZoneOf(payload.base, d.x, d.y);
+          if (zone === 'outside') return false;
+          return needZone ? zone === needZone : true;
+        });
+      }
+      if (condition.key === 'flower') return false;
+      return false;
+    }
+  }
+}
+
 export function evaluateFashionOrder(conditions: MissionCondition[], payload: FashionWorkPayload, evidence?: FashionEvidence): OrderCheck[] {
   return conditions.map((c) => ({
     key: c.key,
@@ -406,6 +723,15 @@ export function evaluateFashionOrder(conditions: MissionCondition[], payload: Fa
 
 export function suggestFashionTitle(payload: FashionWorkPayload): string {
   const base = BASE_BY_ID[payload.base]?.name ?? '의상';
+  if (isFashionV2(payload)) {
+    const hex = fashionMixedHex(payload);
+    const colorName = hex ? nearestTargetColor(hex).target.name : '';
+    const fabric = FABRIC_BY_ID[payload.fabric ?? 'cotton']?.name ?? '';
+    // '면 원단' → '면' 처럼 짧게
+    const parts = [colorName, fabric, base].filter(Boolean);
+    const baseTitle = parts.join(' ');
+    return baseTitle.length > 16 ? baseTitle.slice(0, 16) : baseTitle;
+  }
   const colorId = dominantFashionColor(payload);
   const color = colorId ? COLOR_BY_ID[colorId]?.name : '';
   const deco = payload.decos[0] ? DECO_BY_ID[payload.decos[0].id]?.name : '';

@@ -13,7 +13,7 @@ import {
   parseBackupText,
   renameWork,
 } from '../src/domain/logic';
-import { FIRST_FLORIST_ORDER } from '../src/data/florist';
+import { FIRST_FLORIST_ORDER, buildFloristPayload } from '../src/data/florist';
 import {
   MAX_PLAZA_DISPLAY,
   MAX_SURPRISE_EVENTS,
@@ -83,18 +83,20 @@ const BAKER_OK: BakerWorkPayload = {
   toppings: [{ id: 'strawberry', x: 0, y: 0, rot: 0 }],
 };
 
-const FLORIST_OK: FloristWorkPayload = {
-  kind: 'florist',
-  style: 'bouquet',
-  flower: 'rose',
-  leaf: 'green',
-  trimmed: 3,
-  water: 0.7,
-  waterLevel: 'perfect',
-  wrap: 'cream',
+// 3차 개편(v2) 꽃꽂이 — 첫 주문(높은 꽃병 · 버터빛 튤립 2송이)을 만족하는 조합
+const FLORIST_OK: FloristWorkPayload = buildFloristPayload({
+  vessel: 'vase',
+  vesselColor: 'cream',
+  stems: [
+    { flower: 'tulip', tint: 'butter', slot: 1, bloom: 3 },
+    { flower: 'tulip', tint: 'butter', slot: 3, bloom: 3 },
+  ],
+  leaves: [],
+  care: { water: 50, sun: 50, nutrient: 45 },
+  trimmedLeaves: 2,
   ribbon: 'lavender',
   card: 'heart',
-};
+});
 
 const FASHION_OK: FashionWorkPayload = {
   kind: 'fashion',
@@ -874,7 +876,7 @@ describe('v3 4단계 ④: 기존 4종 세이브 100% 호환 · 저장 안정성 
     const sess = useGame.getState().baker!;
     expect(sess.mode).toBe('order');
     expect(sess.missionId).toBeTruthy();
-    // 미션은 FIRST_FLORIST_ORDER 조건(로즈·perfect·트림3·카드) — FLORIST_OK 가 통과한다
+    // 미션은 FIRST_FLORIST_ORDER 조건(꽃병·버터빛 튤립 2송이) — FLORIST_OK 가 통과한다
     const coinsBefore = useGame.getState().data!.village.coins;
     const res = await useGame.getState().completeOrder('소식 꽃다발', FLORIST_OK);
     expect(res.ok).toBe(true);

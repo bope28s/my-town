@@ -609,22 +609,20 @@ describe('라운드7 3-A(P0): 부티크 크게 그리기 — 장식·도장 상�
     expect(toolWhenEnteringBig('eraser')).toBe('eraser');
   });
 
-  it('FashionScreen 의 크게 그리기 토글이 toolWhenEnteringBig 으로 도구를 맞추고, 큰 도구 바에는 붓·지우개만 있다', () => {
+  it('3차 개편 FashionScreen 은 빈 캔버스 자유 드로잉 대신 원단·염색 배합·패치 배치로 옷을 만든다', () => {
     const src = fs.readFileSync(path.resolve(process.cwd(), 'src/screens/FashionScreen.tsx')).toString('utf8');
-    expect(src).toContain('if (next) setTool((t) => toolWhenEnteringBig(t));');
-    expect(src).toContain('setBig(next);');
-    // 크게 그리기 바에는 붓·지우개만 있고 장식/도장 버튼이 없다
-    const barStart = src.indexOf('fashion-big-bar');
-    const barEnd = src.indexOf('data-testid="fashion-tools"', barStart);
-    expect(barStart).toBeGreaterThan(0);
-    const bar = src.slice(barStart, barEnd);
-    expect(bar).toContain('fashion-big-brush');
-    expect(bar).toContain('fashion-big-eraser');
-    expect(bar).not.toContain('fashion-tool-deco');
-    expect(bar).not.toContain('fashion-tool-pattern');
-    // 캔버스는 현재 tool 을 그대로 쓰므로 화면 data-tool·배지·드래그 동작이 같은 상태를 공유한다
-    expect(src).toContain('data-tool={tool}');
-    expect(src).toContain('data-tool={tool}');
+    // 염색 배합으로 페이로드를 만들고 3D 클레이 의상 본을 그리스한다
+    expect(src).toContain('buildFashionPayload(');
+    expect(src).toContain('renderFashionTransparentCanvas');
+    // 패치 배치 영역은 옷 실루엣 위인지 확인한다 (fashionPointOnGarment)
+    expect(src).toContain('fashionPointOnGarment(');
+    // 예전 빈 캔버스 드로잉 도구(붓·지우개 도구 바)는 남아 있지 않다
+    expect(src).not.toContain('fashion-big-bar');
+    expect(src).not.toContain('toolWhenEnteringBig');
+    // 단계별 도구판이 있다
+    expect(src).toContain('data-testid="fa-dye-tools"');
+    expect(src).toContain('data-testid="fa-deco-tools"');
+    expect(src).toContain('data-testid="fa-runway-tools"');
   });
 });
 
