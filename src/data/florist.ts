@@ -289,11 +289,29 @@ export interface FloristVesselLayoutDef {
 
 /** 그릇 4종의 장면 프레임 세로 배치 (VESSEL_DRAW: vase h27.5·bottom21 → top51.5, bowl 21·21 → 58, pot 19.5·21 → 59.5, bouquet 30·20 → 50) */
 export const FLORIST_VESSEL_LAYOUT: Record<FloristVesselId, FloristVesselLayoutDef> = {
-  vase: { rimY: 51.5, mouthY: 54.6, mouthHalfW: 2.0, ribbonW: 13.0, ribbonLift: 1.2 },
+  vase: { rimY: 51.5, mouthY: 53.6, mouthHalfW: 2.0, ribbonW: 13.0, ribbonLift: 1.2 },
   bowl: { rimY: 58.0, mouthY: 60.8, mouthHalfW: 3.2, ribbonW: 11.2, ribbonLift: 1.2 },
-  pot: { rimY: 59.5, mouthY: 62.0, mouthHalfW: 3.3, ribbonW: 10.2, ribbonLift: 1.2 },
-  bouquet: { rimY: 50.0, mouthY: 52.4, mouthHalfW: 1.3, ribbonW: 13.5, ribbonLift: 1.5 },
+  pot: { rimY: 59.5, mouthY: 64.6, mouthHalfW: 3.3, ribbonW: 10.2, ribbonLift: 1.2 },
+  bouquet: { rimY: 50.0, mouthY: 62.2, mouthHalfW: 1.3, ribbonW: 13.5, ribbonLift: 1.5 },
 };
+
+/**
+ * 그릇 스프라이트마다의 입구(구멍) 타원 — 스프라이트 크기(px) 기준 픽셀 좌표.
+ * 꽃줄기는 이 타원의 앞쪽 림(아래 호) 위에서만 그릇 앞에 보이고, 그 아래(앞벽 뒤)는 가려진다.
+ * (무대 DOM SVG 클립패스와 512 캔버스 클립이 같은 값을 쓴다)
+ */
+export const FLORIST_VESSEL_MOUTH: Record<FloristVesselId, { w: number; h: number; cx: number; cy: number; rx: number; ry: number }> = {
+  vase: { w: 164, h: 320, cx: 79, cy: 12.5, rx: 33, ry: 7.5 },
+  bowl: { w: 307, h: 320, cx: 159, cy: 24, rx: 82, ry: 14 },
+  pot: { w: 237, h: 260, cx: 120, cy: 40, rx: 93, ry: 23 },
+  bouquet: { w: 163, h: 300, cx: 80, cy: 98, rx: 64, ry: 19 },
+};
+
+/** 입구 타원을 그릇 높이로 나눈 비율 — dx(중심에서 가로 오프셋)·dy(그릇 꼭대기에서 아래로)·rx·ry */
+export function floristVesselMouth(vessel: FloristVesselId): { dx: number; dy: number; rx: number; ry: number } {
+  const m = FLORIST_VESSEL_MOUTH[vessel] ?? FLORIST_VESSEL_MOUTH.vase;
+  return { dx: (m.cx - m.w / 2) / m.h, dy: m.cy / m.h, rx: m.rx / m.h, ry: m.ry / m.h };
+}
 
 export function floristVesselLayout(vessel: FloristVesselId): FloristVesselLayoutDef {
   return FLORIST_VESSEL_LAYOUT[vessel] ?? FLORIST_VESSEL_LAYOUT.vase;

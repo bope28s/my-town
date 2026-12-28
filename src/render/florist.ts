@@ -9,6 +9,7 @@ import {
   FLORIST_TINTS,
   TINT_BY_ID,
   floristVesselLayout,
+  floristVesselMouth,
   isFloristV2,
   sortedStems,
 } from '../data/florist';
@@ -280,7 +281,25 @@ function drawV2Arrangement(ctx: CanvasRenderingContext2D, payload: FloristWorkPa
     drawAsset(ctx, `florist/leaf-${l.kind}.png`, lx, ly, { h: 96, rot: side < 0 ? -36 : 36 });
   }
 
-  // 2) 줄기 (그릇 앞면 뒤 · 꽃 뒤 — 꽃 중심에서 그릇 입구 속으로 모인다)
+  // 2) 그릇 (줄기보다 아래 레이어 — 줄기는 입구 반달 안쪽에서 앞림에 가려진다)
+  const vs = getFloristVesselSprite(vessel, vesselColor);
+  if (vs) {
+    drawAsset(ctx, floristVesselAsset(vessel, vesselColor).path, 256, 476 - frac.h / 2, { h: frac.h, img: vs });
+  }
+
+  // 3) 줄기 — 꽃 중심에서 그릇 입구 속으로 모인다.
+  //    클립: 입구 타원 중심 높이 위 전체 + 입구 앞림(아래 호) 반달 안쪽만 통과(앞벽 뒤 깊이는 가려짐)
+  const mouth = floristVesselMouth(vessel);
+  const mcx = 256 + mouth.dx * frac.h;
+  const mcy = rimY + mouth.dy * frac.h;
+  const mrx = mouth.rx * frac.h;
+  const mry = mouth.ry * frac.h;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(-2000, -2000, 5000, mcy + 2000);
+  ctx.ellipse(mcx, mcy, mrx, mry, 0, 0, Math.PI);
+  ctx.closePath();
+  ctx.clip();
   const stemDrawOrder = [2, 1, 3, 0, 4];
   for (const slotId of stemDrawOrder) {
     const st = stems.find((s) => s.slot === slotId);
@@ -292,8 +311,9 @@ function drawV2Arrangement(ctx: CanvasRenderingContext2D, payload: FloristWorkPa
     const w = (slotId === 2 ? 11.5 : slotId === 1 || slotId === 3 ? 10.5 : 9.5) * Math.sqrt(meta.scale);
     drawV2Stem(ctx, sx, sy, ex, mouthY, w);
   }
+  ctx.restore();
 
-  // 3) 꽃 (자리 순서대로 — 양 끝 → 가운데)
+  // 4) 꽃 (자리 순서대로 — 양 끝 → 가운데)
   const drawOrder = [0, 4, 1, 3, 2];
   for (const slotId of drawOrder) {
     const st = stems.find((s) => s.slot === slotId);
@@ -303,12 +323,6 @@ function drawV2Arrangement(ctx: CanvasRenderingContext2D, payload: FloristWorkPa
     const cy = rimY - FLORIST_SLOT_LIFT_H[slotId] * H2PX;
     const h = (st.bloom >= 3 ? 122 : st.bloom === 2 ? 108 : 88) * meta.scale;
     drawV2Flower(ctx, st.flower, st.tint, st.bloom, cx, cy, h, meta.rot);
-  }
-
-  // 4) 그릇 (앞 — 꽃 줄기를 가려 준다)
-  const vs = getFloristVesselSprite(vessel, vesselColor);
-  if (vs) {
-    drawAsset(ctx, floristVesselAsset(vessel, vesselColor).path, 256, 476 - frac.h / 2, { h: frac.h, img: vs });
   }
 
   // 5) 리본 · 카드

@@ -43,6 +43,7 @@ import {
   floristStemGuides,
   floristVesselColorName,
   floristVesselLayout,
+  floristVesselMouth,
   floristVesselName,
   isFloristV2,
   suggestFloristTitle,
@@ -300,6 +301,19 @@ export default function FloristScreen() {
   const slotDefs = useMemo(() => floristSlotDefs(vessel), [vessel]);
   const leafDefs = useMemo(() => floristLeafDefs(vessel), [vessel]);
   const stemGuides = floristStemGuides(vessel, stems.map((s) => s.slot));
+  /** 꽃줄기 클립(무대 SVG 좌표) — 그릇 입구 타원. 입구 중심 높이 위는 모두 통과, 그 아래는 입구 앞림(아래 호) 반달 안쪽만 통과 */
+  const stemClip = (() => {
+    const draw = VESSEL_DRAW[vessel];
+    const hV = draw.hPct * 10; // 그릇 높이(SVG 단위, 1H = 10)
+    const rimY = 100 - draw.bottomPct - draw.hPct;
+    const mm = floristVesselMouth(vessel);
+    return {
+      cx: 888.89 + mm.dx * hV,
+      cy: (rimY + mm.dy * draw.hPct) * 10,
+      rx: mm.rx * hV,
+      ry: mm.ry * hV,
+    };
+  })();
   // 리본 활은 그릇 앞면(림 아래)에 매어 줄기·입구를 가리지 않는다 — 리본 이미지 180×151 비율
   const vesselLayout = floristVesselLayout(vessel);
   const ribbonW = vesselLayout.ribbonW;
@@ -717,7 +731,7 @@ export default function FloristScreen() {
                 );
               })}
 
-              {/* 꽃 줄기 — 꽃 중심에서 그릇 입구 속으로 모인다 (잎 앞 · 꽃 뒤 · 그릇 앞면 뒤) */}
+              {/* 꽃 줄기 — 꽃 중심에서 그릇 입구 속으로 모인다 (꽃 뒤 · 그릇 입구 앞림 뒤, 입구 반달 안쪽까지만 보이게 클립) */}
               {stemGuides.length > 0 && (
                 <svg
                   className="flo-stems"
@@ -727,6 +741,12 @@ export default function FloristScreen() {
                   data-testid="flo-stems"
                 >
                   <defs>
+                    <clipPath id="flo-stems-clip" clipPathUnits="userSpaceOnUse">
+                      <rect x="0" y="0" width="1777.78" height={stemClip.cy} />
+                      <path
+                        d={`M ${stemClip.cx - stemClip.rx} ${stemClip.cy} A ${stemClip.rx} ${stemClip.ry} 0 0 0 ${stemClip.cx + stemClip.rx} ${stemClip.cy} Z`}
+                      />
+                    </clipPath>
                     {stemGuides.map((g) => (
                       <linearGradient
                         key={g.slot}
@@ -743,6 +763,7 @@ export default function FloristScreen() {
                       </linearGradient>
                     ))}
                   </defs>
+                  <g clipPath="url(#flo-stems-clip)">
                   {stemGuides.map((g) => {
                     const x1 = 888.89 + g.fx * 10;
                     const y1 = g.fy * 10;
@@ -761,6 +782,7 @@ export default function FloristScreen() {
                       </g>
                     );
                   })}
+                  </g>
                 </svg>
               )}
 

@@ -10845,7 +10845,7 @@ body,
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  z-index: 3;
+  z-index: 4;
 }
 .flo-flower-img { height: 100%; width: auto; display: block; filter: drop-shadow(0 4px 4px rgba(55, 42, 30, 0.3)); pointer-events: none; }
 .flo-flower-img.rot--16 { transform: rotate(-16deg); }
@@ -10888,15 +10888,15 @@ body,
 }
 .flo-leaf-slot img { height: 100%; width: auto; display: block; filter: drop-shadow(0 3px 3px rgba(55, 42, 30, 0.26)); pointer-events: none; }
 
-/* 꽃 줄기 — 잎 앞, 꽃 뒤, 그릇 앞면 뒤 (꽃 중심에서 그릇 입구 속으로 모인다) */
+/* 꽃 줄기 — 잎 앞, 꽃 뒤, 그릇 위. 입구 앞림(아래 호) 반달 안쪽까지만 클립되어 림 뒤로 사라진다 */
 .flo-stems {
   position: absolute; inset: 0; width: 100%; height: 100%;
-  z-index: 2; pointer-events: none; overflow: visible;
+  z-index: 3; pointer-events: none; overflow: visible;
   filter: drop-shadow(0 2px 2px rgba(40, 42, 22, 0.18));
 }
 
-/* 그릇 — 꽃 줄기를 앞에서 가려 준다 */
-.flo-vessel { position: absolute; left: 50%; transform: translateX(-50%); z-index: 4; pointer-events: none; }
+/* 그릇 — 꽃줄기보다 아래 레이어. 줄기는 입구 안쪽에서 앞림에 가려진다 */
+.flo-vessel { position: absolute; left: 50%; transform: translateX(-50%); z-index: 2; pointer-events: none; }
 .flo-vessel > img { height: 100%; width: auto; display: block; filter: drop-shadow(0 5px 5px rgba(55, 42, 30, 0.28)); }
 .flo-contact-shadow {
   position: absolute; left: 50%; bottom: -2.5%; width: 108%; height: 13%;

@@ -14,12 +14,18 @@
     테두리 2px 깎기 + 경계 색을 안쪽 불투명 색으로 바꿔치기(디프린지) + 부드러운 알파.
   · 진주 3구슬: 배경과 거의 같은 크림색이라 색도로는 안쪽이 비어 버린다 → 하이패스 명암의
     원형 윤곽을 Hough 원으로 찾아 세 원의 합집합을 마스크로 쓴다(반지름 −1.5px 안쪽 + 디프린지).
+  · 꽃: 핑크 꽃잎의 밝은 림(하이라이트)은 색도가 낮고, 꽃잎에 반사된 핑크빛 접지 그림자는
+    색도가 높아 색도 임계값만으로는 둘을 가를 수 없다(림이 깎이거나 그림자가 붙는다).
+    꽃잎은 색상(hue) < 17.5°(분홍), 그림자는 20° 이상(따뜻한 베이지)이라 색상으로 가르고,
+    가운데 노란 꽃술은 (g−b) 노랑 조건으로 더한 뒤 구멍을 메운다. 테두리 1px 안쪽으로 깎고
+    안쪽 꽃잎 색으로 디프린지, 알파 프리멀티플라이 리샘플로 어두운 배경에서도 밝은 띠가 없다.
 
 검사용 컨택트 시트: tmp-qa/mg3-fix/deco-after.png (어두운 #222222 · 분홍 #F1ABAB 배경)
 사용: python3 scripts/mg3_fashion_deco_defringe.py
 """
 import os
 import shutil
+import sys
 
 import cv2
 import numpy as np
@@ -71,7 +77,7 @@ def cell_bg(cell: np.ndarray) -> np.ndarray:
     return np.median(ring, axis=0)
 
 
-def finish_mask(mask: np.ndarray, cell: np.ndarray, erode_px: int = 2, defringe_px: float = 5.0, sigma: float = 1.0) -> Image.Image:
+def finish_mask(mask: np.ndarray, cell: np.ndarray, erode_px: int = 2, defringe_px: float = 5.0, sigma: float = 1.0, premult: bool = False) -> Image.Image:
     """마스크 → 가장자리 깎기 · 디프린지 · 안티알리아스 알파 → 150px 정규화 RGBA"""
     core = ndimage.binary_erosion(mask, iterations=erode_px)
     soft = ndimage.gaussian_filter(core.astype(np.float32), sigma)
@@ -90,7 +96,16 @@ def finish_mask(mask: np.ndarray, cell: np.ndarray, erode_px: int = 2, defringe_
     arr = np.dstack([np.clip(rgb, 0, 255), alpha * 255.0]).astype(np.uint8)
     im = Image.fromarray(arr, "RGBA").crop((x0, y0, x1, y1))
     scale = MAX_DIM / max(im.size)
-    return im.resize((max(1, round(im.width * scale)), max(1, round(im.height * scale))), Image.LANCZOS)
+    size = (max(1, round(im.width * scale)), max(1, round(im.height * scale)))
+    if premult:
+        # 알파 프리멀티플라이로 리샘플 — 투명 픽셀의 검은 RGB 가 가장자리로 새지 않게
+        a = np.asarray(im).astype(np.float32) / 255.0
+        a[:, :, :3] *= a[:, :, 3:4]
+        pre = Image.fromarray(np.clip(a * 255.0, 0, 255).astype(np.uint8), "RGBA").resize(size, Image.LANCZOS)
+        out = np.asarray(pre).astype(np.float32) / 255.0
+        out[:, :, :3] = np.where(out[:, :, 3:4] > 1e-4, out[:, :, :3] / np.maximum(out[:, :, 3:4], 1e-4), 0)
+        return Image.fromarray(np.clip(out * 255.0, 0, 255).astype(np.uint8), "RGBA")
+    return im.resize(size, Image.LANCZOS)
 
 
 def cut_colored(name: str, cell: np.ndarray) -> Image.Image:
@@ -137,6 +152,33 @@ def cut_colored(name: str, cell: np.ndarray) -> Image.Image:
         mask = ndimage.binary_fill_holes(mask)
     mask = ndimage.binary_opening(mask, iterations=1)
     return finish_mask(mask, cell, erode_px=2, defringe_px=5.0, sigma=1.15)
+
+
+def cut_flower(cell: np.ndarray) -> Image.Image:
+    """꽃 와펜 — 꽃잎(분홍 hue) + 꽃술(노랑) 마스크. 핑크빛 그림자·밝은 림 모두 보존한다."""
+    bg = cell_bg(cell)
+    sm = ndimage.gaussian_filter(cell, (1.2, 1.2, 0))
+    R, G, B = sm[:, :, 0], sm[:, :, 1], sm[:, :, 2]
+    mx = np.maximum(np.maximum(R, G), B)
+    mn = np.minimum(np.minimum(R, G), B)
+    sat = np.where(mx > 1, (mx - mn) / np.maximum(mx, 1), 0)
+    # 빨강이 최대 채널일 때의 색상각(도): 분홍 꽃잎 0~15°, 베이지 그림자 20°+
+    hue = np.where(mx - R < 1e-3, 60 * ((G - B) / np.maximum(mx - mn, 1e-3)), 999)
+    pink = (R - G) / np.maximum(R, 1)
+    yel = (G - B) / np.maximum(G, 1)
+    fg = ((hue < 17.5) & (pink > 0.06) & (sat > 0.05)) | ((R > G) & (yel > 0.14) & (G > 150))
+    fg &= np.abs(sm - bg).max(2) > 10
+    hard = ndimage.binary_opening(fg, iterations=1)
+    hard = ndimage.binary_closing(hard, iterations=2)
+
+    lab, k = ndimage.label(hard)
+    sizes = ndimage.sum(hard, lab, range(1, k + 1))
+    if k == 0 or sizes.max() < 100:
+        raise RuntimeError("no object found: flower")
+    mask = lab == (1 + int(np.argmax(sizes)))
+    mask = ndimage.binary_fill_holes(mask)  # 가운데 노란 꽃술·꽃잎 사이 안쪽 그늘
+    mask = ndimage.binary_opening(mask, iterations=1)
+    return finish_mask(mask, cell, erode_px=1, defringe_px=5.0, sigma=1.1, premult=True)
 
 
 def cut_pearl(cell: np.ndarray) -> Image.Image:
@@ -199,6 +241,8 @@ def contact_sheet(items, path: str) -> None:
 
 
 def main() -> None:
+    # 선택한 이름만 다시 만들 수 있다: python3 scripts/mg3_fashion_deco_defringe.py flower
+    only = set(sys.argv[1:]) if len(sys.argv) > 1 else None
     os.makedirs(BACKUP, exist_ok=True)
     os.makedirs(QA, exist_ok=True)
     items = []
@@ -207,8 +251,16 @@ def main() -> None:
         bak = os.path.join(BACKUP, f"deco-{name}.png")
         if os.path.exists(src) and not os.path.exists(bak):
             shutil.copy2(src, bak)
+        if only is not None and name not in only:
+            items.append((name, Image.open(src).convert("RGBA")))
+            continue
         cell = cell_of(i)
-        im = cut_pearl(cell) if name == "pearl" else cut_colored(name, cell)
+        if name == "flower":
+            im = cut_flower(cell)
+        elif name == "pearl":
+            im = cut_pearl(cell)
+        else:
+            im = cut_colored(name, cell)
         im.save(src, "PNG", optimize=True)
         items.append((name, im))
         print(f"fashion/deco-{name}.png {im.size}")
