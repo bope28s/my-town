@@ -144,6 +144,8 @@ export interface VillageApi {
     eventBadges?: Array<{ eventId: string; jobId: JobId | null; scope: 'main' | 'surprise'; icon: string; marker?: 'available' | 'ready_to_report'; x: number; y: number; k: number; client?: { l: number; t: number; r: number; b: number } }>;
     /** v3 3단계: 광장에 전시 중인 작품 */
     plazaDisplay?: Array<{ workId: string; title: string; x: number; y: number; client?: { l: number; t: number; r: number; b: number } }>;
+    /** 2차 개편(동물병원): 완치돼 광장에 놀러 온 동물 친구 */
+    curedVisitors?: Array<{ animal: string; x: number; y: number; client?: { l: number; t: number; r: number; b: number } }>;
     /** v3 5단계: 마을 성장으로 열린 광장·마을 풍경(분수·꽃 화단·노점·가로등·무대·배너) */
     growth?: { level: number; items: Array<{ id: string; kind: string; level: number; x: number; y: number; rx: number; ry: number; client?: { l: number; t: number; r: number; b: number } }> };
     bakery: { x: number; y: number } | null;
@@ -245,6 +247,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
   const eventSyncRef = useRef<(() => void) | null>(null);
   const guestSyncRef = useRef<(() => void) | null>(null);
   const plazaSyncRef = useRef<(() => void) | null>(null);
+  const curedSyncRef = useRef<(() => void) | null>(null);
   const growthSyncRef = useRef<(() => void) | null>(null);
   const wornSyncRef = useRef<(() => void) | null>(null);
   const signKey = data.buildings.map((b) => `${b.id}:${b.customName ?? ''}:${b.facade.signText}`).join('|');
@@ -261,6 +264,8 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
   const plazaKey = plazaDisplayWorksOf(data)
     .map((w) => `${w.id}:${w.updatedAt}:${w.title}`)
     .join('|');
+  // 2차 개편(동물병원): 완치돼 마을에 놀러 오는 동물 친구들
+  const curedKey = (data.village.curedVisitors ?? []).map((v) => `${v.animal}:${v.curedAt}`).join('|');
   const wornKey = wearSignatureOf(data);
   // v3 5단계: 마을 성장 단계가 오르면 광장·마을 풍경을 다시 그린다
   const growthKey = String(growthLevelOf(data));
@@ -289,6 +294,10 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
   useEffect(() => {
     plazaSyncRef.current?.();
   }, [plazaKey]);
+
+  useEffect(() => {
+    curedSyncRef.current?.();
+  }, [curedKey]);
 
   useEffect(() => {
     growthSyncRef.current?.();
@@ -1129,6 +1138,73 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     };
     plazaSyncRef.current = rebuildPlazaDisplay;
 
+    // 2차 개편(동물병원): 완치된 동물 친구가 약국 앞마당에 놀러 와 앉아 있다 — 약국 보상이 마을 풍경으로 보인다
+    let curedSprites: Container[] = [];
+    const rebuildCuredVisitors = () => {
+      for (const c of curedSprites) {
+        try {
+          c.parent?.removeChild(c);
+          c.destroy({ children: true });
+        } catch {
+          /* noop */
+        }
+      }
+      curedSprites = [];
+      const dNow = latest.current.data;
+      const visitors = (dNow.village.curedVisitors ?? []).slice(0, 4);
+      if (visitors.length === 0) return;
+      // 약국(수의사 건물) 부지를 기준으로 앞마당 자리를 잡는다 — 가게를 옮겨 지어도 따라간다
+      const vetB = dNow.buildings.find((b) => b.jobId === 'vet');
+      const base = (vetB && PLOT_LAYOUT[vetB.plotId]) || PLOT_LAYOUT.p3;
+      const spots: Array<[number, number]> = [
+        [base.x - 134, base.y + 104],
+        [base.x + 134, base.y + 100],
+        [base.x - 36, base.y + 136],
+        [base.x + 192, base.y + 58],
+      ];
+      visitors.forEach((v, i) => {
+        const [px, py] = spots[i % spots.length];
+        const cont = makeLayer('cured-visitor-' + v.animal);
+        cont.position.set(px, py);
+        const shadow = new Graphics();
+        shadow.ellipse(0, 0, 20, 7).fill({ color: 0x3a3528, alpha: 0.2 });
+        cont.addChild(shadow);
+        const surf = makeSurface(96, 96, 2);
+        const c = surf.canvas;
+        const ctx = surf.ctx;
+        ctx.fillStyle = 'rgba(250, 245, 234, 0.92)';
+        ctx.beginPath();
+        ctx.ellipse(48, 52, 34, 30, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#E3C48F';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        const img = getImage(`vet/animal-${v.animal}.png`) as HTMLImageElement | undefined;
+        if (img && img.width > 1) {
+          const h = 48;
+          const w = h * (img.width / img.height);
+          ctx.drawImage(img, 48 - w / 2, 24, w, h);
+        }
+        const sp = canvasSprite(c, 2);
+        sp.anchor.set(0.5, 1);
+        sp.width = 74;
+        sp.height = 74;
+        sp.position.set(0, 0);
+        cont.addChild(sp);
+        const bub = getBubbleSprite('다 나았어요!', '#A8BCA1');
+        const bs = canvasSprite(bub.canvas, 2);
+        bs.anchor.set(0.5, 1);
+        bs.scale.set(0.5);
+        bs.position.set(0, -62);
+        cont.addChild(bs);
+        cont.zIndex = py;
+        cont.label = `cured-visitor-${v.animal}`;
+        depthLayer.addChild(cont);
+        curedSprites.push(cont);
+      });
+    };
+    curedSyncRef.current = rebuildCuredVisitors;
+
     // v3 5단계 — 마을 성장 풍경(분수·꽃 화단·노점·가로등·무대·배너): 성장 단계에 맞춰 depthLayer 에 그려 넣는다
     let growthSprites: Container[] = [];
     const rebuildGrowthScenery = () => {
@@ -1178,6 +1254,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     syncGuestActors();
     rebuildEventBadges();
     rebuildPlazaDisplay();
+    rebuildCuredVisitors();
     rebuildGrowthScenery();
 
     // ── 마을 내 주인공 이동: 선택 링 + 목표로 걸어가기 ──
@@ -2212,6 +2289,12 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
               client: { l: hostRect.left + ox + (c.x - 36) * S, t: hostRect.top + oy + (c.y - 70) * S, r: hostRect.left + ox + (c.x + 36) * S, b: hostRect.top + oy + (c.y + 12) * S },
             };
           }),
+          curedVisitors: curedSprites.map((c) => ({
+            animal: String(c.label ?? '').replace('cured-visitor-', ''),
+            x: c.x,
+            y: c.y,
+            client: { l: hostRect.left + ox + (c.x - 34) * S, t: hostRect.top + oy + (c.y - 118) * S, r: hostRect.left + ox + (c.x + 34) * S, b: hostRect.top + oy + (c.y + 10) * S },
+          })),
           growth: {
             level: growthLevelOf(latest.current.data),
             items: growthSprites.map((c) => {

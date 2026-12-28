@@ -79,14 +79,32 @@ const APP: ResidentAppearance = {
 };
 const BROWN_PAYLOAD: BakerWorkPayload = {
   kind: 'baker',
-  shape: 'cookie',
-  doughColor: 'butter',
+  layers: [
+    { sponge: 'vanilla', cream: 'strawberry' },
+    { sponge: 'vanilla', cream: 'strawberry' },
+    { sponge: 'vanilla', cream: 'strawberry' },
+  ],
+  fillings: ['strawberry'],
   bake: 'perfect',
   bakeMeter: 0.5,
-  cream: 'pink',
+  icing: 'pink',
+  icingStyle: 'smooth',
   toppings: [{ id: 'strawberry', x: 0, y: 0, rot: 0 }],
 };
-const VET_PAYLOAD: VetWorkPayload = { kind: 'vet', animal: 'dog', pairs: [], card: 'heart' };
+const VET_PAYLOAD: VetWorkPayload = {
+  kind: 'vet',
+  animal: 'dog',
+  clues: ['tired', 'tummy', 'throat'],
+  formula: { ingredients: ['ginseng', 'ginger', 'bellflower'], main: 'ginseng', grind: 2, heat: 'mid' },
+  remedyName: '활력 충전 인삼 시럽',
+  form: 'syrup',
+  formColor: '#E2B45F',
+  matched: true,
+  reactionId: 'great-syrup',
+  reactionTitle: '한 모금 반짝!',
+  reactionLine: '강아지 콩이가 시럽을 홀짝! 눈이 반짝반짝 별빛으로 빛나요!',
+  card: 'heart',
+};
 const FLORIST_PAYLOAD: FloristWorkPayload = {
   kind: 'florist',
   style: 'bouquet',

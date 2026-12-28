@@ -63,11 +63,15 @@ const FLORIST_OK: FloristWorkPayload = {
 const VET_OK: VetWorkPayload = {
   kind: 'vet',
   animal: 'dog',
-  pairs: [
-    { symptom: 'fever', tool: 'thermometer' },
-    { symptom: 'paw', tool: 'bandage' },
-    { symptom: 'tired', tool: 'snack' },
-  ],
+  clues: ['tired', 'tummy', 'throat'],
+  formula: { ingredients: ['ginseng', 'ginger', 'bellflower'], main: 'ginseng', grind: 2, heat: 'mid' },
+  remedyName: '활력 충전 인삼 시럽',
+  form: 'syrup',
+  formColor: '#E2B45F',
+  matched: true,
+  reactionId: 'great-syrup',
+  reactionTitle: '한 모금 반짝!',
+  reactionLine: '강아지 콩이가 시럽을 홀짝! 눈이 반짝반짝 별빛으로 빛나요!',
   card: 'heart',
 };
 
@@ -226,29 +230,42 @@ describe('2단계: 수의사(엔진 C) 진료 주문·작품', () => {
     const cat: VetWorkPayload = {
       kind: 'vet',
       animal: 'cat',
-      pairs: [
-        { symptom: 'ear', tool: 'ointment' },
-        { symptom: 'fever', tool: 'thermometer' },
-        { symptom: 'thirsty', tool: 'water_bowl' },
-      ],
+      clues: ['sleep', 'fur', 'tummy'],
+      formula: { ingredients: ['chamomile', 'blueberry'], main: 'chamomile', grind: 1, heat: 'low' },
+      remedyName: '꿀잠 캐모마일 시럽',
+      form: 'syrup',
+      formColor: '#D9C58A',
+      matched: true,
+      reactionId: 'great-syrup',
+      reactionTitle: '한 모금 반짝!',
+      reactionLine: '고양이 보리가 시럽을 홀짝!',
       card: 'paw',
     };
     const { result } = applyMissionCompletion({ ...g, missions: [...g.missions, m] }, { missionId: m.id, work: { title: '보리', payload: cat } });
     expect(result.ok).toBe(false);
-    expect(result.checks.find((c) => c.key === 'animal')?.met).toBe(false);
-    expect(result.checks.find((c) => c.key === 'tool:thermometer')?.met).toBe(true);
+    expect(result.checks.find((c) => c.key === 'clue:tired')?.met).toBe(false);
+    expect(result.checks.find((c) => c.key === 'ingredient')?.met).toBe(false);
+    expect(result.checks.find((c) => c.key === 'heat')?.met).toBe(false);
   });
 
-  it('주문 풀 조건은 모두 유효하고, 동물과 맞지 않는 도구 조건은 거부된다', () => {
-    expect(VET_ORDER_POOL).toHaveLength(6);
+  it('주문 풀 조건은 모두 유효하고, 잘못된 재료·불 세기·개수 조건은 거부된다', () => {
+    expect(VET_ORDER_POOL).toHaveLength(8);
     expect(validateVetConditions(FIRST_VET_ORDER.conditions)).toBe(true);
     for (const o of VET_ORDER_POOL) expect(validateVetConditions(o.conditions), o.templateId).toBe(true);
-    // 토끼에게 체온계? 토끼 단서에는 체온계가 없다 → 거부
-    expect(validateVetConditions([
-      { key: 'animal', label: '토끼', icon: '', value: 'rabbit', hint: '' },
-      { key: 'tool:thermometer', label: '체온계', icon: '', value: true, hint: '' },
-    ])).toBe(false);
-    expect(validateVetConditions([{ key: 'tool:snack', label: '간식', icon: '', value: true, hint: '' }])).toBe(false);
+    // 없는 재료·불 세기 → 거부
+    expect(validateVetConditions([{ key: 'ingredient', label: '달나라 돌', icon: '', value: 'moonrock', hint: '' }])).toBe(false);
+    expect(validateVetConditions([{ key: 'heat', label: '플라스마', icon: '', value: 'plasma', hint: '' }])).toBe(false);
+    expect(validateVetConditions([{ key: 'clue:tired', label: '기운 없음', icon: '', value: 'tired', hint: '' }])).toBe(true);
+    // 조건은 1~3개만
+    expect(validateVetConditions([])).toBe(false);
+    expect(
+      validateVetConditions([
+        { key: 'clue:tired', label: 'a', icon: '', value: 'tired', hint: '' },
+        { key: 'ingredient', label: 'b', icon: '', value: 'ginseng', hint: '' },
+        { key: 'heat', label: 'c', icon: '', value: 'mid', hint: '' },
+        { key: 'card', label: 'd', icon: '', value: 'heart', hint: '' },
+      ]),
+    ).toBe(false);
     const checks = evaluateVetOrder(FIRST_VET_ORDER.conditions, VET_OK);
     expect(checks.every((c) => c.met)).toBe(true);
   });

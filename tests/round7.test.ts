@@ -49,11 +49,16 @@ const APP: ResidentAppearance = {
 };
 const BROWN_PAYLOAD: BakerWorkPayload = {
   kind: 'baker',
-  shape: 'cookie',
-  doughColor: 'butter',
+  layers: [
+    { sponge: 'vanilla', cream: 'strawberry' },
+    { sponge: 'vanilla', cream: 'strawberry' },
+    { sponge: 'vanilla', cream: 'strawberry' },
+  ],
+  fillings: ['strawberry'],
   bake: 'perfect',
   bakeMeter: 0.5,
-  cream: 'pink',
+  icing: 'pink',
+  icingStyle: 'smooth',
   toppings: [{ id: 'strawberry', x: 0, y: 0, rot: 0 }],
 };
 const FASHION_PAYLOAD: FashionWorkPayload = {
@@ -628,7 +633,7 @@ describe('라운드7 3-B(P2): 작은 화면 겹침·글자 넘침·완성 모달
   const css = fs.readFileSync(path.resolve(process.cwd(), 'src/styles.css')).toString('utf8');
   const bakerSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/screens/BakerScreen.tsx')).toString('utf8');
   const fashionSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/screens/FashionScreen.tsx')).toString('utf8');
-  const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/pixi/BakerStage.tsx')).toString('utf8');
+  const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/CakeStage.tsx')).toString('utf8');
   const resultSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/WorkResultModal.tsx')).toString('utf8');
 
   it('플로리스트 첫 안내 겹침: 좁은 화면(≤839px)에서 마을 안내 배너를 칩·성장 배지 줄 아래로 내린다', () => {
@@ -650,43 +655,33 @@ describe('라운드7 3-B(P2): 작은 화면 겹침·글자 넘침·완성 모달
   });
 
   it('제빵·부티크 완성 모달: 저장 전에도 X·편집으로 돌아가기로 편집 화면에 돌아갈 수 있다', () => {
-    // 부티크: WorkResultModal 에 allowClose 를 항상 연결
+    // 부티크·빵집 모두 공통 WorkResultModal 을 쓰고 allowClose 를 연결한다
     expect(fashionSrc).toContain('        allowClose\n        onEditClose={() => setCheckOpen(false)}');
     expect(fashionSrc.includes('data-testid="result-edit-close-btn"')).toBe(false); // 버튼은 공통 모달에 있다
     expect(resultSrc).toContain('onClose={saved ? onClose : allowClose ? onEditClose : undefined}');
     expect(resultSrc).toContain('data-testid="result-edit-close-btn"');
     expect(resultSrc).toContain('{allowClose && onEditClose && (');
-    // 제빵: 인라인 결과 모달도 저장 전 닫기 허용
-    expect(bakerSrc).toContain('? () => { setCheckOpen(false); setCelebrate(false); leaveBaker(); }\n              : () => { setCheckOpen(false); setCelebrate(false); }');
-    expect(bakerSrc).toContain('lockBackdrop={!saved}');
-    expect(bakerSrc).toContain('data-testid="result-edit-close-btn"');
+    // 제빵(2차 개편)도 공통 결과 모달에 allowClose 로 저장 전 닫기를 허용한다
+    expect(bakerSrc).toContain('<WorkResultModal');
+    expect(bakerSrc).toContain('allowClose');
+    expect(bakerSrc).toContain('onEditClose={() => setCheckOpen(false)}');
   });
 
-  it('제빵 1단계: 밀대질(rollProgress<1) 전에는 오븐에 굽기로 넘어가지 않는다', () => {
-    expect(bakerSrc).toContain('if (rollProgress < 1) {');
-    expect(bakerSrc).toContain("setToast('밀대로 반죽을 먼저 쫙 펴 주세요!', 'rotate', 'soft');");
-    expect(bakerSrc).toContain("data-ready={rollProgress >= 1 ? 'true' : 'false'}");
-    expect(bakerSrc).toContain("rollProgress < 1 ? 'is-locked' : ''");
-    expect(bakerSrc).toContain("aria-label={rollProgress < 1 ? '오븐에 굽기 (밀대로 반죽을 먼저 펴 주세요)' : '오븐에 굽기'}");
+  it('제빵 1단계(2차 개편): 층 쌓기 → 오븐 불 세기·스팀·꺼내기 조절이 있다', () => {
+    expect(bakerSrc).toContain('`oven-heat-${h.id}`');
+    expect(bakerSrc).toContain('data-testid="oven-steam-btn"');
+    expect(bakerSrc).toContain('data-testid="oven-stop-btn"');
+    expect(bakerSrc).toContain('stepOven(');
+    expect(bakerSrc).toContain('bakeLevelFromMeters(');
   });
 
-  it('제빵 3단계: 놓인 토핑은 바로 삭제하지 않고 선택해 크기·회전을 조절한 뒤 빼기 버튼으로 뺀다', () => {
-    // 무대: 토핑 탭 히트 시 삭제가 아니라 선택 콜백
-    expect(stageSrc).toContain('latest.current.onSelectTopping(i);');
-    expect(stageSrc).not.toContain('onRemoveTopping');
-    expect(stageSrc).toContain("ring.label = 'topping-selection-ring';");
-    expect(stageSrc).toContain('selectedTopping');
-    // 화면: 선택한 토핑에 크기·회전 변경을 적용하고, 빼기 버튼으로만 삭제
-    expect(bakerSrc).toContain('const [selectedTopping, setSelectedTopping] = useState<number | null>(null);');
-    expect(bakerSrc).toContain('const applyTuneScale = (next: number) => {');
-    expect(bakerSrc).toContain('const applyTuneRot = (delta: number) => {');
-    expect(bakerSrc).toContain('data-testid="top-remove-btn"');
-    expect(bakerSrc).toContain('selectedTopping={selectedTopping}');
-    expect(bakerSrc).toContain('data-selected-topping={selectedTopping ?? \'\'}');
-    // 좁은 화면에서 쿠키 위에 겹치는 꾸미기 안내 알약이 캔버스 탭을 가로채지 않는다
-    const hintIdx = css.indexOf('.baker-topbar .decorate-hint {');
-    expect(hintIdx).toBeGreaterThan(0);
-    expect(css.slice(hintIdx, css.indexOf('}', hintIdx))).toContain('pointer-events: none;');
+  it('제빵 3단계(2차 개편): 단면 커팅 · 서프라이즈 카드 · 주문 평가가 있다', () => {
+    expect(bakerSrc).toContain('data-testid="cake-surprise"');
+    expect(bakerSrc).toContain('cakeSurprise(');
+    expect(bakerSrc).toContain('data-testid="cut-checks"');
+    expect(bakerSrc).toContain('data-testid="baker-complete-btn"');
+    expect(stageSrc).toContain("mode === 'cut'");
+    expect(stageSrc).toContain('cutProgress');
   });
 
   it('하트 쿠키 크림이 모양 중심에 놓인다(우하단 치우침 보정)', () => {

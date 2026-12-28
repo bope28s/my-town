@@ -40,11 +40,16 @@ import type { BakerWorkPayload, GameData, JobId, ResidentAppearance, SlotId } fr
 const APP: ResidentAppearance = { skin: '#ffe1c4', hairStyle: 'bob', hairColor: '#8b5a3c', outfitStyle: 'dress', outfitColor: '#ff9db8' };
 const PAYLOAD: BakerWorkPayload = {
   kind: 'baker',
-  shape: 'cookie',
-  doughColor: 'butter',
+  layers: [
+    { sponge: 'vanilla', cream: 'strawberry' },
+    { sponge: 'vanilla', cream: 'strawberry' },
+    { sponge: 'vanilla', cream: 'strawberry' },
+  ],
+  fillings: ['strawberry'],
   bake: 'perfect',
   bakeMeter: 0.5,
-  cream: 'pink',
+  icing: 'pink',
+  icingStyle: 'smooth',
   toppings: [{ id: 'strawberry', x: 0, y: 0, rot: 0 }],
 };
 
@@ -627,16 +632,12 @@ describe('라운드8 P2-9: 마을 이름표가 화면 배율과 같은 월드 �
 describe('라운드8 P2-10: 제빵사 꾸미기 667×320 가림·글자 잘림', () => {
   const bakerSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/screens/BakerScreen.tsx')).toString('utf8');
   const css = fs.readFileSync(path.resolve(process.cwd(), 'src/styles.css')).toString('utf8');
-  it('낮은 화면에서는 긴 안내 알약을 숨기고 무대 왼쪽 아래에 짧은 안내를 띄운다', () => {
-    expect(bakerSrc).toContain('className="decorate-hint decorate-hint-compact"');
-    expect(bakerSrc).toContain('data-testid="decorate-hint-compact"');
-    expect(bakerSrc).toContain('토핑 누르면 선택 · {toppings.length}개 올림');
-    expect(css).toContain('.decorate-hint-compact {\n  display: none;\n}');
-    const tail = css.slice(css.indexOf('라운드8: 제빵사 꾸미기'));
-    const m = tail.match(/@media \(max-height: 480px\) \{([\s\S]*?)\n\}/);
-    expect(m).toBeTruthy();
-    expect(m![1]).toContain('.baker-topbar .decorate-hint {\n    display: none;\n  }');
-    expect(m![1]).toContain('bottom: 6px;');
+  it('낮은 화면에서도 무대 안내 알약은 캔버스 탭을 가로채지 않는다', () => {
+    expect(bakerSrc).toContain('className="cake-stage-pill"');
+    expect(bakerSrc).toContain('data-testid="cake-stage-pill"');
+    expect(css).toContain('.cake-stage-pill {');
+    const idx = css.indexOf('.cake-stage-pill {');
+    expect(css.slice(idx, css.indexOf('}', idx))).toContain('pointer-events: none;');
   });
   it('667×320 도구판: 재료 목록은 가로 스크롤 한 줄, 라벨 잘림 없이 액션 바는 아래 줄', () => {
     const m = css.slice(css.indexOf('라운드8: 제빵사 꾸미기')).match(/@media \(max-height: 380px\) \{\n  \/\* 도구판:[\s\S]*?\n\}/);

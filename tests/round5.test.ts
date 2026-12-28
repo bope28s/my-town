@@ -116,7 +116,20 @@ describe('라운드5: 주문 보상 내역 (기본 + 성장 보너스)', () => {
     expect(g.village.startMode).toBe('empty');
     const mission = makeJobMissionFromTemplate(g.village.id, g.slot.slotId, 'vet', FIRST_VET_ORDER, 1);
     const withMission = { ...g, missions: [...g.missions, mission] };
-    const payload: VetWorkPayload = { kind: 'vet', animal: 'dog', pairs: [{ symptom: 'fever', tool: 'thermometer' }, { symptom: 'paw', tool: 'bandage' }, { symptom: 'tired', tool: 'snack' }], card: 'heart' };
+    const payload: VetWorkPayload = {
+  kind: 'vet',
+  animal: 'dog',
+  clues: ['tired', 'tummy', 'throat'],
+  formula: { ingredients: ['ginseng', 'ginger', 'bellflower'], main: 'ginseng', grind: 2, heat: 'mid' },
+  remedyName: '활력 충전 인삼 시럽',
+  form: 'syrup',
+  formColor: '#E2B45F',
+  matched: true,
+  reactionId: 'great-syrup',
+  reactionTitle: '한 모금 반짝!',
+  reactionLine: '강아지 콩이가 시럽을 홀짝! 눈이 반짝반짝 별빛으로 빛나요!',
+  card: 'heart',
+};
     const { data, result } = applyMissionCompletion(withMission, { missionId: mission.id, work: { title: '콩이 하트 카드', payload } });
     expect(result.ok).toBe(true);
     expect(result.baseCoins).toBe(mission.reward.coins);
@@ -139,7 +152,20 @@ describe('라운드5: NPC 칭찬은 가장 최근에 완성한 직업 기준', (
     const withM = { ...g, missions: [...g.missions, older] };
     const { data: done1 } = applyMissionCompletion(withM, {
       missionId: older.id,
-      work: { title: '콩이 카드', payload: { kind: 'vet', animal: 'dog', pairs: [{ symptom: 'fever', tool: 'thermometer' }, { symptom: 'paw', tool: 'bandage' }, { symptom: 'tired', tool: 'snack' }], card: 'heart' } as VetWorkPayload },
+      work: { title: '콩이 카드', payload: {
+  kind: 'vet',
+  animal: 'dog',
+  clues: ['tired', 'tummy', 'throat'],
+  formula: { ingredients: ['ginseng', 'ginger', 'bellflower'], main: 'ginseng', grind: 2, heat: 'mid' },
+  remedyName: '활력 충전 인삼 시럽',
+  form: 'syrup',
+  formColor: '#E2B45F',
+  matched: true,
+  reactionId: 'great-syrup',
+  reactionTitle: '한 모금 반짝!',
+  reactionLine: '강아지 콩이가 시럽을 홀짝! 눈이 반짝반짝 별빛으로 빛나요!',
+  card: 'heart',
+} as VetWorkPayload },
       now: 1000,
     });
     // 꽃집 가게를 마을에 추가해 최근 직업의 가게 이름이 실제로 조회되게 한다

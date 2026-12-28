@@ -10,6 +10,13 @@ import {
   type BakerWorkPayload,
   type FloristWorkPayload,
   type VetWorkPayload,
+  type VetCodexEntry,
+  type CuredVisitor,
+  type VetAnimalId,
+  type VetSymptomId,
+  type VetFormula,
+  type VetIngredientId,
+  MAX_VET_CODEX,
   type FashionWorkPayload,
   type ArtistWorkPayload,
   type FarmerWorkPayload,
@@ -37,10 +44,10 @@ import {
 } from './types';
 import { ITEM_BY_ID, ITEM_CATALOG, STARTER_UNLOCK_ITEM_IDS, defaultLayoutFor, DEFAULT_THEME_BY_JOB } from '../data/catalog';
 import { JOB_BY_ID, JOBS, VILLAGE_PLOT_IDS, OPEN_JOB_IDS, GROWABLE_JOB_IDS, EMPTY_START_COINS, GROWTH_ORDER_BONUS, nextShopCost, remainingShopJobs } from '../data/jobs';
-import { ROOM_COLS, ROOM_ROWS, validateMissionConditions, evaluateBakerOrder, allConditionsMet, normalizeDish } from '../data/baker';
+import { ROOM_COLS, ROOM_ROWS, validateMissionConditions, evaluateBakerOrder, allConditionsMet, normalizeDish, normalizeLayers, normalizeFillings, normalizeIcing, normalizeIcingStyle, sanitizePayloadToppings, BAKE_LEVELS } from '../data/baker';
 import { canBeTabletop, isTabletopHost, normalizeTabletopPlacements } from './tabletop';
 import { FIRST_FLORIST_ORDER, validateFloristConditions, evaluateFloristOrder } from '../data/florist';
-import { FIRST_VET_ORDER, validateVetConditions, evaluateVetOrder } from '../data/vet';
+import { FIRST_VET_ORDER, validateVetConditions, evaluateVetOrder, INGREDIENT_BY_ID, VET_HEAT_BY_ID, SYMPTOM_BY_ID, VET_GRIND_MAX, summarizeFormula, reactionFor, recipeKeyOf, animalDisplayName } from '../data/vet';
 import { FIRST_FASHION_ORDER, validateFashionConditions, evaluateFashionOrder, sanitizeFashionPayload } from '../data/fashion';
 import { FIRST_ARTIST_ORDER, validateArtistConditions, evaluateArtistOrder, sanitizeArtistPayload } from '../data/artist';
 import { FIRST_FARMER_ORDER, validateFarmerConditions, evaluateFarmerOrder, sanitizeFarmerPayload } from '../data/farmer';
@@ -685,14 +692,15 @@ export function makeFirstBakerMission(villageId: string, slotId: SlotId): Missio
     jobId: 'baker',
     templateId: 'baker-first',
     concreteConditions: [
-      { key: 'cream', label: '분홍 크림', icon: '🌸', value: 'pink', hint: '꾸미기에서 분홍 크림을 골라요' },
-      { key: 'topping:strawberry', label: '딸기 토핑', icon: '🍓', value: true, hint: '딸기를 쿠키 위에 올려요' },
+      { key: 'layers', label: '3층으로 쌓기', icon: 'cake', value: 3, hint: '1단계에서 층 수를 3층으로 고르고 시트·크림을 채워요' },
+      { key: 'cream', label: '딸기 크림', icon: '🌸', value: 'strawberry', hint: '층 사이에 딸기 크림을 넣어요' },
+      { key: 'filling', label: '딸기 속재료', icon: '🍓', value: 'strawberry', hint: '2단계에서 속재료 딸기 조각을 넣어요' },
     ],
     progress: 0,
     status: 'open',
     reward: { coins: 35, xp: 20 },
     day: 1,
-    orderTitle: '분홍 크림 딸기 쿠키',
+    orderTitle: '분홍 딸기 3층 케이크',
     orderIcon: '🍓',
     fromName: '미나',
   };
@@ -826,14 +834,7 @@ export function sanitizeWorkPayload(p: AnyWorkPayload): AnyWorkPayload {
       ...(p.pot ? { pot: String(p.pot) } : {}),
     };
   }
-  if (p.kind === 'vet') {
-    return {
-      kind: 'vet',
-      animal: ['dog', 'cat', 'rabbit'].includes(p.animal) ? p.animal : 'dog',
-      pairs: (Array.isArray(p.pairs) ? p.pairs : []).slice(0, 3).map((x) => ({ symptom: String(x?.symptom ?? ''), tool: String(x?.tool ?? '') })),
-      card: ['heart', 'star', 'paw', 'rainbow'].includes(p.card) ? p.card : 'heart',
-    };
-  }
+  if (p.kind === 'vet') return sanitizeVetPayload(p);
   if (p.kind === 'artist') return sanitizeArtistPayload(p);
   if (p.kind === 'farmer') return sanitizeFarmerPayload(p);
   if (p.kind === 'composer') return sanitizeComposerPayload(p);
@@ -965,9 +966,13 @@ export function applyMissionCompletion(
   });
   // v3 5단계: 그 가게 직업의 첫 작품이면 추억첩에 남긴다
   const withMemory = data.works.some((w) => w.jobId === jobId) ? next : recordFirstWorkMemory(next, work, now);
+  // 2차 개편: 동물병원 영양제는 도감에 기록하고, 완치되면 동물 친구가 마을에 놀러 온다
+  const withVet = jobId === 'vet' && opts.work.payload.kind === 'vet'
+    ? applyVetOutcome(withMemory, opts.work.payload as VetWorkPayload, title, now)
+    : withMemory;
 
   return {
-    data: touch(withMemory, now),
+    data: touch(withVet, now),
     result: {
       ok: true,
       checks,
@@ -1025,8 +1030,10 @@ export function applyFreeWork(
   };
   // v3 5단계: 그 가게 직업의 첫 작품이면 추억첩에 남긴다
   const withMemory = data.works.some((w) => w.jobId === jobId) ? next : recordFirstWorkMemory(next, work, now);
+  // 2차 개편: 자유 창작으로 만든 영양제도 도감에 기록하고, 모든 단서에 맞으면 완치 동물이 놀러 온다
+  const withVet = jobId === 'vet' && payload.kind === 'vet' ? applyVetOutcome(withMemory, payload as VetWorkPayload, work.title, now) : withMemory;
   return {
-    data: touch(withMemory, now),
+    data: touch(withVet, now),
     result: {
       ok: true,
       checks: [],
@@ -1053,28 +1060,115 @@ export function newAttemptWorkId(slotId: SlotId, now = Date.now()): string {
 }
 
 export function sanitizeBakerPayload(p: BakerWorkPayload): BakerWorkPayload {
+  const layers = normalizeLayers(p.layers);
+  const bake = String(p.bake) in BAKE_LEVELS ? p.bake : 'perfect';
   const out: BakerWorkPayload = {
     kind: 'baker',
-    shape: p.shape,
-    doughColor: p.doughColor,
-    bake: p.bake,
-    bakeMeter: Math.max(0, Math.min(1, Number(p.bakeMeter) || 0)),
-    cream: p.cream ?? null,
-    toppings: (p.toppings || []).slice(0, 16).map((t) => {
-      const item: { id: string; x: number; y: number; rot: number; scale?: number } = {
-        id: String(t.id),
-        x: Math.max(-1, Math.min(1, Number(t.x) || 0)),
-        y: Math.max(-1, Math.min(1, Number(t.y) || 0)),
-        rot: Number(t.rot) || 0,
-      };
-      if (t.scale !== undefined && Number.isFinite(Number(t.scale))) {
-        item.scale = Math.max(0.6, Math.min(1.6, Number(t.scale)));
-      }
-      return item;
-    }),
+    layers,
+    fillings: normalizeFillings(p.fillings),
+    bake,
+    bakeMeter: Math.max(0, Math.min(1.2, Number(p.bakeMeter) || 0)),
+    outerMeter: Math.max(0, Math.min(1.2, Number(p.outerMeter ?? p.bakeMeter) || 0)),
+    heat: p.heat && p.heat in { low: 1, mid: 1, high: 1 } ? p.heat : 'mid',
+    steamed: Boolean(p.steamed),
+    icing: normalizeIcing(p.icing),
+    icingStyle: normalizeIcingStyle(p.icingStyle),
+    toppings: sanitizePayloadToppings(p.toppings ?? []),
   };
-  if (p.dish) out.dish = normalizeDish(p.dish);
+  out.dish = normalizeDish(p.dish);
+  if (typeof p.surpriseId === 'string' && p.surpriseId) out.surpriseId = p.surpriseId.slice(0, 32);
   return out;
+}
+
+export function sanitizeVetPayload(p: VetWorkPayload): VetWorkPayload {
+  const animal: VetAnimalId = ['dog', 'cat', 'rabbit'].includes(p.animal) ? p.animal : 'dog';
+  const clues = (Array.isArray(p.clues) ? p.clues : []).filter((c) => String(c) in SYMPTOM_BY_ID).slice(0, 5) as VetSymptomId[];
+  const rawF = (p.formula ?? {}) as Partial<VetFormula>;
+  const ing = (Array.isArray(rawF.ingredients) ? rawF.ingredients : []).filter((id) => String(id) in INGREDIENT_BY_ID).slice(0, 3) as VetIngredientId[];
+  const main = rawF.main && String(rawF.main) in INGREDIENT_BY_ID ? rawF.main : ing[0] ?? 'ginseng';
+  const formula: VetFormula = {
+    ingredients: ing.length > 0 ? ing : [main],
+    main,
+    grind: Math.max(0, Math.min(VET_GRIND_MAX, Math.floor(Number(rawF.grind) || 0))),
+    heat: rawF.heat && String(rawF.heat) in VET_HEAT_BY_ID ? rawF.heat : 'none',
+  };
+  const summary = summarizeFormula(formula, clues);
+  const reaction = reactionFor(animalDisplayName(animal), clues, formula, summary);
+  const card = ['heart', 'star', 'paw', 'rainbow'].includes(p.card) ? p.card : 'heart';
+  // 형태·색·이름·리액션은 처방(재료·빻기·가열)과 단서에서 항상 다시 계산해 저장본과 일치시킨다
+  return {
+    kind: 'vet',
+    animal,
+    clues,
+    formula,
+    remedyName: summary.name.slice(0, 24),
+    form: summary.form,
+    formColor: summary.color,
+    matched: summary.matched,
+    reactionId: reaction.id,
+    reactionTitle: reaction.title,
+    reactionLine: reaction.line,
+    card,
+  };
+}
+
+/**
+ * 2차 개편(동물병원): 영양제 결과를 마을에 반영한다.
+ *  - 약국 도감(village.vetCodex): 레시피 서명이 같은 항목은 횟수만 늘고, 새 조합은 새 항목으로 기록
+ *  - 완치 동물(village.curedVisitors): 모든 단서에 맞는 영양제(matched)면 그 동물이 마을에 놀러 온다 (동물별 최신 1건 · 최대 4마리)
+ */
+export function applyVetOutcome(data: GameData, payload: VetWorkPayload, workTitle: string, now = Date.now()): GameData {
+  const safe = sanitizeVetPayload(payload);
+  const key = recipeKeyOf(safe.formula);
+  const codex: VetCodexEntry[] = [...(data.village.vetCodex ?? [])];
+  const idx = codex.findIndex((e) => e.key === key);
+  if (idx >= 0) {
+    codex[idx] = {
+      ...codex[idx],
+      count: codex[idx].count + 1,
+      matched: codex[idx].matched || safe.matched,
+      name: safe.remedyName,
+      form: safe.form,
+      color: safe.formColor,
+      reactionTitle: safe.reactionTitle,
+    };
+  } else {
+    const entry: VetCodexEntry = {
+      key,
+      name: safe.remedyName,
+      form: safe.form,
+      color: safe.formColor,
+      main: safe.formula.main,
+      ingredients: [...safe.formula.ingredients],
+      grind: safe.formula.grind,
+      heat: safe.formula.heat,
+      matched: safe.matched,
+      reactionTitle: safe.reactionTitle,
+      firstDay: data.village.day,
+      count: 1,
+    };
+    codex.unshift(entry);
+  }
+  const trimmedCodex = codex.slice(0, MAX_VET_CODEX);
+  let curedVisitors: CuredVisitor[] = [...(data.village.curedVisitors ?? [])];
+  if (safe.matched) {
+    const visitor: CuredVisitor = {
+      id: `cured-${safe.animal}`,
+      animal: safe.animal,
+      animalName: animalDisplayName(safe.animal),
+      remedyName: safe.remedyName,
+      workTitle: cleanName(workTitle, safe.remedyName, 24),
+      form: safe.form,
+      color: safe.formColor,
+      curedAt: now,
+      day: data.village.day,
+    };
+    curedVisitors = [visitor, ...curedVisitors.filter((v) => v.animal !== safe.animal)].slice(0, 4);
+  }
+  return {
+    ...data,
+    village: { ...data.village, vetCodex: trimmedCodex, curedVisitors },
+  };
 }
 
 export function getJobXp(data: GameData, jobId: JobId): number {
@@ -1819,8 +1913,10 @@ export function validateBackupObject(raw: unknown, opts?: { targetSlotId?: SlotI
   checkDepthAndKeys(raw, 0, errors);
   if (raw.format !== 'my-town-backup') errors.push('나만의 마을 백업 파일이 아니에요.');
   const ver = raw.schemaVersion;
-  if (typeof ver !== 'number' || !Number.isInteger(ver) || ver < 1 || ver > SCHEMA_VERSION) {
+  if (typeof ver !== 'number' || !Number.isInteger(ver) || ver > SCHEMA_VERSION) {
     errors.push('지원하지 않는 백업 버전이에요.');
+  } else if (ver < SCHEMA_VERSION) {
+    errors.push('이전 버전의 백업 파일이에요. 새 버전에서는 새로 시작해 주세요.');
   }
   if (typeof raw.exportedAt !== 'string') errors.push('만든 날짜가 없어요.');
   if (typeof raw.catalogVersion !== 'string') errors.push('카탈로그 버전이 없어요.');
@@ -1926,7 +2022,7 @@ export function validateBackupObject(raw: unknown, opts?: { targetSlotId?: SlotI
       workIds.add(w.id);
       if (w.jobId === 'baker') {
         const p = w.payload as Record<string, unknown>;
-        if (typeof p.shape !== 'string' || typeof p.doughColor !== 'string' || typeof p.bake !== 'string' || !Array.isArray(p.toppings)) {
+        if (!Array.isArray(p.layers) || p.layers.length < 2 || typeof p.bake !== 'string' || !Array.isArray(p.toppings) || typeof p.icing !== 'string') {
           errors.push('제빵 작품 내용이 잘못됐어요.');
           break;
         }
@@ -1944,7 +2040,7 @@ export function validateBackupObject(raw: unknown, opts?: { targetSlotId?: SlotI
       }
       if (w.jobId === 'vet') {
         const p = w.payload as Record<string, unknown>;
-        if (typeof p.animal !== 'string' || !Array.isArray(p.pairs) || typeof p.card !== 'string') {
+        if (typeof p.animal !== 'string' || !Array.isArray(p.clues) || !isObj(p.formula) || typeof p.form !== 'string' || typeof p.card !== 'string') {
           errors.push('동물 돌봄 작품 내용이 잘못됐어요.');
           break;
         }
@@ -2180,7 +2276,7 @@ export function validateBackupObject(raw: unknown, opts?: { targetSlotId?: SlotI
         break;
       }
       missionIds.add(m.id);
-      if (m.concreteConditions.length < 1 || m.concreteConditions.length > 2) {
+      if (m.concreteConditions.length < 1 || m.concreteConditions.length > 3) {
         errors.push('주문 조건 개수가 잘못됐어요.');
         break;
       }

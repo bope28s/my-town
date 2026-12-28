@@ -160,7 +160,20 @@ describe('빈 마을 시작 & 성장 해금', () => {
     const g = emptyGame('p4', 'vet');
     expect(growthBonusFor(g)).toBe(GROWTH_ORDER_BONUS);
     const mission = g.missions[0];
-    const payload: BakerWorkPayload = { kind: 'baker', shape: 'heart', doughColor: 'butter', bake: 'perfect', bakeMeter: 0.5, cream: 'pink', toppings: [{ id: 'strawberry', x: 0, y: 0, rot: 0 }] };
+    const payload: BakerWorkPayload = {
+  kind: 'baker',
+  layers: [
+    { sponge: 'vanilla', cream: 'strawberry' },
+    { sponge: 'vanilla', cream: 'strawberry' },
+    { sponge: 'vanilla', cream: 'strawberry' },
+  ],
+  fillings: ['strawberry'],
+  bake: 'perfect',
+  bakeMeter: 0.5,
+  icing: 'pink',
+  icingStyle: 'smooth',
+  toppings: [{ id: 'strawberry', x: 0, y: 0, rot: 0 }],
+};
     // vet 첫 주문 조건에 맞는 페이로드 대신 — 보너스 계산만 확인하기 위해 베이커 미션을 추가해 완성해 본다
     const bakerMission = makeJobMissionFromTemplate(g.village.id, g.slot.slotId, 'baker', FIRST_BAKER_ORDER, 1, 1_100);
     const withMission = { ...g, missions: [...g.missions, bakerMission] };

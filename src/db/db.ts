@@ -26,7 +26,7 @@ export class TownDatabase extends Dexie {
 
   constructor(name = 'my-town-db') {
     super(name);
-    this.version(1).stores({
+    const stores = {
       slots: 'slotId',
       villages: 'id, slotId',
       residents: 'id, villageId',
@@ -37,7 +37,18 @@ export class TownDatabase extends Dexie {
       works: 'id, villageId, jobId',
       missions: 'id, villageId, jobId, status',
       settings: 'slotId',
-    });
+    };
+    this.version(1).stores(stores);
+    // v2 (2026-12-28): 빵집·동물병원 미니게임 전면 개편 — 새 버전 첫 실행 시 예전 저장(마을·작품·진행도)을 깔끔하게 비운다
+    this.version(2)
+      .stores(stores)
+      .upgrade(async (tx) => {
+        await Promise.all(
+          ['slots', 'villages', 'residents', 'jobProgress', 'itemUnlocks', 'buildings', 'placements', 'works', 'missions', 'settings'].map((t) =>
+            tx.table(t).clear(),
+          ),
+        );
+      });
   }
 }
 

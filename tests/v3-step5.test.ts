@@ -68,11 +68,16 @@ const OTHER_APP: ResidentAppearance = { skin: '#F1CCA9', hairStyle: 'bun', hairC
 
 const BAKER_OK: BakerWorkPayload = {
   kind: 'baker',
-  shape: 'cookie',
-  doughColor: 'butter',
+  layers: [
+    { sponge: 'vanilla', cream: 'strawberry' },
+    { sponge: 'vanilla', cream: 'strawberry' },
+    { sponge: 'vanilla', cream: 'strawberry' },
+  ],
+  fillings: ['strawberry'],
   bake: 'perfect',
   bakeMeter: 0.5,
-  cream: 'pink',
+  icing: 'pink',
+  icingStyle: 'smooth',
   toppings: [{ id: 'strawberry', x: 0, y: 0, rot: 0 }],
 };
 
@@ -321,8 +326,8 @@ describe('v3 5단계 ②: 마을 추억첩 (경량 스냅샷 · 삭제 보호 ·
     expect(card.title).toContain('꿀 쿠키');
     expect(card.work).not.toBeNull();
     expect(card.work!.jobId).toBe('baker');
-    expect(card.work!.look).toBe('cookie');
-    expect(card.work!.colors).toEqual(['butter', 'pink']);
+    expect(card.work!.look).toBe('vanilla');
+    expect(card.work!.colors).toEqual(['pink', 'vanilla', 'cream']);
     expect(card.residents.map((r) => r.name)).toEqual(expect.arrayContaining(['하늘이', '콩이']));
     expect(card.residents[0].appearance.outfitColor).toBe(APP.outfitColor);
     // 같은 직업의 두 번째 작품은 첫 작품 카드를 또 만들지 않는다

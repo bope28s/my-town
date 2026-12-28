@@ -3,7 +3,8 @@
  * 모든 저장 레코드는 순수 JSON 직렬화 가능한 구조만 사용한다.
  */
 
-export const SCHEMA_VERSION = 1;
+// v2 (2026-12-28): 빵집 단면 케이크 실험실 · 동물병원 맞춤 영양제 실험실 개편 — 이전 버전 저장은 첫 실행 시 자동 초기화한다
+export const SCHEMA_VERSION = 2;
 export const CATALOG_VERSION = 'catalog-1';
 export const START_COINS = 150;
 export const XP_THRESHOLDS = [0, 60, 160, 300, 480] as const; // Lv.1~5 누적 XP
@@ -92,6 +93,10 @@ export interface Village {
   memoryBook?: MemoryEntry[];
   /** v3 5단계: 마지막으로 기록한 마을 성장 단계(1~4) — 광장 분수·노점·작은 무대 같은 풍경을 정한다 */
   growthLevel?: number;
+  /** 2차 개편(동물병원 영양제 실험실): 발견한 영양제·레시피 도감 기록 (최신 MAX_VET_CODEX 개) */
+  vetCodex?: VetCodexEntry[];
+  /** 2차 개편(동물병원): 완치돼 마을에 놀러 오는 동물 친구 목록 (동물별 최신 1건, 최대 4마리) */
+  curedVisitors?: CuredVisitor[];
   createdAt: number;
   updatedAt: number;
 }
@@ -400,20 +405,55 @@ export interface BakerDish {
   color: string;
 }
 
-export interface BakerWorkPayload {
-  kind: 'baker';
-  shape: BakerShapeId;
-  doughColor: string;
-  bake: BakeLevel;
-  bakeMeter: number;
-  cream: string | null;
-  toppings: BakerToppingPlacement[];
-  /** 작품을 담은 그릇 (v0.3, 없으면 둥근 접시 · 크림색) */
-  dish?: BakerDish;
+// ── 2차 개편: 빵집 「단면 케이크 실험실」 ──────────────────────────
+/** 1층 시트(빵) 맛 5종 */
+export type CakeSpongeId = 'vanilla' | 'choco' | 'strawberry' | 'matcha' | 'carrot';
+/** 층 사이 크림 맛 5종 */
+export type CakeCreamId = 'milk' | 'choco' | 'strawberry' | 'matcha' | 'blueberry';
+/** 케이크 속재료(단면에 보이는 조각) 6종 */
+export type CakeFillingId = 'strawberry' | 'blueberry' | 'choco_chip' | 'banana' | 'cherry' | 'mango';
+/** 겉 아이싱 맛 5종 */
+export type CakeIcingId = 'milk' | 'pink' | 'choco' | 'mint' | 'lavender';
+/** 아이싱 모양 3종 — 매끈 · 흘러내림 · 소용돌이 */
+export type CakeIcingStyleId = 'smooth' | 'drip' | 'swirl';
+/** 오븐 불 세기 3종 — 약불 · 중불 · 강불 */
+export type OvenHeatId = 'low' | 'mid' | 'high';
+
+/** 케이크 한 층 — 시트(빵) + 크림 맛. 아래층 → 위층 순서 */
+export interface CakeLayer {
+  sponge: CakeSpongeId;
+  cream: CakeCreamId;
 }
 
-export type BakerShapeId = 'cookie' | 'star' | 'heart' | 'toast';
-export type BakeLevel = 'soft' | 'perfect' | 'toasty';
+export interface BakerWorkPayload {
+  kind: 'baker';
+  /** 케이크 층 목록 (아래 → 위, 2~4층) */
+  layers: CakeLayer[];
+  /** 케이크 속에 넣은 속재료 (최대 2가지, 단면에 보인다) */
+  fillings: CakeFillingId[];
+  /** 굽기 결과 — 촉촉(soft) · 노릇노릇(perfect) · 바삭(toasty) · 탄(burnt) */
+  bake: BakeLevel;
+  /** 속 익힘 게이지 0~1.2 (예전 이름 bakeMeter 를 그대로 쓴다) */
+  bakeMeter: number;
+  /** 겉 굽기 게이지 0~1.2 */
+  outerMeter?: number;
+  /** 마지막으로 쓴 오븐 불 세기 */
+  heat?: OvenHeatId;
+  /** 오븐에 스팀(물뿌리기)을 뿌렸는지 */
+  steamed?: boolean;
+  /** 겉 아이싱 맛 */
+  icing: CakeIcingId;
+  /** 아이싱 모양 */
+  icingStyle: CakeIcingStyleId;
+  /** 윗면 토핑 (기존 3D 클레이 토핑 PNG 6종 재사용) */
+  toppings: BakerToppingPlacement[];
+  /** 작품을 담은 그릇 (없으면 둥근 접시 · 크림색) */
+  dish?: BakerDish;
+  /** 단면을 잘랐을 때 나오는 서프라이즈 한 줄 id */
+  surpriseId?: string;
+}
+
+export type BakeLevel = 'soft' | 'perfect' | 'toasty' | 'burnt';
 
 // ── 2단계 직업 3종 작품 데이터 (플로리스트·수의사·패션디자이너) ──────
 export type WorkKind = 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer' | 'composer';
@@ -446,20 +486,95 @@ export interface FloristWorkPayload {
 export type VetAnimalId = 'dog' | 'cat' | 'rabbit';
 export type VetCardId = 'heart' | 'star' | 'paw' | 'rainbow';
 
-export interface VetCluePair {
-  /** 증상 id (fever·paw·tummy·ear·thirsty·tired) */
-  symptom: string;
-  /** 알맞은 돌봄 도구 id (thermometer·bandage·warm_pack·ointment·water_bowl·snack) */
-  tool: string;
+// ── 2차 개편: 동물병원 「몽글 약국 · 맞춤 영양제 실험실」 ──────────────
+/** X-레이 스캐너로 찾는 증상 단서 5종 — 기운 없음 · 배 꾸르륵 · 목 칼칼 · 털 푸석 · 잠 부족 */
+export type VetSymptomId = 'tired' | 'tummy' | 'throat' | 'fur' | 'sleep';
+/** 동물 몸의 스캔 부위 5곳 — 머리 · 목 · 가슴 · 배 · 등 · 털 */
+export type VetZoneId = 'head' | 'neck' | 'chest' | 'belly' | 'back';
+/** 약국 재료 10종 — 약초 · 열매 · 꿀 · 미네랄 */
+export type VetIngredientId =
+  | 'ginseng'
+  | 'honey'
+  | 'ginger'
+  | 'mint'
+  | 'bellflower'
+  | 'pear'
+  | 'blueberry'
+  | 'flax'
+  | 'chamomile'
+  | 'lavender';
+/** 영양제 형태 4종 — 가루약 · 동글 알약 · 시럽 · 말랑 젤리 */
+export type VetFormId = 'powder' | 'pill' | 'syrup' | 'jelly';
+/** 플라스크 불 세기 4종 — 가열 안 함 · 약불 · 중불 · 강불 */
+export type VetHeatId = 'none' | 'low' | 'mid' | 'high';
+/** 영양제 효과 태그 5종 — 단서(증상)와 짝을 이룬다 */
+export type VetEffectTag = 'vitality' | 'tummy' | 'throat' | 'coat' | 'sleep';
+
+/** 조제한 영양제 처방 — 재료·주 재료·빻기·가열 */
+export interface VetFormula {
+  /** 넣은 재료 (2~3가지, 고른 순서) */
+  ingredients: VetIngredientId[];
+  /** 주 재료 — 색·이름·대표 효과를 정한다 */
+  main: VetIngredientId;
+  /** 절구로 빻은 횟수 (0~3: 0 안 빻음 · 1 굵게 · 2 중간 · 3 곱게) */
+  grind: number;
+  /** 플라스크 불 세기 */
+  heat: VetHeatId;
 }
 
 export interface VetWorkPayload {
   kind: 'vet';
   animal: VetAnimalId;
-  /** 단서-도구 짝 (아픈 증상 3가지와 맞춰 준 돌봄) */
-  pairs: VetCluePair[];
+  /** X-레이 스캐너로 찾아낸 단서(증상) — 환자마다 3가지 */
+  clues: VetSymptomId[];
+  /** 조제한 영양제 처방 */
+  formula: VetFormula;
+  /** 조합에서 나온 영양제 이름 (예: '활력 충전 인삼 시럽') */
+  remedyName: string;
+  /** 영양제 형태 */
+  form: VetFormId;
+  /** 영양제 색 (계산된 hex) */
+  formColor: string;
+  /** 모든 단서에 맞는 효과인지 (완치 여부) */
+  matched: boolean;
+  /** 결과 리액션 (코믹 반전) */
+  reactionId: string;
+  reactionTitle: string;
+  reactionLine: string;
   card: VetCardId;
 }
+
+/** 약국 도감 한 칸 — 발견한 영양제/레시피 기록 */
+export interface VetCodexEntry {
+  /** 레시피 서명 (재료·주 재료·빻기·가열) */
+  key: string;
+  name: string;
+  form: VetFormId;
+  color: string;
+  main: VetIngredientId;
+  ingredients: VetIngredientId[];
+  grind: number;
+  heat: VetHeatId;
+  matched: boolean;
+  reactionTitle: string;
+  firstDay: number;
+  count: number;
+}
+
+/** 완치돼 마을에 놀러 오는 동물 친구 */
+export interface CuredVisitor {
+  id: string;
+  animal: VetAnimalId;
+  animalName: string;
+  remedyName: string;
+  workTitle: string;
+  form: VetFormId;
+  color: string;
+  curedAt: number;
+  day: number;
+}
+
+export const MAX_VET_CODEX = 60;
 
 export type FashionBaseId = 'dress' | 'tee' | 'jacket' | 'hat';
 

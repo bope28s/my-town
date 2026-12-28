@@ -70,11 +70,16 @@ const OTHER_APP: ResidentAppearance = { skin: '#F1CCA9', hairStyle: 'bun', hairC
 
 const BAKER_OK: BakerWorkPayload = {
   kind: 'baker',
-  shape: 'cookie',
-  doughColor: 'butter',
+  layers: [
+    { sponge: 'vanilla', cream: 'strawberry' },
+    { sponge: 'vanilla', cream: 'strawberry' },
+    { sponge: 'vanilla', cream: 'strawberry' },
+  ],
+  fillings: ['strawberry'],
   bake: 'perfect',
   bakeMeter: 0.5,
-  cream: 'pink',
+  icing: 'pink',
+  icingStyle: 'smooth',
   toppings: [{ id: 'strawberry', x: 0, y: 0, rot: 0 }],
 };
 

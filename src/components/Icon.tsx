@@ -173,6 +173,33 @@ export function creamIcon(id: string | null): IconName {
 }
 
 export function conditionIcon(key: string, value: unknown): IconName {
+  // ── 2차 개편: 빵집 단면 케이크 실험실 ──
+  if (key === 'layers' || key === 'sponge') return 'cake';
+  if (key === 'filling') {
+    switch (value) {
+      case 'strawberry': return 'strawberry';
+      case 'blueberry': return 'blueberry';
+      case 'choco_chip': return 'chocochip';
+      case 'cherry': return 'heart';
+      default: return 'cookie';
+    }
+  }
+  if (key === 'icing' || key === 'icingStyle' || key === 'steam') return 'drop';
+  if (key === 'cream' && (value === 'milk' || value === 'strawberry' || value === 'blueberry' || value === 'matcha')) {
+    switch (value) {
+      case 'strawberry': return 'strawberry';
+      case 'blueberry': return 'blueberry';
+      case 'matcha': return 'leaf';
+      default: return 'drop';
+    }
+  }
+  // ── 2차 개편: 동물병원 맞춤 영양제 실험실 ──
+  if (key.startsWith('clue:')) return 'search';
+  if (key === 'ingredient' || key === 'main') return 'leaf';
+  if (key === 'grind') return 'cookie';
+  if (key === 'heat') return 'flame';
+  if (key === 'form') return 'drop';
+  if (key === 'bake' && value === 'burnt') return 'flame';
   if (key === 'cream') {
     switch (value) {
       case 'pink': return 'drop';
@@ -312,6 +339,7 @@ export function bakeLevelIcon(level: string): IconName {
   switch (level) {
     case 'soft': return 'drop';
     case 'toasty': return 'sun';
+    case 'burnt': return 'flame';
     default: return 'sparkle';
   }
 }

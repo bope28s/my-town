@@ -52,11 +52,16 @@ const APP: ResidentAppearance = {
 
 const PAYLOAD: BakerWorkPayload = {
   kind: 'baker',
-  shape: 'cookie',
-  doughColor: 'butter',
+  layers: [
+    { sponge: 'vanilla', cream: 'strawberry' },
+    { sponge: 'vanilla', cream: 'strawberry' },
+    { sponge: 'vanilla', cream: 'strawberry' },
+  ],
+  fillings: ['strawberry'],
   bake: 'perfect',
   bakeMeter: 0.5,
-  cream: 'pink',
+  icing: 'pink',
+  icingStyle: 'smooth',
   toppings: [{ id: 'strawberry', x: 0.1, y: -0.1, rot: 0 }],
   dish: { shape: 'lace', color: 'pink' },
 };
@@ -231,10 +236,10 @@ describe('v0.3 제빵 그릇 다양화', () => {
   it('작품 payload에 선택한 그릇이 저장되고 예전 작품(그릇 없음)도 그대로 동작한다', () => {
     const withDish = sanitizeBakerPayload(PAYLOAD);
     expect(withDish.dish).toEqual({ shape: 'lace', color: 'pink' });
-    const legacy: BakerWorkPayload = { ...PAYLOAD };
-    delete legacy.dish;
-    const cleaned = sanitizeBakerPayload(legacy);
-    expect(cleaned.dish).toBeUndefined();
+    const noDish: BakerWorkPayload = { ...PAYLOAD };
+    delete noDish.dish;
+    const cleaned = sanitizeBakerPayload(noDish);
+    expect(cleaned.dish).toEqual(DEFAULT_DISH);
     // 저장된 작품에 그릇이 남는다
     const g = createInitialGame(1, '마을', 'baker', '하늘', APP, 1000);
     const done = applyMissionCompletion(g, { missionId: g.missions[0].id, work: { title: '레이스 접시 쿠키', payload: PAYLOAD }, now: 2000 });

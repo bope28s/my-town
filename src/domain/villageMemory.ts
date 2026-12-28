@@ -195,16 +195,19 @@ export function workTokenOf(work: Pick<Work, 'jobId' | 'title' | 'payload'>): Me
   const p = isObj(work.payload) ? work.payload : {};
   const title = cleanText(work.title, '작품', 24);
   if (jobId === 'baker') {
+    const layers = Array.isArray(p.layers) ? p.layers : [];
+    const fillings = Array.isArray(p.fillings) ? p.fillings : [];
     const toppings = Array.isArray(p.toppings) ? p.toppings.length : 0;
     const dishColor = isObj(p.dish) && typeof p.dish.color === 'string' ? p.dish.color : null;
-    const colors = [p.doughColor, p.cream, dishColor].filter((c): c is string => typeof c === 'string' && !!c);
+    const bottom = layers[0] && isObj(layers[0]) && typeof layers[0].sponge === 'string' ? layers[0].sponge : 'vanilla';
+    const colors = [p.icing, bottom, dishColor].filter((c): c is string => typeof c === 'string' && !!c);
     const bake = typeof p.bake === 'string' ? BAKE_NOTE[p.bake] ?? '' : '';
     return {
       jobId: 'baker',
       title,
-      look: typeof p.shape === 'string' ? p.shape : 'cookie',
+      look: bottom,
       colors: Array.from(new Set(colors)).slice(0, MEMORY_COLORS_MAX),
-      note: [toppings > 0 ? `토핑 ${toppings}개` : null, bake || null].filter(Boolean).join(' · ') || undefined,
+      note: [`${layers.length}층`, fillings.length > 0 ? `속 ${fillings.length}가지` : null, toppings > 0 ? `토핑 ${toppings}개` : null, bake || null].filter(Boolean).join(' · ') || undefined,
     };
   }
   if (jobId === 'florist') {
@@ -221,13 +224,14 @@ export function workTokenOf(work: Pick<Work, 'jobId' | 'title' | 'payload'>): Me
     };
   }
   if (jobId === 'vet') {
-    const pairs = Array.isArray(p.pairs) ? p.pairs.length : 0;
+    const clues = Array.isArray(p.clues) ? p.clues.length : 0;
+    const color = typeof p.formColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(p.formColor) ? [p.formColor] : [];
     return {
       jobId: 'vet',
       title,
       look: typeof p.animal === 'string' ? p.animal : 'dog',
-      colors: typeof p.card === 'string' ? [p.card] : [],
-      note: `돌봄 ${pairs}가지`,
+      colors: color,
+      note: typeof p.remedyName === 'string' ? p.remedyName : `단서 ${clues}가지`,
     };
   }
   if (jobId === 'artist') {

@@ -1,32 +1,55 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useGame, activityDraftKey } from '../store/gameStore';
-import BakerStage, { type BakerApi } from '../pixi/BakerStage';
-import { AvatarImg, CoinPill, XpPill, Modal, TopBar, WorkImg } from '../components/common';
+import CakeStage from '../components/CakeStage';
+import { CoinPill, XpPill, Modal, TopBar } from '../components/common';
+import WorkResultModal from '../components/WorkResultModal';
 import WorksLimitModal from '../components/WorksLimitModal';
-import { Icon, bakeLevelIcon, conditionIcon, shapeIcon } from '../components/Icon';
-import type { BakerShapeId, BakerToppingPlacement, BakerWorkPayload, BakeLevel, DishShapeId, OrderCheck, RewardResult, Resident } from '../domain/types';
+import { Icon, bakeLevelIcon, conditionIcon } from '../components/Icon';
+import type {
+  BakerWorkPayload,
+  BakeLevel,
+  CakeCreamId,
+  CakeFillingId,
+  CakeIcingId,
+  CakeIcingStyleId,
+  CakeLayer,
+  CakeSpongeId,
+  DishShapeId,
+  OrderCheck,
+  OvenHeatId,
+  RewardResult,
+} from '../domain/types';
 import {
-  BAKER_SHAPES,
   BAKE_LEVELS,
-  CREAMS,
-  CREAM_BY_ID,
+  CAKE_CREAMS,
+  CAKE_CREAM_BY_ID,
+  CAKE_FILLINGS,
+  CAKE_ICINGS,
+  CAKE_ICING_STYLES,
+  CAKE_SPONGES,
   DISH_COLORS,
   DISH_SHAPES,
-  DOUGH_COLORS,
-  OVEN_SWEEP_PERIOD,
+  FILLING_BY_ID,
+  ICING_BY_ID,
+  OVEN_HEATS,
+  OVEN_METER_MAX,
+  OVEN_ZONES,
+  SPONGE_BY_ID,
   TOPPINGS,
   TOPPING_BY_ID,
   allConditionsMet,
-  bakeLevelFromMeter,
+  bakeLevelFromMeters,
+  cakeSurprise,
+  defaultCakePayload,
   evaluateBakerOrder,
-  isSweetZone,
+  normalizeFillings,
+  normalizeLayers,
+  ovenStatusHint,
   sanitizePayloadToppings,
+  stepOven,
   suggestWorkTitle,
 } from '../data/baker';
-import { getDishCanvas } from '../render/pastry';
-import { growthBonusFor } from '../domain/logic';
-import { orderedGiftResidents, protagonistNameOf } from '../domain/firstJob';
-import { assetUrl } from '../assets';
+import { getDishCanvas } from '../render/cake';
 import { sound } from '../audio/sound';
 
 const dishThumbCache = new Map<string, string>();
@@ -40,30 +63,34 @@ function dishThumb(shape: DishShapeId, color: string): string {
   return url;
 }
 
-type Step = 'dough' | 'bake' | 'decorate';
+type CakeStep = 1 | 2 | 3;
+type OvenPhase = 'build' | 'oven' | 'baked';
 
 interface BakerDraftData {
-  step: Step;
-  shape: BakerShapeId;
-  doughColor: string;
+  [key: string]: unknown;
+  step: CakeStep;
+  phase: OvenPhase;
+  layers: CakeLayer[];
+  selectedLayer: number;
+  fillings: CakeFillingId[];
   bake: BakeLevel;
-  bakeMeter: number;
-  cream: string | null;
-  toppings: BakerToppingPlacement[];
+  inner: number;
+  outer: number;
+  heat: OvenHeatId;
+  steamed: boolean;
+  icing: CakeIcingId;
+  icingStyle: CakeIcingStyleId;
+  toppings: BakerWorkPayload['toppings'];
   dishShape: DishShapeId;
   dishColor: string;
-  rollProgress: number;
-  bakeLocked: boolean;
-  ovenMeter: number;
-  topScale: number;
-  topRot: number;
 }
 
-function clampNorm(n: number): number {
-  if (n > 0.95) return 0.95;
-  if (n < -0.95) return -0.95;
-  return n;
-}
+const MAX_TOPPINGS = 8;
+const STEP_LABELS: Array<{ id: CakeStep; label: string }> = [
+  { id: 1, label: '층·굽기' },
+  { id: 2, label: '꾸미기' },
+  { id: 3, label: '단면 컷' },
+];
 
 export default function BakerScreen() {
   const data = useGame((s) => s.data);
@@ -81,276 +108,315 @@ export default function BakerScreen() {
   const openModal = useGame((s) => s.openModal);
   const setToast = useGame((s) => s.setToast);
   const markTutorial = useGame((s) => s.markTutorial);
-  const displayWork = useGame((s) => s.displayWork);
-  const giftWork = useGame((s) => s.giftWork);
-  const saveError = useGame((s) => s.saveError);
 
   const seedWork = useMemo(() => {
     if (baker?.mode === 'free' && baker.seedWorkId && data) {
       const w = data.works.find((x) => x.id === baker.seedWorkId);
-      if (w) return w.payload as unknown as BakerWorkPayload;
+      if (w && (w.payload as { kind?: string }).kind === 'baker') return w.payload as unknown as BakerWorkPayload;
     }
     return null;
   }, [baker, data]);
 
   const isFree = baker?.mode === 'free';
   const draftKey = activityDraftKey('baker', baker);
-  // 앨범·설정을 잠깐 다녀와도 만들던 쿠키가 그대로 남도록 메모리 초안에서 복원한다
   const [initialDraft] = useState<BakerDraftData | null>(() => {
     const d = draftKey ? useGame.getState().activityDrafts[draftKey]?.data : undefined;
     return (d as BakerDraftData | undefined) ?? null;
   });
-  const [step, setStep] = useState<Step>(initialDraft?.step ?? (seedWork ? 'decorate' : 'dough'));
-  const [shape, setShape] = useState<BakerShapeId>(initialDraft?.shape ?? seedWork?.shape ?? 'cookie');
-  const [doughColor, setDoughColor] = useState(initialDraft?.doughColor ?? seedWork?.doughColor ?? 'butter');
+
+  // ── 상태 초기값 (초안 → 복사한 작품 → 새 케이크 순) ──
+  const def = defaultCakePayload();
+  const [step, setStep] = useState<CakeStep>(initialDraft?.step ?? (seedWork ? 2 : 1));
+  const [phase, setPhase] = useState<OvenPhase>(initialDraft?.phase ?? (seedWork ? 'baked' : 'build'));
+  const [layers, setLayers] = useState<CakeLayer[]>(
+    initialDraft?.layers ?? (seedWork ? normalizeLayers(seedWork.layers) : def.layers),
+  );
+  const [selectedLayer, setSelectedLayer] = useState(initialDraft?.selectedLayer ?? 0);
+  const [fillings, setFillings] = useState<CakeFillingId[]>(
+    initialDraft?.fillings ?? (seedWork ? normalizeFillings(seedWork.fillings) : []),
+  );
   const [bake, setBake] = useState<BakeLevel>(initialDraft?.bake ?? seedWork?.bake ?? 'perfect');
-  const [bakeMeter, setBakeMeter] = useState(initialDraft?.bakeMeter ?? seedWork?.bakeMeter ?? 0.5);
-  const [cream, setCream] = useState<string | null>(initialDraft?.cream ?? seedWork?.cream ?? null);
-  const [toppings, setToppings] = useState<BakerToppingPlacement[]>(initialDraft?.toppings ?? (seedWork?.toppings ? sanitizePayloadToppings(seedWork.toppings) : []));
-  const [dishShape, setDishShape] = useState<DishShapeId>(initialDraft?.dishShape ?? seedWork?.dish?.shape ?? 'round');
+  const [inner, setInner] = useState(initialDraft?.inner ?? seedWork?.bakeMeter ?? 0.78);
+  const [outer, setOuter] = useState(initialDraft?.outer ?? seedWork?.outerMeter ?? 0.78);
+  const [heat, setHeat] = useState<OvenHeatId>(initialDraft?.heat ?? seedWork?.heat ?? 'mid');
+  const [steamed, setSteamed] = useState(initialDraft?.steamed ?? seedWork?.steamed ?? false);
+  const [icing, setIcing] = useState<CakeIcingId>(initialDraft?.icing ?? seedWork?.icing ?? 'milk');
+  const [icingStyle, setIcingStyle] = useState<CakeIcingStyleId>(initialDraft?.icingStyle ?? seedWork?.icingStyle ?? 'smooth');
+  const [toppings, setToppings] = useState<BakerWorkPayload['toppings']>(
+    initialDraft?.toppings ?? (seedWork?.toppings ? sanitizePayloadToppings(seedWork.toppings) : []),
+  );
+  const [dishShape, setDishShape] = useState<DishShapeId>(initialDraft?.dishShape ?? (seedWork?.dish?.shape as DishShapeId) ?? 'round');
   const [dishColor, setDishColor] = useState(initialDraft?.dishColor ?? seedWork?.dish?.color ?? 'cream');
-  const [rollProgress, setRollProgress] = useState(initialDraft?.rollProgress ?? (seedWork ? 1 : 0));
-  const [topScale, setTopScale] = useState(1);
-  const [topRot, setTopRot] = useState(0);
-  const [giftPickerOpen, setGiftPickerOpen] = useState(false);
-  const [giftMsg, setGiftMsg] = useState<{ name: string; line: string } | null>(null);
-  const [displayedNow, setDisplayedNow] = useState(false);
-  const [displayCount, setDisplayCount] = useState(0);
+
   const [tapTopping, setTapTopping] = useState<string | null>(null);
-  /** 쿠키 위에 놓인 토핑 중 선택한 것(크기·각도 조절 대상) — 누르면 바로 삭제하지 않는다 */
-  const [selectedTopping, setSelectedTopping] = useState<number | null>(null);
-  const [dragTopping, setDragTopping] = useState<{ id: string; clientX: number; clientY: number } | null>(null);
-  const [bakeLocked, setBakeLocked] = useState(initialDraft?.bakeLocked ?? !!seedWork);
-  const [ovenRunning, setOvenRunning] = useState(false);
-  const [ovenMeter, setOvenMeter] = useState(initialDraft?.ovenMeter ?? seedWork?.bakeMeter ?? 0);
+  const [cutKey, setCutKey] = useState(0);
   const [exitConfirm, setExitConfirm] = useState(false);
   const [missing, setMissing] = useState<OrderCheck[] | null>(null);
   const [checkOpen, setCheckOpen] = useState(false);
-  const [celebrate, setCelebrate] = useState(false);
   const [saved, setSaved] = useState(false);
   const [reward, setReward] = useState<RewardResult | null>(null);
   const [workName, setWorkName] = useState('');
   const [savingNow, setSavingNow] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
-  const [, setLimitTried] = useState(false);
-  // 꾸미기 도구판 접기/펼치기 — 접으면 쿠키·접시가 있는 무대가 넓어진다
   const [toolsOpen, setToolsOpen] = useState(true);
 
-  const meterRef = useRef(initialDraft?.bakeMeter ?? seedWork?.bakeMeter ?? 0);
+  // 오븐 루프 — 최신 값을 ref 로 읽어 rAF 안에서 안전하게 진행시킨다
+  const ovenRef = useRef({ inner, outer, heat, steamed, layers, running: false, last: 0 });
+  ovenRef.current.inner = inner;
+  ovenRef.current.outer = outer;
+  ovenRef.current.heat = heat;
+  ovenRef.current.steamed = steamed;
+  ovenRef.current.layers = layers;
   const rafRef = useRef<number | null>(null);
-  const stageApiRef = useRef<BakerApi | null>(null);
-  const dragRef = useRef<{ id: string; pointerId: number; startX: number; startY: number; moved: boolean } | null>(null);
-  const suppressClickRef = useRef(false);
-
-  const debugRef = useRef({ step, ovenRunning, bakeLocked, toppings, selectedTopping });
-  debugRef.current = { step, ovenRunning, bakeLocked, toppings, selectedTopping };
+  const steamRef = useRef(steamed);
+  steamRef.current = steamed;
 
   useEffect(() => {
-    if (baker?.mode === 'order' && !mission) {
-      void ensureBakerMission();
-    }
+    if (baker?.mode === 'order' && !mission) void ensureBakerMission();
   }, [baker, mission, ensureBakerMission]);
-
-  useEffect(() => {
-    (window as unknown as { __MT_BAKER__?: unknown }).__MT_BAKER__ = {
-      getOven: () => ({
-        meter: meterRef.current,
-        sweet: isSweetZone(meterRef.current),
-        running: debugRef.current.ovenRunning,
-        locked: debugRef.current.bakeLocked,
-        step: debugRef.current.step,
-      }),
-      getStep: () => debugRef.current.step,
-      getToppings: () => debugRef.current.toppings.map((t) => ({ id: t.id, x: t.x, y: t.y, rot: t.rot, scale: t.scale ?? 1 })),
-      getSelectedTopping: () => debugRef.current.selectedTopping,
-    };
-    return () => {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-      window.removeEventListener('pointermove', onWindowMove);
-      window.removeEventListener('pointerup', onWindowUp);
-      window.removeEventListener('pointercancel', onWindowUp);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   useEffect(() => {
     if (seedWork) markTutorial('baker-guided');
   }, [seedWork, markTutorial]);
 
+  // 테스트·검증용 상태 훅
+  useEffect(() => {
+    (window as unknown as { __MT_BAKER__?: unknown }).__MT_BAKER__ = {
+      getState: () => ({
+        step: stateRef.current.step,
+        phase: stateRef.current.phase,
+        layers: stateRef.current.layers,
+        fillings: stateRef.current.fillings,
+        bake: stateRef.current.bake,
+        inner: stateRef.current.inner,
+        outer: stateRef.current.outer,
+        heat: stateRef.current.heat,
+        steamed: stateRef.current.steamed,
+        icing: stateRef.current.icing,
+        icingStyle: stateRef.current.icingStyle,
+        toppings: stateRef.current.toppings.length,
+        selectedLayer: stateRef.current.selectedLayer,
+        tapTopping: stateRef.current.tapTopping,
+      }),
+    };
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
+
+  const stateRef = useRef({ step, phase, layers, fillings, bake, inner, outer, heat, steamed, icing, icingStyle, toppings, selectedLayer, tapTopping });
+  stateRef.current = { step, phase, layers, fillings, bake, inner, outer, heat, steamed, icing, icingStyle, toppings, selectedLayer, tapTopping };
+
   // 작업 초안 저장 (완료·저장된 작품은 제외)
   useEffect(() => {
     if (!draftKey || saved) return;
-    useGame.getState().setActivityDraft(draftKey, 'baker', {
-      step, shape, doughColor, bake, bakeMeter, cream, toppings, dishShape, dishColor, rollProgress, bakeLocked, ovenMeter, topScale, topRot,
-    });
-  }, [draftKey, saved, step, shape, doughColor, bake, bakeMeter, cream, toppings, dishShape, dishColor, rollProgress, bakeLocked, ovenMeter, topScale, topRot]);
-
-  // 오븐 단계에서 나갔다 돌아온 경우 오븐을 다시 돌린다
-  useEffect(() => {
-    if (step === 'bake' && !bakeLocked && !initialDraft?.bakeLocked) startOven();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    const d: BakerDraftData = { step, phase, layers, selectedLayer, fillings, bake, inner, outer, heat, steamed, icing, icingStyle, toppings, dishShape, dishColor };
+    useGame.getState().setActivityDraft(draftKey, 'baker', d);
+  }, [draftKey, saved, step, phase, layers, selectedLayer, fillings, bake, inner, outer, heat, steamed, icing, icingStyle, toppings, dishShape, dishColor]);
 
   if (!data || !baker) return null;
 
+  const surprise = cakeSurprise({ ...def, layers, fillings, bake, bakeMeter: inner, outerMeter: outer, heat, steamed, icing, icingStyle, toppings, dish: { shape: dishShape, color: dishColor } });
+  const payload: BakerWorkPayload = {
+    kind: 'baker',
+    layers,
+    fillings,
+    bake,
+    bakeMeter: Math.round(inner * 1000) / 1000,
+    outerMeter: Math.round(outer * 1000) / 1000,
+    heat,
+    steamed,
+    icing,
+    icingStyle,
+    toppings,
+    dish: { shape: dishShape, color: dishColor },
+    surpriseId: surprise.id,
+  };
   const conditions = !isFree && mission ? mission.concreteConditions : [];
   const condDefByKey = new Map(conditions.map((c) => [c.key, c]));
-  const payload: BakerWorkPayload = { kind: 'baker', shape, doughColor, bake, bakeMeter, cream, toppings, dish: { shape: dishShape, color: dishColor } };
   const checks = conditions.length > 0 ? evaluateBakerOrder(conditions, payload) : [];
+  const allMet = checks.length === 0 || allConditionsMet(checks);
   const suggested = suggestWorkTitle(payload);
   const firstFree = !data.settings.tutorialState.includes('free-created');
   const freeXp = firstFree ? 5 : 0;
-  const savedWorkId = reward?.workId ?? null;
-  const giftResidents: Resident[] = orderedGiftResidents(data);
+  const orderTitle = isFree ? '자유 창작' : mission?.orderTitle ?? '주문';
+  const orderFrom = isFree ? '나의 상상' : `${mission?.fromName ?? '친구'}의 부탁`;
 
-  // ── 오븐 타이머 ──
+  // ── 층 편집 ──
+  const changeLayerCount = (n: number) => {
+    setLayers((prev) => {
+      if (n === prev.length) return prev;
+      if (n > prev.length) {
+        const added: CakeLayer[] = [];
+        for (let i = prev.length; i < n; i++) added.push({ sponge: 'vanilla', cream: 'milk' });
+        return [...prev, ...added];
+      }
+      return prev.slice(0, n);
+    });
+    setSelectedLayer((cur) => Math.max(0, Math.min(n - 1, cur)));
+    sound.play('snap');
+  };
+  const patchLayer = (idx: number, patch: Partial<CakeLayer>) => {
+    setLayers((prev) => prev.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
+  };
+  const pickSponge = (id: CakeSpongeId) => {
+    patchLayer(selectedLayer, { sponge: id });
+    sound.play('snap');
+  };
+  const pickCream = (id: CakeCreamId) => {
+    patchLayer(selectedLayer, { cream: id });
+    sound.play('snap');
+  };
+
+  // ── 오븐 ──
   const cancelOven = () => {
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
+    ovenRef.current.running = false;
   };
   const startOven = () => {
     cancelOven();
-    setBakeLocked(false);
-    setOvenRunning(true);
-    setOvenMeter(0);
-    meterRef.current = 0;
+    setPhase('oven');
+    ovenRef.current.inner = inner;
+    ovenRef.current.outer = outer;
+    ovenRef.current.running = true;
+    ovenRef.current.last = performance.now();
     sound.play('ovenStart');
-    const t0 = performance.now();
-    const loop = () => {
-      const p = ((performance.now() - t0) / 1000 / OVEN_SWEEP_PERIOD) % 1;
-      const m = p < 0.5 ? p * 2 : 2 - p * 2;
-      meterRef.current = m;
-      setOvenMeter(m);
+    const loop = (now: number) => {
+      const o = ovenRef.current;
+      if (!o.running) return;
+      const dt = Math.min(0.12, Math.max(0, (now - o.last) / 1000));
+      o.last = now;
+      const next = stepOven({ inner: o.inner, outer: o.outer }, dt, o.heat, o.layers.length, o.steamed);
+      o.inner = next.inner;
+      o.outer = next.outer;
+      setInner(Math.round(next.inner * 1000) / 1000);
+      setOuter(Math.round(next.outer * 1000) / 1000);
+      if (next.inner >= OVEN_METER_MAX && next.outer >= OVEN_METER_MAX) {
+        cancelOven();
+        return;
+      }
       rafRef.current = requestAnimationFrame(loop);
     };
     rafRef.current = requestAnimationFrame(loop);
   };
   const stopOven = () => {
     cancelOven();
-    const m = meterRef.current;
-    const lvl = bakeLevelFromMeter(m);
+    const lvl = bakeLevelFromMeters(inner, outer);
     setBake(lvl);
-    setBakeMeter(m);
-    setBakeLocked(true);
-    setOvenRunning(false);
-    sound.play('ovenDone');
+    setPhase('baked');
+    sound.play(lvl === 'burnt' ? 'softError' : 'ovenDone');
+  };
+  const retryOven = () => {
+    setInner(0);
+    setOuter(0);
+    setSteamed(false);
+    setBake('perfect');
+    ovenRef.current.inner = 0;
+    ovenRef.current.outer = 0;
+    startOven();
+  };
+  const sprinkleSteam = () => {
+    if (steamed) return;
+    setSteamed(true);
+    ovenRef.current.steamed = true;
+    sound.play('sparkle');
+  };
+  const chooseHeat = (id: OvenHeatId) => {
+    setHeat(id);
+    ovenRef.current.heat = id;
+    sound.play('tap');
   };
 
-  const goBake = () => {
-    // 밀대질을 마치기 전에는 오븐으로 넘어가지 않는다(빠른 완성으로는 건너뛸 수 있다)
-    if (rollProgress < 1) {
+  useEffect(() => {
+    if (phase === 'oven' && !ovenRef.current.running) {
+      // 초안에서 오븐 단계로 돌아온 경우 이어서 굽는다
+      startOven();
+    }
+    return () => cancelOven();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // ── 2단계: 속재료·아이싱·토핑 ──
+  const toggleFilling = (id: CakeFillingId) => {
+    setFillings((prev) => {
+      if (prev.includes(id)) {
+        sound.play('remove');
+        return prev.filter((x) => x !== id);
+      }
+      if (prev.length >= 2) {
+        sound.play('softError');
+        setToast('속재료는 두 가지까지! 하나를 빼고 넣어 봐요.', 'info', 'soft');
+        return prev;
+      }
+      sound.play('pop');
+      return [...prev, id];
+    });
+  };
+  const placeToppingAt = (nx: number, ny: number, inside: boolean) => {
+    if (!tapTopping) return;
+    if (!inside) {
       sound.play('softError');
-      setToast('밀대로 반죽을 먼저 쫙 펴 주세요!', 'rotate', 'soft');
+      setToast('케이크 윗면 안쪽을 눌러 주세요!', 'info', 'soft');
       return;
     }
-    setMissing(null);
+    if (toppings.length >= MAX_TOPPINGS) {
+      sound.play('softError');
+      setToast('토핑이 가득 찼어요! 마지막 토핑을 빼고 올려요.', 'info', 'soft');
+      return;
+    }
+    if (!TOPPING_BY_ID[tapTopping]) return;
+    setToppings((prev) => [
+      ...prev,
+      { id: tapTopping, x: Math.max(-0.95, Math.min(0.95, nx)), y: Math.max(-0.95, Math.min(0.95, ny)), rot: (Math.random() - 0.5) * 0.2, scale: 1 },
+    ]);
+    sound.play('pop');
+  };
+  const removeLastTopping = () => {
+    if (toppings.length === 0) return;
+    setToppings((prev) => prev.slice(0, -1));
+    sound.play('remove');
+  };
+
+  // ── 단계 이동 ──
+  const goOven = () => {
     sound.play('whoosh');
-    setStep('bake');
+    setInner(0);
+    setOuter(0);
+    setSteamed(false);
+    setMissing(null);
     startOven();
   };
   const goDecorate = () => {
     cancelOven();
-    setOvenRunning(false);
-    setBakeLocked(true);
     sound.play('page');
-    setStep('decorate');
+    setMissing(null);
+    setStep(2);
   };
-  const retryBake = () => {
-    setBakeLocked(false);
-    startOven();
+  const goCut = () => {
+    cancelOven();
+    sound.play('page');
+    setStep(3);
+    setCutKey((k) => k + 1);
   };
-
-  // ── 꾸미기 ──
-  const addTopping = (id: string, nx: number, ny: number) => {
-    if (!TOPPING_BY_ID[id]) return;
-    if (toppings.length >= 14) {
-      sound.play('softError');
-      setToast('토핑이 가득 찼어요! 쿠키 위 토핑을 눌러 하나 빼 볼까요?', 'info', 'soft');
-      return;
-    }
-    setToppings((prev) => [
-      ...prev,
-      { id, x: clampNorm(nx), y: clampNorm(ny), rot: (topRot * Math.PI) / 180 + (Math.random() - 0.5) * 0.12, scale: topScale },
-    ]);
-    sound.play('pop');
+  const backToStep1 = () => {
+    setStep(1);
+    setOuter(0);
+    setInner(0);
+    setPhase('build');
+    setBake('perfect');
+    setSteamed(false);
+    sound.play('page');
   };
-  const removeTopping = (index: number) => {
-    setToppings((prev) => prev.filter((_, i) => i !== index));
-    setSelectedTopping((cur) => (cur === null ? null : cur === index ? null : cur > index ? cur - 1 : cur));
-    sound.play('remove');
-  };
-  /** 쿠키 위 놓인 토핑을 선택 — 누르면 바로 뺴지 않고 크기·회전을 조절하게 한다 */
-  const selectPlacedTopping = (index: number) => {
-    sound.play('select');
-    setTapTopping(null);
-    setSelectedTopping(index);
-  };
-  const selectedToppingDef = selectedTopping !== null ? toppings[selectedTopping] ?? null : null;
-  const tuneScale = selectedToppingDef ? selectedToppingDef.scale ?? 1 : topScale;
-  const tuneDeg = selectedToppingDef
-    ? Math.round(((selectedToppingDef.rot || 0) * 180) / Math.PI)
-    : topRot;
-  const applyTuneScale = (next: number) => {
-    setTopScale(next);
-    if (selectedTopping !== null) {
-      const idx = selectedTopping;
-      setToppings((prev) => prev.map((t, i) => (i === idx ? { ...t, scale: next } : t)));
-    }
-  };
-  const applyTuneRot = (delta: number) => {
-    const raw = tuneDeg + delta;
-    const next = ((((raw + 180) % 360) + 360) % 360) - 180;
-    setTopRot(next);
-    if (selectedTopping !== null) {
-      const idx = selectedTopping;
-      setToppings((prev) => prev.map((t, i) => (i === idx ? { ...t, rot: (next * Math.PI) / 180 } : t)));
-    }
-  };
-  const applyCream = (id: string | null) => {
-    setCream(id);
-    sound.play(id ? 'cream' : 'remove');
-    if (id) setTapTopping(null);
+  const backToStep2 = () => {
+    setStep(2);
+    setMissing(null);
+    sound.play('page');
   };
 
-  const onToppingPointerDown = (e: React.PointerEvent, id: string) => {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    dragRef.current = { id, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, moved: false };
-    window.addEventListener('pointermove', onWindowMove);
-    window.addEventListener('pointerup', onWindowUp);
-    window.addEventListener('pointercancel', onWindowUp);
-  };
-  function onWindowMove(e: PointerEvent) {
-    const d = dragRef.current;
-    if (!d || d.pointerId !== e.pointerId) return;
-    if (!d.moved && Math.hypot(e.clientX - d.startX, e.clientY - d.startY) > 9) d.moved = true;
-    if (d.moved) setDragTopping({ id: d.id, clientX: e.clientX, clientY: e.clientY });
-  }
-  function onWindowUp(e: PointerEvent) {
-    const d = dragRef.current;
-    if (!d || d.pointerId !== e.pointerId) return;
-    dragRef.current = null;
-    window.removeEventListener('pointermove', onWindowMove);
-    window.removeEventListener('pointerup', onWindowUp);
-    window.removeEventListener('pointercancel', onWindowUp);
-    setDragTopping(null);
-    if (!d.moved) return;
-    suppressClickRef.current = true;
-    setTimeout(() => {
-      suppressClickRef.current = false;
-    }, 80);
-    const api = stageApiRef.current;
-    const res = api?.toPastryNorm(e.clientX, e.clientY);
-    if (res && res.inside) {
-      addTopping(d.id, res.x, res.y);
-    } else {
-      sound.play('softError');
-      setToast('쿠키 위에 올려 주세요! 쿠키를 누른 뒤 토핑을 눌러도 돼요.', 'info', 'soft');
-    }
-  }
-
-  // ── 완성 ──
+  // ── 완성 · 저장 ──
   const onComplete = () => {
     if (!isFree) {
       const cks = evaluateBakerOrder(conditions, payload);
@@ -360,10 +426,9 @@ export default function BakerScreen() {
         return;
       }
     }
-    sound.play('page');
     setMissing(null);
+    sound.play('page');
     setCheckOpen(true);
-    setCelebrate(true);
   };
 
   const doSave = async () => {
@@ -380,7 +445,6 @@ export default function BakerScreen() {
       setTimeout(() => sound.play('coin'), 340);
       if (res.leveledUp) setTimeout(() => sound.play('levelUp'), 950);
     } else if (res.reason === 'order_taken' || res.reason === 'already_completed') {
-      // 다른 창이 같은 주문을 먼저 끝내 이 작품은 실제로 저장되지 않았다 — 성공으로 안내하지 않는다
       sound.play('softError');
       setSaved(false);
       setReward(null);
@@ -388,179 +452,120 @@ export default function BakerScreen() {
       setToast('이 주문은 다른 곳에서 먼저 마무리돼서 이 작품은 저장되지 않았어요.', 'info', 'soft');
     } else if (res.reason === 'works_limit') {
       sound.play('softError');
-      setLimitTried(true);
       setLimitOpen(true);
     } else if (res.reason === 'save_failed') {
-      // 저장이 실제로 끝나지 않았다 — 편집 가능한 결과 창을 그대로 두고 다시 저장하게 한다
       sound.play('softError');
       setSaved(false);
       setReward(null);
     } else if (res.reason === 'slot_conflict') {
       sound.play('softError');
       setCheckOpen(false);
-      setCelebrate(false);
     } else if (res.reason === 'no_shop') {
       sound.play('softError');
       setToast('아직 문을 열지 않은 가게예요. 지어진 가게에서 만들어 봐요!', 'lock', 'soft');
       setCheckOpen(false);
-      setCelebrate(false);
     } else {
       sound.play('softError');
       setToast('잠깐! 조건을 다시 확인해 볼까요?', 'info', 'soft');
       setCheckOpen(false);
-      setCelebrate(false);
     }
   };
 
-  /** 만석 창 — 앨범 정리하러 가기 전에 지금 작업을 임시 초안으로 확실히 남긴다 */
   const limitCleanup = () => {
     setLimitOpen(false);
     setCheckOpen(false);
-    setCelebrate(false);
     if (draftKey) {
-      useGame.getState().setActivityDraft(draftKey, 'baker', {
-        step, shape, doughColor, bake, bakeMeter, cream, toppings, dishShape, dishColor, rollProgress, bakeLocked, ovenMeter, topScale, topRot,
-      });
+      const d: BakerDraftData = { step, phase, layers, selectedLayer, fillings, bake, inner, outer, heat, steamed, icing, icingStyle, toppings, dishShape, dishColor };
+      useGame.getState().setActivityDraft(draftKey, 'baker', d);
     }
     openAlbum({ returnToActivity: true });
-  };
-  const limitContinue = () => {
-    setLimitOpen(false);
-    setCheckOpen(false);
-    setCelebrate(false);
-  };
-  const limitClose = () => {
-    setLimitOpen(false);
-  };
-
-  // ── 빠른 완성 / 건너뛰기 (반복 플레이용 원터치) ──
-  const quickComplete = () => {
-    if (step === 'dough') {
-      // 반죽 펴기와 오븐 타이밍을 건너뛰고 바로 꾸미기로
-      cancelOven();
-      setRollProgress(1);
-      setBake('perfect');
-      setBakeMeter(0.5);
-      meterRef.current = 0.5;
-      setBakeLocked(true);
-      setOvenRunning(false);
-      sound.play('page');
-      setStep('decorate');
-    } else if (step === 'bake') {
-      cancelOven();
-      meterRef.current = 0.5;
-      setBake('perfect');
-      setBakeMeter(0.5);
-      setOvenMeter(0.5);
-      setBakeLocked(true);
-      setOvenRunning(false);
-      sound.play('ovenDone');
-    } else {
-      onComplete();
-    }
-  };
-
-  // ── 완성 후: 진열장에 전시 / 주민에게 선물 ──
-  const doDisplay = async () => {
-    if (!savedWorkId) return;
-    const res = await displayWork(savedWorkId);
-    if (res.ok) {
-      sound.play('place');
-      setDisplayedNow(true);
-      setDisplayCount(res.count);
-      setToast(`빵집 진열장에 전시했어요! (${res.count}/6)`, 'check', 'good');
-    } else if (res.reason === 'already_displayed') {
-      setDisplayedNow(true);
-      setDisplayCount(res.count);
-      setToast('이미 진열장에 전시된 작품이에요!', 'info', 'info');
-    } else if (res.reason === 'full') {
-      sound.play('softError');
-      setToast('진열장이 가득 찼어요! 앨범에서 다른 작품을 내려 주세요.', 'info', 'soft');
-    }
-  };
-
-  const doGift = async (resident: Resident) => {
-    if (!savedWorkId) return;
-    const res = await giftWork(savedWorkId, resident.id);
-    if (res.ok) {
-      setGiftPickerOpen(false);
-      setGiftMsg({ name: res.residentName, line: res.line });
-      sound.play('fanfare');
-      setToast(`${res.residentName}가 기뻐해요! 호감도 +1 · 보너스 XP +${res.xpGained}`, 'heart', 'good');
-    } else if (res.reason === 'already_gifted') {
-      setToast('이미 선물한 작품이에요! 다른 작품으로 선물해 봐요.', 'info', 'info');
-    }
   };
 
   const resetForNew = () => {
     cancelOven();
     useGame.getState().clearActivityDraft(draftKey);
-    setShape('cookie');
-    setDoughColor('butter');
+    setStep(1);
+    setPhase('build');
+    setLayers(def.layers);
+    setSelectedLayer(0);
+    setFillings([]);
     setBake('perfect');
-    setBakeMeter(0.5);
-    setCream(null);
+    setInner(0);
+    setOuter(0);
+    setHeat('mid');
+    setSteamed(false);
+    setIcing('milk');
+    setIcingStyle('smooth');
     setToppings([]);
     setDishShape('round');
     setDishColor('cream');
-    setRollProgress(0);
-    setTopScale(1);
-    setTopRot(0);
-    setGiftPickerOpen(false);
-    setGiftMsg(null);
-    setDisplayedNow(false);
-    setDisplayCount(0);
     setTapTopping(null);
-    setSelectedTopping(null);
-    setBakeLocked(false);
-    setStep('dough');
     setSaved(false);
     setReward(null);
     setWorkName('');
     setCheckOpen(false);
-    setCelebrate(false);
     setMissing(null);
-    setOvenRunning(false);
-    setOvenMeter(0);
-    meterRef.current = 0;
     setLimitOpen(false);
-    setLimitTried(false);
   };
 
   const again = async () => {
     setCheckOpen(false);
-    setCelebrate(false);
-    if (isFree) {
-      resetForNew();
+    if (isFree) resetForNew();
+    else await openBaker('order');
+  };
+
+  /** 자유 창작 전용 빠른 채우기 — 주문 모드에는 없다 */
+  const quickFill = () => {
+    if (step === 1) {
+      cancelOven();
+      if (phase === 'build') {
+        setInner(0.8);
+        setOuter(0.78);
+        setBake('perfect');
+        setHeat('mid');
+        setPhase('baked');
+      } else if (phase === 'oven') {
+        cancelOven();
+        setInner(0.8);
+        setOuter(0.78);
+        setBake('perfect');
+        setPhase('baked');
+      } else {
+        goDecorate();
+      }
+      sound.play('page');
+    } else if (step === 2) {
+      goCut();
     } else {
-      await openBaker('order');
+      onComplete();
     }
   };
 
   const hasWork =
-    step !== (seedWork ? 'decorate' : 'dough') ||
-    shape !== (seedWork?.shape ?? 'cookie') ||
-    doughColor !== (seedWork?.doughColor ?? 'butter') ||
-    cream !== (seedWork?.cream ?? null) ||
-    toppings.length > 0 ||
-    dishShape !== (seedWork?.dish?.shape ?? 'round') ||
-    dishColor !== (seedWork?.dish?.color ?? 'cream');
-  const missingHasBake = missing?.some((m) => m.key === 'bake');
-  const missingHasDough = missing?.some((m) => m.key === 'shape' || m.key === 'dough');
-  const selectedCreamDef = cream ? CREAM_BY_ID[cream] : null;
-  const orderTitle = isFree ? '자유 창작' : mission?.orderTitle ?? '주문';
-  const orderFrom = isFree ? '나의 상상' : `${mission?.fromName ?? '친구'}의 부탁`;
-  // 주문 보상 미리보기와 저장 후 보상 표시를 같은 기준으로 — 빈 마을 성장 보너스(+80)가 붙으면 함께 보여 준다
-  const previewBaseCoins = isFree ? 0 : mission?.reward.coins ?? 0;
-  const previewBonusCoins = isFree || !mission ? 0 : growthBonusFor(data);
-  const previewCoins = previewBaseCoins + previewBonusCoins;
-  const savedTotalCoins = reward?.coinsGained ?? 0;
-  const savedBonusCoins =
-    reward?.bonusCoins ?? (saved ? Math.max(0, savedTotalCoins - (isFree ? 0 : mission?.reward.coins ?? 0)) : 0);
-  const savedBaseCoins = reward?.baseCoins ?? Math.max(0, savedTotalCoins - savedBonusCoins);
+    !seedWork &&
+    (step > 1 ||
+      phase !== 'build' ||
+      layers.length !== def.layers.length ||
+      layers.some((l, i) => l.sponge !== def.layers[i]?.sponge || l.cream !== def.layers[i]?.cream) ||
+      fillings.length > 0 ||
+      toppings.length > 0 ||
+      icing !== 'milk' ||
+      icingStyle !== 'smooth' ||
+      steamed);
+
+  const selectedSponge = layers[selectedLayer]?.sponge ?? 'vanilla';
+  const selectedCream = layers[selectedLayer]?.cream ?? 'milk';
+  const innerPct = Math.min(100, (inner / OVEN_METER_MAX) * 100);
+  const outerPct = Math.min(100, (outer / OVEN_METER_MAX) * 100);
+  // 게이지 세로 구간(%) — OVEN_METER_MAX 기준
+  const zonePct = (v: number) => `${(v / OVEN_METER_MAX) * 100}%`;
+  const stageMode = step === 3 ? 'cut' : step === 2 ? 'decorate' : phase === 'build' ? 'build' : 'oven';
+  const bakeDef = BAKE_LEVELS[bake];
+  const missingHasBake = missing?.some((m) => m.key === 'bake' || m.key === 'steam');
+  const missingHasStep1 = missing?.some((m) => ['layers', 'sponge', 'cream', 'bake', 'steam'].includes(m.key));
 
   return (
-    <div className="screen baker-screen" data-testid="baker-screen" data-tools={toolsOpen ? 'open' : 'closed'} data-selected-topping={selectedTopping ?? ''}>
+    <div className="screen baker-screen cake-lab" data-testid="baker-screen" data-step={step} data-phase={phase} data-tools={toolsOpen ? 'open' : 'closed'}>
       <TopBar
         left={
           <>
@@ -581,7 +586,7 @@ export default function BakerScreen() {
               <Icon name="arrowLeft" size={15} /> <span>빵집으로</span>
             </button>
             <span className="hud-village">
-              <Icon name={isFree ? 'palette' : 'chef'} size={16} /> {isFree ? '자유 창작' : '제빵사 주문'}
+              <Icon name={isFree ? 'palette' : 'chef'} size={16} /> {isFree ? '자유 창작' : '달콤 베이커리 · 단면 케이크'}
             </span>
           </>
         }
@@ -608,382 +613,494 @@ export default function BakerScreen() {
       <div className="baker-body">
         {/* 왼쪽: 주문 카드 */}
         <aside className="order-panel" data-testid="order-panel">
-          <div className="order-head">
-            <span className="order-icon" data-testid="order-icon">
-              <Icon name={isFree ? 'palette' : 'bread'} size={26} strokeWidth={1.4} />
-            </span>
-            <div>
-              <div className="order-from">{orderFrom}</div>
-              <div className="order-title" data-testid="order-title">
-                {orderTitle}
+          <div className="order-panel-scroll">
+            <div className="order-head">
+              <span className="order-icon" data-testid="order-icon">
+                <Icon name={isFree ? 'palette' : 'cake'} size={26} strokeWidth={1.4} />
+              </span>
+              <div>
+                <div className="order-from">{orderFrom}</div>
+                <div className="order-title" data-testid="order-title">
+                  {orderTitle}
+                </div>
               </div>
             </div>
-          </div>
 
-          {!isFree && (
-            <>
-              <div className="order-label">꼭 필요한 것 {conditions.length}가지</div>
-              <ul className="cond-list">
-                {checks.map((c) => (
-                  <li key={c.key} className={`cond-item ${c.met ? 'ok' : ''}`} data-testid={`cond-${c.key}`} data-met={c.met ? 'true' : 'false'}>
-                    <span className="cond-mark" aria-hidden="true">
-                      {c.met ? <Icon name="check" size={12} strokeWidth={2.2} /> : null}
-                    </span>
-                    <span className="cond-ico" aria-hidden="true">
-                      <Icon name={conditionIcon(c.key, condDefByKey.get(c.key)?.value)} size={17} />
-                    </span>
-                    <span className="cond-text">
-                      <b>{c.label}</b>
-                      <small>{c.met ? '했어요!' : c.hint}</small>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <div className="free-ribbon">
-                <Icon name="heart" size={16} />
+            {!isFree && (
+              <>
+                <div className="order-label">꼭 필요한 것 {conditions.length}가지</div>
+                <ul className="cond-list">
+                  {checks.map((c) => (
+                    <li key={c.key} className={`cond-item ${c.met ? 'ok' : ''}`} data-testid={`cond-${c.key}`} data-met={c.met ? 'true' : 'false'}>
+                      <span className="cond-mark" aria-hidden="true">
+                        {c.met ? <Icon name="check" size={12} strokeWidth={2.2} /> : null}
+                      </span>
+                      <span className="cond-ico" aria-hidden="true">
+                        <Icon name={conditionIcon(c.key, condDefByKey.get(c.key)?.value)} size={17} />
+                      </span>
+                      <span className="cond-text">
+                        <b>{c.label}</b>
+                        <small>{c.met ? '했어요!' : c.hint}</small>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="free-ribbon">
+                  <Icon name="heart" size={16} />
+                  <span>
+                    나머지는 <b>마음대로!</b>
+                    <small>시트 · 크림 · 속재료 · 아이싱 · 토핑을 자유롭게</small>
+                  </span>
+                </div>
+              </>
+            )}
+            {isFree && (
+              <div className="free-ribbon big">
+                <Icon name="palette" size={20} />
                 <span>
-                  나머지는 <b>마음대로!</b>
-                  <small>모양 · 반죽색 · 토핑 · 이름 모두 내 마음</small>
+                  무엇이든 <b>마음대로!</b>
+                  <small>층·맛·굽기·속재료·아이싱·토핑을 내 마음껏 만들어요.</small>
                 </span>
               </div>
-            </>
-          )}
-          {isFree && (
-            <div className="free-ribbon big">
-              <Icon name="palette" size={20} />
-              <span>
-                무엇이든 <b>마음대로!</b>
-                <small>모양, 반죽색, 크림, 토핑, 이름을 내 마음껏 만들어요.</small>
-              </span>
-            </div>
-          )}
-
-          <div className="baker-steps" aria-label="만드는 순서">
-            {(['dough', 'bake', 'decorate'] as Step[]).map((s, i) => (
-              <span key={s} className={`bstep ${step === s ? 'now' : ''} ${(['dough', 'bake', 'decorate'] as Step[]).indexOf(step) > i ? 'done' : ''}`}>
-                <b>{i + 1}</b>
-                {s === 'dough' ? '반죽' : s === 'bake' ? '굽기' : '꾸미기'}
-              </span>
-            ))}
+            )}
           </div>
-          {data.works.length >= 200 && (
-            <div className="works-limit-pill" data-testid="works-limit-pill">
-              <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 새 작품 저장 전에 하나를 정리해요
+          <div className="order-panel-foot">
+            <div className="baker-steps" aria-label="만드는 순서">
+              {STEP_LABELS.map((s, i) => (
+                <span key={s.id} className={`bstep ${step === s.id ? 'now' : ''} ${step > s.id ? 'done' : ''}`} data-testid={`baker-step-${s.id}`}>
+                  <b>{i + 1}</b>
+                  {s.label}
+                </span>
+              ))}
             </div>
-          )}
+            {data.works.length >= 200 && (
+              <div className="works-limit-pill" data-testid="works-limit-pill">
+                <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 새 작품 저장 전에 하나를 정리해요
+              </div>
+            )}
+          </div>
         </aside>
 
         {/* 가운데: 무대 + 도구 */}
         <div className="baker-stage-wrap">
-          <div className="baker-stage-area">
-          <button
-            type="button"
-            className="baker-tools-toggle"
-            data-testid="baker-tools-toggle"
-            aria-expanded={toolsOpen}
-            aria-pressed={!toolsOpen}
-            onClick={() => {
-              sound.play('tap');
-              setToolsOpen((v) => !v);
-            }}
-          >
-            <Icon name={toolsOpen ? 'eye' : 'palette'} size={14} /> {toolsOpen ? '도구 접기' : '도구 펼치기'}
-          </button>
-          <BakerStage
-            step={step}
-            payload={payload}
-            ovenRunning={ovenRunning}
-            ovenMeter={ovenMeter}
-            bakeLocked={bakeLocked}
-            celebrate={celebrate}
-            reducedMotion={data.settings.reducedMotion}
-            tapToppingId={tapTopping}
-            selectedTopping={selectedTopping}
-            rollProgress={rollProgress}
-            onRoll={(d) => {
-              setRollProgress((cur) => {
-                const next = Math.max(0, Math.min(1, cur + d));
-                if (cur < 1 && next >= 1) sound.play('pop');
-                return next;
-              });
-            }}
-            onSelectTopping={selectPlacedTopping}
-            onPlaceTopping={(nx, ny) => {
-              if (tapTopping) addTopping(tapTopping, nx, ny);
-            }}
-            bindApi={(api) => {
-              stageApiRef.current = api;
-            }}
-          />
-
-          {/* 상단 줄: 그릇 선택 바 + (꾸미기) 상태 알약 — flex 줄바꿈으로 겹치지 않게 */}
-          {(step === 'dough' || step === 'decorate') && (
-            <div className="baker-topbar">
-              <div className="dish-bar" data-testid="dish-bar" role="group" aria-label="그릇 고르기">
-                <span className="dish-bar-label">그릇</span>
-                {DISH_SHAPES.map((d) => (
-                  <button
-                    key={d.id}
-                    className={`dish-mini ${dishShape === d.id ? 'on' : ''}`}
-                    data-testid={`dish-shape-${d.id}`}
-                    aria-pressed={dishShape === d.id}
-                    aria-label={`그릇 모양 ${d.name}`}
-                    title={d.hint}
-                    onClick={() => {
-                      setDishShape(d.id);
-                      sound.play('snap');
-                    }}
-                  >
-                    <img src={dishThumb(d.id, dishColor)} alt="" draggable={false} />
-                    <span>{d.name}</span>
-                  </button>
-                ))}
-                <span className="dish-bar-sep" aria-hidden="true" />
-                {DISH_COLORS.map((c) => (
-                  <button
-                    key={c.id}
-                    className={`dish-color ${dishColor === c.id ? 'on' : ''}`}
-                    data-testid={`dish-color-${c.id}`}
-                    style={{ background: `radial-gradient(circle at 35% 30%, ${c.light}, ${c.base} 60%, ${c.dark})` }}
-                    aria-label={`그릇 색 ${c.name}`}
-                    aria-pressed={dishColor === c.id}
-                    title={c.name}
-                    onClick={() => {
-                      setDishColor(c.id);
-                      sound.play('snap');
-                    }}
-                  >
-                    {dishColor === c.id ? <Icon name="check" size={11} strokeWidth={2.4} /> : null}
-                  </button>
-                ))}
+          <div className="baker-stage-area cake-stage-area">
+            <button
+              type="button"
+              className="baker-tools-toggle"
+              data-testid="baker-tools-toggle"
+              aria-expanded={toolsOpen}
+              aria-pressed={!toolsOpen}
+              onClick={() => {
+                sound.play('tap');
+                setToolsOpen((v) => !v);
+              }}
+            >
+              <Icon name={toolsOpen ? 'eye' : 'palette'} size={14} /> {toolsOpen ? '도구 접기' : '도구 펼치기'}
+            </button>
+            <CakeStage
+              mode={stageMode}
+              payload={payload}
+              highlightLayer={step === 1 && phase === 'build' ? selectedLayer : -1}
+              placeHint={step === 2 && !!tapTopping}
+              steam={steamed}
+              cutKey={cutKey}
+              reducedMotion={data.settings.reducedMotion}
+              onPlaceAt={step === 2 ? placeToppingAt : undefined}
+              onSelectLayer={
+                step === 1 && phase === 'build'
+                  ? (i) => {
+                      setSelectedLayer(i);
+                      sound.play('tap');
+                    }
+                  : undefined
+              }
+            />
+            {/* 무대 위 안내 알약 */}
+            {step === 1 && phase === 'build' && (
+              <div className="cake-stage-pill" data-testid="cake-stage-pill">
+                <Icon name="cake" size={14} /> {layers.length}층 쌓는 중 · <b>{selectedLayer + 1}층</b>을 꾸미고 있어요
               </div>
-              {step === 'decorate' && toppings.length > 0 && (
-                <div className="decorate-hint" data-testid="decorate-hint">
-                  쿠키 위 토핑을 누르면 선택돼요 · 크기·각도 조절 후 빼기 · {toppings.length}개 올림
-                </div>
-              )}
-            </div>
-          )}
-          {/* 667×320 같은 아주 낮은 화면: 긴 안내 알약이 쿠키·딸기를 가리지 않도록 무대 왼쪽 아래에 짧은 안내만 띄운다 */}
-          {step === 'decorate' && toppings.length > 0 && (
-            <div className="decorate-hint decorate-hint-compact" data-testid="decorate-hint-compact">
-              토핑 누르면 선택 · {toppings.length}개 올림
-            </div>
-          )}
-          {step === 'dough' && (
-            <div className={`roll-hint ${rollProgress >= 1 ? 'done' : ''}`} data-testid="roll-meter">
-              <Icon name={rollProgress >= 1 ? 'check' : 'rotate'} size={14} />
-              {rollProgress >= 1 ? '반죽이 쫙 펴졌어요!' : `밀대를 문질러 펴요 ${Math.min(3, Math.floor(rollProgress * 3) + 1)}/3 · ${Math.round(rollProgress * 100)}%`}
-            </div>
-          )}
+            )}
+            {step === 1 && phase === 'oven' && (
+              <div className="cake-stage-pill warm" data-testid="cake-stage-pill">
+                <Icon name="flame" size={14} /> 오븐 속 불 세기 <b>{OVEN_HEATS.find((h) => h.id === heat)?.name}</b> · {ovenStatusHint(inner, outer, layers.length, heat)}
+              </div>
+            )}
+            {step === 2 && (
+              <div className="cake-stage-pill" data-testid="cake-stage-pill">
+                <Icon name="palette" size={14} /> {tapTopping ? '케이크 윗면을 눌러 토핑을 올려요!' : '속재료·아이싱·토핑을 설계해요'}
+              </div>
+            )}
+            {step === 3 && (
+              <div className="cake-stage-pill sparkle" data-testid="cake-stage-pill">
+                <Icon name="sparkle" size={14} /> 잘라서 단면을 열어 봤어요!
+              </div>
+            )}
           </div>
 
-          {toolsOpen && step === 'dough' && (
-            <div className="baker-tools dough-tools" data-testid="dough-tools">
+          {/* ── 1단계: 층 쌓기 ── */}
+          {toolsOpen && step === 1 && phase === 'build' && (
+            <div className="baker-tools cake-tools" data-testid="cake-build-tools">
               <div className="baker-tool-scroll">
+                <div className="tool-group scroll-x">
+                  <span className="tool-label">층 수</span>
+                  <div className="chip-row">
+                    {[2, 3, 4].map((n) => (
+                      <button
+                        key={n}
+                        className={`cake-chip ${layers.length === n ? 'on' : ''}`}
+                        data-testid={`cake-layers-${n}`}
+                        aria-pressed={layers.length === n}
+                        onClick={() => changeLayerCount(n)}
+                      >
+                        <b>{n}층</b>
+                      </button>
+                    ))}
+                    <span className="tool-sep" aria-hidden="true" />
+                    <span className="tool-label">편집할 층</span>
+                    {layers.map((_, i) => (
+                      <button
+                        key={i}
+                        className={`cake-chip layer-chip ${selectedLayer === i ? 'on' : ''}`}
+                        data-testid={`cake-layer-${i + 1}`}
+                        aria-pressed={selectedLayer === i}
+                        onClick={() => {
+                          setSelectedLayer(i);
+                          sound.play('tap');
+                        }}
+                      >
+                        {i + 1}층{i === layers.length - 1 ? ' 맨위' : i === 0 ? ' 맨아래' : ''}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="tool-group scroll-x">
+                  <span className="tool-label">
+                    {selectedLayer + 1}층 시트 <small>{SPONGE_BY_ID[selectedSponge]?.hint}</small>
+                  </span>
+                  <div className="cake-pick-row">
+                    {CAKE_SPONGES.map((s) => (
+                      <button
+                        key={s.id}
+                        className={`cake-pick ${selectedSponge === s.id ? 'on' : ''}`}
+                        data-testid={`sponge-${s.id}`}
+                        aria-pressed={selectedSponge === s.id}
+                        title={s.hint}
+                        onClick={() => pickSponge(s.id)}
+                      >
+                        <span className="cake-swatch" style={{ background: `radial-gradient(circle at 35% 30%, ${s.light}, ${s.base} 58%, ${s.dark})` }} />
+                        {s.short}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="tool-group scroll-x">
+                  <span className="tool-label">
+                    {selectedLayer + 1}층 크림 <small>{CAKE_CREAM_BY_ID[selectedCream]?.name}</small>
+                  </span>
+                  <div className="cake-pick-row">
+                    {CAKE_CREAMS.map((c) => (
+                      <button
+                        key={c.id}
+                        className={`cake-pick ${selectedCream === c.id ? 'on' : ''}`}
+                        data-testid={`cream-${c.id}`}
+                        aria-pressed={selectedCream === c.id}
+                        onClick={() => pickCream(c.id)}
+                      >
+                        <span className="cake-swatch" style={{ background: `radial-gradient(circle at 35% 30%, ${c.light}, ${c.base} 58%, ${c.dark})` }} />
+                        {c.short}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <div className="tool-actions">
+                {isFree && (
+                  <button className="btn btn-ghost" data-testid="baker-quick-btn" onClick={quickFill}>
+                    <Icon name="sparkle" size={15} /> 빠르게 채우기
+                  </button>
+                )}
+                <button className="btn btn-primary btn-lg tool-next" data-testid="baker-next-btn" data-step="1" onClick={goOven}>
+                  오븐에 굽기 <Icon name="flame" size={16} />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* ── 1단계: 오븐 ── */}
+          {toolsOpen && step === 1 && phase === 'oven' && (
+            <div className="baker-tools cake-tools oven-tools" data-testid="oven-tools">
+              <div className="oven-gauges">
+                <div className="meter-row" data-testid="oven-meter-inner">
+                  <span className="meter-name">속 익힘</span>
+                  <div className="meter-bar inner">
+                    <span className="meter-target" style={{ left: zonePct(OVEN_ZONES.innerDone) }} />
+                    <span className="meter-fill" style={{ width: `${innerPct}%` }} />
+                  </div>
+                  <span className="meter-val">{Math.round(inner * 100)}%</span>
+                </div>
+                <div className="meter-row" data-testid="oven-meter-outer">
+                  <span className="meter-name">겉 굽기</span>
+                  <div className="meter-bar outer">
+                    <span className="meter-zone z-soft" style={{ left: 0, width: zonePct(OVEN_ZONES.outerSweetMin) }} />
+                    <span className="meter-zone z-gold" style={{ left: zonePct(OVEN_ZONES.outerSweetMin), width: zonePct(OVEN_ZONES.outerToastyMin - OVEN_ZONES.outerSweetMin) }} />
+                    <span className="meter-zone z-crisp" style={{ left: zonePct(OVEN_ZONES.outerToastyMin), width: zonePct(OVEN_ZONES.outerBurn - OVEN_ZONES.outerToastyMin) }} />
+                    <span className="meter-zone z-burn" style={{ left: zonePct(OVEN_ZONES.outerBurn), right: 0 }} />
+                    <span className="meter-needle" style={{ left: `${outerPct}%` }} />
+                  </div>
+                  <span className="meter-val">{Math.round(outer * 100)}%</span>
+                </div>
+                <div className="meter-legend">
+                  <span><i className="lg soft" /> 몽글</span>
+                  <span><i className="lg gold" /> 노릇노릇</span>
+                  <span><i className="lg crisp" /> 바삭</span>
+                  <span><i className="lg burn" /> 탐</span>
+                </div>
+              </div>
               <div className="tool-group scroll-x">
-                <span className="tool-label">모양</span>
-                <div className="shape-row">
-                  {BAKER_SHAPES.map((s) => (
+                <span className="tool-label">불 세기 <small>속·겉이 익는 속도가 달라요</small></span>
+                <div className="chip-row">
+                  {OVEN_HEATS.map((h) => (
                     <button
-                      key={s.id}
-                      className={`shape-card ${shape === s.id ? 'on' : ''}`}
-                      data-testid={`shape-${s.id}`}
-                      aria-pressed={shape === s.id}
-                      onClick={() => {
-                        setShape(s.id);
-                        sound.play('snap');
-                      }}
+                      key={h.id}
+                      className={`cake-chip heat ${heat === h.id ? 'on' : ''}`}
+                      data-testid={`oven-heat-${h.id}`}
+                      aria-pressed={heat === h.id}
+                      title={h.hint}
+                      onClick={() => chooseHeat(h.id)}
                     >
-                      <span className="shape-emoji">
-                        <Icon name={shapeIcon(s.id)} size={22} />
-                      </span>
-                      <span className="shape-name">{s.short}</span>
+                      <b>{h.name}</b> <small>{h.temp}</small>
                     </button>
                   ))}
                 </div>
               </div>
-              <div className="tool-group">
-                <span className="tool-label">반죽색</span>
-                <div className="cream-row">
-                  {DOUGH_COLORS.map((d) => (
-                    <button
-                      key={d.id}
-                      className={`color-dot ${doughColor === d.id ? 'on' : ''}`}
-                      data-testid={`dough-${d.id}`}
-                      style={{ background: `radial-gradient(circle at 35% 30%, ${d.light}, ${d.base} 55%, ${d.dark})` }}
-                      aria-label={`반죽색 ${d.name}`}
-                      aria-pressed={doughColor === d.id}
-                      title={d.name}
-                      onClick={() => {
-                        setDoughColor(d.id);
-                        sound.play('snap');
-                      }}
-                    >
-                      {doughColor === d.id ? <Icon name="check" size={13} strokeWidth={2.4} /> : null}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              </div>
-              <div className="tool-actions">
-                <button className="btn btn-ghost" data-testid="baker-quick-btn" onClick={quickComplete}>
-                  <Icon name="sparkle" size={15} /> 빠른 완성
-                </button>
+              <div className="oven-actions">
                 <button
-                  className={`btn btn-primary btn-lg tool-next ${rollProgress < 1 ? 'is-locked' : ''}`}
-                  data-testid="baker-next-btn"
-                  data-ready={rollProgress >= 1 ? 'true' : 'false'}
-                  aria-label={rollProgress < 1 ? '오븐에 굽기 (밀대로 반죽을 먼저 펴 주세요)' : '오븐에 굽기'}
-                  onClick={goBake}
+                  className={`btn btn-ghost steam-btn ${steamed ? 'used' : ''}`}
+                  data-testid="oven-steam-btn"
+                  disabled={steamed}
+                  onClick={sprinkleSteam}
                 >
-                  오븐에 굽기 <Icon name="arrowRight" size={16} />
+                  <Icon name="drop" size={15} /> {steamed ? '스팀 완료!' : '스팀 뿌리기'}
+                </button>
+                <button className="btn btn-rose btn-lg oven-stop-btn" data-testid="oven-stop-btn" onClick={stopOven}>
+                  지금! 꺼내기
+                </button>
+                {isFree && (
+                  <button className="btn btn-ghost btn-sm" data-testid="baker-quick-btn" onClick={quickFill}>
+                    <Icon name="sparkle" size={14} /> 빠르게 채우기
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* ── 1단계: 구워 낸 결과 ── */}
+          {toolsOpen && step === 1 && phase === 'baked' && (
+            <div className="baker-tools cake-tools baked-tools" data-testid="bake-result">
+              <div className={`bake-result-card ${bake}`}>
+                <span className="bake-emoji">
+                  <Icon name={bakeLevelIcon(bake)} size={24} />
+                </span>
+                <span>
+                  <b data-testid="bake-level-name">{bakeDef.name}</b>
+                  <small>{bakeDef.message}</small>
+                </span>
+                <span className="bake-meters-mini">
+                  속 {Math.round(Math.min(1, inner) * 100)}% · 겉 {Math.round(Math.min(1, outer) * 100)}%
+                </span>
+              </div>
+              <div className="bake-actions">
+                <button className="btn btn-ghost btn-sm" data-testid="oven-retry-btn" onClick={retryOven}>
+                  <Icon name="refresh" size={14} /> 다시 굽기
+                </button>
+                <button className="btn btn-primary btn-lg" data-testid="baker-next-btn" data-step="1" onClick={goDecorate}>
+                  꾸미러 가기 <Icon name="arrowRight" size={16} />
                 </button>
               </div>
             </div>
           )}
 
-          {toolsOpen && step === 'bake' && (
-            <div className="baker-tools bake-tools" data-testid="bake-tools">
-              {!bakeLocked ? (
-                <>
-                  <div className="oven-gauge-wrap">
-                    <div className="oven-gauge-labels">
-                      <span>몽글</span>
-                      <span className="sweet-label">노릇노릇 딱 좋음</span>
-                      <span>바삭</span>
-                    </div>
-                    <div className="oven-gauge" data-testid="oven-gauge">
-                      <span className="oven-zone" style={{ left: '28%', width: '44%' }} />
-                      <span
-                        className={`oven-marker ${isSweetZone(ovenMeter) ? 'sweet' : ''}`}
-                        style={{ left: `${Math.round(ovenMeter * 100)}%` }}
-                      />
-                    </div>
+          {/* ── 2단계: 속재료 · 아이싱 · 토핑 · 접시 ── */}
+          {toolsOpen && step === 2 && (
+            <div className="baker-tools cake-tools decorate-tools" data-testid="cake-decorate-tools">
+              <div className="baker-tool-scroll">
+                <div className="tool-group scroll-x">
+                  <span className="tool-label">
+                    속재료 <small>단면에 보여요 · 최대 2가지 ({fillings.length}/2)</small>
+                  </span>
+                  <div className="cake-pick-row">
+                    {CAKE_FILLINGS.map((f) => (
+                      <button
+                        key={f.id}
+                        className={`cake-pick ${fillings.includes(f.id) ? 'on' : ''}`}
+                        data-testid={`filling-${f.id}`}
+                        aria-pressed={fillings.includes(f.id)}
+                        title={f.hint}
+                        onClick={() => toggleFilling(f.id)}
+                      >
+                        <span className="cake-swatch piece" style={{ background: `radial-gradient(circle at 35% 30%, ${f.light}, ${f.color} 58%, ${f.dark})` }} />
+                        {f.name.split(' ')[0]}
+                      </button>
+                    ))}
                   </div>
-                  <button className="btn btn-rose btn-lg tool-next oven-stop-btn" data-testid="oven-stop-btn" onClick={stopOven}>
-                    지금! 멈추기
-                  </button>
-                  <button className="btn btn-ghost btn-sm" data-testid="baker-quick-btn" onClick={quickComplete}>
-                    <Icon name="sparkle" size={14} /> 빠른 완성 (노릇노릇)
-                  </button>
-                </>
-              ) : (
-                <>
-                  <div className="bake-result" data-testid="bake-result">
-                    <span className="bake-emoji">
-                      <Icon name={bakeLevelIcon(bake)} size={24} />
-                    </span>
-                    <span>
-                      <b>{BAKE_LEVELS[bake].name}</b>
-                      <small>{BAKE_LEVELS[bake].message}</small>
-                    </span>
+                </div>
+                <div className="tool-group scroll-x">
+                  <span className="tool-label">
+                    겉 아이싱 <small>{ICING_BY_ID[icing]?.name}</small>
+                  </span>
+                  <div className="cake-pick-row">
+                    {CAKE_ICINGS.map((ic) => (
+                      <button
+                        key={ic.id}
+                        className={`cake-pick ${icing === ic.id ? 'on' : ''}`}
+                        data-testid={`icing-${ic.id}`}
+                        aria-pressed={icing === ic.id}
+                        onClick={() => {
+                          setIcing(ic.id);
+                          sound.play('cream');
+                        }}
+                      >
+                        <span className="cake-swatch" style={{ background: `radial-gradient(circle at 35% 30%, ${ic.light}, ${ic.base} 58%, ${ic.dark})` }} />
+                        {ic.short}
+                      </button>
+                    ))}
+                    <span className="tool-sep" aria-hidden="true" />
+                    {CAKE_ICING_STYLES.map((st) => (
+                      <button
+                        key={st.id}
+                        className={`cake-chip style ${icingStyle === st.id ? 'on' : ''}`}
+                        data-testid={`icing-style-${st.id}`}
+                        aria-pressed={icingStyle === st.id}
+                        title={st.hint}
+                        onClick={() => {
+                          setIcingStyle(st.id);
+                          sound.play('snap');
+                        }}
+                      >
+                        {st.name}
+                      </button>
+                    ))}
                   </div>
-                  <div className="bake-actions">
-                    <button className="btn btn-ghost btn-sm" data-testid="oven-retry-btn" onClick={retryBake}>
-                      <Icon name="refresh" size={14} /> 다시 굽기
+                </div>
+                <div className="tool-group scroll-x">
+                  <span className="tool-label">
+                    토핑 <small>고른 뒤 케이크 윗면을 누르세요 ({toppings.length}/{MAX_TOPPINGS})</small>
+                  </span>
+                  <div className="topping-row scroll-x">
+                    {TOPPINGS.map((t) => (
+                      <button
+                        key={t.id}
+                        className={`topping-btn ${tapTopping === t.id ? 'on' : ''}`}
+                        data-testid={`topping-${t.id}`}
+                        aria-pressed={tapTopping === t.id}
+                        onClick={() => {
+                          sound.play('select');
+                          setTapTopping((cur) => (cur === t.id ? null : t.id));
+                        }}
+                      >
+                        <span className="topping-name">{t.name}</span>
+                      </button>
+                    ))}
+                    <button className="cake-chip" data-testid="topping-undo-btn" disabled={toppings.length === 0} onClick={removeLastTopping}>
+                      <Icon name="undo" size={13} /> 하나 빼기
                     </button>
-                    <button className="btn btn-primary btn-lg" data-testid="baker-next-btn" onClick={goDecorate}>
-                      꾸미러 가기 <Icon name="arrowRight" size={16} />
-                    </button>
                   </div>
-                </>
-              )}
+                </div>
+                <div className="tool-group scroll-x">
+                  <span className="tool-label">접시</span>
+                  <div className="dish-bar inline" data-testid="dish-bar" role="group" aria-label="그릇 고르기">
+                    {DISH_SHAPES.map((d) => (
+                      <button
+                        key={d.id}
+                        className={`dish-mini ${dishShape === d.id ? 'on' : ''}`}
+                        data-testid={`dish-shape-${d.id}`}
+                        aria-pressed={dishShape === d.id}
+                        aria-label={`그릇 모양 ${d.name}`}
+                        title={d.hint}
+                        onClick={() => {
+                          setDishShape(d.id);
+                          sound.play('snap');
+                        }}
+                      >
+                        <img src={dishThumb(d.id, dishColor)} alt="" draggable={false} />
+                      </button>
+                    ))}
+                    <span className="dish-bar-sep" aria-hidden="true" />
+                    {DISH_COLORS.map((c) => (
+                      <button
+                        key={c.id}
+                        className={`dish-color ${dishColor === c.id ? 'on' : ''}`}
+                        data-testid={`dish-color-${c.id}`}
+                        style={{ background: `radial-gradient(circle at 35% 30%, ${c.light}, ${c.base} 60%, ${c.dark})` }}
+                        aria-label={`그릇 색 ${c.name}`}
+                        aria-pressed={dishColor === c.id}
+                        title={c.name}
+                        onClick={() => {
+                          setDishColor(c.id);
+                          sound.play('snap');
+                        }}
+                      >
+                        {dishColor === c.id ? <Icon name="check" size={11} strokeWidth={2.4} /> : null}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <div className="tool-actions">
+                <button className="btn btn-ghost btn-sm" data-testid="cake-prev-btn" onClick={backToStep1}>
+                  <Icon name="arrowLeft" size={14} /> 층·굽기
+                </button>
+                {isFree && (
+                  <button className="btn btn-ghost" data-testid="baker-quick-btn" onClick={quickFill}>
+                    <Icon name="sparkle" size={15} /> 단면 보기
+                  </button>
+                )}
+                <button className="btn btn-primary btn-lg tool-next" data-testid="baker-next-btn" data-step="2" onClick={goCut}>
+                  잘라서 단면 보기 <Icon name="arrowRight" size={16} />
+                </button>
+              </div>
             </div>
           )}
 
-          {toolsOpen && step === 'decorate' && (
-            <div className="baker-tools decorate-tools" data-testid="decorate-tools">
-              <div className="baker-tool-scroll">
-              <div className="tool-group cream-group">
-                <span className="tool-label">크림 {selectedCreamDef ? `· ${selectedCreamDef.name}` : '· 없음'}</span>
-                <div className="cream-row scroll-x">
-                  {CREAMS.map((c) => (
-                    <button
-                      key={c.id}
-                      className={`cream-btn ${cream === c.id ? 'on' : ''}`}
-                      data-testid={`cream-${c.id}`}
-                      style={{ background: `radial-gradient(circle at 35% 30%, ${c.light}, ${c.base} 60%, ${c.dark})` }}
-                      aria-label={c.name}
-                      aria-pressed={cream === c.id}
-                      title={c.name}
-                      onClick={() => applyCream(c.id)}
-                    />
+          {/* ── 3단계: 단면 커팅 · 서프라이즈 · 주문 평가 ── */}
+          {toolsOpen && step === 3 && (
+            <div className="baker-tools cake-tools cut-tools" data-testid="cake-cut-tools">
+              <div className="cut-info">
+                <div className="surprise-card" data-testid="cake-surprise">
+                  <span className="surprise-sparkle">
+                    <Icon name="sparkle" size={16} />
+                  </span>
+                  <span>
+                    <b>단면 서프라이즈 · {surprise.title}</b>
+                    <small>{surprise.line}</small>
+                  </span>
+                </div>
+                <div className="cut-facts">
+                  <span className="cut-fact"><b>{layers.length}층</b></span>
+                  <span className="cut-fact">속재료 <b>{fillings.length > 0 ? fillings.map((f) => FILLING_BY_ID[f]?.name.split(' ')[0]).join('·') : '없음'}</b></span>
+                  <span className="cut-fact">{ICING_BY_ID[icing]?.name} <b>{CAKE_ICING_STYLES.find((s) => s.id === icingStyle)?.name}</b></span>
+                  <span className={`cut-fact bake ${bake}`}>{bakeDef.name}</span>
+                  <span className="cut-fact">토핑 <b>{toppings.length}개</b></span>
+                </div>
+              </div>
+              {!isFree && (
+                <ul className="cut-checks" data-testid="cut-checks">
+                  {checks.map((c) => (
+                    <li key={c.key} className={c.met ? 'ok' : 'no'} data-testid={`cut-check-${c.key}`} data-met={c.met ? 'true' : 'false'}>
+                      <Icon name={c.met ? 'check' : 'close'} size={13} strokeWidth={2.2} />
+                      <Icon name={conditionIcon(c.key, condDefByKey.get(c.key)?.value)} size={14} />
+                      <span>{c.label}</span>
+                    </li>
                   ))}
-                  <button
-                    className={`cream-none ${cream === null ? 'on' : ''}`}
-                    data-testid="cream-none"
-                    onClick={() => applyCream(null)}
-                    title="크림 없이"
-                  >
-                    없음
-                  </button>
-                </div>
-              </div>
-              <div className="tool-group topping-group">
-                <span className="tool-label">
-                  토핑 <small>누르거나 끌어서 올려요 · 크기·각도도 내 마음대로</small>
-                </span>
-                <div className="topping-row scroll-x">
-                  {TOPPINGS.map((t) => (
-                    <button
-                      key={t.id}
-                      className={`topping-btn ${tapTopping === t.id ? 'on' : ''}`}
-                      data-testid={`topping-${t.id}`}
-                      aria-pressed={tapTopping === t.id}
-                      onPointerDown={(e) => onToppingPointerDown(e, t.id)}
-                      onClick={() => {
-                        if (suppressClickRef.current) return;
-                        sound.play('select');
-                        setSelectedTopping(null);
-                        setTapTopping((cur) => (cur === t.id ? null : t.id));
-                      }}
-                    >
-                      <span className="topping-emoji" aria-hidden="true">
-                        {/* 팔레트 아이콘은 항상 기본 크기·0° 고정 (회전·확대는 보드 위 토핑에만 적용) */}
-                        <img src={assetUrl(`baker/topping-${t.id}.png`)} alt="" draggable={false} />
-                      </span>
-                      <span className="topping-name">{t.name}</span>
-                    </button>
-                  ))}
-                </div>
-                <div className="topping-tune" role="group" aria-label="토핑 크기와 각도">
-                  <span className="tune-label">{selectedToppingDef ? '선택한 토핑' : '새 토핑'}</span>
-                  <button className="tune-btn" data-testid="top-size-down" aria-label="토핑 작게" onClick={() => { applyTuneScale(Math.max(0.7, Math.round((tuneScale - 0.15) * 100) / 100)); sound.play('tap'); }}>
-                    <Icon name="minus" size={13} /> 작게
-                  </button>
-                  <span className="tune-val" data-testid="top-size-val">×{tuneScale.toFixed(2)}</span>
-                  <button className="tune-btn" data-testid="top-size-up" aria-label="토핑 크게" onClick={() => { applyTuneScale(Math.min(1.6, Math.round((tuneScale + 0.15) * 100) / 100)); sound.play('tap'); }}>
-                    <Icon name="plus" size={13} /> 크게
-                  </button>
-                  <button className="tune-btn" data-testid="top-rot-left" aria-label="토핑 왼쪽으로 돌리기" onClick={() => { applyTuneRot(-45); sound.play('tap'); }}>
-                    <Icon name="rotate" size={13} /> 왼쪽
-                  </button>
-                  <span className="tune-val" data-testid="top-rot-val">{tuneDeg}°</span>
-                  <button className="tune-btn" data-testid="top-rot-right" aria-label="토핑 오른쪽으로 돌리기" onClick={() => { applyTuneRot(45); sound.play('tap'); }}>
-                    <Icon name="rotate" size={13} /> 오른쪽
-                  </button>
-                  <button
-                    type="button"
-                    className="tune-btn tune-remove"
-                    data-testid="top-remove-btn"
-                    aria-label="선택한 토핑 빼기"
-                    disabled={selectedTopping === null}
-                    onClick={() => {
-                      if (selectedTopping !== null) removeTopping(selectedTopping);
-                    }}
-                  >
-                    <Icon name="trash" size={13} /> 빼기
-                  </button>
-                </div>
-              </div>
-              </div>
+                </ul>
+              )}
               <div className="tool-actions">
-                <button className="btn btn-ghost" data-testid="baker-quick-btn" onClick={quickComplete}>
-                  <Icon name="sparkle" size={15} /> 빠른 완성
+                <button className="btn btn-ghost btn-sm" data-testid="cake-edit-btn" onClick={backToStep2}>
+                  <Icon name="pencil" size={14} /> 다시 꾸미기
                 </button>
                 <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="baker-complete-btn" onClick={onComplete}>
-                  {isFree ? '작품 완성!' : '쿠키 완성!'} <Icon name="sparkle" size={16} />
+                  {isFree ? '작품 완성!' : allMet ? '케이크 주문 완성!' : '한 번 더 확인'} <Icon name="sparkle" size={16} />
                 </button>
               </div>
             </div>
@@ -1001,29 +1118,20 @@ export default function BakerScreen() {
               </ul>
               <div className="missing-note">나머지는 정말 마음대로 해도 돼요!</div>
               <div className="modal-actions">
-                {missingHasDough && (
+                {missingHasStep1 && (
                   <button
                     className="btn btn-info btn-sm"
                     onClick={() => {
                       setMissing(null);
-                      cancelOven();
-                      setOvenRunning(false);
-                      setStep('dough');
+                      backToStep1();
                     }}
                   >
-                    <Icon name="cookie" size={14} /> 반죽 다시 고르기
+                    <Icon name="cake" size={14} /> 층·굽기 다시 하기
                   </button>
                 )}
-                {missingHasBake && (
-                  <button
-                    className="btn btn-info btn-sm"
-                    onClick={() => {
-                      setMissing(null);
-                      setStep('bake');
-                      startOven();
-                    }}
-                  >
-                    <Icon name="flame" size={14} /> 오븐 다시 굽기
+                {!missingHasBake && !missingHasStep1 && (
+                  <button className="btn btn-info btn-sm" onClick={backToStep2}>
+                    <Icon name="palette" size={14} /> 꾸미기로 돌아가기
                   </button>
                 )}
                 <button className="btn btn-primary btn-sm" onClick={() => setMissing(null)} data-testid="missing-ok-btn">
@@ -1035,21 +1143,15 @@ export default function BakerScreen() {
         </div>
       </div>
 
-      {dragTopping && (
-        <div className="drag-ghost topping-ghost" style={{ left: dragTopping.clientX, top: dragTopping.clientY }} aria-hidden="true">
-          <img src={assetUrl(`baker/topping-${dragTopping.id}.png`)} alt="" />
-        </div>
-      )}
-
       {exitConfirm && (
         <Modal
-          title="만들던 쿠키를 그만둘까요?"
+          title="만들던 케이크를 그만둘까요?"
           icon="chef"
           onClose={() => setExitConfirm(false)}
           className="confirm-card"
           testId="work-exit-confirm"
         >
-          <p className="modal-text">지금 나가면 지금까지 만든 반죽·크림·토핑이 사라져요.</p>
+          <p className="modal-text">지금 나가면 지금까지 쌓은 층·아이싱·토핑이 사라져요.</p>
           <div className="modal-actions">
             <button className="btn btn-ghost" data-testid="work-exit-cancel" onClick={() => setExitConfirm(false)}>
               계속 만들기
@@ -1071,252 +1173,39 @@ export default function BakerScreen() {
         </Modal>
       )}
 
-      {checkOpen && (
-        <Modal
-          title={saved ? '앨범에 저장했어요!' : '멋진 작품이 완성됐어요!'}
-          icon={saved ? 'book' : 'sparkle'}
-          onClose={
-            saved
-              ? () => { setCheckOpen(false); setCelebrate(false); leaveBaker(); }
-              : () => { setCheckOpen(false); setCelebrate(false); }
-          }
-          lockBackdrop={!saved}
-          className="result-card"
-          testId="result-modal"
-        >
-          <div className="result-layout">
-            <div className="result-preview">
-              <WorkImg payload={payload} size={172} />
-              <div className="result-artist">
-                <Icon name="palette" size={13} /> {protagonistNameOf(data)}의 작품
-              </div>
-            </div>
-            <div className="result-info">
-              <div className="result-order-line">
-                <Icon name={isFree ? 'palette' : 'bread'} size={16} /> {orderTitle}
-                {!isFree && mission ? ` — ${mission.fromName}의 주문` : ' — 자유 창작'}
-              </div>
-              {!isFree && checks.length > 0 && (
-                <ul className="check-list" data-testid="result-checks">
-                  {checks.map((c) => (
-                    <li key={c.key} className={c.met ? 'ok' : 'no'}>
-                      <Icon name={c.met ? 'check' : 'close'} size={13} strokeWidth={2} />
-                      <Icon name={conditionIcon(c.key, condDefByKey.get(c.key)?.value)} size={14} />
-                      <span>{c.label}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {isFree && <p className="result-free-note">자유롭게 만든 작품이에요. 어떤 모양도 멋져요!</p>}
-
-              {!saved ? (
-                <>
-                  <div className="reward-row" data-testid="reward-row">
-                    <span className="reward-chip coin" data-testid="reward-coin">
-                      <Icon name="coin" size={14} /> +{previewCoins}
-                    </span>
-                    <span className="reward-chip xp" data-testid="reward-xp">
-                      <Icon name="star" size={13} /> +{isFree ? freeXp : mission?.reward.xp ?? 0} XP
-                    </span>
-                  </div>
-                  {previewBonusCoins > 0 && (
-                    <div className="reward-breakdown" data-testid="reward-breakdown">
-                      <Icon name="sprout" size={13} /> 기본 {previewBaseCoins} + 보너스 {previewBonusCoins} (가게 성장 응원)
-                    </div>
-                  )}
-                  <label className="opt-label" htmlFor="work-name-input">
-                    <Icon name="pencil" size={15} /> 작품 이름을 지어 보세요 <span className="opt-hint">(마음대로!)</span>
-                  </label>
-                  <div className="name-field">
-                    <input
-                      id="work-name-input"
-                      className="text-input"
-                      data-testid="work-name-input"
-                      value={workName}
-                      maxLength={24}
-                      placeholder={suggested}
-                      onChange={(e) => setWorkName(e.target.value)}
-                      onFocus={() => sound.play('select')}
-                    />
-                    <button className="btn btn-wood btn-round" title="추천 이름 넣기" aria-label="추천 이름 넣기" onClick={() => setWorkName(suggested)}>
-                      <Icon name="dice" size={18} />
-                    </button>
-                  </div>
-                  <div className="suggest-line">
-                    추천 이름: <b>{suggested}</b> — 마음에 안 들면 직접 지어도 돼요!
-                  </div>
-                  {saveError && (
-                    <div className="save-fail-box" role="alert" data-testid="save-fail-box">
-                      <Icon name="warn" size={15} />
-                      <span>
-                        <b>저장하지 못했어요.</b> 쿠키는 그대로 있으니 다시 눌러 주세요. ({saveError})
-                      </span>
-                    </div>
-                  )}
-                  <button className="btn btn-primary btn-lg result-save" data-testid="save-work-btn" disabled={savingNow} onClick={() => void doSave()}>
-                    <Icon name="book" size={16} /> {saveError ? '다시 저장' : '작품 앨범에 저장'}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm result-edit-close"
-                    data-testid="result-edit-close-btn"
-                    onClick={() => {
-                      setCheckOpen(false);
-                      setCelebrate(false);
-                    }}
-                  >
-                    <Icon name="pencil" size={14} /> 편집으로 돌아가기
-                  </button>
-                  <p className="result-note">저장하면 코인과 경험치를 받고, 앨범에서 다시 꺼내 꾸밀 수 있어요!</p>
-                </>
-              ) : (
-                <div className="saved-box" data-testid="saved-box">
-                  {reward?.leveledUp && (
-                    <div className="levelup-banner" data-testid="levelup-banner">
-                      <Icon name="star" size={16} /> 레벨 업! Lv.{reward.newLevel}이 됐어요!
-                    </div>
-                  )}
-                  <div className="reward-row" data-testid="reward-row">
-                    <span className="reward-chip coin" data-testid="reward-coin">
-                      <Icon name="coin" size={14} /> +{savedTotalCoins}
-                    </span>
-                    <span className="reward-chip xp" data-testid="reward-xp">
-                      <Icon name="star" size={13} /> +{reward?.xpGained ?? 0} XP
-                    </span>
-                  </div>
-                  {savedBonusCoins > 0 && (
-                    <div className="reward-breakdown" data-testid="reward-breakdown">
-                      <Icon name="sprout" size={13} /> 기본 {savedBaseCoins} + 보너스 {savedBonusCoins} (가게 성장 응원)
-                    </div>
-                  )}
-                  <div className="saved-name">「{workName.trim() || suggested}」</div>
-                  <div className="after-title">
-                    <Icon name="heart" size={15} /> 이 작품을 어떻게 할까요?
-                  </div>
-                  <div className="after-choices">
-                    <button
-                      className={`after-choice display ${displayedNow ? 'done' : ''}`}
-                      data-testid="result-display-btn"
-                      onClick={() => void doDisplay()}
-                    >
-                      <span className="after-ico">
-                        <Icon name={displayedNow ? 'check' : 'shop'} size={18} />
-                      </span>
-                      <span className="after-text">
-                        <b>{displayedNow ? `진열장에 전시됨! (${displayCount}/6)` : '진열장에 전시하기'}</b>
-                        <small>빵집 진열장에 내 쿠키가 올라가요</small>
-                      </span>
-                    </button>
-                    <button
-                      className="after-choice gift"
-                      data-testid="result-gift-btn"
-                      onClick={() => {
-                        sound.play('tap');
-                        setGiftPickerOpen((v) => !v);
-                      }}
-                    >
-                      <span className="after-ico">
-                        <Icon name="gift" size={18} />
-                      </span>
-                      <span className="after-text">
-                        <b>주민에게 선물하기</b>
-                        <small>좋아하는 마음을 받아요 · 호감도 +1</small>
-                      </span>
-                    </button>
-                    <button
-                      className="after-choice album"
-                      data-testid="result-album-btn"
-                      onClick={() => {
-                        setCheckOpen(false);
-                        setCelebrate(false);
-                        openAlbum();
-                      }}
-                    >
-                      <span className="after-ico">
-                        <Icon name="book" size={18} />
-                      </span>
-                      <span className="after-text">
-                        <b>앨범에 보관하기</b>
-                        <small>앨범에서 언제든 다시 보고 꾸며요</small>
-                      </span>
-                    </button>
-                  </div>
-                  {giftPickerOpen && (
-                    <div className="gift-picker" data-testid="gift-picker">
-                      <div className="gift-picker-title">누구에게 선물할까요?</div>
-                      <div className="gift-row">
-                        {giftResidents.map((r) => {
-                          const key = r.isGuide ? (r.name === '미나' ? 'mina' : 'toto') : 'player';
-                          return (
-                            <button
-                              key={r.id}
-                              className="gift-resident"
-                              data-testid={`gift-to-${key}`}
-                              onClick={() => void doGift(r)}
-                            >
-                              <AvatarImg appearance={r.appearance} size={50} />
-                              <span className="gift-resident-name">{r.name}</span>
-                              <span className="gift-affinity">호감도 {r.affinity ?? 0}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                  {giftMsg && (
-                    <div className="gift-reaction" data-testid="gift-reaction">
-                      <span className="gift-hearts" aria-hidden="true">
-                        <Icon name="heart" size={16} />
-                        <Icon name="heart" size={20} />
-                        <Icon name="heart" size={14} />
-                      </span>
-                      <span className="gift-say">
-                        <b>{giftMsg.name}</b> 「{giftMsg.line}」
-                        <small>호감도 +1 · 보너스 XP +3</small>
-                      </span>
-                    </div>
-                  )}
-                  <div className="modal-actions secondary result-secondary">
-                    <button
-                      className="btn btn-ghost btn-sm"
-                      data-testid="result-interior-btn"
-                      onClick={() => {
-                        setCheckOpen(false);
-                        setCelebrate(false);
-                        leaveBaker();
-                      }}
-                    >
-                      <Icon name="home" size={14} /> 빵집으로
-                    </button>
-                    {savedWorkId && (
-                      <button
-                        className="btn btn-ghost btn-sm"
-                        data-testid="result-rework-btn"
-                        onClick={() => {
-                          setCheckOpen(false);
-                          setCelebrate(false);
-                          void openBaker('free', savedWorkId, 'baker');
-                        }}
-                      >
-                        <Icon name="refresh" size={14} /> 복사해서 다시 꾸미기
-                      </button>
-                    )}
-                    <button className="btn btn-primary btn-sm" data-testid="result-again-btn" onClick={() => void again()}>
-                      <Icon name="sparkle" size={14} /> 한 번 더
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </Modal>
-      )}
+      <WorkResultModal
+        open={checkOpen}
+        jobId="baker"
+        isFree={!!isFree}
+        mission={mission}
+        checks={checks}
+        payload={payload}
+        suggested={suggested}
+        workName={workName}
+        setWorkName={setWorkName}
+        saved={saved}
+        reward={reward}
+        freeXp={freeXp}
+        savingNow={savingNow}
+        onSave={() => void doSave()}
+        onAgain={() => void again()}
+        onGotoInterior={() => {
+          setCheckOpen(false);
+          leaveBaker();
+        }}
+        onClose={() => {
+          setCheckOpen(false);
+          leaveBaker();
+        }}
+        allowClose
+        onEditClose={() => setCheckOpen(false)}
+      />
 
       {limitOpen && (
         <WorksLimitModal
           jobLabel="달콤 베이커리"
-          onClose={limitClose}
-          onContinue={limitContinue}
+          onClose={() => setLimitOpen(false)}
+          onContinue={() => setLimitOpen(false)}
           onCleanup={limitCleanup}
         />
       )}

@@ -1,5 +1,5 @@
 import type { TownDatabase } from './db';
-import type { GameData, SlotId, SlotSummary } from '../domain/types';
+import { SCHEMA_VERSION, type GameData, type SlotId, type SlotSummary } from '../domain/types';
 import {
   buildBackup,
   importBackupToData,
@@ -208,6 +208,11 @@ export async function saveGame(db: TownDatabase, data: GameData, opts?: SaveGame
 export async function loadGame(db: TownDatabase, slotId: SlotId): Promise<GameData | null> {
   const slot = await db.slots.get(slotId);
   if (!slot) return null;
+  // 새 버전 첫 실행: 예전 스키마(SCHEMA_VERSION 미만)의 슬롯은 통째로 비우고 새 구조로 시작한다
+  if ((slot.schemaVersion ?? 0) < SCHEMA_VERSION) {
+    await resetSlotRows(db, slotId, slot.villageId);
+    return null;
+  }
   const village = await db.villages.get(slot.villageId);
   if (!village) return null;
   const villageId = village.id;
@@ -262,6 +267,27 @@ export async function listSlotSummaries(db: TownDatabase): Promise<SlotSummary[]
 export type DeleteSlotResult =
   | { ok: true }
   | { ok: false; reason: 'changed' | 'missing' };
+
+/** 예전 스키마 슬롯을 깔끔하게 비운다 — 해당 마을의 모든 데이터와 슬롯·설정 레코드를 지운다 */
+async function resetSlotRows(db: TownDatabase, slotId: SlotId, villageId?: string): Promise<void> {
+  await db.transaction('rw', ALL_TABLES(db), async () => {
+    const cur = await db.slots.get(slotId);
+    const vid = villageId ?? cur?.villageId;
+    if (vid) {
+      await Promise.all([
+        db.residents.where('villageId').equals(vid).delete(),
+        db.jobProgress.where('villageId').equals(vid).delete(),
+        db.itemUnlocks.where('villageId').equals(vid).delete(),
+        db.buildings.where('villageId').equals(vid).delete(),
+        db.placements.where('villageId').equals(vid).delete(),
+        db.works.where('villageId').equals(vid).delete(),
+        db.missions.where('villageId').equals(vid).delete(),
+        db.villages.delete(vid),
+      ]);
+    }
+    await Promise.all([db.settings.delete(slotId), db.slots.delete(slotId)]);
+  });
+}
 
 /**
  * 슬롯을 지운다. expected 를 주면 그 트랜잭션 안에서 현재 슬롯 상태가 확인창을 연 당시와 같은지 대조하고,

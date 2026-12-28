@@ -41,21 +41,30 @@ const CANNED_SLOT_TEST: ResidentAppearance = {
 
 const SAMPLE_MET_PAYLOAD: BakerWorkPayload = {
   kind: 'baker',
-  shape: 'star',
-  doughColor: 'strawberry',
+  layers: [
+    { sponge: 'vanilla', cream: 'strawberry' },
+    { sponge: 'vanilla', cream: 'strawberry' },
+    { sponge: 'vanilla', cream: 'strawberry' },
+  ],
+  fillings: ['strawberry'],
   bake: 'perfect',
   bakeMeter: 0.5,
-  cream: 'pink',
+  icing: 'pink',
+  icingStyle: 'smooth',
   toppings: [{ id: 'strawberry', x: 0.1, y: -0.1, rot: 0 }],
 };
 
 const SAMPLE_UNMET_PAYLOAD: BakerWorkPayload = {
   kind: 'baker',
-  shape: 'cookie',
-  doughColor: 'butter',
+  layers: [
+    { sponge: 'vanilla', cream: 'milk' },
+    { sponge: 'vanilla', cream: 'milk' },
+  ],
+  fillings: [],
   bake: 'soft',
   bakeMeter: 0.1,
-  cream: 'mint',
+  icing: 'mint',
+  icingStyle: 'smooth',
   toppings: [{ id: 'blueberry', x: 0, y: 0, rot: 0 }],
 };
 
@@ -64,7 +73,7 @@ describe('마을 생성 (GDD 9.2 데이터 모델)', () => {
     const now = 1_700_000_000_000;
     const g = createInitialGame(1, '초록빛 마을', 'baker', '하늘이', CANNED_SLOT_TEST, now);
     expect(g.slot.slotId).toBe(1);
-    expect(g.slot.schemaVersion).toBe(1);
+    expect(g.slot.schemaVersion).toBe(2);
     expect(g.village.name).toBe('초록빛 마을');
     expect(g.village.coins).toBe(150);
     expect(g.village.day).toBe(1);
@@ -190,27 +199,34 @@ describe('보상 무결성', () => {
       reward: tpl.reward,
     }, 1, 3000);
     g = { ...g, missions: [...g.missions, m2] };
-    // 하트 모양 + 초코 크림
-    const payload2 = { ...SAMPLE_MET_PAYLOAD, shape: 'heart' as const, cream: 'choco' };
-    const res2 = applyMissionCompletion(g, { missionId: m2.id, work: { title: '하트 초코', payload: payload2 }, now: 4000 });
+    // 초코 시트 + 바나나 속재료 (다음 주문 템플릿 POOL[0])
+    const payload2: BakerWorkPayload = {
+      ...SAMPLE_MET_PAYLOAD,
+      layers: SAMPLE_MET_PAYLOAD.layers.map((l) => ({ ...l, sponge: 'choco' as const })),
+      fillings: ['banana'],
+    };
+    const res2 = applyMissionCompletion(g, { missionId: m2.id, work: { title: '초코 바나나', payload: payload2 }, now: 4000 });
     expect(res2.result.ok).toBe(true);
-    expect(res2.data.jobProgress[0].xp).toBe(20 + 15);
-    // 60을 넘기도록 추가 완료 (20 + 15 + 12*3 = 71)
+    expect(res2.data.jobProgress[0].xp).toBe(20 + tpl.reward.xp);
+    // 60을 넘기도록 추가 완료 (20 + 20 + 12*2 = 64)
     let cur = res2.data;
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 2; i++) {
       const mm = makeBakerMissionFromTemplate(cur.village.id, 1, {
-        templateId: 'baker-mint-dream',
-        title: '몽글 민트 쿠키',
-        icon: '🌿',
+        templateId: 'baker-berry',
+        title: '딸기 속 케이크',
+        icon: '🍓',
         fromName: '토토',
         type: 'normal',
-        conditions: [{ key: 'cream', label: '민트 크림', icon: '🌿', value: 'mint', hint: '민트 크림' }],
+        conditions: [{ key: 'filling', label: '딸기 속재료', icon: '🍓', value: 'strawberry', hint: '딸기 조각' }],
         reward: { coins: 25, xp: 12 },
       }, 1, 5000 + i * 1000);
       cur = { ...cur, missions: [...cur.missions, mm] };
-      const r = applyMissionCompletion(cur, { missionId: mm.id, work: { title: '민트', payload: { ...SAMPLE_MET_PAYLOAD, cream: 'mint' } } });
-      if (i < 2) expect(r.result.leveledUp).toBe(false);
-      if (i === 2) {
+      const r = applyMissionCompletion(cur, { missionId: mm.id, work: { title: '딸기', payload: SAMPLE_MET_PAYLOAD } });
+      if (i === 0) {
+        expect(r.result.leveledUp).toBe(false);
+        expect(r.data.jobProgress[0].xp).toBe(52);
+      }
+      if (i === 1) {
         expect(r.result.ok).toBe(true);
         expect(r.result.newLevel).toBe(2);
         expect(r.result.leveledUp).toBe(true);
@@ -218,7 +234,7 @@ describe('보상 무결성', () => {
       }
       cur = r.data;
     }
-    expect(cur.jobProgress[0].xp).toBe(71);
+    expect(cur.jobProgress[0].xp).toBe(64);
     expect(checkInvariants(cur)).toEqual([]);
   });
 });
@@ -495,21 +511,20 @@ describe('백업 내보내기 · 가져오기 검증', () => {
 });
 
 describe('주문 템플릿 — 창의적 자유도 보장', () => {
-  it('첫 주문은 꼭 필요한 조건이 딱 2개다 (나머지는 자유)', () => {
-    expect(FIRST_BAKER_ORDER.conditions).toHaveLength(2);
-    expect(FIRST_BAKER_ORDER.conditions.map((c) => c.key).sort()).toEqual(['cream', 'topping:strawberry']);
+  it('첫 주문은 꼭 필요한 조건이 3개다 (나머지는 자유)', () => {
+    expect(FIRST_BAKER_ORDER.conditions).toHaveLength(3);
+    expect(FIRST_BAKER_ORDER.conditions.map((c) => c.key).sort()).toEqual(['cream', 'filling', 'layers']);
     expect(validateMissionConditions(FIRST_BAKER_ORDER.conditions)).toBe(true);
   });
 
-  it('모든 다음 주문은 조건이 1~2개이고 레시피·재료와 일치한다', () => {
+  it('모든 다음 주문은 조건이 1~3개이고 레시피·재료와 일치한다', () => {
     expect(POOL.length).toBeGreaterThanOrEqual(5);
     for (const tpl of POOL) {
       expect(tpl.conditions.length).toBeGreaterThanOrEqual(1);
-      expect(tpl.conditions.length).toBeLessThanOrEqual(2);
+      expect(tpl.conditions.length).toBeLessThanOrEqual(3);
       expect(validateMissionConditions(tpl.conditions)).toBe(true);
       expect(tpl.reward.coins).toBeGreaterThan(0);
       expect(tpl.reward.xp).toBeGreaterThan(0);
-      // 조건에 모양을 지정해도 '쿠키/별/하트/식빵' 중에서만 고른다
       for (const c of tpl.conditions) expect(c.hint.length).toBeGreaterThan(3);
     }
   });
