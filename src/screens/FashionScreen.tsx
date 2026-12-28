@@ -118,6 +118,7 @@ export default function FashionScreen() {
   const openAlbum = useGame((s) => s.openAlbum);
   const openModal = useGame((s) => s.openModal);
   const setToast = useGame((s) => s.setToast);
+  const clearToast = useGame((s) => s.clearToast);
 
   const mission = useMemo(
     () => (session?.missionId ? data?.missions.find((m) => m.id === session.missionId) ?? null : null),
@@ -168,6 +169,11 @@ export default function FashionScreen() {
   const [savingNow, setSavingNow] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
 
+  /** 단계별 경고 토스트 — 무대 안 하단 중앙에만 띄워 상단 안내 말풍선·런웨이 이름표와 겹치지 않게 한다 */
+  const [stageToast, setStageToast] = useState<{ id: number; text: string; tone: 'soft' | 'info' } | null>(null);
+  const stageToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevStageRef = useRef<Stage>(stage);
+
   const garmentAreaRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{ index: number; moved: boolean; startX: number; startY: number } | null>(null);
 
@@ -177,6 +183,33 @@ export default function FashionScreen() {
   useEffect(() => {
     if (session?.mode === 'order' && !mission) void ensureJobMission('fashion');
   }, [session, mission, ensureJobMission]);
+
+  // 단계별 경고 토스트 표시 (2.6초 뒤 자동으로 사라진다)
+  const showStageToast = (text: string, tone: 'soft' | 'info' = 'soft') => {
+    if (stageToastTimer.current) clearTimeout(stageToastTimer.current);
+    const t = { id: Date.now(), text, tone };
+    setStageToast(t);
+    stageToastTimer.current = setTimeout(() => {
+      setStageToast((p) => (p && p.id === t.id ? null : p));
+    }, 2600);
+  };
+  // 단계가 바뀌면 이전 단계의 토스트·경고 메시지를 즉시 지운다 (전역 토스트도 함께)
+  useEffect(() => {
+    if (prevStageRef.current === stage) return;
+    prevStageRef.current = stage;
+    if (stageToastTimer.current) {
+      clearTimeout(stageToastTimer.current);
+      stageToastTimer.current = null;
+    }
+    setStageToast(null);
+    clearToast();
+  }, [stage, clearToast]);
+  useEffect(
+    () => () => {
+      if (stageToastTimer.current) clearTimeout(stageToastTimer.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     (window as unknown as { __MT_FASHION__?: unknown }).__MT_FASHION__ = {
@@ -317,12 +350,12 @@ export default function FashionScreen() {
     }
     if (!fashionPointOnGarment(base, nx, ny)) {
       sound.play('softError');
-      setToast('옷 위에 올려 주세요! 옷 모양 안쪽을 누르면 패치가 붙어요.', 'info', 'soft');
+      showStageToast('옷 위에 올려 주세요! 옷 모양 안쪽을 누르면 패치가 붙어요.');
       return;
     }
     if (decos.length >= FASHION_V2_MAX_DECOS) {
       sound.play('softError');
-      setToast(`장식은 ${FASHION_V2_MAX_DECOS}개까지 달 수 있어요! 하나를 빼고 달아요.`, 'info', 'soft');
+      showStageToast(`장식은 ${FASHION_V2_MAX_DECOS}개까지 달 수 있어요! 하나를 빼고 달아요.`);
       return;
     }
     setDecos((prev) => [...prev, { id: selectedDeco, x: nx, y: ny, scale: 1, rot: 0 }]);
@@ -711,6 +744,20 @@ export default function FashionScreen() {
                   <b>{suggested}</b>
                   <span>{FABRIC_BY_ID[fabric]?.name} 원단 · {nearest.target.name} · 패치 {decos.length}개</span>
                 </div>
+              </div>
+            )}
+
+            {stageToast && (
+              <div
+                key={stageToast.id}
+                className={`toast toast-${stageToast.tone} fa-stage-toast`}
+                role="status"
+                data-testid="fa-stage-toast"
+              >
+                <span className="toast-ico">
+                  <Icon name="info" size={16} />
+                </span>
+                <span className="toast-text">{stageToast.text}</span>
               </div>
             )}
           </div>

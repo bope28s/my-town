@@ -280,6 +280,16 @@ async function runViewport(cfg) {
     await sleep(300);
     const g3 = await page.evaluate(() => window.__MT_FASHION__.getState());
     ok('부티크 2단계: 옷 위에 리본·별 패치 2개 배치, 옷 밖 터치는 거부', g3.decos.length === 2 && g3.decos[0].id === 'ribbon' && g3.decos[1].id === 'star', JSON.stringify(g3.decos));
+    const decoToast = await page.evaluate(() => {
+      const t = document.querySelector('[data-testid=fa-stage-toast]');
+      const s = document.querySelector('[data-testid=fa-speech]');
+      if (!t || !s) return null;
+      const a = t.getBoundingClientRect();
+      const b = s.getBoundingClientRect();
+      const overlap = !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
+      return { text: t.textContent, overlap, inStage: !!t.closest('[data-testid=fa-stage]'), top: Math.round(a.top), bottom: Math.round(a.bottom), speechBottom: Math.round(b.bottom), vh: window.innerHeight };
+    });
+    ok('부티크 2단계: 옷 밖 경고가 무대 하단 토스트로 뜨고 상단 안내 말풍선과 겹치지 않는다', !!decoToast && decoToast.text.includes('옷 위에 올려 주세요') && !decoToast.overlap && decoToast.inStage, JSON.stringify(decoToast));
     await shot('11-fashion-step2-deco');
 
     // ── 3단계: 런웨이 ──
@@ -287,6 +297,11 @@ async function runViewport(cfg) {
     await click('fa-next-btn');
     await page.waitForSelector('[data-testid=fa-runway]', { timeout: 6000 });
     await sleep(1700);
+    const lingeredToast = await page.evaluate(() => ({
+      global: document.querySelectorAll('[data-testid=toast]').length,
+      stage: document.querySelectorAll('[data-testid=fa-stage-toast]').length,
+    }));
+    ok('부티크 3단계: 단계 전환 시 2단계 토스트가 즉시 사라진다', lingeredToast.global === 0 && lingeredToast.stage === 0, JSON.stringify(lingeredToast));
     await shot('12-fashion-step3-runway');
     const checkMet = await page.evaluate(() => Array.from(document.querySelectorAll('[data-testid^=fa-check-]')).map((el) => el.getAttribute('data-met')));
     ok('런웨이: 주문 평가 3가지 모두 충족', checkMet.length === 3 && checkMet.every((v) => v === 'true'), JSON.stringify(checkMet));
