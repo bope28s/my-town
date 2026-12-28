@@ -187,8 +187,8 @@ describe('라운드11 — 마을 지도 좌우 확장(3040×1900, 16:10)과 10�
     expect(GROWTH_SCENERY.find((g) => g.kind === 'fountain')).toMatchObject({ x: 1078, y: 800 });
     expect(TOTO_PATH[0]).toEqual([790, 520]);
     expect(TOTO_PATH[TOTO_PATH.length - 1]).toEqual([1880, 795]);
-    // 오른쪽 확장 띠의 거울 반전 시냇물(오른쪽 아래 모서리)도 물로 막혀 있다
-    expect(STREAM_POINTS.some((p) => p.x > 2900 && p.y >= 1500)).toBe(true);
+    // 오른쪽 확장 띠는 좌우 대칭 제거(2026-12-28) 후 마른 초원 — 띠 안에 시냇물 좌표가 없다
+    expect(STREAM_POINTS.some((p) => p.x > 2720)).toBe(false);
   });
 
   it('10개 부지가 위·가운데·아래, 왼쪽·가운데·오른쪽에 고르게 퍼졌다 (위쪽 쏠림 없음)', () => {

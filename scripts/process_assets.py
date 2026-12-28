@@ -442,7 +442,10 @@ def extend_village_bg_top(bg, ext):
 # 마을 지도 좌우 확장 — 라운드11: 2400×1900(4:3급) → 3040×1900(16:10). 왼쪽·오른쪽 각 320px 를
 # 바깥 이음새에서 거울 반전해 잇는다(돌길·시냇물·나무가 경계에서 자연스럽게 이어지고, 좌우 여백 없이 전체 보기가 찬다).
 # src/data/npc.ts 의 VILLAGE_W(3040)·npc 좌표(+320)와 같은 값.
+# → 2026-12-28 후속: 거울 반전 띠가 좌우 대칭으로 보여 AI 편집으로 새로 만든 띠(scripts/village_bg_symmetry_fix.py,
+#   마스터 asset-src/village-bg/village-bg-3040x1900-master.jpg)가 있으면 그 마스터를 그대로 쓴다.
 VILLAGE_BG_SIDE = 320
+VILLAGE_BG_MASTER = os.path.join(ROOT, "asset-src", "village-bg", "village-bg-3040x1900-master.jpg")
 
 
 def extend_village_bg_sides(bg, ext):
@@ -458,6 +461,11 @@ def extend_village_bg_sides(bg, ext):
 
 
 def build_village_bg():
+    # 좌우 대칭 제거 마스터(가운데 2400×1900 원본 + AI 생성 좌우 띠)가 있으면 그대로 배포용으로 저장한다.
+    if os.path.exists(VILLAGE_BG_MASTER):
+        bg = Image.open(VILLAGE_BG_MASTER).convert("RGB")
+        save_jpg(bg, os.path.join(OUT, "img", "village-bg.jpg"), quality=84)
+        return bg
     bg = src("village-bg-wide").convert("RGB")
     bg = bg.resize((WORLD_W, WORLD_H), Image.LANCZOS)
     bg = extend_village_bg_top(bg, VILLAGE_BG_TOP)
