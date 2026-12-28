@@ -1,290 +1,143 @@
-import type { VetWorkPayload } from '../domain/types';
-import { getImage, assetSize } from '../assets';
+import type { VetFormId, VetWorkPayload } from '../domain/types';
+import { getImage, assetSize, imageToCanvas } from '../assets';
 import { VET_FORMS } from '../data/vet';
 
 /**
  * 동물병원 2차 개편 — 맞춤 영양제 렌더링.
  *  형태(가루약 · 동글 알약 · 시럽 · 말랑 젤리)와 조합 색으로 영양제를 그리고,
  *  회복한 동물 친구 · 기념 카드와 함께 한 장의 작품으로 그린다.
+ *
+ *  2차 보정(2026-12-28): 2D 벡터 도형으로 그리던 영양제를 3D 소프트 클레이 에셋
+ *  (vet2/potion-*.png, vet2/potion-empty.png)으로 교체하고, 흰 클레이 원본을
+ *  영양제 색으로 파스텔 틴트해 3D 질감과 색 변화를 함께 살린다.
  */
 
-function drawAsset(ctx: CanvasRenderingContext2D, path: string, cx: number, cy: number, h: number, rot = 0): boolean {
-  const size = assetSize(path);
-  if (size.w <= 1) return false;
-  const w = h * (size.w / size.h);
-  const img = getImage(path) as CanvasImageSource;
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate((rot * Math.PI) / 180);
-  ctx.drawImage(img, -w / 2, -h / 2, w, h);
-  ctx.restore();
-  return true;
-}
-
-function hexToRgb(hex: string): [number, number, number] {
+// ── 색 도우미 ─────────────────────────────────────────────────
+type RGB = [number, number, number];
+function hexToRgb(hex: string): RGB {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex);
-  if (!m) return [150, 140, 200];
+  if (!m) return [200, 190, 220];
   const n = parseInt(m[1], 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
-function tone(hex: string, k: number): string {
-  const [r, g, b] = hexToRgb(hex);
-  const f = (v: number) => Math.max(0, Math.min(255, Math.round(k >= 0 ? v + (255 - v) * k : v * (1 + k)))).toString(16).padStart(2, '0');
-  return `#${f(r)}${f(g)}${f(b)}`;
-}
-function rgba(hex: string, a: number): string {
-  const [r, g, b] = hexToRgb(hex);
-  return `rgba(${r}, ${g}, ${b}, ${a})`;
+function toneRgb(c: RGB, k: number): RGB {
+  const f = (v: number) => Math.max(0, Math.min(255, k >= 0 ? v + (255 - v) * k : v * (1 + k)));
+  return [f(c[0]), f(c[1]), f(c[2])];
 }
 
-/** 영양제 하나를 (cx, cy) 중심, 높이 h 기준으로 그린다 */
+// ── 3D 클레이 에셋 ────────────────────────────────────────────
+const POTION_ASSET: Record<VetFormId, string> = {
+  syrup: 'vet2/potion-syrup.png',
+  pill: 'vet2/potion-pill.png',
+  powder: 'vet2/potion-powder.png',
+  jelly: 'vet2/potion-jelly.png',
+};
+const EMPTY_ASSET = 'vet2/potion-empty.png';
+
+/** 밝기 → [깊은 그늘 · 그늘 · 기본색 · 밝은 면 · 하이라이트 · 반짝] 매핑 */
+const TINT_STOPS: Array<[number, number]> = [
+  [0.0, -0.5],
+  [0.28, -0.3],
+  [0.56, 0.0],
+  [0.79, 0.32],
+  [0.92, 0.6],
+  [1.0, 0.84],
+];
+
+const tintCache = new Map<string, HTMLCanvasElement>();
+const rawSpriteCache = new Map<string, HTMLCanvasElement>();
+
+/** 투명 배경 클레이 원본을 그대로 캔버스로 (빈 플라스크 등) */
+function getRawSprite(path: string): HTMLCanvasElement | null {
+  const hit = rawSpriteCache.get(path);
+  if (hit) return hit;
+  if (assetSize(path).w <= 1) return null;
+  const c = imageToCanvas(path);
+  rawSpriteCache.set(path, c);
+  return c;
+}
+
+/** 흰 클레이 에셋을 영양제 색으로 파스텔 틴트 — 밝기 분포를 [그늘…반짝] 팔레트로 옮긴다 */
+function getTintedSprite(path: string, col: string): HTMLCanvasElement | null {
+  const key = `${path}|${col}`;
+  const hit = tintCache.get(key);
+  if (hit) return hit;
+  if (assetSize(path).w <= 1) return null;
+  const base = imageToCanvas(path);
+  const ctx = base.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+  const img = ctx.getImageData(0, 0, base.width, base.height);
+  const d = img.data;
+  // 불투명 픽셀의 밝기 분포(3% ~ 99.5%)로 원본 클레이의 밝기 범위를 잡는다
+  const lums: number[] = [];
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 230) continue;
+    lums.push((0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255);
+  }
+  lums.sort((a, b) => a - b);
+  const lo = lums.length > 0 ? lums[Math.floor(lums.length * 0.03)] : 0.6;
+  const hi = lums.length > 0 ? lums[Math.floor(lums.length * 0.995)] : 0.98;
+  const span = Math.max(0.02, hi - lo);
+  const baseRgb = hexToRgb(col);
+  const cols = TINT_STOPS.map(([, k]) => toneRgb(baseRgb, k));
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] === 0) continue;
+    const lum = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255;
+    let t = (lum - lo) / span;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    let s = 0;
+    while (s < TINT_STOPS.length - 2 && t > TINT_STOPS[s + 1][0]) s++;
+    const u = (t - TINT_STOPS[s][0]) / Math.max(0.001, TINT_STOPS[s + 1][0] - TINT_STOPS[s][0]);
+    const a = cols[s];
+    const b = cols[s + 1];
+    d[i] = a[0] + (b[0] - a[0]) * u;
+    d[i + 1] = a[1] + (b[1] - a[1]) * u;
+    d[i + 2] = a[2] + (b[2] - a[2]) * u;
+  }
+  ctx.putImageData(img, 0, 0);
+  tintCache.set(key, base);
+  return base;
+}
+
+function safeFormColor(payload: VetWorkPayload): string {
+  return /^#[0-9a-fA-F]{6}$/.test(payload.formColor || '') ? payload.formColor : '#B8A8E0';
+}
+
+/** 영양제 형태의 3D 클레이 스프라이트 (투명 배경, 영양제 색 틴트) */
+export function getPotionSprite(payload: VetWorkPayload): HTMLCanvasElement | null {
+  const path = POTION_ASSET[payload.form];
+  if (!path) return null;
+  return getTintedSprite(path, safeFormColor(payload));
+}
+
+/** 아직 재료를 넣지 않은 빈 플라스크 스프라이트 */
+export function getEmptyFlaskSprite(): HTMLCanvasElement | null {
+  return getRawSprite(EMPTY_ASSET);
+}
+
+/** 조제실 무대용 — 투명 배경 영양제 스프라이트의 data URL */
+export function potionSpriteUrl(payload: VetWorkPayload, empty = false): string {
+  const sp = empty ? getEmptyFlaskSprite() : getPotionSprite(payload);
+  return sp ? sp.toDataURL('image/png') : '';
+}
+
+/** 영양제 하나를 (cx, cy) 중심, 높이 h 기준으로 그린다 (접지 그림자 포함) */
 export function drawPotion(ctx: CanvasRenderingContext2D, payload: VetWorkPayload, cx: number, cy: number, h: number): void {
-  const col = /^#[0-9a-fA-F]{6}$/.test(payload.formColor || '') ? payload.formColor : '#B8A8E0';
-  const light = tone(col, 0.42);
-  const dark = tone(col, -0.3);
-  const form = payload.form;
+  const sp = getPotionSprite(payload);
   ctx.save();
-  ctx.translate(cx, cy);
   // 접지 그림자
-  ctx.fillStyle = 'rgba(70,55,45,0.2)';
+  const sh = ctx.createRadialGradient(cx, cy + h * 0.46, h * 0.02, cx, cy + h * 0.46, h * 0.44);
+  sh.addColorStop(0, 'rgba(70,55,45,0.34)');
+  sh.addColorStop(0.6, 'rgba(70,55,45,0.14)');
+  sh.addColorStop(1, 'rgba(70,55,45,0)');
+  ctx.fillStyle = sh;
   ctx.beginPath();
-  ctx.ellipse(0, h * 0.46, h * 0.34, h * 0.085, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx, cy + h * 0.46, h * 0.42, h * 0.11, 0, 0, Math.PI * 2);
   ctx.fill();
-
-  if (form === 'pill') {
-    // 작은 접시 위 동글 알약 3개
-    ctx.fillStyle = '#F4EBDD';
-    ctx.beginPath();
-    ctx.ellipse(0, h * 0.34, h * 0.36, h * 0.11, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#D9C9B0';
-    ctx.lineWidth = h * 0.018;
-    ctx.stroke();
-    const pills: Array<[number, number, number]> = [[-h * 0.14, h * 0.24, 0.15], [h * 0.13, h * 0.22, 0.145], [0, h * 0.08, 0.16]];
-    for (const [px, py, pr] of pills) {
-      const r = h * pr;
-      const g = ctx.createRadialGradient(px - r * 0.35, py - r * 0.4, r * 0.1, px, py, r * 1.05);
-      g.addColorStop(0, '#ffffff');
-      g.addColorStop(0.35, light);
-      g.addColorStop(0.8, col);
-      g.addColorStop(1, dark);
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(px, py, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = rgba(dark, 0.5);
-      ctx.lineWidth = h * 0.012;
-      ctx.stroke();
-      // 반짝 하이라이트
-      ctx.fillStyle = 'rgba(255,255,255,0.75)';
-      ctx.beginPath();
-      ctx.ellipse(px - r * 0.3, py - r * 0.35, r * 0.26, r * 0.16, -0.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  } else if (form === 'syrup') {
-    // 둥근 플라스크 시럽병 — 코르크 마개, 색 액체, 방울
-    const bw = h * 0.42;
-    const bh = h * 0.62;
-    const bx = -bw / 2;
-    const by = -h * 0.1;
-    // 목
-    ctx.fillStyle = 'rgba(220,240,245,0.85)';
-    roundRect(ctx, -h * 0.11, -h * 0.4, h * 0.22, h * 0.26, h * 0.05);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(120,150,160,0.55)';
-    ctx.lineWidth = h * 0.016;
-    ctx.stroke();
-    // 코르크
-    ctx.fillStyle = '#C99A6A';
-    roundRect(ctx, -h * 0.13, -h * 0.48, h * 0.26, h * 0.11, h * 0.035);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.25)';
-    roundRect(ctx, -h * 0.09, -h * 0.46, h * 0.06, h * 0.07, h * 0.02);
-    ctx.fill();
-    // 병 몸통
-    const bodyPath = () => {
-      ctx.beginPath();
-      ctx.moveTo(-h * 0.1, -h * 0.16);
-      ctx.quadraticCurveTo(bx, -h * 0.12, bx, by + bh * 0.35);
-      ctx.quadraticCurveTo(bx, by + bh, 0, by + bh);
-      ctx.quadraticCurveTo(-bx, by + bh, -bx, by + bh * 0.35);
-      ctx.quadraticCurveTo(-bx, -h * 0.12, h * 0.1, -h * 0.16);
-      ctx.closePath();
-    };
-    // 유리
-    bodyPath();
-    const glass = ctx.createLinearGradient(bx, 0, -bx, 0);
-    glass.addColorStop(0, 'rgba(235,248,250,0.95)');
-    glass.addColorStop(0.5, 'rgba(255,255,255,0.7)');
-    glass.addColorStop(1, 'rgba(200,225,232,0.95)');
-    ctx.fillStyle = glass;
-    ctx.fill();
-    // 액체 (아래 72%)
-    ctx.save();
-    bodyPath();
-    ctx.clip();
-    const liqTop = -h * 0.03;
-    const lg = ctx.createLinearGradient(0, liqTop, 0, by + bh);
-    lg.addColorStop(0, light);
-    lg.addColorStop(0.35, col);
-    lg.addColorStop(1, dark);
-    ctx.fillStyle = lg;
-    ctx.beginPath();
-    ctx.moveTo(bx - 2, liqTop);
-    ctx.quadraticCurveTo(0, liqTop - h * 0.045, -bx + 2, liqTop);
-    ctx.lineTo(-bx + 2, by + bh + 2);
-    ctx.lineTo(bx - 2, by + bh + 2);
-    ctx.closePath();
-    ctx.fill();
-    // 수면 윤기
-    ctx.fillStyle = 'rgba(255,255,255,0.45)';
-    ctx.beginPath();
-    ctx.ellipse(0, liqTop, h * 0.15, h * 0.028, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // 기포
-    ctx.fillStyle = 'rgba(255,255,255,0.5)';
-    for (const [dx, dy, rr] of [[-h * 0.08, h * 0.12, 0.03], [h * 0.06, h * 0.2, 0.022], [0.01, h * 0.05, 0.018]]) {
-      ctx.beginPath();
-      ctx.arc(dx, dy, h * rr, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-    // 유리 하이라이트
-    ctx.fillStyle = 'rgba(255,255,255,0.55)';
-    ctx.beginPath();
-    ctx.ellipse(-h * 0.14, h * 0.06, h * 0.035, h * 0.16, 0.18, 0, Math.PI * 2);
-    ctx.fill();
-    // 병 테두리
-    bodyPath();
-    ctx.strokeStyle = 'rgba(110,140,150,0.55)';
-    ctx.lineWidth = h * 0.018;
-    ctx.stroke();
-    // 색 액체 방울이 뚝
-    ctx.fillStyle = col;
-    ctx.beginPath();
-    ctx.ellipse(h * 0.28, -h * 0.26, h * 0.035, h * 0.05, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.6)';
-    ctx.beginPath();
-    ctx.ellipse(h * 0.27, -h * 0.28, h * 0.012, h * 0.018, 0, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (form === 'jelly') {
-    // 말랑 젤리 — 작은 컵 위 흔들흔들 돔
-    const cupW = h * 0.56;
-    const cupH = h * 0.28;
-    const cupY = h * 0.14;
-    // 젤리 돔
-    const dome = ctx.createRadialGradient(-h * 0.1, -h * 0.2, h * 0.03, 0, -h * 0.05, h * 0.42);
-    dome.addColorStop(0, light);
-    dome.addColorStop(0.45, col);
-    dome.addColorStop(1, dark);
-    ctx.fillStyle = dome;
-    ctx.beginPath();
-    ctx.moveTo(-cupW / 2, cupY);
-    ctx.bezierCurveTo(-cupW * 0.56, -h * 0.28, -cupW * 0.22, -h * 0.42, 0, -h * 0.42);
-    ctx.bezierCurveTo(cupW * 0.22, -h * 0.42, cupW * 0.56, -h * 0.28, cupW / 2, cupY);
-    ctx.closePath();
-    ctx.fill();
-    // 젤리 윤기
-    ctx.fillStyle = 'rgba(255,255,255,0.5)';
-    ctx.beginPath();
-    ctx.ellipse(-h * 0.11, -h * 0.27, h * 0.075, h * 0.035, -0.5, 0, Math.PI * 2);
-    ctx.fill();
-    // 컵
-    ctx.beginPath();
-    ctx.moveTo(-cupW / 2, cupY);
-    ctx.lineTo(-cupW * 0.38, cupY + cupH);
-    ctx.quadraticCurveTo(0, cupY + cupH + h * 0.05, cupW * 0.38, cupY + cupH);
-    ctx.lineTo(cupW / 2, cupY);
-    ctx.closePath();
-    const cg = ctx.createLinearGradient(-cupW / 2, 0, cupW / 2, 0);
-    cg.addColorStop(0, '#FFFDF6');
-    cg.addColorStop(0.5, '#F6EEE0');
-    cg.addColorStop(1, '#DCCDB6');
-    ctx.fillStyle = cg;
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(150,125,100,0.4)';
-    ctx.lineWidth = h * 0.016;
-    ctx.stroke();
-    // 초록 잎 장식
-    ctx.fillStyle = '#8FBF87';
-    ctx.beginPath();
-    ctx.ellipse(h * 0.08, -h * 0.43, h * 0.06, h * 0.028, -0.5, 0, Math.PI * 2);
-    ctx.fill();
-  } else {
-    // 가루약 — 종이 봉투에 보송 가루 더미 + 작은 숟가락
-    const pw = h * 0.5;
-    const ph = h * 0.44;
-    const py = h * 0.02;
-    ctx.fillStyle = '#FBF3E3';
-    ctx.beginPath();
-    ctx.moveTo(-pw / 2, py - ph * 0.35);
-    ctx.lineTo(-pw * 0.46, py + ph * 0.9);
-    ctx.lineTo(pw * 0.46, py + ph * 0.9);
-    ctx.lineTo(pw / 2, py - ph * 0.35);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(160,135,105,0.5)';
-    ctx.lineWidth = h * 0.016;
-    ctx.stroke();
-    // 봉투 접힌 윗부분
-    ctx.fillStyle = '#EFE2CB';
-    ctx.beginPath();
-    ctx.moveTo(-pw / 2, py - ph * 0.35);
-    ctx.lineTo(pw / 2, py - ph * 0.35);
-    ctx.lineTo(pw * 0.36, py - ph * 0.62);
-    ctx.lineTo(-pw * 0.36, py - ph * 0.62);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    // 가루 더미 (봉투 위로 수북)
-    const mg = ctx.createRadialGradient(-h * 0.06, -h * 0.16, h * 0.02, 0, -h * 0.08, h * 0.24);
-    mg.addColorStop(0, light);
-    mg.addColorStop(0.6, col);
-    mg.addColorStop(1, dark);
-    ctx.fillStyle = mg;
-    ctx.beginPath();
-    ctx.moveTo(-pw * 0.44, py - ph * 0.34);
-    ctx.quadraticCurveTo(-pw * 0.2, -h * 0.26, 0, -h * 0.26);
-    ctx.quadraticCurveTo(pw * 0.22, -h * 0.26, pw * 0.44, py - ph * 0.34);
-    ctx.closePath();
-    ctx.fill();
-    // 가루 반짝 점
-    ctx.fillStyle = 'rgba(255,255,255,0.7)';
-    for (const [dx, dy] of [[-0.1, -0.2], [0.02, -0.23], [0.1, -0.17], [-0.02, -0.15]]) {
-      ctx.beginPath();
-      ctx.arc(h * dx, h * dy, h * 0.014, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // 숟가락
-    ctx.strokeStyle = '#C9A06A';
-    ctx.lineWidth = h * 0.035;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(h * 0.2, -h * 0.14);
-    ctx.lineTo(h * 0.36, -h * 0.38);
-    ctx.stroke();
-    ctx.fillStyle = '#E4C08E';
-    ctx.beginPath();
-    ctx.ellipse(h * 0.16, -h * 0.08, h * 0.07, h * 0.055, -0.5, 0, Math.PI * 2);
-    ctx.fill();
+  if (sp) {
+    const w = h * (sp.width / sp.height);
+    ctx.drawImage(sp, cx - w / 2, cy - h * 0.5, w, h);
   }
   ctx.restore();
-}
-
-function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
-  const rr = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + rr, y);
-  ctx.lineTo(x + w - rr, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
-  ctx.lineTo(x + w, y + h - rr);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
-  ctx.lineTo(x + rr, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
-  ctx.lineTo(x, y + rr);
-  ctx.quadraticCurveTo(x, y, x + rr, y);
-  ctx.closePath();
 }
 
 export function drawVetWork(ctx: CanvasRenderingContext2D, payload: VetWorkPayload, scaleTo = 512): void {
@@ -294,11 +147,18 @@ export function drawVetWork(ctx: CanvasRenderingContext2D, payload: VetWorkPaylo
   drawAsset(ctx, `vet/card-${payload.card}.png`, 256, 258, 420);
   // 회복한 동물 친구 (왼쪽 위)
   drawAsset(ctx, `vet/animal-${payload.animal}.png`, 186, 208, 196);
-  // 맞춤 영양제 (오른쪽 앞)
-  drawPotion(ctx, payload, 340, 300, 230);
-  // 반짝 별 (회복 분위기)
-  ctx.fillStyle = '#FFE07A';
-  for (const [sx, sy, r] of [[110, 130, 10], [400, 130, 13], [120, 360, 8], [416, 396, 9]]) {
+  // 맞춤 영양제 (오른쪽 앞) — 3D 클레이 스프라이트
+  drawPotion(ctx, payload, 350, 322, 232);
+  // 반짝 별 (회복 분위기) — 부드러운 빛무리
+  for (const [sx, sy, r] of [[110, 130, 10], [400, 130, 13], [120, 360, 8], [416, 396, 9]] as Array<[number, number, number]>) {
+    const glow = ctx.createRadialGradient(sx, sy, 0, sx, sy, r * 2.6);
+    glow.addColorStop(0, 'rgba(255, 224, 122, 0.55)');
+    glow.addColorStop(1, 'rgba(255, 224, 122, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(sx, sy, r * 2.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#FFE07A';
     ctx.beginPath();
     for (let k = 0; k < 8; k++) {
       const ang = (k / 8) * Math.PI * 2;
@@ -312,6 +172,19 @@ export function drawVetWork(ctx: CanvasRenderingContext2D, payload: VetWorkPaylo
     ctx.fill();
   }
   ctx.restore();
+}
+
+function drawAsset(ctx: CanvasRenderingContext2D, path: string, cx: number, cy: number, h: number, rot = 0): boolean {
+  const size = assetSize(path);
+  if (size.w <= 1) return false;
+  const w = h * (size.w / size.h);
+  const img = getImage(path) as CanvasImageSource;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate((rot * Math.PI) / 180);
+  ctx.drawImage(img, -w / 2, -h / 2, w, h);
+  ctx.restore();
+  return true;
 }
 
 export function renderVetCanvas(payload: VetWorkPayload, size: number): HTMLCanvasElement {
@@ -354,19 +227,60 @@ export function renderVetDataUrl(payload: VetWorkPayload, size: number): string 
   return renderVetCanvas(payload, size).toDataURL('image/png');
 }
 
-/** 도감·미리보기용 영양제 하나만 그린 캔버스 */
-export function renderPotionCanvas(payload: VetWorkPayload, size: number): HTMLCanvasElement {
+/**
+ * 도감·미리보기용 영양제 하나만 그린 캔버스 — 부드러운 크림 원 안에 3D 클레이 영양제를
+ * 원에 꽉 차게 담는다. payload 가 없으면 빈 플라스크(아직 조제 전)를 보여 준다.
+ */
+export function renderPotionCanvas(payload: VetWorkPayload | null, size: number): HTMLCanvasElement {
   const dpr = 2;
   const canvas = document.createElement('canvas');
   canvas.width = size * dpr;
   canvas.height = size * dpr;
   const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
   ctx.scale(dpr, dpr);
-  ctx.fillStyle = 'rgba(250,245,234,0.9)';
+  const cx = size / 2;
+  const cy = size / 2;
+  const R = size * 0.48;
+  // 크림 원 — 위쪽 밝고 아래쪽 살짝 그늘진 클레이 접시 느낌
+  const bg = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.1, cx, cy, R * 1.05);
+  bg.addColorStop(0, '#FFFEFA');
+  bg.addColorStop(0.62, '#FBF3E4');
+  bg.addColorStop(1, '#E9DCC6');
   ctx.beginPath();
-  ctx.arc(size / 2, size / 2, size * 0.47, 0, Math.PI * 2);
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.fillStyle = bg;
   ctx.fill();
-  drawPotion(ctx, payload, size / 2, size * 0.54, size * 0.78);
+  // 아래쪽 접지 그늘 (원 안쪽)
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.clip();
+  const shade = ctx.createRadialGradient(cx, cy + R * 0.62, R * 0.1, cx, cy + R * 0.62, R * 0.85);
+  shade.addColorStop(0, 'rgba(95,72,48,0.22)');
+  shade.addColorStop(1, 'rgba(95,72,48,0)');
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, size, size);
+  ctx.restore();
+  // 영양제(또는 빈 플라스크)를 원 안에 꽉 차게
+  const sp = payload ? getPotionSprite(payload) : getEmptyFlaskSprite();
+  if (sp) {
+    const boxW = R * 1.42;
+    const boxH = R * 1.46;
+    const k = Math.min(boxW / sp.width, boxH / sp.height);
+    const w = sp.width * k;
+    const h = sp.height * k;
+    const footY = cy + R * 0.6; // 바닥을 원의 아래쪽 안에 맞춘다
+    const topY = footY - h;
+    // 접지 그림자
+    const sh = ctx.createRadialGradient(cx, footY, 2, cx, footY, w * 0.44);
+    sh.addColorStop(0, 'rgba(70,52,36,0.34)');
+    sh.addColorStop(1, 'rgba(70,52,36,0)');
+    ctx.fillStyle = sh;
+    ctx.beginPath();
+    ctx.ellipse(cx, footY - h * 0.01, w * 0.42, h * 0.05, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.drawImage(sp, cx - w / 2, topY, w, h);
+  }
   return canvas;
 }
 

@@ -40,20 +40,26 @@ for (let i = 0; i < 80; i++) {
 const browser = await chromium.launch({ executablePath: CHROME, args: ['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 const summary = {};
 
-/** 논리 720×405(contain) 좌표 → 클라이언트 좌표 */
+/** 논리 좌표(캔버스 dataset 의 logicalW×405) → 클라이언트 좌표 — 무대 비율에 맞춰 캔버스 논리 폭이 바뀐다 */
 async function logicalToClient(page, lx, ly) {
   return page.evaluate(
     ([lx, ly]) => {
       const c = document.querySelector('[data-testid=cake-stage-canvas]');
       if (!c) return null;
       const r = c.getBoundingClientRect();
-      const scale = Math.min(r.width / 720, r.height / 405);
-      const left = r.left + (r.width - 720 * scale) / 2;
-      const top = r.top + (r.height - 405 * scale) / 2;
+      const W = Number(c.dataset.logicalW || 720);
+      const H = Number(c.dataset.logicalH || 405);
+      const scale = Math.min(r.width / W, r.height / H);
+      const left = r.left + (r.width - W * scale) / 2;
+      const top = r.top + (r.height - H * scale) / 2;
       return { x: left + lx * scale, y: top + ly * scale };
     },
     [lx, ly],
   );
+}
+/** 케이크 중심 기준 오프셋 → 캔버스 논리 가로 좌표 */
+async function cakeCenterX(page) {
+  return page.evaluate(() => Number(document.querySelector('[data-testid=cake-stage-canvas]')?.dataset.logicalW || 720) / 2);
 }
 
 async function runViewport(cfg) {
@@ -208,12 +214,13 @@ async function runViewport(cfg) {
     await click('icing-pink');
     await click('icing-style-drip');
     await click('topping-strawberry');
-    // 토핑을 케이크 윗면(논리 360, 194 부근)에 놓는다
-    const pt = await logicalToClient(page, 350, 188);
+    // 토핑을 케이크 윗면(케이크 중심 기준 왼쪽 위, y 188)에 놓는다
+    const ccx = await cakeCenterX(page);
+    const pt = await logicalToClient(page, ccx - 10, 188);
     await page.mouse.click(pt.x, pt.y);
     await sleep(200);
     await click('topping-candle');
-    const pt2 = await logicalToClient(page, 400, 200);
+    const pt2 = await logicalToClient(page, ccx + 40, 200);
     await page.mouse.click(pt2.x, pt2.y);
     await sleep(250);
     await click('dish-shape-lace');
@@ -348,6 +355,15 @@ async function runViewport(cfg) {
     await page.evaluate(() => window.__MT_VILLAGE__.focusView());
     await sleep(900);
     await shot('17-village-focus');
+    // 완치 동물 친구 가까이 잘라 보기 — 약국 앞마당에 제대로 앉았는지·말풍선 가림 확인
+    const snap2 = await page.evaluate(() => window.__MT_VILLAGE__.getSnapshot());
+    const cv = (snap2.curedVisitors ?? [])[0];
+    if (cv && cv.client) {
+      const cx = (cv.client.l + cv.client.r) / 2;
+      const cy = (cv.client.t + cv.client.b) / 2;
+      const clip = { x: Math.max(0, Math.round(cx - 150)), y: Math.max(0, Math.round(cy - 140)), width: 300, height: 240 };
+      await page.screenshot({ path: path.join(dir, '18-village-cured-visitor-closeup.png'), clip }).catch(() => {});
+    }
 
     // ── 12) 예전 스키마 슬롯 자동 초기화 (첫 해상도만) ──
     if (cfg.key === '1280x800') {

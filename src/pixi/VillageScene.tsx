@@ -297,7 +297,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
 
   useEffect(() => {
     curedSyncRef.current?.();
-  }, [curedKey]);
+  }, [curedKey, plotsKey]);
 
   useEffect(() => {
     growthSyncRef.current?.();
@@ -1140,6 +1140,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
 
     // 2차 개편(동물병원): 완치된 동물 친구가 약국 앞마당에 놀러 와 앉아 있다 — 약국 보상이 마을 풍경으로 보인다
     let curedSprites: Container[] = [];
+    let curedBubbles: Array<{ sp: Sprite }> = [];
     const rebuildCuredVisitors = () => {
       for (const c of curedSprites) {
         try {
@@ -1149,54 +1150,58 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           /* noop */
         }
       }
+      for (const b of curedBubbles) {
+        try {
+          b.sp.parent?.removeChild(b.sp);
+          b.sp.destroy();
+        } catch {
+          /* noop */
+        }
+      }
       curedSprites = [];
+      curedBubbles = [];
       const dNow = latest.current.data;
       const visitors = (dNow.village.curedVisitors ?? []).slice(0, 4);
       if (visitors.length === 0) return;
       // 약국(수의사 건물) 부지를 기준으로 앞마당 자리를 잡는다 — 가게를 옮겨 지어도 따라간다
       const vetB = dNow.buildings.find((b) => b.jobId === 'vet');
       const base = (vetB && PLOT_LAYOUT[vetB.plotId]) || PLOT_LAYOUT.p3;
+      // 가게 앞뜰과 울타리 옆 잔디 — 바로 아래 텃밭(채소밭)은 피해 앉는다
       const spots: Array<[number, number]> = [
-        [base.x - 134, base.y + 104],
-        [base.x + 134, base.y + 100],
-        [base.x - 36, base.y + 136],
-        [base.x + 192, base.y + 58],
+        [base.x - 96, base.y + 44],
+        [base.x + 92, base.y + 42],
+        [base.x + 214, base.y - 6],
+        [base.x - 218, base.y + 30],
       ];
       visitors.forEach((v, i) => {
         const [px, py] = spots[i % spots.length];
         const cont = makeLayer('cured-visitor-' + v.animal);
         cont.position.set(px, py);
         const shadow = new Graphics();
-        shadow.ellipse(0, 0, 20, 7).fill({ color: 0x3a3528, alpha: 0.2 });
+        shadow.ellipse(0, 0, 22, 7.5).fill({ color: 0x3a3528, alpha: 0.26 });
         cont.addChild(shadow);
-        const surf = makeSurface(96, 96, 2);
+        // 스티커 배지 없이 3D 클레이 동물을 마을 크기에 맞게 직접 그린다
+        const surf = makeSurface(90, 92, 2);
         const c = surf.canvas;
         const ctx = surf.ctx;
-        ctx.fillStyle = 'rgba(250, 245, 234, 0.92)';
-        ctx.beginPath();
-        ctx.ellipse(48, 52, 34, 30, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#E3C48F';
-        ctx.lineWidth = 2;
-        ctx.stroke();
         const img = getImage(`vet/animal-${v.animal}.png`) as HTMLImageElement | undefined;
         if (img && img.width > 1) {
-          const h = 48;
+          const h = 82;
           const w = h * (img.width / img.height);
-          ctx.drawImage(img, 48 - w / 2, 24, w, h);
+          ctx.drawImage(img, 45 - w / 2, 5, w, h);
         }
         const sp = canvasSprite(c, 2);
         sp.anchor.set(0.5, 1);
-        sp.width = 74;
-        sp.height = 74;
-        sp.position.set(0, 0);
+        sp.position.set(0, 3);
         cont.addChild(sp);
         const bub = getBubbleSprite('다 나았어요!', '#A8BCA1');
         const bs = canvasSprite(bub.canvas, 2);
         bs.anchor.set(0.5, 1);
         bs.scale.set(0.5);
-        bs.position.set(0, -62);
-        cont.addChild(bs);
+        // 말풍선은 간판·이름표 위 레이어에 따로 둔다 — 가게 간판에 가리지 않게
+        bs.position.set(px, py - 88);
+        bubbleLayer.addChild(bs);
+        curedBubbles.push({ sp: bs });
         cont.zIndex = py;
         cont.label = `cured-visitor-${v.animal}`;
         depthLayer.addChild(cont);
@@ -2457,6 +2462,13 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           v.sprite.y = v.y + (calm ? 0 : Math.sin(t * 2.2 + v.phase) * 3);
           v.sprite.alpha = calm ? 1 : 0.92 + Math.sin(t * 3.4 + v.phase) * 0.08;
         }
+      }
+
+      // 완치 동물 친구 말풍선 — 지도 배율과 무관하게 화면 글씨가 읽히도록
+      if (curedBubbles.length > 0) {
+        const fs = bubbleScreenScale(S);
+        const k = fs / S;
+        for (const b of curedBubbles) b.sp.scale.set(0.5 * k, 0.5 * k);
       }
 
       // 미나: 광장 타원 산책

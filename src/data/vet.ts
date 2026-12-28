@@ -79,7 +79,7 @@ export const VET_SYMPTOMS: VetSymptomDef[] = [
     label: '털이 푸석푸석해요',
     short: '털 푸석',
     emoji: '🪶',
-    asset: null,
+    asset: 'clue-fur',
     tag: 'coat',
     zone: 'back',
     finding: '등·털 부위에 윤기 물방울이 메말라 있어요',
@@ -90,7 +90,7 @@ export const VET_SYMPTOMS: VetSymptomDef[] = [
     label: '밤에 잠을 못 잤어요',
     short: '잠 부족',
     emoji: '😴',
-    asset: null,
+    asset: 'clue-sleep',
     tag: 'sleep',
     zone: 'head',
     finding: '머리 위에 별가루가 뱅뱅 돌며 졸려 해요',
@@ -101,21 +101,26 @@ export const VET_SYMPTOMS: VetSymptomDef[] = [
 export const SYMPTOM_BY_ID: Record<string, VetSymptomDef> = Object.fromEntries(VET_SYMPTOMS.map((s) => [s.id, s]));
 
 // ── 스캔 부위 5곳 ────────────────────────────────────────────
+/** 스캔 부위 5곳 */
 export interface VetZoneDef {
   id: VetZoneId;
   label: string;
   emoji: string;
-  /** 동물 그림 상자에 대한 % 위치 (중심) */
+  /** 무대 장면 프레임에 대한 % 위치 (스캔 핀 버튼 중심) — 동물 몸 밖에 두어 얼굴·몸을 가리지 않는다 */
   x: number;
   y: number;
+  /** 핀이 가리키는 몸의 부위 % 위치 (점선 끝·부위 점) */
+  ax: number;
+  ay: number;
 }
 
+// 몸통은 장면 프레임 가로 41~59% · 세로 36~75% 에 선다(동물 높이 40% · 작업대 위).
 export const VET_ZONES: VetZoneDef[] = [
-  { id: 'head', label: '머리', emoji: '😴', x: 50, y: 2 },
-  { id: 'back', label: '등·털', emoji: '🪶', x: 86, y: 36 },
-  { id: 'neck', label: '목', emoji: '🗣️', x: 16, y: 48 },
-  { id: 'chest', label: '가슴', emoji: '🪫', x: 52, y: 58 },
-  { id: 'belly', label: '배', emoji: '🫧', x: 46, y: 92 },
+  { id: 'head', label: '머리', emoji: '😴', x: 50, y: 30, ax: 50, ay: 43 },
+  { id: 'back', label: '등·털', emoji: '🪶', x: 73, y: 35, ax: 55, ay: 53.5 },
+  { id: 'neck', label: '목', emoji: '🗣️', x: 27, y: 51, ax: 46.5, ay: 54 },
+  { id: 'chest', label: '가슴', emoji: '🪫', x: 72, y: 52, ax: 52.5, ay: 60.5 },
+  { id: 'belly', label: '배', emoji: '🫧', x: 27, y: 68, ax: 48.5, ay: 67.5 },
 ];
 
 export const ZONE_BY_ID: Record<string, VetZoneDef> = Object.fromEntries(VET_ZONES.map((z) => [z.id, z]));

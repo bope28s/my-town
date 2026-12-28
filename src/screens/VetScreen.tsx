@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useGame, activityDraftKey } from '../store/gameStore';
 import { CoinPill, Modal, XpPill, TopBar } from '../components/common';
 import { Icon, conditionIcon } from '../components/Icon';
@@ -45,7 +45,7 @@ import {
 } from '../data/vet';
 import { allConditionsMet } from '../data/baker';
 import { getShopName } from '../domain/logic';
-import { renderPotionCanvas } from '../render/vet';
+import { potionSpriteUrl } from '../render/vet';
 import { assetUrl } from '../assets';
 import { sound } from '../audio/sound';
 
@@ -55,6 +55,53 @@ const STAGES: Array<{ id: VetStage; label: string }> = [
   { id: 'mix', label: '조제' },
   { id: 'result', label: '완성' },
 ];
+
+/** 무대 배경(stage-vet.jpg) 비율 — 배경을 cover 로 깔았을 때의 좌표계(장면 프레임)를 f로 맞춘다 */
+const VET_SCENE_ASPECT = 1344 / 756;
+
+/**
+ * 배경이 cover 로 그려지는 실제 영역(장면 프레임)을 잰다.
+ * 프레임 안에서는 % 좌표가 배경 그림(작업대·창문)과 그대로 맞아떨어져서,
+ * 동물·영양제·절구를 작업대 상판 위에 정확히 앉힐 수 있다.
+ */
+function useCoverFrame(aspect: number) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) return;
+      const w = Math.max(r.width, r.height * aspect);
+      const h = w / aspect;
+      setSize((p) => (Math.abs(p.w - w) < 0.5 && Math.abs(p.h - h) < 0.5 ? p : { w, h }));
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    window.addEventListener('resize', update);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, [aspect]);
+  return { ref, size };
+}
+
+function VetScene({ children, className }: { children: ReactNode; className?: string }) {
+  const { ref, size } = useCoverFrame(VET_SCENE_ASPECT);
+  return (
+    <div className="vet-stage-scene" ref={ref}>
+      <div
+        className={`vet-scene-frame ${className ?? ''}`}
+        style={{ width: size.w || undefined, height: size.h || undefined, visibility: size.w ? 'visible' : 'hidden' }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
 
 interface VetDraftData {
   [key: string]: unknown;
@@ -212,7 +259,9 @@ export default function VetScreen() {
   const summary = summarizeFormula(formula, patientClues);
   const outcome = buildVetOutcome(patientAnimal, patientClues, formula);
   const payload: VetWorkPayload = { ...outcome, card };
-  const previewUrl = useMemo(() => renderPotionCanvas(payload, 220).toDataURL('image/png'), [ingredients.join(','), safeMain, grind, heat]);
+  // 조제실 무대에 앉히는 3D 클레이 영양제 스프라이트(투명 배경, 재료 색으로 틴트)
+  const previewUrl = useMemo(() => potionSpriteUrl(payload), [ingredients.join(','), safeMain, grind, heat]);
+  const emptyFlaskUrl = useMemo(() => potionSpriteUrl(payload, true), [payload.form]);
 
   const conditions = !isFree && mission ? mission.concreteConditions : [];
   const condDefByKey = new Map(conditions.map((c) => [c.key, c]));
@@ -610,63 +659,86 @@ export default function VetScreen() {
           {/* ── 1단계: X-레이 스캐너 관찰 ── */}
           {stage === 'scan' && (
             <>
-              <div className="activity-stage vet-stage xray-stage" style={{ backgroundImage: `url(${assetUrl('img/stage-vet.jpg')})` }}>
-                <div className="xray-inner">
-                  <div className="vet-speech" data-testid="vet-speech">
-                    {allCluesFound
-                      ? `${animalName}의 단서를 모두 찾았어요! 조제실로 가 볼까요?`
-                      : `마법 X-레이 스캐너로 ${animalName}의 몸 5곳을 비춰 단서를 찾아요!`}
-                  </div>
-                  <div className="xray-animal-box">
-                    <img src={assetUrl(`vet/animal-${patientAnimal}.png`)} alt={animalName} className="xray-animal-img" data-testid="vet-animal-img" draggable={false} />
+              <div className="activity-stage vet-stage xray-stage" data-scanning={scanningZone ? 'true' : 'false'} style={{ backgroundImage: `url(${assetUrl('img/stage-vet.jpg')})` }}>
+                <div className="vet-speech" data-testid="vet-speech">
+                  {allCluesFound
+                    ? `${animalName}의 단서를 모두 찾았어요! 조제실로 가 볼까요?`
+                    : `마법 X-레이 스캐너로 ${animalName}의 몸 5곳을 비춰 단서를 찾아요!`}
+                </div>
+                <VetScene>
+                  {/* 작업대 상판 위에 앉은 동물 친구 — 접지 그림자 포함 */}
+                  <div className="vet-animal vet-animal-scan">
+                    <span className="vet-contact-shadow" aria-hidden="true" />
+                    <img src={assetUrl(`vet/animal-${patientAnimal}.png`)} alt={animalName} className="vet-animal-img" data-testid="vet-animal-img" draggable={false} />
                     <div className="xray-scanline" aria-hidden="true" />
+                  </div>
+                  {/* 스캔 부위 핀 — 몸 밖에 두고 점선으로 몸의 부위를 가리킨다 */}
+                  <svg className="xray-links" viewBox="0 0 160 90" preserveAspectRatio="none" aria-hidden="true">
                     {VET_ZONES.map((z) => {
                       const isScanned = scanned.includes(z.id);
-                      const isScanning = scanningZone === z.id;
                       const clue = zoneClue(z.id);
-                      const sym = clue ? SYMPTOM_BY_ID[clue] : null;
                       return (
-                        <button
+                        <line
                           key={z.id}
-                          className={`xray-zone ${isScanned ? 'scanned' : ''} ${isScanning ? 'scanning' : ''} ${isScanned && clue ? 'has-clue' : ''} ${isScanned && !clue ? 'clean' : ''}`}
-                          style={{ left: `${z.x}%`, top: `${z.y}%` }}
-                          data-testid={`xray-zone-${z.id}`}
-                          data-scanned={isScanned ? 'true' : 'false'}
-                          data-clue={isScanned && clue ? clue : ''}
-                          disabled={isScanned || !!scanningZone}
-                          onClick={() => scanZone(z.id)}
-                          aria-label={`${z.label} 부위 스캔`}
-                        >
-                          {isScanning ? (
-                            <span className="xray-zone-ico">🔍</span>
-                          ) : isScanned && sym ? (
-                            <span className="xray-zone-ico clue">{sym.asset ? <img src={assetUrl(`vet/${sym.asset}.png`)} alt="" draggable={false} /> : sym.emoji}</span>
-                          ) : isScanned ? (
-                            <span className="xray-zone-ico ok">
-                              <Icon name="check" size={13} strokeWidth={2.4} />
-                            </span>
-                          ) : (
-                            <span className="xray-zone-ico">🔍</span>
-                          )}
-                          <span className="xray-zone-label">{isScanned && sym ? sym.short : isScanned ? '이상 없음' : z.label}</span>
-                        </button>
+                          x1={z.x * 1.6}
+                          y1={z.y * 0.9}
+                          x2={z.ax * 1.6}
+                          y2={z.ay * 0.9}
+                          className={`xray-link ${isScanned ? 'done' : ''} ${isScanned && clue ? 'has-clue' : ''}`}
+                        />
+                      );
+                    })}
+                  </svg>
+                  {VET_ZONES.map((z) => {
+                    const isScanned = scanned.includes(z.id);
+                    return <span key={`dot-${z.id}`} className={`xray-dot ${isScanned ? 'scanned' : ''}`} style={{ left: `${z.ax}%`, top: `${z.ay}%` }} aria-hidden="true" />;
+                  })}
+                  {VET_ZONES.map((z) => {
+                    const isScanned = scanned.includes(z.id);
+                    const isScanning = scanningZone === z.id;
+                    const clue = zoneClue(z.id);
+                    const sym = clue ? SYMPTOM_BY_ID[clue] : null;
+                    return (
+                      <button
+                        key={z.id}
+                        className={`xray-zone ${isScanned ? 'scanned' : ''} ${isScanning ? 'scanning' : ''} ${isScanned && clue ? 'has-clue' : ''} ${isScanned && !clue ? 'clean' : ''}`}
+                        style={{ left: `${z.x}%`, top: `${z.y}%` }}
+                        data-testid={`xray-zone-${z.id}`}
+                        data-scanned={isScanned ? 'true' : 'false'}
+                        data-clue={isScanned && clue ? clue : ''}
+                        disabled={isScanned || !!scanningZone}
+                        onClick={() => scanZone(z.id)}
+                        aria-label={`${z.label} 부위 스캔`}
+                      >
+                        {isScanning ? (
+                          <span className="xray-zone-ico">🔍</span>
+                        ) : isScanned && sym ? (
+                          <span className="xray-zone-ico clue">{sym.asset ? <img src={assetUrl(`vet/${sym.asset}.png`)} alt="" draggable={false} /> : sym.emoji}</span>
+                        ) : isScanned ? (
+                          <span className="xray-zone-ico ok">
+                            <Icon name="check" size={13} strokeWidth={2.4} />
+                          </span>
+                        ) : (
+                          <span className="xray-zone-ico">🔍</span>
+                        )}
+                        <span className="xray-zone-label">{isScanned && sym ? sym.short : isScanned ? '이상 없음' : z.label}</span>
+                      </button>
+                    );
+                  })}
+                </VetScene>
+                {foundClues.length > 0 && (
+                  <div className="xray-findings" data-testid="xray-findings">
+                    {foundClues.map((c) => {
+                      const sym = SYMPTOM_BY_ID[c];
+                      return (
+                        <span key={c} className="xray-finding" data-testid={`xray-finding-${c}`}>
+                          <b>{sym.emoji} {sym.label}</b>
+                          <small>{sym.finding}</small>
+                        </span>
                       );
                     })}
                   </div>
-                  {foundClues.length > 0 && (
-                    <div className="xray-findings" data-testid="xray-findings">
-                      {foundClues.map((c) => {
-                        const sym = SYMPTOM_BY_ID[c];
-                        return (
-                          <span key={c} className="xray-finding" data-testid={`xray-finding-${c}`}>
-                            <b>{sym.emoji} {sym.label}</b>
-                            <small>{sym.finding}</small>
-                          </span>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
+                )}
               </div>
 
               <div className="baker-tools activity-tools vet-scan-tools" data-testid="vet-scan-tools">
@@ -721,43 +793,49 @@ export default function VetScreen() {
           {stage === 'mix' && (
             <>
               <div className="activity-stage vet-stage potion-stage" style={{ backgroundImage: `url(${assetUrl('img/stage-vet.jpg')})` }}>
-                <div className="potion-stage-inner">
-                  <div className="vet-speech" data-testid="vet-speech">
-                    {ingredients.length === 0
-                      ? '약초·열매·꿀을 2~3가지 골라 주세요!'
-                      : `${summary.name} 조제 중 · ${VET_FORMS[summary.form].name}이(가) 될 거예요`}
+                <div className="vet-speech" data-testid="vet-speech">
+                  {ingredients.length === 0
+                    ? '약초·열매·꿀을 2~3가지 골라 주세요!'
+                    : `${summary.name} 조제 중 · ${VET_FORMS[summary.form].name}${josa(VET_FORMS[summary.form].name, '이/가')} 될 거예요`}
+                </div>
+                <VetScene>
+                  {/* 작업대 위 세 주인공 — 동물 · 영양제(빈 플라스크) · 절구 */}
+                  <div className="vet-animal vet-animal-mix">
+                    <span className="vet-contact-shadow" aria-hidden="true" />
+                    <img src={assetUrl(`vet/animal-${patientAnimal}.png`)} alt={animalName} className="vet-animal-img" draggable={false} />
                   </div>
-                  <div className="potion-stage-body">
-                    <div className="potion-animal-side">
-                      <img src={assetUrl(`vet/animal-${patientAnimal}.png`)} alt={animalName} draggable={false} />
-                      <div className="potion-clue-mini">
-                        {clueCoverage.map((c) => (
-                          <span key={c.clue} className={`potion-clue-dot ${c.covered ? 'ok' : ''}`} title={c.sym?.short}>
-                            {c.covered ? <Icon name="check" size={11} strokeWidth={2.4} /> : <Icon name="close" size={11} strokeWidth={2.2} />} {c.sym?.short}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="potion-preview-side">
-                      <img src={previewUrl} alt="조제 중인 영양제" data-testid="vet-potion-preview" draggable={false} />
-                      <div className="potion-preview-name" data-testid="vet-remedy-name">
-                        {ingredients.length === 0 ? '아직 텅 빈 플라스크' : summary.name}
-                      </div>
-                    </div>
-                    <div className="mortar-side" data-testid="vet-mortar" data-grind={grind}>
-                      <div className={`mortar-bowl ${grindPulse ? 'pounded' : ''}`} key={grindPulse}>
-                        <span className="mortar-emoji">
-                          {ingredients.length === 0 ? '🥣' : grind >= 3 ? '🥄' : '🥣'}
-                        </span>
-                        <span className="mortar-level">{VET_GRIND_LEVELS[grind]?.name}</span>
-                      </div>
-                      <div className="mortar-dots" aria-hidden="true">
-                        {[1, 2, 3].map((n) => (
-                          <i key={n} className={grind >= n ? 'on' : ''} />
-                        ))}
-                      </div>
-                    </div>
+                  <div className={`vet-potion ${ingredients.length === 0 ? 'is-empty' : ''}`}>
+                    <span className="vet-contact-shadow" aria-hidden="true" />
+                    <img src={ingredients.length === 0 ? emptyFlaskUrl : previewUrl} alt="조제 중인 영양제" data-testid="vet-potion-preview" draggable={false} />
                   </div>
+                  <div className="vet-mortar" data-testid="vet-mortar" data-grind={grind}>
+                    <span className="vet-contact-shadow" aria-hidden="true" />
+                    <img
+                      key={grindPulse}
+                      src={assetUrl('vet2/mortar.png')}
+                      alt="절구"
+                      className={`vet-mortar-img ${grindPulse ? 'pounded' : ''}`}
+                      draggable={false}
+                    />
+                  </div>
+                  <div className="vet-stage-label potion-label" data-testid="vet-remedy-name">
+                    {ingredients.length === 0 ? '아직 텅 빈 플라스크' : summary.name}
+                  </div>
+                  <div className="vet-stage-label mortar-label">
+                    <span className="mortar-dots" aria-hidden="true">
+                      {[1, 2, 3].map((n) => (
+                        <i key={n} className={grind >= n ? 'on' : ''} />
+                      ))}
+                    </span>
+                    절구 {VET_GRIND_LEVELS[grind]?.name}
+                  </div>
+                </VetScene>
+                <div className="potion-clue-mini">
+                  {clueCoverage.map((c) => (
+                    <span key={c.clue} className={`potion-clue-dot ${c.covered ? 'ok' : ''}`} title={c.sym?.short}>
+                      {c.covered ? <Icon name="check" size={11} strokeWidth={2.4} /> : <Icon name="close" size={11} strokeWidth={2.2} />} {c.sym?.short}
+                    </span>
+                  ))}
                 </div>
               </div>
 
@@ -869,29 +947,29 @@ export default function VetScreen() {
           {stage === 'result' && (
             <>
               <div className="activity-stage vet-stage potion-stage result-stage" style={{ backgroundImage: `url(${assetUrl('img/stage-vet.jpg')})` }}>
-                <div className="vet-result-inner">
-                  <div className="vet-result-left">
-                    <img src={assetUrl(`vet/animal-${patientAnimal}.png`)} alt={animalName} className="vet-result-animal" draggable={false} />
-                    <div className={`vet-reaction-card ${outcome.matched ? 'great' : 'oops'}`} data-testid="vet-reaction" data-mood={outcome.matched ? 'great' : 'oops'}>
-                      <b data-testid="vet-reaction-title">{outcome.reactionTitle}</b>
-                      <span data-testid="vet-reaction-line">{outcome.reactionLine}</span>
-                    </div>
+                <VetScene>
+                  <div className="vet-animal vet-animal-result">
+                    <span className="vet-contact-shadow" aria-hidden="true" />
+                    <img src={assetUrl(`vet/animal-${patientAnimal}.png`)} alt={animalName} className="vet-animal-img vet-result-animal" draggable={false} />
                   </div>
-                  <div className="vet-result-right">
-                    <div className="vet-potion-big">
-                      <img src={previewUrl} alt="완성한 영양제" data-testid="vet-result-potion" draggable={false} />
-                    </div>
-                    <div className="vet-potion-meta">
-                      <b data-testid="vet-result-name">{outcome.remedyName}</b>
-                      <div className="vet-effect-chips">
-                        <span className="vet-effect-chip form">{VET_FORMS[summary.form].emoji} {VET_FORMS[summary.form].name}</span>
-                        {effectTags.map((t) => (
-                          <span key={t} className="vet-effect-chip" style={{ background: `${VET_EFFECTS[t].color}33` }}>
-                            {VET_EFFECTS[t].emoji} {VET_EFFECTS[t].label}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
+                  <div className="vet-potion vet-potion-result">
+                    <span className="vet-contact-shadow" aria-hidden="true" />
+                    <img src={previewUrl} alt="완성한 영양제" data-testid="vet-result-potion" draggable={false} />
+                  </div>
+                </VetScene>
+                <div className={`vet-reaction-card ${outcome.matched ? 'great' : 'oops'}`} data-testid="vet-reaction" data-mood={outcome.matched ? 'great' : 'oops'}>
+                  <b data-testid="vet-reaction-title">{outcome.reactionTitle}</b>
+                  <span data-testid="vet-reaction-line">{outcome.reactionLine}</span>
+                </div>
+                <div className="vet-potion-meta">
+                  <b data-testid="vet-result-name">{outcome.remedyName}</b>
+                  <div className="vet-effect-chips">
+                    <span className="vet-effect-chip form">{VET_FORMS[summary.form].emoji} {VET_FORMS[summary.form].name}</span>
+                    {effectTags.map((t) => (
+                      <span key={t} className="vet-effect-chip" style={{ background: `${VET_EFFECTS[t].color}33` }}>
+                        {VET_EFFECTS[t].emoji} {VET_EFFECTS[t].label}
+                      </span>
+                    ))}
                   </div>
                 </div>
               </div>

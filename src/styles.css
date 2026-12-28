@@ -10561,23 +10561,116 @@ body,
 .vet-clue-chip.found { background: #e4f1dc; color: #3f6234; border: 1px solid #9ec08e; }
 
 .vet-lab .activity-stage { flex: 1 1 auto; }
-.xray-stage, .potion-stage { display: flex; }
-.xray-inner { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding: 6px 10px 4px; min-height: 0; }
-.xray-inner .vet-speech { position: static; max-width: 96%; margin: 0 auto 2px; text-align: center; }
-.xray-animal-box {
-  position: relative;
-  width: min(46vh, 220px);
-  max-width: 42%;
-  aspect-ratio: 1 / 1;
-  margin-top: 2px;
-  flex: none;
+.xray-stage, .potion-stage { display: block; }
+
+/* ── 무대 장면 프레임 ──
+   배경(stage-vet.jpg)을 cover 로 깐 영역과 똑같은 16:9 좌표계(useCoverFrame) —
+   안의 오브젝트는 % 좌표로 작업대 상판·창문에 정확히 맞아떨어진다. */
+.vet-stage-scene { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.vet-scene-frame { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; }
+.vet-scene-frame > * { pointer-events: auto; }
+
+/* 무대 위 말풍선 — 맨 위 가운데 */
+.vet-stage > .vet-speech {
+  position: absolute;
+  top: 7px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  margin: 0;
+  max-width: min(92%, 560px);
+  pointer-events: none;
 }
-.xray-animal-img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 6px 8px rgba(60, 70, 80, 0.2)); transition: filter 0.25s ease; }
-.xray-stage[data-scanning='true'] .xray-animal-img { filter: drop-shadow(0 0 10px rgba(120, 200, 230, 0.85)) saturate(1.15); }
+
+/* 동물 친구 — 작업대 상판 위에 발이 닿는다 (바닥선 y≈73.5%) */
+.vet-animal { position: absolute; transform: translateX(-50%); pointer-events: none; }
+.vet-animal .vet-animal-img { height: 100%; width: auto; display: block; filter: drop-shadow(0 5px 5px rgba(55, 42, 30, 0.3)); transition: filter 0.25s ease; }
+.xray-stage[data-scanning='true'] .vet-animal-img { filter: drop-shadow(0 0 10px rgba(120, 200, 230, 0.9)) saturate(1.12); }
+.vet-animal-scan { left: 50%; bottom: 24.5%; height: 40%; }
+.vet-animal-mix { left: 25%; bottom: 25%; height: 33%; }
+.vet-animal-result { left: 27%; bottom: 25%; height: 34%; }
+.vet-contact-shadow {
+  position: absolute;
+  left: 50%;
+  bottom: -1.4%;
+  width: 106%;
+  height: 13%;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(48, 34, 22, 0.52) 0%, rgba(48, 34, 22, 0.3) 42%, rgba(48, 34, 22, 0) 72%);
+  pointer-events: none;
+}
+
+/* 영양제(빈 플라스크) · 절구 — 작업대 위에 나란히 */
+.vet-potion, .vet-mortar { position: absolute; transform: translateX(-50%); pointer-events: none; }
+.vet-potion > img, .vet-mortar > img { height: 100%; width: auto; display: block; filter: drop-shadow(0 4px 4px rgba(55, 42, 30, 0.26)); }
+.vet-potion { left: 52%; bottom: 26%; height: 30%; }
+.vet-potion-result { left: 68%; bottom: 25.5%; height: 31%; }
+.vet-mortar { left: 77%; bottom: 26.6%; height: 23%; }
+.vet-potion .vet-contact-shadow, .vet-mortar .vet-contact-shadow { bottom: -3%; height: 15%; width: 96%; }
+.vet-potion.is-empty > img { opacity: 0.96; }
+.vet-mortar-img.pounded { animation: mortarPound 0.26s ease-out; transform-origin: 50% 88%; }
+
+/* 무대 위 작은 이름표 */
+.vet-stage-label {
+  position: absolute;
+  transform: translateX(-50%);
+  z-index: 5;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(255, 253, 248, 0.95);
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 5px rgba(70, 55, 40, 0.14);
+  font-size: 13px;
+  font-weight: 700;
+  color: #4d5b70;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.potion-label { left: 52%; top: 36%; max-width: 44%; overflow: hidden; text-overflow: ellipsis; }
+.mortar-label { left: 77%; top: 44.5%; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: #6d5a44; }
+.potion-clue-mini { position: absolute; left: 10px; bottom: 8px; z-index: 6; display: flex; flex-wrap: wrap; gap: 3px; max-width: 52%; }
+.potion-clue-dot { display: inline-flex; align-items: center; gap: 2px; padding: 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #f6e0d8; color: #8a4938; border: 1px solid #e2b3a5; }
+.potion-clue-dot.ok { background: #e4f1dc; color: #3f6234; border-color: #9ec08e; }
+.mortar-dots { display: flex; gap: 3px; }
+.mortar-dots i { width: 8px; height: 8px; border-radius: 50%; background: #e2d6c2; }
+.mortar-dots i.on { background: #e0a23c; }
+
+/* 조제 재료 칩 */
+.ing-row { display: flex; gap: 5px; flex-wrap: nowrap; }
+.ing-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  flex: none;
+  min-width: 62px;
+  padding: 4px 7px;
+  border-radius: 13px;
+  border: 1.5px solid var(--line);
+  background: #fffdf8;
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+  line-height: 1.15;
+}
+.ing-btn.on { background: #fff4d9; border-color: #e0a23c; box-shadow: inset 0 0 0 1.5px rgba(224, 162, 60, 0.35); }
+.ing-name { font-size: 13px; font-weight: 700; }
+.ing-emoji { font-size: 20px; line-height: 1.1; }
+.ing-tag { font-weight: 500; font-size: 11px; color: #7a6758; }
+
+/* X-레이 스캔 핀 — 몸 밖에서 점선으로 부위를 가리킨다 */
+.xray-links { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; overflow: visible; }
+.xray-link { stroke: rgba(255, 255, 255, 0.92); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-dasharray: 1.1 0.85; stroke-linecap: round; opacity: 0.9; }
+.xray-link.done { stroke: rgba(190, 222, 176, 0.95); }
+.xray-link.has-clue { stroke: #f0c95c; opacity: 1; }
+.xray-dot { position: absolute; width: 10px; height: 10px; transform: translate(-50%, -50%); border-radius: 50%; background: #fff; border: 2px solid #bfdbe6; box-shadow: 0 1px 3px rgba(40, 60, 70, 0.3); z-index: 2; pointer-events: none; }
+.xray-dot.scanned { background: #ffe9a6; border-color: #e7bc4a; }
 .xray-scanline {
   position: absolute;
-  left: 6%;
-  right: 6%;
+  left: 8%;
+  right: 8%;
   top: 8%;
   height: 3px;
   border-radius: 3px;
@@ -10598,18 +10691,18 @@ body,
   flex-direction: column;
   align-items: center;
   gap: 1px;
-  min-width: 40px;
+  min-width: 44px;
   padding: 3px 6px;
   border-radius: 12px;
-  border: 1.5px dashed rgba(255, 255, 255, 0.9);
-  background: rgba(255, 253, 248, 0.72);
+  border: 1.5px dashed rgba(255, 255, 255, 0.95);
+  background: rgba(255, 253, 248, 0.84);
   color: #4b5560;
   font-family: var(--font-body);
   font-weight: 700;
   font-size: 11px;
   cursor: pointer;
-  box-shadow: 0 2px 5px rgba(50, 70, 90, 0.18);
-  z-index: 2;
+  box-shadow: 0 2px 5px rgba(50, 70, 90, 0.22);
+  z-index: 3;
 }
 .xray-zone:hover:not(:disabled) { background: #fff; }
 .xray-zone:disabled { cursor: default; }
@@ -10622,89 +10715,27 @@ body,
 .xray-zone-ico.clue img { width: 26px; height: 26px; object-fit: contain; border-radius: 6px; }
 .xray-zone-ico.ok { color: #4f7a41; }
 .xray-zone-label { font-size: 11px; white-space: nowrap; }
-.xray-findings { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 6px; margin-top: 4px; max-width: 96%; }
-.xray-finding { display: inline-flex; flex-direction: column; padding: 3px 8px; border-radius: 10px; background: rgba(255, 249, 226, 0.95); border: 1px solid #e7c56f; max-width: 230px; }
+.xray-findings { position: absolute; left: 3%; right: 3%; bottom: 8px; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 6px; z-index: 6; }
+.xray-findings > * { max-width: 100%; }
+.xray-finding { display: inline-flex; flex-direction: column; padding: 3px 8px; border-radius: 10px; background: rgba(255, 249, 226, 0.95); border: 1px solid #e7c56f; max-width: 230px; box-shadow: 0 2px 5px rgba(70, 55, 40, 0.12); }
 .xray-finding b { font-size: 12px; color: #6f5312; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .xray-finding small { font-size: 11px; color: #8a7448; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.potion-stage-inner, .vet-result-inner { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; padding: 6px 10px; min-height: 0; }
-.potion-stage-inner .vet-speech { position: static; margin: 0 auto 2px; max-width: 96%; text-align: center; }
-.potion-stage-body { display: flex; align-items: center; justify-content: center; gap: clamp(6px, 2vw, 22px); flex: 1; min-height: 0; width: 100%; }
-.potion-animal-side { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.potion-animal-side img { height: min(30vh, 130px); object-fit: contain; filter: drop-shadow(0 5px 6px rgba(60, 70, 80, 0.2)); }
-.potion-clue-mini { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; max-width: 150px; }
-.potion-clue-dot { display: inline-flex; align-items: center; gap: 2px; padding: 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #f6e0d8; color: #8a4938; border: 1px solid #e2b3a5; }
-.potion-clue-dot.ok { background: #e4f1dc; color: #3f6234; border-color: #9ec08e; }
-.potion-preview-side { display: flex; flex-direction: column; align-items: center; gap: 1px; }
-.potion-preview-side img { height: min(32vh, 140px); width: auto; aspect-ratio: 1; }
-.potion-preview-name { font-size: 13px; font-weight: 700; color: #4d5b70; background: rgba(255, 253, 248, 0.9); padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); white-space: nowrap; }
-.mortar-side { display: flex; flex-direction: column; align-items: center; gap: 3px; }
-.mortar-bowl {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  width: clamp(66px, 13vh, 96px);
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #fffaf0, #ecdfc8 65%, #d6c3a4);
-  border: 2px solid #cbb693;
-  box-shadow: inset 0 -6px 8px rgba(120, 95, 60, 0.16), 0 4px 8px rgba(70, 55, 40, 0.16);
-}
-.mortar-bowl.pounded { animation: mortarPound 0.26s ease-out; }
-@keyframes mortarPound {
-  0% { transform: scale(1) translateY(0); }
-  40% { transform: scale(0.93, 0.9) translateY(4px); }
-  100% { transform: scale(1) translateY(0); }
-}
-.mortar-emoji { font-size: clamp(24px, 5vh, 36px); line-height: 1; }
-.mortar-level { font-size: 12px; font-weight: 700; color: #6d5a44; }
-.mortar-dots { display: flex; gap: 4px; }
-.mortar-dots i { width: 9px; height: 9px; border-radius: 50%; background: #e2d6c2; }
-.mortar-dots i.on { background: #e0a23c; }
-
-.ing-row { display: flex; gap: 5px; flex-wrap: nowrap; }
-.ing-btn {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  flex: none;
-  min-width: 62px;
-  padding: 4px 7px;
-  border-radius: 13px;
-  border: 1.5px solid var(--line);
-  background: #fffdf8;
-  color: var(--ink);
-  font-family: var(--font-body);
-  font-weight: 700;
-  font-size: 13px;
-  cursor: pointer;
-  line-height: 1.15;
-}
-.ing-btn.on { background: #fff4d9; border-color: #e0a23c; box-shadow: inset 0 0 0 1.5px rgba(224, 162, 60, 0.35); }
-.ing-emoji { font-size: 20px; line-height: 1.1; }
-.ing-tag { font-weight: 500; font-size: 11px; color: #7a6758; }
-
-.vet-result-inner { flex-direction: row; justify-content: center; align-items: center; gap: clamp(8px, 2.4vw, 26px); flex-wrap: wrap; }
-.vet-result-left { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; max-width: 56%; }
-.vet-result-animal { height: min(24vh, 108px); object-fit: contain; filter: drop-shadow(0 5px 6px rgba(60, 70, 80, 0.2)); }
-.vet-reaction-card { display: flex; flex-direction: column; padding: 6px 12px; border-radius: 14px; border: 2px solid; max-width: 340px; }
+/* 결과 무대 — 반전 리액션 카드와 완성 영양제 이름표 */
+.vet-reaction-card { position: absolute; left: 14px; bottom: 12px; z-index: 6; display: flex; flex-direction: column; padding: 6px 12px; border-radius: 14px; border: 2px solid; max-width: min(42%, 360px); box-shadow: 0 3px 8px rgba(70, 55, 40, 0.16); }
 .vet-reaction-card.great { background: #fff7dd; border-color: #e7bc4a; }
 .vet-reaction-card.oops { background: #fdeae3; border-color: #e0a08c; }
 .vet-reaction-card b { font-size: 15px; }
 .vet-reaction-card span { font-size: 13px; line-height: 1.3; color: #5b4f44; }
-.vet-result-right { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.vet-potion-big img { height: min(30vh, 132px); width: auto; aspect-ratio: 1; filter: drop-shadow(0 6px 8px rgba(70, 60, 50, 0.18)); }
-.vet-potion-meta { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.vet-potion-meta { position: absolute; right: 14px; bottom: 12px; z-index: 6; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; max-width: 46%; }
 .vet-potion-meta b { font-size: 14px; background: rgba(255, 253, 248, 0.94); padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); white-space: nowrap; }
-.vet-effect-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; }
+.vet-effect-chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 3px; }
 .vet-effect-chip { font-size: 12px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(255, 253, 248, 0.9); border: 1px solid var(--line); white-space: nowrap; }
 .vet-cover-chip { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 999px; border: 1px solid; white-space: nowrap; }
 .vet-cover-chip.ok { background: #e4f1dc; border-color: #9ec08e; color: #3f6234; }
 .vet-cover-chip.no { background: #fbe9e4; border-color: #dfa797; color: #8a4938; }
 .vet-scan-tools .vet-clue-guide { font-size: 13px; color: #5f6e59; display: flex; align-items: center; gap: 5px; }
 .vet-mix-tools .activity-tool-scroll, .vet-result-tools .activity-tool-scroll { display: flex; flex-direction: column; gap: 4px; }
-
 /* 약국 도감 */
 .codex-card { max-width: 680px; }
 .codex-summary { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
@@ -10732,18 +10763,14 @@ body,
 
 @media (max-height: 480px) {
   .cake-stage-pill { font-size: 12px; padding: 3px 8px; max-width: calc(100% - 96px); }
-  .xray-animal-box { width: min(30vh, 170px); }
-  .xray-zone { padding: 1px 4px; min-width: 34px; font-size: 10px; }
+  .xray-zone { padding: 1px 5px; min-width: 36px; font-size: 10px; }
   .xray-zone-ico { width: 20px; height: 20px; font-size: 14px; }
   .xray-zone-ico.clue img { width: 22px; height: 22px; }
   .xray-zone-label { font-size: 10px; }
   .meter-bar { height: 14px; }
   .meter-legend { font-size: 10px; margin-left: 0; }
-  .mortar-bowl { width: 56px; }
   .ing-btn { min-width: 52px; padding: 2px 5px; font-size: 12px; }
   .ing-emoji { font-size: 16px; }
-  .vet-result-animal { height: min(20vh, 84px); }
-  .vet-potion-big img { height: min(24vh, 96px); }
   .vet-reaction-card { padding: 3px 8px; }
   .vet-reaction-card b { font-size: 13px; }
   .vet-reaction-card span { font-size: 11px; }
@@ -10753,6 +10780,7 @@ body,
 .vet-lab .baker-stage-wrap { min-height: 0; overflow: hidden; }
 .vet-lab .activity-stage { min-height: 0; }
 @media (max-height: 480px) {
+  .vet-lab .baker-stage-wrap > .activity-tools { max-height: 38%; flex: 0 0 auto; }
   .vet-lab .tool-label { font-size: 12px; }
   .vet-lab .tool-label small { display: none; }
   .vet-lab .tool-group { gap: 2px; }
@@ -10760,15 +10788,23 @@ body,
   .xray-finding { padding: 1px 6px; }
   .xray-finding small { display: none; }
   .xray-finding b { font-size: 11px; }
-  .potion-animal-side img { height: 84px; }
-  .potion-preview-side img { height: 92px; }
-  .vet-result-right { gap: 0; }
-  .vet-potion-meta b { font-size: 12px; padding: 1px 8px; }
-  .vet-effect-chip, .vet-cover-chip { font-size: 11px; padding: 1px 6px; }
+  .vet-stage > .vet-speech { top: 5px; font-size: 12px; padding: 1px 8px; }
+  .vet-stage-label { font-size: 11px; padding: 1px 8px; }
+  .mortar-label { font-size: 10px; gap: 3px; }
+  .potion-clue-mini { left: 6px; bottom: 4px; gap: 2px; }
+  .potion-clue-dot { font-size: 10px; padding: 0 5px; }
+  .xray-findings { bottom: 5px; }
+  .vet-reaction-card { left: 6px; top: 5px; bottom: auto; max-width: 50%; }
+  .vet-reaction-card b { font-size: 12px; }
+  .vet-reaction-card span { font-size: 10.5px; line-height: 1.25; }
+  .vet-potion-meta { right: 6px; top: 5px; bottom: auto; max-width: 47%; gap: 2px; }
+  .vet-potion-meta b { font-size: 11px; padding: 1px 8px; }
+  .vet-effect-chip, .vet-cover-chip { font-size: 10px; padding: 1px 5px; }
   .vet-clue-guide { font-size: 12px !important; }
   .vet-scan-tools .activity-tool-scroll { align-items: center; }
   .cake-tools .tool-label { font-size: 12px; }
   .cake-tools .tool-label small { display: none; }
+  .cake-tools .baker-tool-scroll { gap: 2px 8px; }
   .cake-chip, .cake-pick { min-height: 28px; padding-top: 2px; padding-bottom: 2px; font-size: 13px; }
   .surprise-card { padding: 3px 9px; }
   .surprise-card b { font-size: 13px; }

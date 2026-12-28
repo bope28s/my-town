@@ -49,6 +49,8 @@ export const FARMER_STAGE_COMMON_IDS = ['seed', 'sprout'] as const;
 export const FARMER_STAGE_FLOWER_IDS = ['strawberry', 'carrot', 'tomato', 'corn', 'herb', 'sunflower'] as const;
 // 라운드10 — 마을 성장 풍경 3D 클레이 에셋 8종(분수·꽃화단 2종·노점·가로등·무대·축제 배너 2종)
 export const GROWTH_SCENERY_ASSET_IDS = ['fountain', 'flowerbed-1', 'flowerbed-2', 'stall', 'lamp', 'stage', 'banner-1', 'banner-2'] as const;
+// 2차 개편 보정 — 동물병원 3D 클레이 조제 소품(절구 · 영양제 4형태 · 빈 플라스크)
+export const VET2_ASSET_IDS = ['mortar', 'potion-syrup', 'potion-pill', 'potion-powder', 'potion-jelly', 'potion-empty'] as const;
 
 /** 앉는 가구의 반대 방향(뒷모습) 에셋 — 4방향 회전(180/270도)에 쓴다 */
 export const FURNITURE_BACK_IDS = ['chair_pink', 'chair_mint', 'stool', 'sofa', 'bench'] as const;
@@ -112,6 +114,9 @@ export const ASSET_PATHS: string[] = [
   ...VET_TOOL_IDS.map((id) => `vet/tool-${id}.png`),
   ...VET_CLUE_IDS.map((id) => `vet/clue-${id}.png`),
   ...VET_CARD_IDS.map((id) => `vet/card-${id}.png`),
+  'vet/clue-fur.png',
+  'vet/clue-sleep.png',
+  ...VET2_ASSET_IDS.map((id) => `vet2/${id}.png`),
   ...FASHION_BASE_IDS.map((id) => `fashion/base-${id}.png`),
   ...FASHION_DECO_IDS.map((id) => `fashion/deco-${id}.png`),
   ...ARTIST_STAMP_IDS.map((id) => `artist/stamp-${id}.png`),
