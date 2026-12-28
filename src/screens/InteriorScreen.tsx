@@ -276,8 +276,11 @@ export default function InteriorScreen() {
   }
 
   const onRequestMove = async (placementId: string, x: number, y: number, tabletop?: { hostPlacementId: string; slot: number }) => {
-    if (tabletop) await movePlacementToTabletop(placementId, tabletop.hostPlacementId, tabletop.slot);
-    else await movePlacement(placementId, x, y);
+    const ok = tabletop
+      ? await movePlacementToTabletop(placementId, tabletop.hostPlacementId, tabletop.slot)
+      : await movePlacement(placementId, x, y);
+    // 옮기기가 실제로 성공했을 때만 놓기 효과음을 낸다 — 거부되었으면 스토어가 이유를 토스트로 안내한다
+    sound.play(ok ? 'place' : 'softError');
     finishTutorial();
   };
 

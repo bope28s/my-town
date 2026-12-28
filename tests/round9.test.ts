@@ -138,18 +138,18 @@ describe('라운드9 — 퀘스트 수락·보고 흐름과 실내 담당 크루
 });
 
 describe('라운드9 — 지형·히트박스·시각 보정', () => {
-  it('물가 발 너비(WATER_FOOT_MARGIN): 다리 아래 물가(1337,969)는 물로 막고, 물가 바깥(1295,969)은 걸을 수 있다', () => {
+  it('물가 발 너비(WATER_FOOT_MARGIN): 다리 아래 물가(1657,969)는 물로 막고, 물가 바깥(1615,969)은 걸을 수 있다', () => {
     expect(WATER_FOOT_MARGIN).toBeGreaterThanOrEqual(14);
-    expect(isWaterAt(1337, 969)).toBe(true);
-    expect(isWaterAt(1295, 969)).toBe(false);
+    expect(isWaterAt(1657, 969)).toBe(true);
+    expect(isWaterAt(1615, 969)).toBe(false);
     const obstacles = buildObstacles([]);
-    const plan = planWalk({ x: 600, y: 900 }, { x: 1337, y: 969 }, obstacles);
+    const plan = planWalk({ x: 920, y: 900 }, { x: 1657, y: 969 }, obstacles);
     expect(plan.path.length).toBeGreaterThan(0);
     const end = plan.path[plan.path.length - 1];
     expect(isWaterAt(end.x, end.y)).toBe(false);
     expect(isWaterAt(end.x - 8, end.y) || isWaterAt(end.x + 8, end.y)).toBe(false);
     // 다리 통과 경로는 계속 유효
-    const crossing = planWalk({ x: 600, y: 900 }, { x: 1770, y: 900 }, obstacles);
+    const crossing = planWalk({ x: 920, y: 900 }, { x: 2090, y: 900 }, obstacles);
     expect(crossing.path.length).toBeGreaterThanOrEqual(2);
     expect(crossing.path.every((p) => isWalkablePoint(p.x, p.y, obstacles) || (p.x >= BRIDGE_RECT.x0 && p.x <= BRIDGE_RECT.x1 && p.y >= BRIDGE_RECT.y0 && p.y <= BRIDGE_RECT.y1))).toBe(true);
   });

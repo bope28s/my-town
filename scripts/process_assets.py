@@ -439,16 +439,35 @@ def extend_village_bg_top(bg, ext):
     return full
 
 
+# 마을 지도 좌우 확장 — 라운드11: 2400×1900(4:3급) → 3040×1900(16:10). 왼쪽·오른쪽 각 320px 를
+# 바깥 이음새에서 거울 반전해 잇는다(돌길·시냇물·나무가 경계에서 자연스럽게 이어지고, 좌우 여백 없이 전체 보기가 찬다).
+# src/data/npc.ts 의 VILLAGE_W(3040)·npc 좌표(+320)와 같은 값.
+VILLAGE_BG_SIDE = 320
+
+
+def extend_village_bg_sides(bg, ext):
+    """지도 배경을 좌우로 ext px 씩 자연스럽게 연장한다 — 가장자리 띠(ext)를 바깥 이음매에서 거울 반전한다."""
+    w, h = bg.size
+    left = bg.crop((0, 0, ext, h)).transpose(Image.FLIP_LEFT_RIGHT)
+    right = bg.crop((w - ext, 0, w, h)).transpose(Image.FLIP_LEFT_RIGHT)
+    full = Image.new("RGB", (w + ext * 2, h))
+    full.paste(left, (0, 0))
+    full.paste(bg, (ext, 0))
+    full.paste(right, (ext + w, 0))
+    return full
+
+
 def build_village_bg():
     bg = src("village-bg-wide").convert("RGB")
     bg = bg.resize((WORLD_W, WORLD_H), Image.LANCZOS)
     bg = extend_village_bg_top(bg, VILLAGE_BG_TOP)
+    bg = extend_village_bg_sides(bg, VILLAGE_BG_SIDE)
     save_jpg(bg, os.path.join(OUT, "img", "village-bg.jpg"), quality=84)
     return bg
 
 
 def build_scenery():
-    # Wide full-bleed world background 2400×1600 + top extension (total 2400×(1600+VILLAGE_BG_TOP))
+    # Wide full-bleed world background 2400×1600 + top extension 300 + side extension ±320 (total 3040×1900)
     build_village_bg()
 
     # Title panorama

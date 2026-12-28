@@ -221,6 +221,13 @@ export default function ArtistScreen() {
   const [, setLimitTried] = useState(false);
   const [condDetailOpen, setCondDetailOpen] = useState(false);
   const [clearConfirm, setClearConfirm] = useState(false);
+  /** 전체 지우기·모양 초기화 직전 상태 — 다음 작업 전까지 [되돌리기] 한 번으로 통째로 복구한다 */
+  const [clearSnapshot, setClearSnapshot] = useState<
+    | { medium: 'wood'; wood: ArtistWoodData }
+    | { medium: 'pottery'; pottery: ArtistPotteryData }
+    | { medium: 'paint'; marks: ArtistMark[] }
+    | null
+  >(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const liveRef = useRef<{ active: boolean; pointerId: number; stroke: ArtistStrokeMark | null; carve?: ArtistCarveMark | null; lastSound: number }>({
@@ -309,7 +316,7 @@ export default function ArtistScreen() {
     const H = cs.h;
     ctx.clearRect(0, 0, W, H);
     if (medium === 'wood') {
-      // 조각칼로 끍는 중인 획을 바로 그려 미리 보여 준다
+      // 조각칼로 깎는 중인 획을 바로 그려 미리 보여 준다
       const live = liveRef.current;
       const liveCarve = live.active && live.carve ? live.carve : null;
       const data: ArtistWoodData = { ...wood, carve: liveCarve ? [...wood.carve, liveCarve] : wood.carve };
@@ -427,12 +434,14 @@ export default function ArtistScreen() {
   const onCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (step !== 2) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    // 새 작업을 시작하면 지우기 직전 상태 복구 기회는 끝난다
+    if (clearSnapshot) setClearSnapshot(null);
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
       /* noop */
     }
-    // 라운드10-2차 — 나무 조각: 누르고 끌면 조각칼로 끍는다
+    // 라운드10-2차 — 나무 조각: 누르고 끌면 조각칼로 깎는다
     if (medium === 'wood') {
       const [nx, ny] = normSquareFromEvent(e);
       if (wood.carve.length >= ARTIST_LIMITS.carveMarks) {
@@ -503,7 +512,7 @@ export default function ArtistScreen() {
     }
     const live = liveRef.current;
     if (!live.active || live.pointerId !== e.pointerId) return;
-    // 나무 조각 — 끍는 중인 획을 실시간으로 늘려 간다
+    // 나무 조각 — 깎는 중인 획을 실시간으로 늘려 간다
     if (medium === 'wood') {
       const c = live.carve;
       if (!c) return;
@@ -588,9 +597,28 @@ export default function ArtistScreen() {
     paintRef.current();
   };
 
+  /** 물레 도자기 모양(높이·배·입)이 기본값에서 바뀌었는지 — '모양 초기화' 버튼 기준 */
+  const potteryDefault = emptyArtistPotteryData();
+  const potteryShapeChanged =
+    Math.abs(pottery.height - potteryDefault.height) > 0.004 ||
+    Math.abs(pottery.belly - potteryDefault.belly) > 0.004 ||
+    Math.abs(pottery.rim - potteryDefault.rim) > 0.004;
+  /** [되돌리기]로 통째로 복구할 수 있는 지우기 직전 상태가 있는지 */
+  const canRestoreClear = clearSnapshot !== null && clearSnapshot.medium === medium;
+
   const undo = () => {
     if (medium === 'wood') {
-      if (wood.carve.length === 0) return;
+      if (wood.carve.length === 0) {
+        if (clearSnapshot?.medium === 'wood') {
+          // 전체 지우기 직후 — [되돌리기] 한 번으로 지우기 전 조각을 통째로 되살린다
+          setWood(clearSnapshot.wood);
+          carveDoneNotifiedRef.current = false;
+          setClearSnapshot(null);
+          sound.play('place');
+          setToast('지우기 전 나무 조각으로 되돌렸어요!', 'info', 'info');
+        }
+        return;
+      }
       const next = wood.carve.slice(0, -1);
       setWood((w) => ({ ...w, carve: next }));
       if (artistCarveProgress({ shape: wood.shape, carve: next }) < ARTIST_CARVE_MIN_PROGRESS) carveDoneNotifiedRef.current = false;
@@ -598,11 +626,29 @@ export default function ArtistScreen() {
       return;
     }
     if (medium === 'pottery') {
-      setPottery((p) => ({ ...emptyArtistPotteryData(), form: p.form, clay: p.clay, glaze: p.glaze, pattern: p.pattern }));
+      // 되돌리기 한 번은 높이·배 불룩함·입 벌림 세 값을 함께 되돌린다 (모양·흙·유약·문양은 그대로)
+      if (clearSnapshot?.medium === 'pottery') {
+        setPottery(clearSnapshot.pottery);
+        setClearSnapshot(null);
+        setToast('초기화 전 물레 모양으로 되돌렸어요!', 'info', 'info');
+      } else {
+        setPottery((p) => ({ ...emptyArtistPotteryData(), form: p.form, clay: p.clay, glaze: p.glaze, pattern: p.pattern }));
+      }
       sound.play('remove');
       return;
     }
-    if (marks.length === 0) return;
+    if (marks.length === 0) {
+      if (clearSnapshot?.medium === 'paint') {
+        // 전체 지우기 직후 — [되돌리기] 한 번으로 지우기 전 그림을 통째로 되살린다
+        commitMarks(clearSnapshot.marks);
+        setClearSnapshot(null);
+        sound.play('place');
+        setToast('지우기 전 그림으로 되돌렸어요!', 'info', 'info');
+        return;
+      }
+      if (clearSnapshot?.medium === 'wood' || clearSnapshot?.medium === 'pottery') return;
+      return;
+    }
     commitMarks(marksRef.current.slice(0, -1));
     sound.play('remove');
   };
@@ -610,6 +656,8 @@ export default function ArtistScreen() {
   const clearAll = () => {
     if (medium === 'wood') {
       if (wood.carve.length === 0) return;
+    } else if (medium === 'pottery') {
+      if (!potteryShapeChanged) return;
     } else if (marks.length === 0) return;
     // 실수로 다 지우지 않도록 확인 창을 거친다 (그만두면 그대로 유지)
     sound.play('tap');
@@ -618,21 +666,25 @@ export default function ArtistScreen() {
   const doClearAll = () => {
     setClearConfirm(false);
     if (medium === 'wood') {
+      // 지우기 직전 상태를 한 번 보관 — 다음 작업 전까지 [되돌리기]로 통째로 복구
+      setClearSnapshot({ medium: 'wood', wood: { ...wood, carve: wood.carve.map((c) => ({ ...c, pts: c.pts.map((p) => [p[0], p[1]] as [number, number]) })) } });
       setWood((w) => ({ ...w, carve: [] }));
       carveDoneNotifiedRef.current = false;
       sound.play('remove');
-      setToast('끍은 조각을 모두 지웠어요! 되돌리기로 하나씩 되살릴 수도 있어요.', 'info', 'info');
+      setToast('깎은 조각을 모두 지웠어요! [되돌리기]를 한 번 누르면 지우기 전으로 되살아나요.', 'info', 'info');
       return;
     }
     if (medium === 'pottery') {
+      setClearSnapshot({ medium: 'pottery', pottery: { ...pottery } });
       setPottery((p) => ({ ...emptyArtistPotteryData(), form: p.form, clay: p.clay, glaze: p.glaze, pattern: p.pattern }));
       sound.play('remove');
-      setToast('물레 위의 흙을 처음 모양으로 되돌렸어요!', 'info', 'info');
+      setToast('물레 위의 흙을 처음 모양으로 되돌렸어요! [되돌리기]를 누르면 초기화 전 모양으로 돌아가요.', 'info', 'info');
       return;
     }
+    setClearSnapshot({ medium: 'paint', marks: marksRef.current.map((m) => ({ ...m })) });
     commitMarks([]);
     sound.play('remove');
-    setToast('그린 물감과 스탬프를 모두 지웠어요! 되돌리기로 하나씩 되살릴 수도 있어요.', 'info', 'info');
+    setToast('그린 물감과 스탬프를 모두 지웠어요! [되돌리기]를 한 번 누르면 지우기 전으로 되살아나요.', 'info', 'info');
   };
 
   const applyColor = (id: string) => {
@@ -656,7 +708,7 @@ export default function ArtistScreen() {
     }
     if (medium === 'wood' && carveProgress < 0.2) {
       sound.play('softError');
-      setToast('조각칼로 나무판을 끍어 모양을 만들어 보세요! 조각칼을 누르고 문질러요.', 'pencil', 'soft');
+      setToast('조각칼로 나무판을 깎어 모양을 만들어 보세요! 조각칼을 누르고 문질러요.', 'pencil', 'soft');
       return;
     }
     if (!seal) {
@@ -681,6 +733,10 @@ export default function ArtistScreen() {
       return;
     }
     let nmed: ArtistMedium = medium;
+    // 도자기 주문(형태·유약·문양 조건)은 그림 탭에서 시작했어도 물레 도자기로 만든다
+    if (conditions.some((c) => c.key === 'pottery_form' || c.key === 'glaze' || c.key === 'pottery_pattern')) {
+      nmed = 'pottery';
+    }
     let nt = topic;
     let nr = ratio;
     let nf = frame;
@@ -745,12 +801,33 @@ export default function ArtistScreen() {
         }
       }
     }
-    // 나무 조각으로 빠졌는데 끍은 자리가 너무 적으면 자동으로 끍어 둔다
+    // 나무 조각으로 빠졌는데 깎은 자리가 너무 적으면 자동으로 깎어 둔다
     if (nmed === 'wood' && artistCarveProgress(nw) < 0.2) {
       nw = { ...nw, carve: autoCarveMarks(nw.shape) };
       carveDoneNotifiedRef.current = true;
     }
     if (!ns && step === 3) ns = 'heart';
+    // 주문 모드: 마지막 조건 검사까지 통과했을 때만 완성 창을 연다 — 못 채운 조건이 있으면 남은 조건과 도구를 안내한다
+    if (conditions.length > 0) {
+      const finalPayload = build();
+      const finalChecks = evaluateArtistOrder(conditions, finalPayload, measureArtistEvidence(finalPayload));
+      const unmet = finalChecks.filter((c) => !c.met);
+      if (unmet.length > 0) {
+        setMedium(nmed);
+        setTopic(nt);
+        setRatio(nr);
+        setFrame(nf);
+        if (ns) setSeal(ns);
+        if (nsc) setSealColor(nsc);
+        setWood(nw);
+        setPottery(npo);
+        commitMarks(nm);
+        setMissing(unmet);
+        sound.play('softError');
+        setToast(`아직 남은 조건이 있어요: ${unmet.map((c) => `${c.label} — ${c.hint}`).join(' / ')}`, 'info', 'soft');
+        return;
+      }
+    }
     setMedium(nmed);
     setTopic(nt);
     setRatio(nr);
@@ -997,7 +1074,7 @@ export default function ArtistScreen() {
                 data-medium={medium}
                 aria-label={
                   medium === 'wood'
-                    ? '조각칼로 나무판을 끍어 모양을 만드는 무대'
+                    ? '조각칼로 나무판을 깎어 모양을 만드는 무대'
                     : medium === 'pottery'
                       ? '물레 위에서 흙을 빚어 도자기를 만드는 무대'
                       : '물감으로 그림을 그리는 캔버스'
@@ -1021,7 +1098,7 @@ export default function ArtistScreen() {
                     ? '3단계 · 유약과 문양, 사인 도장을 골라요'
                     : '3단계 · 액자와 사인 도장을 골라요'
                   : medium === 'wood'
-                    ? `${chiselDef.name} · 나무판을 누르고 끌어 끍어요`
+                    ? `${chiselDef.name} · 나무판을 누르고 끌어 깎어요`
                     : medium === 'pottery'
                       ? '위아래로 끌면 높이 · 좌우로 끌면 배가 불룩해져요'
                       : tool === 'brush'
@@ -1123,7 +1200,7 @@ export default function ArtistScreen() {
                   {medium === 'wood' && (
                     <>
                       <div className="tool-group fashion-row">
-                        <span className="tool-label">어떤 모양을 조각할까요? <small>· 모양 안을 조각칼로 끍어 내요</small></span>
+                        <span className="tool-label">어떤 모양을 조각할까요? <small>· 모양 안을 조각칼로 깎어 내요</small></span>
                         <HScroll className="fashion-tool-row" testId="artist-wood-shape-row">
                           {ARTIST_WOOD_SHAPES.map((s) => (
                             <button
@@ -1226,7 +1303,7 @@ export default function ArtistScreen() {
                     <>
                       <div className="tool-group fashion-row">
                         <span className="tool-label">
-                          2단계 · 조각칼로 끍어요
+                          2단계 · 조각칼로 깎어요
                           <small>
                             {' '}
                             · 진행도 {Math.round(carveProgress * 100)}%{' '}
@@ -1261,7 +1338,7 @@ export default function ArtistScreen() {
                       </div>
                       <div className="tool-group fashion-row composer-row-full">
                         <div className="composer-tip">
-                          조각칼을 누르고 <b>나무판을 문질러</b> 모양 안을 끍어 내요. 밝은 속살이 드러나면 나무 조각 완성! (
+                          조각칼을 누르고 <b>나무판을 문질러</b> 모양 안을 깎어 내요. 밝은 속살이 드러나면 나무 조각 완성! (
                           {ARTIST_WOOD_SHAPES.find((s) => s.id === wood.shape)?.name})
                         </div>
                       </div>
@@ -1566,7 +1643,8 @@ export default function ArtistScreen() {
               <button
                 className="btn btn-ghost btn-sm"
                 data-testid="artist-undo-btn"
-                disabled={step !== 2 || (medium === 'wood' ? wood.carve.length === 0 : medium === 'pottery' ? false : marks.length === 0)}
+                disabled={step !== 2 || (medium === 'wood' ? wood.carve.length === 0 && !canRestoreClear : medium === 'pottery' ? false : marks.length === 0 && !canRestoreClear)}
+                title={medium === 'pottery' ? '높이·배 불룩함·입 벌림을 함께 처음 모양으로 되돌려요' : canRestoreClear ? '전체 지우기 직전 상태를 통째로 되살려요' : '마지막 작업을 하나 되돌려요'}
                 onClick={undo}
               >
                 <Icon name="undo" size={14} /> 되돌리기
@@ -1574,10 +1652,11 @@ export default function ArtistScreen() {
               <button
                 className="btn btn-ghost btn-sm"
                 data-testid="artist-clear-btn"
-                disabled={step !== 2 || (medium === 'wood' ? wood.carve.length === 0 : marks.length === 0)}
+                disabled={step !== 2 || (medium === 'wood' ? wood.carve.length === 0 : medium === 'pottery' ? !potteryShapeChanged : marks.length === 0)}
+                title={medium === 'pottery' ? '물레 모양(높이·배·입)을 처음 모양으로 초기화해요' : '그린 것을 모두 지워요'}
                 onClick={clearAll}
               >
-                <Icon name="trash" size={14} /> 전체 지우기
+                <Icon name="trash" size={14} /> {medium === 'pottery' ? '모양 초기화' : '전체 지우기'}
               </button>
               <button className="btn btn-ghost btn-sm" data-testid="artist-quick-btn" onClick={quickComplete}>
                 <Icon name="sparkle" size={14} /> 빠른 완성
@@ -1623,7 +1702,7 @@ export default function ArtistScreen() {
 
       {clearConfirm && (
         <Modal
-          title={medium === 'wood' ? '끍은 조각을 모두 지울까요?' : medium === 'pottery' ? '물레 위의 흙을 처음 모양으로 되돌릴까요?' : '그린 물감을 모두 지울까요?'}
+          title={medium === 'wood' ? '깎은 조각을 모두 지울까요?' : medium === 'pottery' ? '물레 위의 흙을 처음 모양으로 되돌릴까요?' : '그린 물감을 모두 지울까요?'}
           icon="trash"
           onClose={() => setClearConfirm(false)}
           className="confirm-card"
@@ -1631,12 +1710,16 @@ export default function ArtistScreen() {
         >
           <p className="modal-text">
             {medium === 'wood'
-              ? `지금까지 끍은 조각칼 자국 ${wood.carve.length}개가 모두 사라져요.`
+              ? `지금까지 깎은 조각칼 자국 ${wood.carve.length}개가 모두 사라져요.`
               : medium === 'pottery'
                 ? '높이·배 불룩함·입 벌림이 처음 모양으로 돌아가요. 모양·흙·유약·문양은 그대로 남아요.'
                 : `지금까지 그린 물감 ${strokeCount + bleedCount}개 · 스탬프 ${stampCount}개 · 지우개 ${erasedStrokeCount}번이 모두 사라져요.`}
           </p>
-          <p className="modal-text soft">하나씩 지우고 싶으면 [되돌리기]를 눌러요.</p>
+          <p className="modal-text soft">
+            {medium === 'pottery'
+              ? '되돌리기는 높이·배 불룩함·입 벌림 세 값을 함께 되돌려요. 초기화 직후에는 [되돌리기] 한 번으로 초기화 전 모양을 통째로 되살릴 수 있어요.'
+              : '지우기 직후 [되돌리기]를 한 번 누르면 지우기 전 상태를 통째로 되살릴 수 있어요. 그 전에 하나씩 지우고 싶어도 [되돌리기]를 눌러요.'}
+          </p>
           <div className="modal-actions">
             <button className="btn btn-ghost" data-testid="artist-clear-cancel" onClick={() => setClearConfirm(false)}>
               그만두기

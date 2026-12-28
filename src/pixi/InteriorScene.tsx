@@ -13,9 +13,12 @@ import {
   surfaceTopUV,
   surfaceTopContains,
   tabletopPropSize,
+  tabletopPropGround,
+  propArtTrim,
   tabletopSlotOccupant,
   type HostSpriteBox,
 } from '../domain/tabletop';
+import { floorSpriteMetrics } from '../domain/interiorMetrics';
 import { crewOfShop, protagonistOf } from '../domain/firstJob';
 import {
   VISITOR_FIRST_DELAY,
@@ -592,7 +595,7 @@ function getContactShadowCanvas(): HTMLCanvasElement {
   return c;
 }
 
-// ── 아이템 표시 크기 계산 ─────────────────────────────────
+// ── 아이템 표시 크기 계산 ───────────────────────────────
 function itemMetrics(p: Placement, item: ItemDefinition, canvas: HTMLCanvasElement): { cx: number; bottom: number; w: number; h: number; rr: RegionRect } {
   if (p.surfaceId === 'wall') {
     const wr = wallRect(p.x, item.size.w);
@@ -607,20 +610,14 @@ function itemMetrics(p: Placement, item: ItemDefinition, canvas: HTMLCanvasEleme
     return { cx: wr.cx, bottom: wr.cy + h / 2, w, h, rr: wr };
   }
   const fp = footprintOf(item, p.x, p.y, p.rotation);
-  const rr = regionRect(p.x, p.y, fp.w, fp.h);
   if (item.layer === 'ground') {
+    const rr = regionRect(p.x, p.y, fp.w, fp.h);
     return { cx: rr.cx, bottom: rr.bottom, w: rr.w * 1.04, h: rr.h * 1.04, rr };
   }
   const aspect = canvas.width / Math.max(1, canvas.height);
-  const targetH = 118 + (fp.w - 1) * 15 + (fp.h - 1) * 20;
-  const maxW = rr.w * 1.02;
-  let h = targetH;
-  let w = h * aspect;
-  if (w > maxW) {
-    w = maxW;
-    h = w / aspect;
-  }
-  return { cx: rr.cx, bottom: rr.bottom + 4, w, h, rr };
+  // 회전해도 같은 기준 스케일(원래 칸 item.size 로 높이를 정한다) · 발밑 접지 중심은 칸 정중앙 아래
+  const m = floorSpriteMetrics(ROOM, item, p.x, p.y, fp, aspect);
+  return { cx: m.cx, bottom: m.bottom, w: m.w, h: m.h, rr: m.rr };
 }
 
 /** 탁자(상판) 받침 가구의 화면 상자 — renderItems 와 같은 itemMetrics 값에 선택 시 떠오름(lift 3px)을 맞춘다 */
@@ -631,6 +628,7 @@ function hostSpriteBoxOf(host: Placement, hostItem: ItemDefinition, hostCanvas: 
     bottom: hm.bottom - lift,
     w: hm.w,
     h: hm.h,
+    // 90/270° 회전한 받침 가구는 좌우 반전해 그리므로 상판 좌표(u)도 좌우를 뒤집는다
     flipped: host.rotation === 90 || host.rotation === 270,
   };
 }
@@ -1049,8 +1047,8 @@ export default function InteriorScene({
             const rx = Math.max(10, size.w * (isTarget ? 0.66 : 0.54));
             const ry = Math.max(5, rx * 0.48);
             const color = isTarget ? (preview!.valid ? GREEN : RED) : taken ? RED : GREEN;
-            guideGfx.ellipse(pt.x, pt.y + 1, rx, ry).fill({ color, alpha: isTarget ? 0.5 : taken ? 0.16 : 0.24 });
-            guideGfx.ellipse(pt.x, pt.y + 1, rx, ry).stroke({ width: isTarget ? 3 : 1.5, color, alpha: isTarget ? 1 : 0.75 });
+            guideGfx.ellipse(pt.x, pt.y + 0.5, rx, ry).fill({ color, alpha: isTarget ? 0.5 : taken ? 0.16 : 0.24 });
+            guideGfx.ellipse(pt.x, pt.y + 0.5, rx, ry).stroke({ width: isTarget ? 3 : 1.5, color, alpha: isTarget ? 1 : 0.75 });
             if (isTarget) {
               if (preview!.valid) targetGreen += 1;
               else targetRed += 1;
@@ -1309,12 +1307,14 @@ export default function InteriorScene({
         crewBubbleRect = null;
         return;
       }
-      sp.visible = true;
+      sp.visible = !hidingTalkBubbles();
       sp.position.set(pos.left + screenW / 2, pos.top + screenH);
       sp.alpha = 1;
       crewBubbleRect = { left: pos.left, top: pos.top, width: screenW, height: screenH };
     };
     const VISITOR_BUBBLE_SCALE = 0.4; // 말풍선 캔버스(2x)를 화면에서 약 0.8배 논리 크기로 — 글자 13px 안팍
+    /** 가구·소품을 끌어 놓는 동안에는 직원·손님의 일반 대화 말풍선을 잠시 숨긴다 (배치 가능·실패 안내는 그대로) */
+    const hidingTalkBubbles = (): boolean => !!dragState || !!pendingDrag || !!latest.current.dragGhost;
 
     const destroyVisitorBubble = () => {
       if (!visitor?.bubble) return;
@@ -1482,6 +1482,8 @@ export default function InteriorScene({
         const left = Math.max(4, Math.min(Math.max(4, view.vw - screenW - 4), sx - screenW / 2));
         b.sprite.position.set(left + screenW / 2, sy);
         b.sprite.alpha = Math.min(1, k * 6) * fade;
+        // 드래그 중에는 대화 말풍선을 잠시 숨겨 놓을 자리가 가리지 않게 한다
+        b.sprite.visible = !hidingTalkBubbles();
         b.screen = { left, top: sy - screenH, width: screenW, height: screenH };
         if (b.life <= 0) destroyVisitorBubble();
       }
@@ -1535,8 +1537,13 @@ export default function InteriorScene({
         }
         v.bubbleTimer -= dt;
         if (v.bubbleTimer <= 0 && !v.bubble) {
-          showVisitorBubble();
-          v.bubbleTimer = VISITOR_BUBBLE_EVERY;
+          if (hidingTalkBubbles()) {
+            // 가구를 끄는 동안에는 새 대화를 잠시 미룬다 — 손을 놓으면 이어서 띄운다
+            v.bubbleTimer = 0.12;
+          } else {
+            showVisitorBubble();
+            v.bubbleTimer = VISITOR_BUBBLE_EVERY;
+          }
         }
         if (v.stayLeft <= 0) startLeaving();
       }
@@ -1605,25 +1612,30 @@ export default function InteriorScene({
           const slot = st.slots[p.tabletopSlot ?? 0] ?? st.slots[0];
           const pos = surfaceTopPoint(st, hb.box, slot.u, slot.v);
           const size = tabletopPropSize(st, hb.box, item, canvas.width / Math.max(1, canvas.height));
+          // 소품 PNG 아래 투명 여백만큼 내려 — 보이는 밑바닥 가운데가 자리 점(pos)에 딱 닿는다
+          const ground = tabletopPropGround(propArtTrim(canvas), size);
+          const gx = pos.x + ground.dx;
+          const gy = pos.y + ground.dy;
           const shadow = new Sprite(shadowTex);
           shadow.anchor.set(0.5, 0.5);
           shadow.width = size.w * 0.8;
           shadow.height = size.w * 0.3;
-          shadow.position.set(pos.x, pos.y + 1.5);
+          // 그림자 타원 정중앙 = 소품 보이는 밑바닥 가운데 — 소품이 그림자 위에 떠 보이지 않는다
+          shadow.position.set(pos.x, pos.y + 0.5);
           shadow.alpha = 0.62;
           cont.addChild(shadow);
           if (isSelected) {
             const rx = Math.max(11, size.w * 0.6);
             const glow = new Graphics();
-            glow.ellipse(pos.x, pos.y + 1, rx, rx * 0.48).fill({ color: 0xa8bca1, alpha: 0.32 });
-            glow.ellipse(pos.x, pos.y + 1, rx, rx * 0.48).stroke({ width: 2.6, color: 0x7e9578 });
+            glow.ellipse(pos.x, pos.y + 0.5, rx, rx * 0.48).fill({ color: 0xa8bca1, alpha: 0.32 });
+            glow.ellipse(pos.x, pos.y + 0.5, rx, rx * 0.48).stroke({ width: 2.6, color: 0x7e9578 });
             cont.addChild(glow);
           }
           const sp = new Sprite(texFromCanvas(canvas));
           sp.anchor.set(0.5, 1);
           sp.width = size.w;
           sp.height = size.h;
-          sp.position.set(pos.x, pos.y - (isSelected ? 2 : 0));
+          sp.position.set(gx, gy - (isSelected ? 2 : 0));
           cont.addChild(sp);
           if (draggingId === p.placementId) cont.alpha = 0.25;
           else if (draggingId === host.placementId) cont.alpha = 0.4;
@@ -1929,14 +1941,15 @@ export default function InteriorScene({
           const slot = st.slots[preview.tabletopSlot ?? 0] ?? st.slots[0];
           const pos = surfaceTopPoint(st, hb.box, slot.u, slot.v);
           const size = tabletopPropSize(st, hb.box, item, canvas.width / Math.max(1, canvas.height));
+          const ground = tabletopPropGround(propArtTrim(canvas), size);
           const sp = new Sprite(texFromCanvas(canvas));
           sp.anchor.set(0.5, 1);
           sp.width = size.w;
           sp.height = size.h;
-          sp.position.set(pos.x, pos.y);
+          sp.position.set(pos.x + ground.dx, pos.y + ground.dy);
           sp.alpha = preview.valid ? 0.95 : 0.55;
           ghostSpriteHolder.addChild(sp);
-          drawValidMark(ghostGfx, pos.x + size.w * 0.42, pos.y - size.h * 0.62, preview.valid);
+          drawValidMark(ghostGfx, pos.x + ground.dx + size.w * 0.42, pos.y + ground.dy - size.h * 0.62, preview.valid);
           void color;
           return;
         }
@@ -2066,7 +2079,10 @@ export default function InteriorScene({
             const slot = st.slots[p.tabletopSlot ?? 0] ?? st.slots[0];
             const pos = surfaceTopPoint(st, hb.box, slot.u, slot.v);
             const size = tabletopPropSize(st, hb.box, item, canvas.width / Math.max(1, canvas.height));
-            hitIt = lx >= pos.x - size.w / 2 - 8 && lx <= pos.x + size.w / 2 + 8 && ly >= pos.y - size.h - 2 && ly <= pos.y + 9;
+            const ground = tabletopPropGround(propArtTrim(canvas), size);
+            const gx = pos.x + ground.dx;
+            const gy = pos.y + ground.dy;
+            hitIt = lx >= gx - size.w / 2 - 8 && lx <= gx + size.w / 2 + 8 && ly >= gy - size.h - 2 && ly <= gy + 9;
           }
         } else if (p.surfaceId === 'wall') {
           const wr = wallRect(p.x, item.size.w);
@@ -2459,7 +2475,7 @@ export default function InteriorScene({
 
       if (ds && wasMoved) {
         if (ds.preview && ds.preview.valid) {
-          sound.play('place');
+          // 성공 효과음과 거부 안내는 스토어 이동 결과를 받은 InteriorScreen 이 처리한다
           if (ds.preview.surface === 'table' && ds.preview.hostPlacementId !== undefined && ds.preview.tabletopSlot !== undefined) {
             latest.current.onRequestMove(ds.placementId, ds.preview.x, ds.preview.y, {
               hostPlacementId: ds.preview.hostPlacementId,
@@ -2470,6 +2486,8 @@ export default function InteriorScene({
           }
         } else {
           sound.play('softError');
+          // 놓을 수 없는 자리에 내려놓았으면 그 이유를 안내한다 (추가하지는 않는다)
+          if (ds.preview) latest.current.onRequestAdd(ds.preview);
           latest.current.onSelect(ds.placementId);
         }
         return;

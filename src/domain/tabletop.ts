@@ -169,7 +169,8 @@ export function moveTabletopPlacement(
 ): { data: GameData; ok: boolean; reason?: TabletopReason } {
   const pl = data.placements.find((p) => p.placementId === placementId);
   if (!pl || !pl.itemId) return { data, ok: false, reason: 'no_item' };
-  if (pl.surfaceId !== 'table') return { data, ok: false, reason: 'wrong_surface' };
+  // 바닥에 놓인 겸용 소품도 탁자 위로 옮길 수 있다 (기존 소품 자격·빈자리 검사는 canPlaceTabletop 이 그대로 한다)
+  if (pl.surfaceId !== 'table' && pl.surfaceId !== 'floor') return { data, ok: false, reason: 'wrong_surface' };
   const check = canPlaceTabletop(data, pl.buildingId, pl.itemId, hostPlacementId, slot, placementId);
   if (!check.ok || !check.host) return { data, ok: false, reason: check.reason };
   return {
@@ -259,6 +260,59 @@ export function surfaceTopContains(st: SurfaceTop, u: number, v: number, margin 
 export function tabletopPropSize(st: SurfaceTop, box: HostSpriteBox, prop: ItemDefinition, aspect: number): { w: number; h: number } {
   const h = box.h * st.itemScale * (prop.tabletopScale ?? 1);
   return { w: h * aspect, h };
+}
+
+// ── 소품 그림 여백 보정 (밑바닥이 그림자 타원 정중앙에 딱 붙도록) ───────────
+
+/** 소품 PNG 의 보이는 부분(불투명 픽셀) 위치 — 캔버스 기준 비율(0~1) */
+export interface PropArtTrim {
+  /** 보이는 그림의 가로 중심 */
+  cx: number;
+  /** 보이는 그림 아래 끝 ~ 캔버스 바닥까지의 투명 여백 비율 */
+  padBottom: number;
+}
+
+const propTrimCache = new WeakMap<HTMLCanvasElement, PropArtTrim>();
+
+/** 소품 캔버스의 불투명 영역을 재어 아래 여백·가로 중심을 구한다 (캔버스마다 한 번만 계산) */
+export function propArtTrim(canvas: HTMLCanvasElement): PropArtTrim {
+  const hit = propTrimCache.get(canvas);
+  if (hit) return hit;
+  let trim: PropArtTrim = { cx: 0.5, padBottom: 0 };
+  try {
+    const W = canvas.width;
+    const H = canvas.height;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const data = W > 0 && H > 0 ? ctx?.getImageData(0, 0, W, H).data : undefined;
+    if (data) {
+      let xMin = W;
+      let xMax = -1;
+      let yMax = -1;
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          if (data[(y * W + x) * 4 + 3] > 16) {
+            if (x < xMin) xMin = x;
+            if (x > xMax) xMax = x;
+            if (y > yMax) yMax = y;
+          }
+        }
+      }
+      if (yMax >= 0) trim = { cx: (xMin + xMax + 1) / 2 / W, padBottom: (H - 1 - yMax) / H };
+    }
+  } catch {
+    /* 캔버스를 읽을 수 없으면 보정 없이 그린다 */
+  }
+  propTrimCache.set(canvas, trim);
+  return trim;
+}
+
+/**
+ * 상판 자리 점(pos)에 소품을 놓을 때 — 스프라이트(anchor 0.5, 1)의 위치 보정값.
+ * 그림 아래 투명 여백만큼 내리고 가로 중심을 맞춰, 보이는 밑바닥 가운데가 정확히 pos 에 닿게 한다.
+ * (그림자 타원 중심도 같은 pos 에 두면 소품이 그림자 위에 붙어 선다)
+ */
+export function tabletopPropGround(trim: PropArtTrim, size: { w: number; h: number }): { dx: number; dy: number } {
+  return { dx: -(trim.cx - 0.5) * size.w, dy: trim.padBottom * size.h };
 }
 
 // ── 저장 데이터 정리(하위 호환) ─────────────────────────────

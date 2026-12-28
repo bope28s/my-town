@@ -556,10 +556,10 @@ export type ArtistGlazeId = 'cream' | 'sky' | 'pink' | 'mint' | 'night';
 /** 도자기 문양 5종 — 없음 · 줄무늬 · 점 · 별 · 하트 */
 export type ArtistPotteryPatternId = 'none' | 'line' | 'dots' | 'star' | 'heart';
 
-/** 나무 조각 끍 획 — 정규화 좌표(0~1) 기준 */
+/** 나무 조각 깎 획 — 정규화 좌표(0~1) 기준 */
 export interface ArtistCarveMark {
   pts: Array<[number, number]>;
-  /** 끍 굵기 (정규화 — 1 기준) */
+  /** 깎 굵기 (정규화 — 1 기준) */
   size: number;
 }
 

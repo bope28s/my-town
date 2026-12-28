@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-마을 부지 배치(v3) 실측 검증 — public/assets/img/village-bg.jpg(2400×1900) 픽셀 마스크 대조.
+마을 부지 배치(v3) 실측 검증 — public/assets/img/village-bg.jpg(3040×1900) 픽셀 마스크 대조.
 
 src/data/npc.ts 의 PLOT_LAYOUT 과 src/domain/villageGrowth.ts 의 GROWTH_SCENERY 좌표를 읽어
 배경의 실제 돌길·시냇물(단단한 장애물)과 나무·꽃밭·울타리·텃밭(soft 장식) 위에 발자국이 닿는지 측정한다.
@@ -93,11 +93,11 @@ def main():
         gs = frac(soft, W, H, int(x - rx), int(y - ry), int(x + rx), int(y + ry))
         # 광장 돌 원판 위에 서는 분수·무대·배너는 돌 위가 정상 → 냇물 여부만 확인
         on_plaza = kind in ('fountain', 'stage', 'banner')
-        in_plaza = ((x - 752) / 305) ** 2 + ((y - 802) / 196) ** 2 <= 1
+        in_plaza = ((x - 1072) / 305) ** 2 + ((y - 802) / 196) ** 2 <= 1
         extra = ''
         if kind == 'fountain':
-            extra = ' 광장 원판 중심 유지' if abs(x - 758) <= 8 and abs(y - 800) <= 8 else ' FAIL 분수대 중심 이탈'
-            ok_all &= abs(x - 758) <= 8 and abs(y - 800) <= 8
+            extra = ' 광장 원판 중심 유지' if abs(x - 1078) <= 8 and abs(y - 800) <= 8 else ' FAIL 분수대 중심 이탈'
+            ok_all &= abs(x - 1078) <= 8 and abs(y - 800) <= 8
         if kind in ('stage', 'banner'):
             extra = ' 돌 원판 위(북쪽 가장자리)' if in_plaza and y < 720 else ' FAIL 돌 원판 밖'
             ok_all &= in_plaza and y < 720

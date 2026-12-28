@@ -326,6 +326,17 @@ function activeBuildingIdOf(data: GameData, activeJobId: JobId): string | undefi
   return data.buildings.find((b) => b.jobId === activeJobId)?.id ?? data.buildings[0]?.id;
 }
 
+/** 가구를 옮기다 거부된 이유를 아이 눈높이 한 줄로 안내한다 */
+function moveFailText(reason?: string): string {
+  if (reason === 'occupied') return '여기는 다른 가구가 있어요! 다른 자리로 옮겨 봐요.';
+  if (reason === 'out_of_bounds') return '방 안에 놓아 주세요!';
+  if (reason === 'wrong_surface') return '바닥 가구는 바닥에, 탁자 위 소품은 빈 상판 자리에 놓아요!';
+  if (reason === 'limit') return '가구가 너무 많아요! 하나를 치우고 옮겨 봐요.';
+  if (reason === 'not_unlocked') return '아직 열리지 않은 소품이에요. 상점에서 열어 봐요!';
+  if (reason === 'host_invalid' || reason === 'no_host') return '탁자 위에 올릴 수 없는 자리예요!';
+  return '여기로는 옮길 수 없어요. 다른 곳을 눌러 봐요.';
+}
+
 export const useGame = create<GameStore>()((set, get) => {
   const applyAudioSettings = (data: GameData | null) => {
     if (!data) return;
@@ -1536,8 +1547,11 @@ export const useGame = create<GameStore>()((set, get) => {
     async movePlacement(placementId, x, y, rotation, recordHistory = true) {
       const cur = get().data;
       if (!cur) return false;
-      const { data: next, ok } = domMovePlacement(cur, placementId, x, y, rotation);
-      if (!ok) return false;
+      const { data: next, ok, reason } = domMovePlacement(cur, placementId, x, y, rotation);
+      if (!ok) {
+        get().setToast(moveFailText(reason), 'info', 'soft');
+        return false;
+      }
       const pl = cur.placements.find((p) => p.placementId === placementId);
       const buildingId = pl?.buildingId ?? activeBuildingIdOf(cur, get().activeJobId);
       const prevBuilding = cur.placements.filter((p) => p.buildingId === buildingId);
@@ -1552,8 +1566,11 @@ export const useGame = create<GameStore>()((set, get) => {
     async movePlacementToTabletop(placementId, hostPlacementId, slot) {
       const cur = get().data;
       if (!cur) return false;
-      const { data: next, ok } = domMoveTabletopPlacement(cur, placementId, hostPlacementId, slot);
-      if (!ok) return false;
+      const { data: next, ok, reason } = domMoveTabletopPlacement(cur, placementId, hostPlacementId, slot);
+      if (!ok) {
+        get().setToast(moveFailText(reason), 'info', 'soft');
+        return false;
+      }
       const pl = cur.placements.find((p) => p.placementId === placementId);
       const buildingId = pl?.buildingId ?? activeBuildingIdOf(cur, get().activeJobId);
       const prevBuilding = cur.placements.filter((p) => p.buildingId === buildingId);

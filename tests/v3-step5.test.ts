@@ -558,7 +558,7 @@ describe('v3 5단계 ③: 마을 성장 (광장 분수 · 꽃 화단 · 거리 �
       const t = l2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2)) : 0;
       return Math.hypot(px - (ax + dx * t), py - (ay + dy * t));
     };
-    const plazaSpots: Array<[number, number]> = [[672, 912], [728, 902], [616, 910]];
+    const plazaSpots: Array<[number, number]> = [[992, 912], [1048, 902], [936, 910]];
     // 라운드10 보정: 밑판 '타원 둘레' 기준 거리로 검사한다 (스프라이트 밑판은 rx≫ry 인 납작한 타원인데
     // 중심 한 점에서 rx+6 원을 재면 큰 분수·무대가 지나치게 멀리 밀려난다)
     const FOOT_GAP = 6;
@@ -601,16 +601,16 @@ describe('v3 5단계 ③: 마을 성장 (광장 분수 · 꽃 화단 · 거리 �
       expect(item.y).toBeGreaterThan(PLAZA.cy - PLAZA.ry - 110);
       expect(item.y).toBeLessThan(PLAZA.cy + PLAZA.ry + 80);
     }
-    // 라운드10 보정 — 분수대는 배경의 원형 돌 광장(원판 중심 ≈ 758,801) 한가운데에 서고,
+    // 라운드10 보정(라운드11: x +320 이동) — 분수대는 배경의 원형 돌 광장(원판 중심 ≈ 1078,801) 한가운데에 서고,
     // 작은 무대·축제 배너는 광장 북쪽 가장자리 돌 원판 위에 선다 (꽃집 앞 풀밭을 덮지 않는다)
-    const STONE_PLAZA = { cx: 752, cy: 802, rx: 305, ry: 196 };
+    const STONE_PLAZA = { cx: 1072, cy: 802, rx: 305, ry: 196 };
     const inStonePlaza = (x: number, y: number): boolean => {
       const nx = (x - STONE_PLAZA.cx) / STONE_PLAZA.rx;
       const ny = (y - STONE_PLAZA.cy) / STONE_PLAZA.ry;
       return nx * nx + ny * ny <= 1;
     };
     const fountain = GROWTH_SCENERY.find((s) => s.kind === 'fountain')!;
-    expect(Math.hypot(fountain.x - 758, fountain.y - 800)).toBeLessThanOrEqual(8);
+    expect(Math.hypot(fountain.x - 1078, fountain.y - 800)).toBeLessThanOrEqual(8);
     for (const it of GROWTH_SCENERY.filter((s) => s.kind === 'stage' || s.kind === 'banner')) {
       expect(inStonePlaza(it.x, it.y), `${it.id} 광장 돌 원판 위`).toBe(true);
       expect(it.y, `${it.id} 광장 북쪽 가장자리`).toBeLessThan(720);
@@ -624,7 +624,7 @@ describe('v3 5단계 ③: 마을 성장 (광장 분수 · 꽃 화단 · 거리 �
     expect(obsLv4.filter((o) => o.kind === 'scenery')).toHaveLength(3);
     expect(obsLv4.some((o) => fountain.x >= o.x0 && fountain.x <= o.x1 && fountain.y >= o.y0 && fountain.y <= o.y1 && o.kind === 'scenery')).toBe(true);
     // 시작점은 전 부지를 지은 가상 마을에서도 걸을 수 있는 광장 서쪽(분수 왼쪽)
-    const startPt = { x: 620, y: 760 };
+    const startPt = { x: 940, y: 760 };
     expect(isWalkablePoint(startPt.x, startPt.y, obsLv4)).toBe(true);
     const toFountain = planWalk(startPt, { x: fountain.x, y: fountain.y }, obsLv4);
     expect(toFountain.path.length).toBeGreaterThan(0);
@@ -633,7 +633,7 @@ describe('v3 5단계 ③: 마을 성장 (광장 분수 · 꽃 화단 · 거리 �
     expect(isWalkablePoint(lastPt.x, lastPt.y, obsLv4)).toBe(true);
     expect(Math.hypot(lastPt.x - fountain.x, lastPt.y - fountain.y)).toBeGreaterThan(fountain.ry);
     // 분수대를 사이에 둔 반대편(광장 남동쪽)으로도 우회해서 걸어간다
-    const acrossTarget = { x: 900, y: 870 };
+    const acrossTarget = { x: 1220, y: 870 };
     expect(isWalkablePoint(acrossTarget.x, acrossTarget.y, obsLv4)).toBe(true);
     const across = planWalk(startPt, acrossTarget, obsLv4);
     expect(across.path.length).toBeGreaterThan(0);

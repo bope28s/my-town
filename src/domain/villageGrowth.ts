@@ -77,24 +77,24 @@ export interface GrowthSceneryItem {
 /**
  * 마을 성장 풍경 배치도 — 광장 안과 광장 둘레의 빈 풀밭.
  * 좌표는 `tests/v3-step5.test.ts` 로 모든 부지·길·시냇물·전시 자리와 겹침 0을 확인했다.
- * 라운드10 보정: 분수대는 배경의 원형 돌 광장 원판 한가운데(758,800). 작은 무대는 광장 북쪽 가장자리에서
- * 꽃집으로 올라가는 북서쪽 돌길 입구와 동쪽(벤치 쪽) 돌길 입구 사이의 열린 돌 원판(770,646)에, 축제 배너는
- * 그 양옆(668,664)/(868,660)에 세워 두 돌길 입구를 모두 비켜선다.
+ * 라운드10 보정(라운드11: 지도 확장으로 x +320 이동): 분수대는 배경의 원형 돌 광장 원판 한가운데(1078,800).
+ * 작은 무대는 광장 북쪽 가장자리에서 꽃집으로 올라가는 북서쪽 돌길 입구와 동쪽(벤치 쪽) 돌길 입구 사이의
+ * 열린 돌 원판(1090,646)에, 축제 배너는 그 양옆(988,664)/(1188,660)에 세워 두 돌길 입구를 모두 비켜선다.
  */
 export const GROWTH_SCENERY: GrowthSceneryItem[] = [
   // 2단계 — 중앙 분수 + 꽃 화단 2개
-  { id: 'g-fountain', kind: 'fountain', level: 2, x: 758, y: 800, rx: 62, ry: 22, h: 132 },
-  { id: 'g-flowerbed-1', kind: 'flowerbed', level: 2, x: 545, y: 695, rx: 48, ry: 17, h: 46, variant: 0 },
-  { id: 'g-flowerbed-2', kind: 'flowerbed', level: 2, x: 845, y: 950, rx: 48, ry: 17, h: 46, variant: 1 },
+  { id: 'g-fountain', kind: 'fountain', level: 2, x: 1078, y: 800, rx: 62, ry: 22, h: 132 },
+  { id: 'g-flowerbed-1', kind: 'flowerbed', level: 2, x: 865, y: 695, rx: 48, ry: 17, h: 46, variant: 0 },
+  { id: 'g-flowerbed-2', kind: 'flowerbed', level: 2, x: 1165, y: 950, rx: 48, ry: 17, h: 46, variant: 1 },
   // 3단계 — 거리 노점 + 가로등 3개
-  { id: 'g-stall', kind: 'stall', level: 3, x: 920, y: 1010, rx: 58, ry: 20, h: 120 },
-  { id: 'g-lamp-1', kind: 'lamp', level: 3, x: 525, y: 628, rx: 10, ry: 4, h: 94, variant: 0 },
-  { id: 'g-lamp-2', kind: 'lamp', level: 3, x: 947, y: 904, rx: 10, ry: 4, h: 94, variant: 1 },
-  { id: 'g-lamp-3', kind: 'lamp', level: 3, x: 397, y: 868, rx: 10, ry: 4, h: 94, variant: 2 },
+  { id: 'g-stall', kind: 'stall', level: 3, x: 1240, y: 1010, rx: 58, ry: 20, h: 120 },
+  { id: 'g-lamp-1', kind: 'lamp', level: 3, x: 845, y: 628, rx: 10, ry: 4, h: 94, variant: 0 },
+  { id: 'g-lamp-2', kind: 'lamp', level: 3, x: 1267, y: 904, rx: 10, ry: 4, h: 94, variant: 1 },
+  { id: 'g-lamp-3', kind: 'lamp', level: 3, x: 717, y: 868, rx: 10, ry: 4, h: 94, variant: 2 },
   // 4단계 — 작은 무대 + 축제 배너 2개
-  { id: 'g-stage', kind: 'stage', level: 4, x: 770, y: 646, rx: 74, ry: 25, h: 98 },
-  { id: 'g-banner-1', kind: 'banner', level: 4, x: 668, y: 664, rx: 20, ry: 7, h: 116, variant: 0 },
-  { id: 'g-banner-2', kind: 'banner', level: 4, x: 868, y: 660, rx: 20, ry: 7, h: 116, variant: 1 },
+  { id: 'g-stage', kind: 'stage', level: 4, x: 1090, y: 646, rx: 74, ry: 25, h: 98 },
+  { id: 'g-banner-1', kind: 'banner', level: 4, x: 988, y: 664, rx: 20, ry: 7, h: 116, variant: 0 },
+  { id: 'g-banner-2', kind: 'banner', level: 4, x: 1188, y: 660, rx: 20, ry: 7, h: 116, variant: 1 },
 ];
 
 /** 큰 풍경(분수·무대·노점)의 충돌 상자 계수 — 밑판 타원 안쪽으로 조금 좁혀 발이 걸터앉지 않게 */

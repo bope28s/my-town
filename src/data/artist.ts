@@ -157,9 +157,9 @@ export const SEAL_BY_ID: Record<string, ArtistSealDef> = Object.fromEntries(ARTI
 export const ARTIST_LIMITS = {
   marks: 160,
   pointsPerStroke: 140,
-  /** 나무 조각 끍 획 상한 */
+  /** 나무 조각 깎 획 상한 */
   carveMarks: 80,
-  /** 조각칼 끍 한 붓의 점 상한 */
+  /** 조각칼 깎 한 붓의 점 상한 */
   carvePoints: 90,
 };
 
@@ -176,7 +176,7 @@ export interface ArtistMediumDef {
 
 export const ARTIST_MEDIUMS: ArtistMediumDef[] = [
   { id: 'paint', name: '그림', hint: '캔버스에 물감으로 그려요', icon: 'brush' },
-  { id: 'wood', name: '나무 조각', hint: '나무판을 조각칼로 끍어 모양을 만들어요', icon: 'pencil' },
+  { id: 'wood', name: '나무 조각', hint: '나무판을 조각칼로 깎어 모양을 만들어요', icon: 'pencil' },
   { id: 'pottery', name: '물레 도자기', hint: '돌아가는 물레 위에서 흙을 빚어요', icon: 'pot' },
 ];
 export const MEDIUM_BY_ID: Record<string, ArtistMediumDef> = Object.fromEntries(ARTIST_MEDIUMS.map((m) => [m.id, m]));
@@ -218,7 +218,7 @@ export const WOOD_CHISEL_BY_ID: Record<string, { id: string; name: string; size:
   ARTIST_WOOD_CHISELS.map((c) => [c.id, c]),
 );
 
-/** 나무 조각 완성 인정 진행도 — 모양 안의 55% 이상을 끍어 내면 완성! */
+/** 나무 조각 완성 인정 진행도 — 모양 안의 55% 이상을 깎어 내면 완성! */
 export const ARTIST_CARVE_MIN_PROGRESS = 0.55;
 
 function inTriangle(px: number, py: number, ax: number, ay: number, bx: number, by: number, cx: number, cy: number): boolean {
@@ -283,7 +283,7 @@ export function artistWoodShapeSamples(shape: ArtistWoodShapeId, step = 0.05): A
   return pts;
 }
 
-/** 나무 조각 진행도 (0~1) — 모양 안 샘플 점이 조각칼 끍에 덮인 비율 */
+/** 나무 조각 진행도 (0~1) — 모양 안 샘플 점이 조각칼 깎에 덮인 비율 */
 export function artistCarveProgress(wood: Pick<ArtistWoodData, 'shape' | 'carve'>): number {
   const samples = artistWoodShapeSamples(wood.shape);
   if (samples.length === 0) return 0;
@@ -315,7 +315,7 @@ export function artistCarveProgress(wood: Pick<ArtistWoodData, 'shape' | 'carve'
   return covered / samples.length;
 }
 
-/** [빠른 완성]나무 조각 끍을 자동으로 채운다 — 모양을 가로줄로 싹싹 끍어 가는 선 */
+/** [빠른 완성]나무 조각 깎을 자동으로 채운다 — 모양을 가로줄로 싹싹 깎어 가는 선 */
 export function autoCarveMarks(shape: ArtistWoodShapeId): ArtistCarveMark[] {
   const marks: ArtistCarveMark[] = [];
   const rowGap = 0.07;
@@ -886,13 +886,13 @@ export const ARTIST_ORDER_POOL: ArtistOrderTemplate[] = [
   },
   {
     templateId: 'artist-wood-carve',
-    title: '조각칼로 끍어 낸 나무 조각',
+    title: '조각칼로 깎어 낸 나무 조각',
     icon: '🪵',
     fromName: '미나',
     type: 'normal',
     conditions: [
       { key: 'medium', label: '나무 조각 고르기', icon: '🪵', value: 'wood', hint: '1단계 매체에서 나무 조각을 골라요' },
-      { key: 'carve', label: '모양을 조각하기', icon: '✏️', value: true, hint: '2단계에서 조각칼로 모양 안을 끍어 내요' },
+      { key: 'carve', label: '모양을 조각하기', icon: '✏️', value: true, hint: '2단계에서 조각칼로 모양 안을 깎어 내요' },
     ],
     reward: { coins: 34, xp: 18 },
   },

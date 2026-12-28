@@ -486,11 +486,11 @@ describe('라운드8 P2-7: 마을 지형 판정 — 개울·다리·건물 장�
   const p1 = PLOT_LAYOUT.p1;
 
   it('시냇물 중심은 물이고, 나무다리 상자 안은 물이 아니다', () => {
-    expect(isWaterAt(1700, 580)).toBe(true);
-    expect(isWaterAt(2180, 0)).toBe(true);
-    expect(isWaterAt(1990, 1420)).toBe(true);
-    expect(isWaterAt(600, 900)).toBe(false); // 광장
-    expect(isWaterAt(300, 740)).toBe(false);
+    expect(isWaterAt(2020, 580)).toBe(true);
+    expect(isWaterAt(2500, 0)).toBe(true);
+    expect(isWaterAt(2310, 1420)).toBe(true);
+    expect(isWaterAt(920, 900)).toBe(false); // 광장
+    expect(isWaterAt(620, 740)).toBe(false);
     const midBridge = { x: (BRIDGE_RECT.x0 + BRIDGE_RECT.x1) / 2, y: (BRIDGE_RECT.y0 + BRIDGE_RECT.y1) / 2 };
     expect(isOnBridge(midBridge.x, midBridge.y)).toBe(true);
     expect(isWaterAt(midBridge.x, midBridge.y)).toBe(false);
@@ -498,26 +498,26 @@ describe('라운드8 P2-7: 마을 지형 판정 — 개울·다리·건물 장�
   });
 
   it('물 위를 누르면 물속이 아니라 같은 쪽 걸을 수 있는 물가로 멈춘다', () => {
-    const from = { x: 600, y: 900 };
-    const water = { x: 1400, y: 920 };
+    const from = { x: 920, y: 900 };
+    const water = { x: 1720, y: 920 };
     const plan = planWalk(from, water, obstacles);
     expect(plan.path.length).toBeGreaterThan(0);
     const end = plan.path[plan.path.length - 1];
     expect(isWaterAt(end.x, end.y)).toBe(false);
     expect(isWalkablePoint(end.x, end.y, obstacles)).toBe(true);
     expect(streamSideOf(end.x, end.y)).toBe(streamSideOf(from.x, from.y));
-    expect(end.x).toBeLessThan(1380); // 서쪽 물가에서 멈춘다
+    expect(end.x).toBeLessThan(1700); // 서쪽 물가에서 멈춘다
     expect(segmentClear(from, end, obstacles)).toBe(true);
-    // 굽이치는 물가(1700, 580)처럼 같은 쪽 물가로 바로 못 가는 곳은 다리를 건너 반대쪽 물가에서 멈출 수도 있다(둘 다 걸을 수 있는 땅)
-    const bend = planWalk(from, { x: 1700, y: 580 }, obstacles);
+    // 굽이치는 물가(2020, 580)처럼 같은 쪽 물가로 바로 못 가는 곳은 다리를 건너 반대쪽 물가에서 멈출 수도 있다(둘 다 걸을 수 있는 땅)
+    const bend = planWalk(from, { x: 2020, y: 580 }, obstacles);
     const bendEnd = bend.path[bend.path.length - 1];
     expect(isWalkablePoint(bendEnd.x, bendEnd.y, obstacles)).toBe(true);
     expect(isWaterAt(bendEnd.x, bendEnd.y)).toBe(false);
   });
 
   it('강 건너편을 누르면 나무다리를 경유하는 경로를 만든다', () => {
-    const from = { x: 600, y: 900 };
-    const target = { x: 1770, y: 900 }; // 다리 건너 동쪽(p6 앞)
+    const from = { x: 920, y: 900 };
+    const target = { x: 2090, y: 900 }; // 다리 건너 동쪽
     expect(streamSideOf(from.x, from.y)).toBe(-1);
     expect(streamSideOf(target.x, target.y)).toBe(1);
     const plan = planWalk(from, target, obstacles);
@@ -538,17 +538,17 @@ describe('라운드8 P2-7: 마을 지형 판정 — 개울·다리·건물 장�
 
   it('건물 안을 누르면 건물 밖 걸을 수 있는 땅까지만 가고, 건물에 가로막힌 직선은 막히기 직전에서 멈춘다', () => {
     const p1 = PLOT_LAYOUT.p1;
-    const inside = planWalk({ x: 600, y: 900 }, { x: p1.x, y: p1.y - 60 }, obstacles);
+    const inside = planWalk({ x: 920, y: 900 }, { x: p1.x, y: p1.y - 60 }, obstacles);
     const end = inside.path[inside.path.length - 1];
     expect(isWalkablePoint(end.x, end.y, obstacles)).toBe(true);
     expect(end.y).toBeGreaterThan(p1.y - 268 - 30); // 지붕 영역 안으로 들어가지 않는다
-    // 건물 p1(230,650)을 사이에 두고 반대편(60,620)을 누르면 건물을 관통하지 않고 모서리로 빙 돌아간다
-    const blocked = planWalk({ x: 600, y: 900 }, { x: 60, y: 620 }, obstacles);
+    // 건물 p1(550,650)을 사이에 두고 반대편(380,620)을 누르면 건물을 관통하지 않고 모서리로 빙 돌아간다
+    const blocked = planWalk({ x: 920, y: 900 }, { x: 380, y: 620 }, obstacles);
     expect(blocked.path.length).toBeGreaterThan(1);
     const stop = blocked.path[blocked.path.length - 1];
     expect(isWalkablePoint(stop.x, stop.y, obstacles)).toBe(true);
-    expect(stop.x).toBe(60);
-    let prev = { x: 600, y: 900 };
+    expect(stop.x).toBe(380);
+    let prev = { x: 920, y: 900 };
     for (const wp of blocked.path) {
       expect(isWalkablePoint(wp.x, wp.y, obstacles)).toBe(true);
       expect(segmentClear(prev, wp, obstacles)).toBe(true);
@@ -559,7 +559,7 @@ describe('라운드8 P2-7: 마을 지형 판정 — 개울·다리·건물 장�
   });
 
   it('지도 밖을 누르면 걸을 수 있는 지도 안으로 제한된다', () => {
-    const plan = planWalk({ x: 600, y: 900 }, { x: 9999, y: -500 }, obstacles);
+    const plan = planWalk({ x: 920, y: 900 }, { x: 9999, y: -500 }, obstacles);
     const end = plan.path[plan.path.length - 1];
     expect(end.x).toBeLessThanOrEqual(WALK_BOUNDS.maxX);
     expect(end.y).toBeGreaterThanOrEqual(WALK_BOUNDS.minY);
@@ -569,7 +569,7 @@ describe('라운드8 P2-7: 마을 지형 판정 — 개울·다리·건물 장�
   it('장애물 상자에는 지어진 가게와 빈터 표지판이 들어가고, 걸을 수 있는 광장·길은 비어 있다', () => {
     expect(obstacles.some((o) => o.kind === 'shop')).toBe(true);
     expect(obstacles.some((o) => o.kind === 'plot')).toBe(true);
-    expect(isWalkablePoint(700, 780, obstacles)).toBe(true); // 광장
+    expect(isWalkablePoint(1020, 780, obstacles)).toBe(true); // 광장
     expect(isWalkablePoint(p1.x, p1.y - 100, obstacles)).toBe(false); // 빌트 가게(p1) 안
   });
 });

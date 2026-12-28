@@ -858,7 +858,7 @@ function getWoodBevel(shape: ArtistWoodShapeId, S: number): WoodBevelSet {
 /**
  * 나무 조각 한 장을 (x,y,size) 정사각 박스에 그린다.
  *  · AI 3D 클레이 나무판 에셋(나뭇결·두께·테이블 접지 그림자)을 깔고
- *  · 모양 가이드 윤곽 → 조각칼로 끍어 낸 부분만 마스크로 AI 속살 나무 질감을 드러낸다
+ *  · 모양 가이드 윤곽 → 조각칼로 깎어 낸 부분만 마스크로 AI 속살 나무 질감을 드러낸다
  *  · 파낸 모양 마스크로 윗·왼쪽 안쪽 벽(어두운 절단면·그림자 8~14px) 과 아랫·오른쪽 깎인 경사면
  *    하이라이트를 그려 판 안으로 쑥 파여 들어간 3D 단차를 만든다
  *  · 끌 자국은 밝은 벽·어두운 벽·홈 바닥이 교차하는 3D 홈으로 그린다
@@ -940,7 +940,7 @@ export function drawWoodCarving(
   ctx.restore();
   ctx.globalAlpha = 1;
 
-  // 3) 조각칼로 끍어 낸 자리 — 모양 ∩ 칼자국 마스크 안쪽에만 3D 음각을 그린다
+  // 3) 조각칼로 깎어 낸 자리 — 모양 ∩ 칼자국 마스크 안쪽에만 3D 음각을 그린다
   if (data.carve.length > 0) {
     const S = Math.max(120, Math.round(fs));
     const bv = getWoodBevel(data.shape, S);

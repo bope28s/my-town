@@ -340,7 +340,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     const world = makeLayer('world');
     app.stage.addChild(world);
 
-    // ── 마을 월드 배경 (2400×1900 넓은 초원 디오라마) ──
+    // ── 마을 월드 배경 (3040×1900 넓은 초원 디오라마 — 16:10 확장 지도) ──
     // 라운드4: 가장자리 픽셀을 늘이던 모자이크·줄무늬 띠(edge smear)를 완전히 없애고,
     // 지도 바깥은 지도 가장자리 풀색과 맞춘 단색 + 은은한 비네트 + 부드러운 그림자만 둔다.
     // 카메라도 지도 경계 안으로 제한하므로(아래 clampCenter) 넓은 화면의 좌우 여백에만 보인다.
@@ -1082,11 +1082,11 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     };
     eventSyncRef.current = rebuildEventBadges;
 
-    // 광장 전시 — 내가 만든 작품이 광장에 놓여 실제 마을 풍경이 된다
+    // 광장 전시 — 내가 만든 작품이 광장에 놓여 실제 마을 풍경이 된다 (라운드11: 지도 확장으로 x +320)
     const PLAZA_DISPLAY_SPOTS: Array<[number, number]> = [
-      [672, 912],
-      [728, 902],
-      [616, 910],
+      [992, 912],
+      [1048, 902],
+      [936, 910],
     ];
     let plazaSprites: Container[] = [];
     const rebuildPlazaDisplay = () => {
@@ -1422,7 +1422,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       return { minX, minY, maxX, maxY };
     };
 
-    /** 카메라 중심을 지도 배경(2400×1900) 경계 안으로 제한한다 — 지도 밖 빈 곳으로 끌려나가지 않는다 */
+    /** 카메라 중심을 지도 배경(3040×1900) 경계 안으로 제한한다 — 지도 밖 빈 곳으로 끌려나가지 않는다 */
     const clampMapX = (cx: number, S: number) => {
       const half = view.vw / (2 * S);
       const span = MAP_BOUNDS.maxX - MAP_BOUNDS.minX;
@@ -1478,7 +1478,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       // 화면 가로 정중앙(targetX = view.vw / 2) 기준 — 콘텐츠 중심을 그대로 정중앙에 둔다
       const targetY = fitTop + availH / 2; // 상단 HUD 아래 ~ 하단 여백의 가운데
       // 가로: 콘텐츠 중심을 화면 정중앙에 둔다 — 좌우 여백이 정확히 같아진다.
-      //  지도 배경(2400)이 화면보다 넓어질 만큼 확대된 경우에만 지도 경계 안으로 제한한다.
+      //  지도 배경(3040)이 화면보다 넓어질 만큼 확대된 경우에만 지도 경계 안으로 제한한다.
       const cx = (MAP_BOUNDS.maxX - MAP_BOUNDS.minX) * scale <= view.vw ? cX : clampMapX(cX, scale);
       // 세로: 콘텐츠 중심을 상단 HUD 아래 가운데에 둔다 — 지도 중심으로 강제하지 않는다
       const cy = cY + (view.vh / 2 - targetY) / scale;

@@ -1459,7 +1459,9 @@ export function movePlacement(
   const item = ITEM_BY_ID[pl.itemId];
   if (!item) return { data, ok: false, reason: 'no_item' };
   const rot = rotation ?? pl.rotation;
-  const check = canPlace(data, pl.buildingId, pl.itemId, x, y, rot, pl.surfaceId, placementId);
+  // 상판으로 올리는 이동은 moveTabletopPlacement 가 처리한다. 여기서는 탁자 위 소품을 바닥으로 내려놓는다.
+  const surface: SurfaceId = pl.surfaceId === 'table' ? 'floor' : pl.surfaceId;
+  const check = canPlace(data, pl.buildingId, pl.itemId, x, y, rot, surface, placementId);
   if (!check.ok) return { data, ok: false, reason: check.reason };
   // 상판을 받쳐 주는 가구를 옮기면 위에 올린 소품도 함께 따라간다 (같은 x,y 를 적어 두고 화면 위치는 받침 가구 기준으로 그린다)
   return {
@@ -1467,7 +1469,14 @@ export function movePlacement(
       {
         ...data,
         placements: data.placements.map((p) => {
-          if (p.placementId === placementId) return { ...p, x, y, rotation: rot };
+          if (p.placementId === placementId) {
+            const moved: Placement = { ...p, x, y, rotation: rot, surfaceId: surface };
+            if (p.surfaceId === 'table') {
+              delete moved.hostPlacementId;
+              delete moved.tabletopSlot;
+            }
+            return moved;
+          }
           if (p.surfaceId === 'table' && p.hostPlacementId === placementId) return { ...p, x, y };
           return p;
         }),
