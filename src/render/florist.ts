@@ -1,6 +1,17 @@
 import type { FloristBloomStage, FloristFlowerId, FloristTintId, FloristVesselId, FloristWorkPayload } from '../domain/types';
 import { getImage, assetSize, imageToCanvas } from '../assets';
-import { FLORIST_FLOWER_SLOTS, FLORIST_LEAF_SLOTS, FLORIST_TINTS, TINT_BY_ID, isFloristV2, sortedStems } from '../data/florist';
+import {
+  FLORIST_BLOOM_HEIGHT_H,
+  FLORIST_LEAF_DX_H,
+  FLORIST_LEAF_LIFT_H,
+  FLORIST_SLOT_DX_H,
+  FLORIST_SLOT_LIFT_H,
+  FLORIST_TINTS,
+  TINT_BY_ID,
+  floristVesselLayout,
+  isFloristV2,
+  sortedStems,
+} from '../data/florist';
 
 /**
  * 플로리스트 작품 렌더링 — 소프트 3D 에셋을 겹쳐 그린다.
@@ -168,10 +179,11 @@ function assetUrlSafe(path: string): string {
 }
 
 // ── v2 작품 합성 (512 캔버스) ─────────────────────────────────────
-const V2_FLOWER_X = [-78, -42, 0, 42, 78];
-const V2_FLOWER_Y = [262, 242, 216, 242, 262];
-const V2_BOUQUET_X = [-70, -38, 0, 38, 70];
-const V2_BOUQUET_Y = [246, 214, 186, 214, 246];
+//  꽃·잎·줄기 자리는 data/florist 의 장면 프레임(H 단위) 배치를 같은 비율로 옮겨 쓴다.
+//  캔버스에서 활짝 핀 가운데 꽃 높이(122px) = FLORIST_BLOOM_HEIGHT_H(H) → 1H = H2PX px.
+const V2_BLOOM_H = 122;
+const H2PX = V2_BLOOM_H / FLORIST_BLOOM_HEIGHT_H;
+const V2_SPREAD = [-1, -0.5, 0, 0.5, 1];
 
 function drawV2Flower(
   ctx: CanvasRenderingContext2D,
@@ -189,12 +201,66 @@ function drawV2Flower(
   drawAsset(ctx, floristFlowerAsset(kind, flower), cx, cy, { h, rot, img: sp });
 }
 
+/** 3D 클레이 질감의 초록 꽃줄기 — 꽃 중심에서 그릇 입구 속으로 휘어 들어간다 */
+function drawV2Stem(ctx: CanvasRenderingContext2D, sx: number, sy: number, ex: number, ey: number, w: number): void {
+  const path = new Path2D();
+  path.moveTo(sx, sy);
+  path.bezierCurveTo(
+    sx + (ex - sx) * 0.22,
+    sy + (ey - sy) * 0.45,
+    ex + (sx - ex) * 0.4,
+    ey - (ey - sy) * 0.32,
+    ex,
+    ey,
+  );
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  // 그림자
+  ctx.save();
+  ctx.translate(1.6, 2.4);
+  ctx.strokeStyle = 'rgba(36,44,22,0.22)';
+  ctx.lineWidth = w + 4;
+  ctx.stroke(path);
+  ctx.restore();
+  // 진한 테두리
+  ctx.strokeStyle = '#2e5a2b';
+  ctx.lineWidth = w + 2.6;
+  ctx.stroke(path);
+  // 몸통 그라데이션(꽃 쪽 밝음 → 입구 쪽 짙음)
+  const g = ctx.createLinearGradient(sx, sy, ex, ey);
+  g.addColorStop(0, '#b0e38c');
+  g.addColorStop(0.45, '#78bc60');
+  g.addColorStop(1, '#41793b');
+  ctx.strokeStyle = g;
+  ctx.lineWidth = w;
+  ctx.stroke(path);
+  // 오른쪽 그늘
+  ctx.save();
+  ctx.translate(w * 0.26, 0);
+  ctx.strokeStyle = 'rgba(26,66,30,0.34)';
+  ctx.lineWidth = w * 0.26;
+  ctx.stroke(path);
+  ctx.restore();
+  // 왼쪽 하이라이트
+  ctx.save();
+  ctx.translate(-w * 0.24, 0);
+  ctx.strokeStyle = 'rgba(232,248,210,0.9)';
+  ctx.lineWidth = w * 0.28;
+  ctx.stroke(path);
+  ctx.restore();
+  ctx.restore();
+}
+
 function drawV2Arrangement(ctx: CanvasRenderingContext2D, payload: FloristWorkPayload): void {
   const vessel: FloristVesselId = payload.vessel ?? 'vase';
   const vesselColor = payload.vesselColor ?? 'cream';
   const stems = sortedStems(payload.stems ?? []);
   const leaves = payload.leaves ?? [];
-  const isBouquet = vessel === 'bouquet';
+  const frac = FLORIST_VESSEL_DRAW[vessel];
+  const layout = floristVesselLayout(vessel);
+  const rimY = 476 - frac.h; // 그릇 윗입구(림) 높이 — VESSEL_DRAW 의 top 과 같다
+  const mouthY = rimY + (layout.mouthY - layout.rimY) * H2PX;
 
   // 접지 그림자
   const sh = ctx.createRadialGradient(256, 474, 8, 256, 474, 150);
@@ -208,44 +274,64 @@ function drawV2Arrangement(ctx: CanvasRenderingContext2D, payload: FloristWorkPa
 
   // 1) 잎 (꽃 뒤)
   for (const l of leaves) {
-    const slot = FLORIST_LEAF_SLOTS.find((s) => s.id === l.slot) ?? FLORIST_LEAF_SLOTS[0];
-    const lx = 256 + (slot.x - 50) * 5.1;
-    const ly = slot.y * 5.1 + 10;
-    drawAsset(ctx, `florist/leaf-${l.kind}.png`, lx, ly, { h: 132, rot: slot.rot });
+    const side = l.slot === 0 ? -1 : 1;
+    const lx = 256 + side * FLORIST_LEAF_DX_H * H2PX;
+    const ly = rimY - FLORIST_LEAF_LIFT_H * H2PX;
+    drawAsset(ctx, `florist/leaf-${l.kind}.png`, lx, ly, { h: 96, rot: side < 0 ? -36 : 36 });
   }
 
-  // 2) 꽃 (자리 순서대로 — 양 끝 → 가운데)
+  // 2) 줄기 (그릇 앞면 뒤 · 꽃 뒤 — 꽃 중심에서 그릇 입구 속으로 모인다)
+  const stemDrawOrder = [2, 1, 3, 0, 4];
+  for (const slotId of stemDrawOrder) {
+    const st = stems.find((s) => s.slot === slotId);
+    if (!st) continue;
+    const meta = FLORIST_FLOWER_SLOTS_META[slotId];
+    const sx = 256 + FLORIST_SLOT_DX_H[slotId] * H2PX;
+    const sy = rimY - FLORIST_SLOT_LIFT_H[slotId] * H2PX;
+    const ex = 256 + V2_SPREAD[slotId] * layout.mouthHalfW * H2PX;
+    const w = (slotId === 2 ? 11.5 : slotId === 1 || slotId === 3 ? 10.5 : 9.5) * Math.sqrt(meta.scale);
+    drawV2Stem(ctx, sx, sy, ex, mouthY, w);
+  }
+
+  // 3) 꽃 (자리 순서대로 — 양 끝 → 가운데)
   const drawOrder = [0, 4, 1, 3, 2];
   for (const slotId of drawOrder) {
     const st = stems.find((s) => s.slot === slotId);
     if (!st) continue;
-    const meta = FLORIST_FLOWER_SLOTS[slotId];
-    const cx = 256 + (isBouquet ? V2_BOUQUET_X[slotId] : V2_FLOWER_X[slotId]);
-    const cy = isBouquet ? V2_BOUQUET_Y[slotId] : V2_FLOWER_Y[slotId];
+    const meta = FLORIST_FLOWER_SLOTS_META[slotId];
+    const cx = 256 + FLORIST_SLOT_DX_H[slotId] * H2PX;
+    const cy = rimY - FLORIST_SLOT_LIFT_H[slotId] * H2PX;
     const h = (st.bloom >= 3 ? 122 : st.bloom === 2 ? 108 : 88) * meta.scale;
     drawV2Flower(ctx, st.flower, st.tint, st.bloom, cx, cy, h, meta.rot);
   }
 
-  // 3) 그릇 (앞 — 꽃 줄기를 가려 준다)
+  // 4) 그릇 (앞 — 꽃 줄기를 가려 준다)
   const vs = getFloristVesselSprite(vessel, vesselColor);
   if (vs) {
-    const frac = FLORIST_VESSEL_DRAW[vessel];
     drawAsset(ctx, floristVesselAsset(vessel, vesselColor).path, 256, 476 - frac.h / 2, { h: frac.h, img: vs });
   }
 
-  // 4) 리본 · 카드
+  // 5) 리본 · 카드
   const ribbon = payload.ribbon && payload.ribbon !== 'none' ? payload.ribbon : '';
   const card = payload.card && payload.card !== 'none' ? payload.card : '';
-  const vfrac = FLORIST_VESSEL_DRAW[vessel];
-  if (ribbon) drawAsset(ctx, `florist/ribbon-${ribbon}.png`, 256, 476 - vfrac.ribbonFromBottom, { w: vfrac.ribbonW });
-  if (card) drawAsset(ctx, `florist/card-${card}.png`, 256 + vfrac.cardDx, 476 - vfrac.cardFromBottom, { h: 82, rot: 9 });
+  if (ribbon) drawAsset(ctx, `florist/ribbon-${ribbon}.png`, 256, 476 - frac.ribbonFromBottom, { w: frac.ribbonW });
+  if (card) drawAsset(ctx, `florist/card-${card}.png`, 256 + frac.cardDx, 476 - frac.cardFromBottom, { h: 82, rot: 9 });
 }
+
+/** 꽃 자리 5곳의 크기 배율·기울기 (좌표는 그릇별로 따로 계산) */
+const FLORIST_FLOWER_SLOTS_META = [
+  { scale: 0.8, rot: -18 },
+  { scale: 0.9, rot: -9 },
+  { scale: 1, rot: 0 },
+  { scale: 0.9, rot: 9 },
+  { scale: 0.8, rot: 18 },
+];
 
 const FLORIST_VESSEL_DRAW: Record<FloristVesselId, { h: number; ribbonFromBottom: number; ribbonW: number; cardDx: number; cardFromBottom: number }> = {
   vase: { h: 196, ribbonFromBottom: 74, ribbonW: 128, cardDx: 64, cardFromBottom: 24 },
   bowl: { h: 164, ribbonFromBottom: 66, ribbonW: 132, cardDx: 66, cardFromBottom: 22 },
   pot: { h: 164, ribbonFromBottom: 62, ribbonW: 124, cardDx: 62, cardFromBottom: 20 },
-  bouquet: { h: 336, ribbonFromBottom: 132, ribbonW: 150, cardDx: 58, cardFromBottom: 26 },
+  bouquet: { h: 214, ribbonFromBottom: 100, ribbonW: 132, cardDx: 58, cardFromBottom: 22 },
 };
 
 export function drawFloristWork(ctx: CanvasRenderingContext2D, payload: FloristWorkPayload, scaleTo = S): void {

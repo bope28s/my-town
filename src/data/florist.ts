@@ -226,6 +226,9 @@ export const FLORIST_VESSELS: FloristVesselDef[] = [
 
 export const VESSEL_BY_ID: Record<string, FloristVesselDef> = Object.fromEntries(FLORIST_VESSELS.map((v) => [v.id, v]));
 
+/** 무대 배경 cover 좌표계(장면 프레임) 가로/세로 비 — 세로 % 단위를 가로 %로 바꿀 때 나눈다 */
+export const FLORIST_FRAME_ASPECT = 16 / 9;
+
 /** 꽂는 자리 5곳 — 좌우 대칭 부채꼴. x·y 는 무대 장면 프레임 기준(%)의 꽃 중심, scale 은 크기 배율 */
 export interface FloristSlotDef {
   id: number;
@@ -236,21 +239,112 @@ export interface FloristSlotDef {
   rot: number;
 }
 
+/**
+ * 꽃 자리 기본 레이아웃(높은 꽃병 기준 값) — 좌우 오프셋은 프레임 '높이 %' 단위(H 단위)다.
+ * 그릇마다 입구(림) 높이가 달라서 꽃·잎·줄기 좌표는 floristVesselLayout(vessel) 으로 계산한다.
+ */
+export const FLORIST_SLOT_DX_H = [-12.0, -6.2, 0, 6.2, 12.0];
+/** 꽃 중심을 그릇 림 위로 띄우는 높이(H 단위) — 활짝 핀 꽃 아래로 줄기가 보이도록 */
+export const FLORIST_SLOT_LIFT_H = [8.6, 10.3, 12.5, 10.3, 8.6];
+export const FLORIST_LEAF_DX_H = 17.0;
+export const FLORIST_LEAF_LIFT_H = 4.0;
+/** 활짝 핀 가운데 꽃(scale 1)의 프레임 높이 % — 캔버스 렌더러가 같은 배치 비율을 쓴다 */
+export const FLORIST_BLOOM_HEIGHT_H = 17.5;
+
+const hToW = (h: number) => h / FLORIST_FRAME_ASPECT;
+
 export const FLORIST_FLOWER_SLOTS: FloristSlotDef[] = [
-  { id: 0, name: '왼쪽 아래', x: 40.5, y: 54.5, scale: 0.8, rot: -18 },
-  { id: 1, name: '왼쪽 위', x: 46, y: 48.5, scale: 0.9, rot: -9 },
-  { id: 2, name: '가운데 위', x: 50, y: 43.5, scale: 1, rot: 0 },
-  { id: 3, name: '오른쪽 위', x: 54, y: 48.5, scale: 0.9, rot: 9 },
-  { id: 4, name: '오른쪽 아래', x: 59.5, y: 54.5, scale: 0.8, rot: 18 },
+  { id: 0, name: '왼쪽 아래', x: 50 + hToW(FLORIST_SLOT_DX_H[0]), y: 51.5 - FLORIST_SLOT_LIFT_H[0], scale: 0.8, rot: -18 },
+  { id: 1, name: '왼쪽 위', x: 50 + hToW(FLORIST_SLOT_DX_H[1]), y: 51.5 - FLORIST_SLOT_LIFT_H[1], scale: 0.9, rot: -9 },
+  { id: 2, name: '가운데 위', x: 50, y: 51.5 - FLORIST_SLOT_LIFT_H[2], scale: 1, rot: 0 },
+  { id: 3, name: '오른쪽 위', x: 50 + hToW(FLORIST_SLOT_DX_H[3]), y: 51.5 - FLORIST_SLOT_LIFT_H[3], scale: 0.9, rot: 9 },
+  { id: 4, name: '오른쪽 아래', x: 50 + hToW(FLORIST_SLOT_DX_H[4]), y: 51.5 - FLORIST_SLOT_LIFT_H[4], scale: 0.8, rot: 18 },
 ];
 
 export const FLORIST_SLOT_BY_ID: Record<number, FloristSlotDef> = Object.fromEntries(FLORIST_FLOWER_SLOTS.map((s) => [s.id, s]));
 
 /** 잎 가지 자리 2곳 — 꽃 뒤쪽 좌우 */
 export const FLORIST_LEAF_SLOTS: Array<{ id: number; x: number; y: number; rot: number; scale: number }> = [
-  { id: 0, x: 36.5, y: 52.5, rot: -36, scale: 0.92 },
-  { id: 1, x: 63.5, y: 52.5, rot: 36, scale: 0.92 },
+  { id: 0, x: 50 - hToW(FLORIST_LEAF_DX_H), y: 51.5 - FLORIST_LEAF_LIFT_H, rot: -36, scale: 0.92 },
+  { id: 1, x: 50 + hToW(FLORIST_LEAF_DX_H), y: 51.5 - FLORIST_LEAF_LIFT_H, rot: 36, scale: 0.92 },
 ];
+
+/**
+ * 그릇별 장면 프레임 배치 — 그릇 윗입구(rimY)와 꽃줄기가 꽃히는 입구 속(mouthY),
+ * 입구 안에서 줄기 끝이 버리는 반포(mouthHalfW) 를 H 단위(프레임 높이 %)로 정의한다.
+ * (DOM 무대는 프레임 %로, 앨범·결과 캔버스는 512 좌표로 각자 변환해 그린다)
+ */
+export interface FloristVesselLayoutDef {
+  /** 그릇 윗입구(림) 높이 — 프레임 세로 % */
+  rimY: number;
+  /** 꽃줄기가 들어가는 입구 속 — 프레임 세로 % */
+  mouthY: number;
+  /** 입구 안에서 줄기 끝이 버리는 반포 — H 단위 */
+  mouthHalfW: number;
+  /** 리본 활 너비 — 프레임 가로 % (그릇 폭에 맞춪) — 그릇 앞면에 매고 입구·줄기는 가리지 않는다 */
+  ribbonW: number;
+  /** 리본 활 웃단을 그릇 림 아래로 내리는 높이 — H 단위 */
+  ribbonLift: number;
+}
+
+/** 그릇 4종의 장면 프레임 세로 배치 (VESSEL_DRAW: vase h27.5·bottom21 → top51.5, bowl 21·21 → 58, pot 19.5·21 → 59.5, bouquet 30·20 → 50) */
+export const FLORIST_VESSEL_LAYOUT: Record<FloristVesselId, FloristVesselLayoutDef> = {
+  vase: { rimY: 51.5, mouthY: 54.6, mouthHalfW: 2.0, ribbonW: 13.0, ribbonLift: 1.2 },
+  bowl: { rimY: 58.0, mouthY: 60.8, mouthHalfW: 3.2, ribbonW: 11.2, ribbonLift: 1.2 },
+  pot: { rimY: 59.5, mouthY: 62.0, mouthHalfW: 3.3, ribbonW: 10.2, ribbonLift: 1.2 },
+  bouquet: { rimY: 50.0, mouthY: 52.4, mouthHalfW: 1.3, ribbonW: 13.5, ribbonLift: 1.5 },
+};
+
+export function floristVesselLayout(vessel: FloristVesselId): FloristVesselLayoutDef {
+  return FLORIST_VESSEL_LAYOUT[vessel] ?? FLORIST_VESSEL_LAYOUT.vase;
+}
+
+/** 그릇에 맞게 림 위로 옮긴 꽃 자리 5곳 (프레임 %) */
+export function floristSlotDefs(vessel: FloristVesselId): FloristSlotDef[] {
+  const L = floristVesselLayout(vessel);
+  return FLORIST_FLOWER_SLOTS.map((s, i) => ({
+    ...s,
+    x: 50 + hToW(FLORIST_SLOT_DX_H[i]),
+    y: L.rimY - FLORIST_SLOT_LIFT_H[i],
+  }));
+}
+
+/** 그릇에 맞게 옮긴 잎 자리 2곳 (프레임 %) */
+export function floristLeafDefs(vessel: FloristVesselId): Array<{ id: number; x: number; y: number; rot: number; scale: number }> {
+  const L = floristVesselLayout(vessel);
+  return FLORIST_LEAF_SLOTS.map((s, i) => ({
+    ...s,
+    x: 50 + hToW(i === 0 ? -FLORIST_LEAF_DX_H : FLORIST_LEAF_DX_H),
+    y: L.rimY - FLORIST_LEAF_LIFT_H,
+  }));
+}
+
+export interface FloristStemGuide {
+  slot: number;
+  /** 꽃 중심 — 가로는 프레임 중심에서의 오프셋(H 단위), 세로는 프레임 세로 % */
+  fx: number;
+  fy: number;
+  /** 줄기가 꽃히는 입구 속 지점 — 가로 오프셋(H 단위), 세로 프레임 세로 % */
+  mx: number;
+  my: number;
+}
+
+const V2_MOUTH_SPREAD = [-1, -0.5, 0, 0.5, 1];
+
+/** 꽂힌 자리들의 줄기 안내선 — 꽃 중심에서 그릇 입구 속으로 모이는 곡선의 양 끝 */
+export function floristStemGuides(vessel: FloristVesselId, slots: number[]): FloristStemGuide[] {
+  const L = floristVesselLayout(vessel);
+  return [...slots]
+    .filter((s) => s >= 0 && s <= 4)
+    .sort((a, b) => a - b)
+    .map((slot) => ({
+      slot,
+      fx: FLORIST_SLOT_DX_H[slot],
+      fy: L.rimY - FLORIST_SLOT_LIFT_H[slot],
+      mx: V2_MOUTH_SPREAD[slot] * L.mouthHalfW,
+      my: L.mouthY,
+    }));
+}
 
 /** 꽃 종류별 가꾸기 특성 (0~100 목표 중심값) — 조합에 따라 알맞은 구간이 달라진다 */
 export const FLORIST_FLOWER_TRAITS: Record<FloristFlowerId, FloristCare> = {

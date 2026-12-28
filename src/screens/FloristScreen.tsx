@@ -20,14 +20,13 @@ import type {
 import {
   EMPTY_CARE,
   FLORIST_CARDS,
+  FLORIST_FRAME_ASPECT,
   FLORIST_CARE_KEYS,
   FLORIST_CARE_LABELS,
   FLORIST_CARE_STEP,
   FLORIST_FLOWERS,
   FLORIST_FLOWER_NEEDS,
-  FLORIST_FLOWER_SLOTS,
   FLORIST_LEAVES,
-  FLORIST_LEAF_SLOTS,
   FLORIST_RIBBONS,
   FLORIST_TINTS,
   FLORIST_VESSELS,
@@ -39,7 +38,11 @@ import {
   floristCareInZone,
   floristCareOk,
   floristCareZone,
+  floristLeafDefs,
+  floristSlotDefs,
+  floristStemGuides,
   floristVesselColorName,
+  floristVesselLayout,
   floristVesselName,
   isFloristV2,
   suggestFloristTitle,
@@ -293,6 +296,15 @@ export default function FloristScreen() {
 
   const vesselDef = VESSEL_BY_ID[vessel];
   const vesselImg = useMemo(() => floristVesselSpriteUrl(vessel, vesselColor), [vessel, vesselColor]);
+  // 그릇 림 높이에 맞춘 꽃·잎 자리와 줄기 안내선 (그릇을 바꾸면 함께 움직인다)
+  const slotDefs = useMemo(() => floristSlotDefs(vessel), [vessel]);
+  const leafDefs = useMemo(() => floristLeafDefs(vessel), [vessel]);
+  const stemGuides = floristStemGuides(vessel, stems.map((s) => s.slot));
+  // 리본 활은 그릇 앞면(림 아래)에 매어 줄기·입구를 가리지 않는다 — 리본 이미지 180×151 비율
+  const vesselLayout = floristVesselLayout(vessel);
+  const ribbonW = vesselLayout.ribbonW;
+  const ribbonH = ribbonW * FLORIST_FRAME_ASPECT * (151 / 180);
+  const ribbonBottom = 100 - (vesselLayout.rimY + vesselLayout.ribbonLift) - ribbonH;
   const leafSlotOf = (slot: number) => leaves.find((l) => l.slot === slot) ?? null;
   const stemSlotOf = (slot: number) => stems.find((s) => s.slot === slot) ?? null;
 
@@ -675,7 +687,7 @@ export default function FloristScreen() {
             </div>
             <FloristScene>
               {/* 잎 자리 (꽃 뒤) */}
-              {FLORIST_LEAF_SLOTS.map((ls) => {
+              {leafDefs.map((ls) => {
                 const placed = leafSlotOf(ls.id);
                 if (!placed && stage !== 'arrange') return null;
                 return (
@@ -705,8 +717,55 @@ export default function FloristScreen() {
                 );
               })}
 
+              {/* 꽃 줄기 — 꽃 중심에서 그릇 입구 속으로 모인다 (잎 앞 · 꽃 뒤 · 그릇 앞면 뒤) */}
+              {stemGuides.length > 0 && (
+                <svg
+                  className="flo-stems"
+                  viewBox="0 0 1777.78 1000"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
+                  data-testid="flo-stems"
+                >
+                  <defs>
+                    {stemGuides.map((g) => (
+                      <linearGradient
+                        key={g.slot}
+                        id={`flo-stem-grad-${g.slot}`}
+                        gradientUnits="userSpaceOnUse"
+                        x1={888.89 + g.fx * 10}
+                        y1={g.fy * 10}
+                        x2={888.89 + g.mx * 10}
+                        y2={g.my * 10}
+                      >
+                        <stop offset="0%" stopColor="#b0e38c" />
+                        <stop offset="45%" stopColor="#78bc60" />
+                        <stop offset="100%" stopColor="#41793b" />
+                      </linearGradient>
+                    ))}
+                  </defs>
+                  {stemGuides.map((g) => {
+                    const x1 = 888.89 + g.fx * 10;
+                    const y1 = g.fy * 10;
+                    const x2 = 888.89 + g.mx * 10;
+                    const y2 = g.my * 10;
+                    const d = `M ${x1.toFixed(2)} ${y1.toFixed(2)} C ${(x1 + (x2 - x1) * 0.22).toFixed(2)} ${(y1 + (y2 - y1) * 0.45).toFixed(2)}, ${(x2 + (x1 - x2) * 0.4).toFixed(2)} ${(y2 - (y2 - y1) * 0.32).toFixed(2)}, ${x2.toFixed(2)} ${y2.toFixed(2)}`;
+                    const w = g.slot === 2 ? 13 : g.slot === 1 || g.slot === 3 ? 12 : 10.5;
+                    const common = { d, fill: 'none', strokeLinecap: 'round' as const };
+                    return (
+                      <g key={g.slot} data-testid={`flo-stem-${g.slot}`}>
+                        <path {...common} stroke="rgba(36,44,22,0.22)" strokeWidth={w + 4} transform="translate(1.6 2.4)" />
+                        <path {...common} stroke="#2e5a2b" strokeWidth={w + 2.6} />
+                        <path {...common} stroke={`url(#flo-stem-grad-${g.slot})`} strokeWidth={w} />
+                        <path {...common} stroke="rgba(26,66,30,0.34)" strokeWidth={w * 0.26} transform={`translate(${(w * 0.26).toFixed(2)} 0)`} />
+                        <path {...common} stroke="rgba(232,248,210,0.9)" strokeWidth={w * 0.28} transform={`translate(${(-w * 0.24).toFixed(2)} 0)`} />
+                      </g>
+                    );
+                  })}
+                </svg>
+              )}
+
               {/* 꽃 자리 5곳 */}
-              {FLORIST_FLOWER_SLOTS.map((slot) => {
+              {slotDefs.map((slot) => {
                 const st = stemSlotOf(slot.id);
                 if (!st && stage !== 'arrange') return null;
                 return (
@@ -752,7 +811,7 @@ export default function FloristScreen() {
               {/* 3단계: 리본 · 카드 */}
               {bloomed && (
                 <>
-                  <div className="flo-ribbon" style={{ bottom: `${VESSEL_DRAW[vessel].bottomPct + VESSEL_DRAW[vessel].hPct * 0.32}%` }}>
+                  <div className="flo-ribbon" style={{ bottom: `${ribbonBottom}%`, width: `${ribbonW}%` }}>
                     <img src={assetUrl(`florist/ribbon-${ribbon}.png`)} alt="리본" data-testid="flo-ribbon-img" draggable={false} />
                   </div>
                   <div className="flo-card" style={{ bottom: `${VESSEL_DRAW[vessel].bottomPct + VESSEL_DRAW[vessel].hPct * 0.06}%` }}>
