@@ -995,9 +995,6 @@ export default function ArtistScreen() {
                       draggable={false}
                     />
                     <span className="mg4-kiln-shadow" aria-hidden="true" />
-                    {step === 3 && kilnOpen && (
-                      <span className="mg4-kiln-glow" aria-hidden="true" />
-                    )}
                   </div>
                   <div className={`mg4-pottery-spot ${step === 3 ? 'on-pedestal' : 'on-wheel'}`}>
                     {step === 3 ? (
