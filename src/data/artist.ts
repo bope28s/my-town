@@ -2,16 +2,23 @@ import type {
   ArtistBleedMark,
   ArtistCarveMark,
   ArtistClayId,
+  ArtistClayPart,
+  ArtistClayPartId,
   ArtistFrameId,
   ArtistGlazeId,
+  ArtistGlazeStyleId,
   ArtistMark,
   ArtistMedium,
+  ArtistPaintTextureId,
+  ArtistPigmentId,
   ArtistPotteryData,
   ArtistPotteryFormId,
   ArtistPotteryPatternId,
   ArtistRatioId,
   ArtistSealId,
   ArtistStampMark,
+  ArtistStencil,
+  ArtistStencilShapeId,
   ArtistStrokeMark,
   ArtistTopicId,
   ArtistWoodData,
@@ -449,6 +456,7 @@ function num(v: unknown, fallback: number): number {
 }
 
 export function sanitizeArtistPayload(p: Partial<ArtistWorkPayload> | null | undefined): ArtistWorkPayload {
+  if (p && p.rev === 2) return sanitizeArtistV2(p);
   const topic: ArtistTopicId = p && typeof p.topic === 'string' && p.topic in TOPIC_BY_ID ? (p.topic as ArtistTopicId) : 'landscape';
   const ratio: ArtistRatioId = p && typeof p.ratio === 'string' && p.ratio in RATIO_BY_ID ? (p.ratio as ArtistRatioId) : 'square';
   const rawMarks = Array.isArray(p?.marks) ? p!.marks : [];
@@ -672,6 +680,20 @@ export function isArtistConditionKeyValid(key: string): boolean {
     key === 'pottery_pattern'
   )
     return true;
+  // 4차 개편 — 스텐실·물감·파츠·유약·가마 반전 조건 키
+  if (
+    key === 'stencils' ||
+    key === 'parts' ||
+    key === 'texture' ||
+    key === 'clay' ||
+    key === 'glaze2' ||
+    key === 'glazeStyle' ||
+    key === 'shape' ||
+    key === 'fired'
+  )
+    return true;
+  if (key.startsWith('stencil:')) return key.slice('stencil:'.length) in STENCIL_BY_ID;
+  if (key.startsWith('part:')) return key.slice('part:'.length) in CLAY_PART_BY_ID;
   if (key.startsWith('color:')) return key.slice('color:'.length) in ARTIST_COLOR_BY_ID;
   if (key.startsWith('stamp:')) return key.slice('stamp:'.length) in STAMP_BY_ID;
   if (key.startsWith('frame:')) return key.slice('frame:'.length) in FRAME_BY_ID;
@@ -679,22 +701,40 @@ export function isArtistConditionKeyValid(key: string): boolean {
 }
 
 export function validateArtistConditions(conditions: MissionCondition[]): boolean {
-  if (conditions.length < 1 || conditions.length > 2) return false;
+  if (conditions.length < 1 || conditions.length > 3) return false;
   for (const c of conditions) {
     if (!isArtistConditionKeyValid(c.key)) return false;
-    if (c.key === 'topic' && !(String(c.value) in TOPIC_BY_ID)) return false;
-    if (c.key === 'ratio' && !(String(c.value) in RATIO_BY_ID)) return false;
-    if (c.key === 'seal' && c.value !== true && !(String(c.value) in SEAL_BY_ID)) return false;
-    if (c.key === 'medium' && !(String(c.value) in MEDIUM_BY_ID)) return false;
-    if (c.key === 'wood_shape' && !(String(c.value) in WOOD_SHAPE_BY_ID)) return false;
-    if (c.key === 'pottery_form' && !(String(c.value) in POTTERY_FORM_BY_ID)) return false;
-    if (c.key === 'glaze' && !(String(c.value) in GLAZE_BY_ID)) return false;
-    if (c.key === 'pottery_pattern' && !(String(c.value) in POTTERY_PATTERN_BY_ID)) return false;
+    const v = String(c.value);
+    if (c.key === 'topic' && !(v in TOPIC_BY_ID)) return false;
+    if (c.key === 'ratio' && !(v in RATIO_BY_ID)) return false;
+    if (c.key === 'seal' && c.value !== true && !(v in SEAL_BY_ID)) return false;
+    if (c.key === 'medium' && !(v in MEDIUM_BY_ID)) return false;
+    if (c.key === 'wood_shape' && !(v in WOOD_SHAPE_BY_ID)) return false;
+    if (c.key === 'pottery_form' && !(v in POTTERY_FORM_BY_ID)) return false;
+    if (c.key === 'glaze' && !(v in GLAZE_BY_ID)) return false;
+    if (c.key === 'glaze2' && !(v in GLAZE_BY_ID)) return false;
+    if (c.key === 'glazeStyle' && !['solid', 'twotone', 'gradient'].includes(v)) return false;
+    if (c.key === 'clay' && !(v in CLAY_BY_ID)) return false;
+    if (c.key === 'shape' && !['tall', 'round', 'wide', 'slim'].includes(v)) return false;
+    if (c.key === 'fired' && !(v in FIRED_BY_ID)) return false;
+    if (c.key === 'texture' && c.value !== true && !['sponge', 'wave'].includes(v)) return false;
+    if (c.key === 'pottery_pattern' && !(v in POTTERY_PATTERN_BY_ID)) return false;
+    if (c.key === 'stencils' || c.key === 'parts') {
+      const n = Number(c.value);
+      if (!Number.isFinite(n) || n < 1 || n > 6) return false;
+    }
+    if (c.key.startsWith('stencil:')) {
+      if (c.value !== true) {
+        const n = Number(c.value);
+        if (!Number.isFinite(n) || n < 1 || n > 3) return false;
+      }
+    }
   }
   return true;
 }
 
 export function evaluateArtistCondition(condition: MissionCondition, payload: ArtistWorkPayload, evidence?: ArtistEvidence): boolean {
+  if (isArtistV2(payload)) return evaluateArtistConditionV2(condition, payload, evidence);
   const key = condition.key;
   if (key === 'medium') return artistMediumOf(payload) === condition.value;
   if (key === 'wood_shape') return artistMediumOf(payload) === 'wood' && payload.wood?.shape === condition.value;
@@ -740,6 +780,19 @@ export function evaluateArtistOrder(conditions: MissionCondition[], payload: Art
 
 export function suggestArtistTitle(payload: ArtistWorkPayload): string {
   const medium = artistMediumOf(payload);
+  if (isArtistV2(payload) && medium === 'pottery' && payload.pottery) {
+    const form = POTTERY_FORM_BY_ID[payload.pottery.form];
+    const fired = potteryFiredOf(payload.pottery);
+    return `${fired.name.replace(' 유약', '')} ${form?.noun ?? '컵'}`.slice(0, 16);
+  }
+  if (isArtistV2(payload) && medium === 'paint') {
+    const filled = (payload.stencils ?? []).filter((s) => s.filled);
+    if (filled.length === 0) return '스텐실 아트'.slice(0, 16);
+    const shapes = filled.map((s) => s.shape);
+    const dom = shapes.reduce((best, s) => (shapes.filter((x) => x === s).length > shapes.filter((x) => x === best).length ? s : best), shapes[0]);
+    const col = nearestArtistColor(mixPigmentHex(filled[0].a, filled[0].b, filled[0].mix)).name;
+    return `${col} ${STENCIL_BY_ID[dom]?.noun ?? '스텐실'} ${(payload.stencils ?? []).length >= 2 ? '이야기' : '아트'}`.slice(0, 16);
+  }
   if (medium === 'wood') {
     const shape = WOOD_SHAPE_BY_ID[payload.wood?.shape ?? 'cat'];
     const tone = payload.wood?.wood ?? 'light';
@@ -775,126 +828,82 @@ export interface ArtistOrderTemplate {
 
 export const FIRST_ARTIST_ORDER: ArtistOrderTemplate = {
   templateId: 'artist-first',
-  title: '초록 언덕 풍경화',
-  icon: '🖼️',
+  title: '구름 위 하늘빛 풍경',
+  icon: '☁️',
   fromName: '미나',
   type: 'normal',
   conditions: [
-    { key: 'topic', label: '풍경 밑그림', icon: '🏞️', value: 'landscape', hint: '1단계 밑그림에서 풍경을 골라요' },
-    { key: 'color:green', label: '초록 물감 칠하기', icon: '🖌️', value: true, hint: '초록 물감으로 캔버스에 칠해요' },
+    { key: 'stencil:cloud', label: '구름 스텐실 놓기', icon: '☁️', value: 1, hint: '1단계에서 구름 스텐실 틀을 캔버스에 올려요' },
+    { key: 'color:sky', label: '하늘빛으로 채우기', icon: '💙', value: true, hint: '2단계 팔레트에서 파랑과 하양을 섞어 하늘색을 만들어요' },
+    { key: 'frame:wood', label: '나무 액자 고르기', icon: '🖼️', value: true, hint: '3단계에서 나무 액자를 골라요' },
   ],
   reward: { coins: 35, xp: 20 },
 };
 
 export const ARTIST_ORDER_POOL: ArtistOrderTemplate[] = [
   {
-    templateId: 'artist-flower-pink',
-    title: '분홍 꽃밭 그림',
+    templateId: 'artist-pink-cat',
+    title: '분홍 아기 고양이 액자',
+    icon: '🐱',
+    fromName: '꽃님이',
+    type: 'normal',
+    conditions: [
+      { key: 'stencil:cat', label: '고양이 스텐실 놓기', icon: '🐱', value: 1, hint: '1단계에서 고양이 스텐실 틀을 올려요' },
+      { key: 'color:pink', label: '분홍빛으로 채우기', icon: '💗', value: true, hint: '빨강과 하양을 섞으면 분홍빛이 돼요' },
+      { key: 'part:heart', label: '하트 파츠 올리기', icon: '❤️', value: true, hint: '2단계에서 하트 입체 파츠를 캔버스에 올려요' },
+    ],
+    reward: { coins: 32, xp: 16 },
+  },
+  {
+    templateId: 'artist-flower-garden',
+    title: '초록 꽃 피는 정원',
     icon: '🌸',
+    fromName: '토토',
+    type: 'normal',
+    conditions: [
+      { key: 'stencil:flower', label: '꽃 스텐실 2개', icon: '🌸', value: 2, hint: '1단계에서 꽃 스텐실 틀을 두 개 올려요' },
+      { key: 'color:green', label: '초록빛으로 채우기', icon: '💚', value: true, hint: '노랑과 파랑을 섞으면 초록빛이 돼요' },
+    ],
+    reward: { coins: 32, xp: 16 },
+  },
+  {
+    templateId: 'artist-star-wave',
+    title: '보라 별 물결 그림',
+    icon: '🌟',
     fromName: '꽃님이',
     type: 'normal',
     conditions: [
-      { key: 'topic', label: '꽃 밑그림', icon: '🌸', value: 'flower', hint: '1단계 밑그림에서 꽃을 골라요' },
-      { key: 'color:pink', label: '분홍 물감 칠하기', icon: '🖌️', value: true, hint: '분홍 물감으로 꽃을 칠해요' },
+      { key: 'stencil:star', label: '별 스텐실 놓기', icon: '⭐', value: 1, hint: '1단계에서 별 스텐실 틀을 올려요' },
+      { key: 'color:purple', label: '보랏빛으로 채우기', icon: '💜', value: true, hint: '빨강과 파랑을 섞으면 보랏빛이 돼요' },
+      { key: 'texture', label: '물결 붓질로 채우기', icon: '🌊', value: 'wave', hint: '2단계 채우기 질감에서 [물결 붓질]을 골라요' },
     ],
-    reward: { coins: 30, xp: 15 },
+    reward: { coins: 34, xp: 18 },
   },
   {
-    templateId: 'artist-night-star',
-    title: '별이 반짝이는 밤 풍경',
-    icon: '🌙',
-    fromName: '토토',
-    type: 'normal',
-    conditions: [
-      { key: 'topic', label: '풍경 밑그림', icon: '🏞️', value: 'landscape', hint: '1단계 밑그림에서 풍경을 골라요' },
-      { key: 'stamp:star', label: '별 스탬프 찍기', icon: '⭐', value: true, hint: '2단계에서 별 스탬프를 캔버스에 찍어요' },
-    ],
-    reward: { coins: 32, xp: 16 },
-  },
-  {
-    templateId: 'artist-animal-orange',
-    title: '주황 아기 고양이',
-    icon: '🐱',
-    fromName: '미나',
-    type: 'normal',
-    conditions: [
-      { key: 'topic', label: '동물 밑그림', icon: '🐾', value: 'animal', hint: '1단계 밑그림에서 동물을 골라요' },
-      { key: 'color:orange', label: '주황 물감 칠하기', icon: '🖌️', value: true, hint: '주황 물감으로 고양이를 칠해요' },
-    ],
-    reward: { coins: 30, xp: 15 },
-  },
-  {
-    templateId: 'artist-forest-leaf',
-    title: '나뭇잎 숲 그림',
-    icon: '🌿',
-    fromName: '토토',
-    type: 'normal',
-    conditions: [
-      { key: 'topic', label: '풍경 밑그림', icon: '🏞️', value: 'landscape', hint: '1단계 밑그림에서 풍경을 골라요' },
-      { key: 'stamp:leaf', label: '나뭇잎 스탬프 찍기', icon: '🍃', value: true, hint: '2단계에서 나뭇잎 스탬프를 캔버스에 찍어요' },
-    ],
-    reward: { coins: 32, xp: 16 },
-  },
-  {
-    templateId: 'artist-sparkle-flower',
-    title: '반짝이 꽃다발',
+    templateId: 'artist-parts-gold',
+    title: '입체 파츠 3개 금빛 액자',
     icon: '✨',
-    fromName: '꽃님이',
+    fromName: '토토',
     type: 'normal',
     conditions: [
-      { key: 'topic', label: '꽃 밑그림', icon: '🌸', value: 'flower', hint: '1단계 밑그림에서 꽃을 골라요' },
-      { key: 'stamp:sparkle', label: '반짝이 스탬프 찍기', icon: '✨', value: true, hint: '2단계에서 반짝이 스탬프를 캔버스에 찍어요' },
+      { key: 'parts', label: '입체 파츠 3개 올리기', icon: '🔘', value: 3, hint: '2단계에서 단추·별·하트 같은 입체 파츠를 3개 올려요' },
+      { key: 'color:orange', label: '주황빛으로 채우기', icon: '🧡', value: true, hint: '빨강과 노랑을 섞으면 주황빛이 돼요' },
+      { key: 'frame:gold', label: '금빛 액자 고르기', icon: '🖼️', value: true, hint: '3단계에서 금빛 액자를 골라요' },
+    ],
+    reward: { coins: 34, xp: 18 },
+  },
+  {
+    templateId: 'artist-house-mountain',
+    title: '산 아래 아늑한 집',
+    icon: '🏠',
+    fromName: '미나',
+    type: 'normal',
+    conditions: [
+      { key: 'stencil:house', label: '집 스텐실 놓기', icon: '🏠', value: 1, hint: '1단계에서 집 스텐실 틀을 올려요' },
+      { key: 'stencil:mountain', label: '산 스텐실 놓기', icon: '⛰️', value: 1, hint: '1단계에서 산 스텐실 틀을 올려요' },
+      { key: 'part:star', label: '별 파츠 올리기', icon: '⭐', value: true, hint: '2단계에서 별 입체 파츠를 올려요' },
     ],
     reward: { coins: 32, xp: 16 },
-  },
-  {
-    templateId: 'artist-frame-wood',
-    title: '나무 액자에 담은 자유 그림',
-    icon: '🖼️',
-    fromName: '토토',
-    type: 'normal',
-    conditions: [
-      { key: 'topic', label: '자유 캔버스', icon: '🎨', value: 'free', hint: '1단계 밑그림에서 자유 캔버스를 골라요' },
-      { key: 'frame:wood', label: '나무 액자 고르기', icon: '🖼️', value: true, hint: '3단계에서 나무 액자를 골라요' },
-    ],
-    reward: { coins: 34, xp: 18 },
-  },
-  {
-    templateId: 'artist-sky-sea',
-    title: '하늘빛 바다 그림',
-    icon: '🌊',
-    fromName: '미나',
-    type: 'normal',
-    conditions: [
-      { key: 'topic', label: '자유 캔버스', icon: '🎨', value: 'free', hint: '1단계 밑그림에서 자유 캔버스를 골라요' },
-      { key: 'color:sky', label: '하늘 물감 칠하기', icon: '🖌️', value: true, hint: '하늘 물감으로 바다를 칠해요' },
-    ],
-    reward: { coins: 30, xp: 15 },
-  },
-  // 라운드10-2차 — 나무 조각 · 물레 도자기 주문
-  {
-    templateId: 'artist-wood-cat',
-    title: '아기 고양이 나무 조각',
-    icon: '🐱',
-    fromName: '토토',
-    type: 'normal',
-    conditions: [
-      { key: 'medium', label: '나무 조각 고르기', icon: '🪵', value: 'wood', hint: '1단계 매체에서 나무 조각을 골라요' },
-      { key: 'wood_shape', label: '아기 고양이 모양 고르기', icon: '🐱', value: 'cat', hint: '1단계에서 아기 고양이 모양을 골라요' },
-    ],
-    reward: { coins: 34, xp: 18 },
-  },
-  {
-    templateId: 'artist-wood-carve',
-    title: '조각칼로 깎어 낸 나무 조각',
-    icon: '🪵',
-    fromName: '미나',
-    type: 'normal',
-    conditions: [
-      { key: 'medium', label: '나무 조각 고르기', icon: '🪵', value: 'wood', hint: '1단계 매체에서 나무 조각을 골라요' },
-      { key: 'carve', label: '모양을 조각하기', icon: '✏️', value: true, hint: '2단계에서 조각칼로 모양 안을 깎어 내요' },
-    ],
-    reward: { coins: 34, xp: 18 },
   },
   {
     templateId: 'artist-pottery-cup-sky',
@@ -903,21 +912,656 @@ export const ARTIST_ORDER_POOL: ArtistOrderTemplate[] = [
     fromName: '꽃님이',
     type: 'normal',
     conditions: [
-      { key: 'pottery_form', label: '컵 모양 빚기', icon: '🏺', value: 'cup', hint: '1단계 매체에서 물레 도자기를 고르고 컵 모양을 골라요' },
-      { key: 'glaze', label: '하늘 유약 바르기', icon: '🎨', value: 'sky', hint: '3단계에서 하늘 유약을 골라요' },
+      { key: 'medium', label: '도자기 트랙 고르기', icon: '🏺', value: 'pottery', hint: '1단계에서 [도자기] 물레를 골라요' },
+      { key: 'pottery_form', label: '컵 모양 빚기', icon: '🏺', value: 'cup', hint: '1단계에서 컵 모양을 골라요' },
+      { key: 'glaze', label: '하늘 유약 바르기', icon: '🎨', value: 'sky', hint: '2단계에서 하늘 유약을 발라요' },
     ],
     reward: { coins: 36, xp: 18 },
   },
   {
-    templateId: 'artist-pottery-vase-star',
-    title: '별 무늬 화병',
-    icon: '🌟',
+    templateId: 'artist-pottery-round-pink',
+    title: '동그란 분홍 단지',
+    icon: '🫙',
     fromName: '토토',
     type: 'normal',
     conditions: [
-      { key: 'pottery_form', label: '화병 모양 빚기', icon: '🏺', value: 'vase', hint: '1단계에서 화병 모양을 골라요' },
-      { key: 'pottery_pattern', label: '별 문양 넣기', icon: '⭐', value: 'star', hint: '3단계에서 별 문양을 골라요' },
+      { key: 'medium', label: '도자기 트랙 고르기', icon: '🏺', value: 'pottery', hint: '1단계에서 [도자기] 물레를 골라요' },
+      { key: 'shape', label: '동그란 모양 빚기', icon: '⚪', value: 'round', hint: '1단계에서 배 불룩함을 0.7 이상으로 올려요' },
+      { key: 'glaze', label: '분홍 유약 바르기', icon: '🎨', value: 'pink', hint: '2단계에서 분홍 유약을 발라요' },
     ],
-    reward: { coins: 36, xp: 18 },
+    reward: { coins: 34, xp: 18 },
+  },
+  {
+    templateId: 'artist-pottery-galaxy-jar',
+    title: '은하수 유약 항아리',
+    icon: '🌌',
+    fromName: '미나',
+    type: 'normal',
+    conditions: [
+      { key: 'medium', label: '도자기 트랙 고르기', icon: '🏺', value: 'pottery', hint: '1단계에서 [도자기] 물레를 골라요' },
+      { key: 'pottery_form', label: '단지 모양 빚기', icon: '🫙', value: 'jar', hint: '1단계에서 단지 모양을 골라요' },
+      { key: 'fired', label: '은하수 유약으로 굽기', icon: '🌌', value: 'galaxy', hint: '2단계에서 밤빛 유약을 넣고 [물들임]으로 발라요' },
+    ],
+    reward: { coins: 38, xp: 22 },
+  },
+  {
+    templateId: 'artist-pottery-mint-dots',
+    title: '민트빛 점무늬 화병',
+    icon: '🏺',
+    fromName: '꽃님이',
+    type: 'normal',
+    conditions: [
+      { key: 'medium', label: '도자기 트랙 고르기', icon: '🏺', value: 'pottery', hint: '1단계에서 [도자기] 물레를 골라요' },
+      { key: 'pottery_form', label: '화병 모양 빚기', icon: '🏺', value: 'vase', hint: '1단계에서 화병 모양을 골라요' },
+      { key: 'pottery_pattern', label: '점 문양 넣기', icon: '⚪', value: 'dots', hint: '2단계에서 점 문양을 찍어요' },
+    ],
+    reward: { coins: 34, xp: 18 },
+  },
+  {
+    templateId: 'artist-pottery-tall-forest',
+    title: '높은 숲빛 별 화병',
+    icon: '🌲',
+    fromName: '토토',
+    type: 'normal',
+    conditions: [
+      { key: 'medium', label: '도자기 트랙 고르기', icon: '🏺', value: 'pottery', hint: '1단계에서 [도자기] 물레를 골라요' },
+      { key: 'shape', label: '높은 모양 빚기', icon: '📏', value: 'tall', hint: '1단계에서 높이를 0.8 이상으로 올려요' },
+      { key: 'pottery_pattern', label: '별 문양 넣기', icon: '⭐', value: 'star', hint: '2단계에서 별 문양을 찍어요' },
+    ],
+    reward: { coins: 34, xp: 18 },
   },
 ];
+
+// ══════════════════════════════════════════════════════════════
+// 4차 개편: 화실 「입체 물감·스텐실 아트 & 물레 가마 반전」
+//   · 트랙 A 회화: 스텐실 모양 틀 배치 → 원색 2가지 섞기·질감 채우기·3D 파츠 → 스텐실 떼기(서프라이즈)·액자
+//   · 트랙 B 도자기: 물레 성형(높이·배·입) → 유약 2색 배합·문양 → 가마 굽기 반전(은하수·솜사탕 등)
+// ══════════════════════════════════════════════════════════════
+
+export interface ArtistStencilShapeDef {
+  id: ArtistStencilShapeId;
+  name: string;
+  /** 완성 이름·조건에 쓰는 말 */
+  noun: string;
+  hint: string;
+  asset: string;
+}
+export const ARTIST_STENCILS: ArtistStencilShapeDef[] = [
+  { id: 'cloud', name: '구름', noun: '구름', hint: '몽글몽글 구름 스텐실 틀', asset: 'artist2/stencil-cloud.png' },
+  { id: 'mountain', name: '산', noun: '산', hint: '뾰족뾰족 두 봉우리 산 스텐실 틀', asset: 'artist2/stencil-mountain.png' },
+  { id: 'flower', name: '꽃', noun: '꽃', hint: '다섯 잎 꽃 스텐실 틀', asset: 'artist2/stencil-flower.png' },
+  { id: 'star', name: '별', noun: '별', hint: '반짝반짝 별 스텐실 틀', asset: 'artist2/stencil-star.png' },
+  { id: 'house', name: '집', noun: '집', hint: '아늑한 지붕 집 스텐실 틀', asset: 'artist2/stencil-house.png' },
+  { id: 'cat', name: '고양이', noun: '고양이', hint: '수줍은 앉은 고양이 스텐실 틀', asset: 'artist2/stencil-cat.png' },
+];
+export const STENCIL_BY_ID: Record<string, ArtistStencilShapeDef> = Object.fromEntries(ARTIST_STENCILS.map((s) => [s.id, s]));
+
+export interface ArtistPigmentDef {
+  id: ArtistPigmentId;
+  name: string;
+  hex: string;
+}
+/** 팔레트 원색 물감 5종 */
+export const ARTIST_PIGMENTS: ArtistPigmentDef[] = [
+  { id: 'red', name: '빨강', hex: '#E4574D' },
+  { id: 'yellow', name: '노랑', hex: '#F5C93E' },
+  { id: 'blue', name: '파랑', hex: '#3F7CD8' },
+  { id: 'white', name: '하양', hex: '#FFFDF8' },
+  { id: 'ink', name: '먹색', hex: '#4A3B36' },
+];
+export const PIGMENT_BY_ID: Record<string, ArtistPigmentDef> = Object.fromEntries(ARTIST_PIGMENTS.map((p) => [p.id, p]));
+
+export interface ArtistTextureDef {
+  id: ArtistPaintTextureId;
+  name: string;
+  hint: string;
+}
+export const ARTIST_TEXTURES: ArtistTextureDef[] = [
+  { id: 'sponge', name: '스폰지 톡톡', hint: '스폰지로 콕콕 찍어 포근한 점박이 질감' },
+  { id: 'wave', name: '물결 붓질', hint: '붓으로 살살 그어 물결치는 입체 질감' },
+];
+export const TEXTURE_BY_ID: Record<string, ArtistTextureDef> = Object.fromEntries(ARTIST_TEXTURES.map((t) => [t.id, t]));
+
+export interface ArtistClayPartDef {
+  id: ArtistClayPartId;
+  name: string;
+  hint: string;
+  asset: string;
+  /** 캔버스 높이 대비 크기 */
+  size: number;
+}
+/** 입체 클레이 파츠 6종 — 기존 3D 클레이 에셋 재사용 */
+export const ARTIST_CLAY_PARTS: ArtistClayPartDef[] = [
+  { id: 'button', name: '단추', hint: '동글동글 3D 클레이 단추', asset: 'fashion/deco-button.png', size: 0.12 },
+  { id: 'star', name: '별', hint: '반짝이는 3D 클레이 별', asset: 'fashion/deco-star.png', size: 0.14 },
+  { id: 'heart', name: '하트', hint: '몽글몽글 3D 클레이 하트', asset: 'fashion/deco-heart.png', size: 0.13 },
+  { id: 'pearl', name: '진주', hint: '영롱한 3D 클레이 진주', asset: 'fashion/deco-pearl.png', size: 0.1 },
+  { id: 'ribbon', name: '리본', hint: '사랑스러운 3D 클레이 리본', asset: 'fashion/deco-ribbon.png', size: 0.16 },
+  { id: 'leaf', name: '나뭇잎', hint: '싱그러운 3D 클레이 나뭇잎', asset: 'artist/stamp-leaf.png', size: 0.15 },
+];
+export const CLAY_PART_BY_ID: Record<string, ArtistClayPartDef> = Object.fromEntries(ARTIST_CLAY_PARTS.map((p) => [p.id, p]));
+
+export const ARTIST_V2_LIMITS = {
+  stencils: 3,
+  parts: 6,
+} as const;
+
+export function isArtistV2(p: Partial<ArtistWorkPayload> | null | undefined): boolean {
+  return !!p && p.rev === 2;
+}
+
+function hexToHsl(hex: string): [number, number, number] {
+  const h = hex.replace('#', '');
+  const r = parseInt(h.slice(0, 2), 16) / 255;
+  const g = parseInt(h.slice(2, 4), 16) / 255;
+  const b = parseInt(h.slice(4, 6), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  let s = 0;
+  let hue = 0;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === r) hue = (g - b) / d + (g < b ? 6 : 0);
+    else if (max === g) hue = (b - r) / d + 2;
+    else hue = (r - g) / d + 4;
+    hue /= 6;
+  }
+  return [hue, s, l];
+}
+
+function hslToHex(h: number, s: number, l: number): string {
+  const hue2rgb = (p: number, q: number, t: number) => {
+    let tt = t;
+    if (tt < 0) tt += 1;
+    if (tt > 1) tt -= 1;
+    if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+    if (tt < 1 / 2) return q;
+    if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+    return p;
+  };
+  let r: number;
+  let g: number;
+  let b: number;
+  if (s === 0) {
+    r = g = b = l;
+  } else {
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    r = hue2rgb(p, q, h + 1 / 3);
+    g = hue2rgb(p, q, h);
+    b = hue2rgb(p, q, h - 1 / 3);
+  }
+  const to = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255))).toString(16).padStart(2, '0');
+  return `#${to(r)}${to(g)}${to(b)}`;
+}
+
+/**
+ * 원색 물감 두 가지를 섞은 색 — 색상(H)은 가장 짧은 호로 잇고 채도·밝기는 평균.
+ *  빨강+노랑→주황 · 노랑+파랑→초록 · 빨강+파랑→보라
+ *  하양·먹색처럼 무채색에 가까운 물감은 RGB 를 그대로 섞는다 (빨강+하양→분홍, 파랑+하양→하늘)
+ */
+export function mixPigmentHex(a: ArtistPigmentId, b: ArtistPigmentId, mix: number): string {
+  const A = PIGMENT_BY_ID[a] ?? ARTIST_PIGMENTS[0];
+  const B = PIGMENT_BY_ID[b] ?? ARTIST_PIGMENTS[0];
+  const t = Math.max(0, Math.min(100, Math.round((Number(mix) || 0) / 10) * 10)) / 100;
+  if (t <= 0) return A.hex;
+  if (t >= 1) return B.hex;
+  const [ha, sa, la] = hexToHsl(A.hex);
+  const [hb, sb, lb] = hexToHsl(B.hex);
+  // 하양·먹색처럼 거의 무채색인 물감은 HSL 채도가 과장되므로 RGB 로 섞는다
+  const chroma = (hex: string) => {
+    const h = hex.replace('#', '');
+    const c = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+    return { d: Math.max(...c) - Math.min(...c), mx: Math.max(...c), mn: Math.min(...c) };
+  };
+  const isAchromatic = (hex: string) => {
+    const ch = chroma(hex);
+    return ch.d < 0.12 || ch.mx > 0.9 || ch.mx < 0.32;
+  };
+  if (isAchromatic(A.hex) || isAchromatic(B.hex)) {
+    const ch = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    const ca = ch(A.hex);
+    const cb = ch(B.hex);
+    const c = ca.map((v, i) => Math.round(v + (cb[i] - v) * t));
+    return `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+  }
+  let dh = hb - ha;
+  if (dh > 0.5) dh -= 1;
+  if (dh < -0.5) dh += 1;
+  const h = (ha + dh * t + 1) % 1;
+  const s = Math.max(0, Math.min(1, sa + (sb - sa) * t));
+  const l = Math.max(0, Math.min(1, la + (lb - la) * t));
+  return hslToHex(h, s, l);
+}
+
+/** 섞은 색에 가장 가까운 물감 색 이름 (ARTIST_COLORS 12색) */
+export function nearestArtistColor(hex: string): { id: string; name: string; hex: string; dist: number } {
+  const h = (x: string) => [1, 3, 5].map((i) => parseInt(x.slice(i, i + 2), 16));
+  const c = h(hex);
+  let best = ARTIST_COLORS[0];
+  let bestD = Infinity;
+  for (const col of ARTIST_COLORS) {
+    const k = h(col.hex);
+    const d = Math.hypot(c[0] - k[0], c[1] - k[1], c[2] - k[2]);
+    if (d < bestD) {
+      best = col;
+      bestD = d;
+    }
+  }
+  return { id: best.id, name: best.name, hex: best.hex, dist: bestD };
+}
+
+export interface ArtistMixChoice {
+  a: ArtistPigmentId;
+  b: ArtistPigmentId;
+  mix: number;
+  hex: string;
+  dist: number;
+}
+
+const mixChoiceCache = new Map<string, ArtistMixChoice[]>();
+/** 어떤 색 이름을 만들 수 있는 원색 배합 목록 (가까운 순) — 빠른 완성·힌트용 */
+export function mixChoicesForColor(colorId: string): ArtistMixChoice[] {
+  const hit = mixChoiceCache.get(colorId);
+  if (hit) return hit;
+  const out: ArtistMixChoice[] = [];
+  for (const pa of ARTIST_PIGMENTS) {
+    for (const pb of ARTIST_PIGMENTS) {
+      if (pa.id === pb.id) continue;
+      for (let m = 10; m <= 90; m += 10) {
+        const hex = mixPigmentHex(pa.id, pb.id, m);
+        const near = nearestArtistColor(hex);
+        if (near.id === colorId) out.push({ a: pa.id, b: pb.id, mix: m, hex, dist: near.dist });
+      }
+    }
+  }
+  out.sort((x, y) => x.dist - y.dist);
+  mixChoiceCache.set(colorId, out);
+  return out;
+}
+
+/** 스텐실 하나에 칠한 물감의 색 이름 */
+export function stencilColorId(s: Pick<ArtistStencil, 'a' | 'b' | 'mix'>): string {
+  return nearestArtistColor(mixPigmentHex(s.a, s.b, s.mix)).id;
+}
+
+// ── 가마 굽기 반전 — 유약 배합에 따라 예상 밖 발색이 나온다 ──────────
+export interface ArtistFiredDef {
+  id: string;
+  name: string;
+  line: string;
+  light: string;
+  mid: string;
+  dark: string;
+  accent: string;
+  glitter?: boolean;
+}
+export const ARTIST_FIRED: ArtistFiredDef[] = [
+  { id: 'galaxy', name: '은하수 유약', line: '깊은 밤하늘에 별가루가 흩날려요!', light: '#EFE6FF', mid: '#7B5FDC', dark: '#2A1D5E', accent: '#FFDDF6', glitter: true },
+  { id: 'midnight', name: '밤바다 유약', line: '깊고 고요한 밤바다가 손안에 담겼어요', light: '#BBD4F2', mid: '#4F63B8', dark: '#1F2657', accent: '#B9F0FF' },
+  { id: 'lagoon', name: '라군 바다 유약', line: '반짝이는 바다빛 물결이 유약에 고였어요', light: '#DCF8F1', mid: '#6ECFCB', dark: '#2E7F8A', accent: '#FFF7C9' },
+  { id: 'candy', name: '솜사탕 유약', line: '분홍과 하늘이 소용돌이치며 녹았어요', light: '#FFF0F6', mid: '#F3A8CF', dark: '#8E6FC8', accent: '#BDE8FF' },
+  { id: 'peach', name: '복숭아꽃 유약', line: '복숭아꽃 잎이 살포시 번진 유약이에요', light: '#FFF3EC', mid: '#F5BCB4', dark: '#B77A86', accent: '#FFF0B8' },
+  { id: 'sorbet', name: '크림 소르베 유약', line: '부드러운 크림빛에 은은한 과일빛이 돌아요', light: '#FFFDF3', mid: '#F7E6C4', dark: '#BFA982', accent: '#FFE3C2' },
+  { id: 'forest', name: '이끼 숲 유약', line: '숲속 이슬을 머금은 초록빛이 흘러내려요', light: '#E6F7DA', mid: '#7CC189', dark: '#2F6B4B', accent: '#FFF3B0' },
+  { id: 'milk', name: '우윳빛 옥 유약', line: '옥처럼 맑고 하얗게 빛나는 우윳빛이에요', light: '#FFFEF8', mid: '#F5EAD4', dark: '#CBB898', accent: '#FFFFFF' },
+  { id: 'prism', name: '무지갯빛 유약', line: '두 유약이 만나 무지갯빛으로 번쩍였어요!', light: '#FFF8E7', mid: '#E9B7CE', dark: '#7A6AA8', accent: '#FFE9A8', glitter: true },
+];
+export const FIRED_BY_ID: Record<string, ArtistFiredDef> = Object.fromEntries(ARTIST_FIRED.map((f) => [f.id, f]));
+
+/** 가마에 구워질 결과 — 유약 색 배합·스타일로 결정된다 (굽기 전엔 모른다) */
+export function potteryFiredOf(p: Pick<ArtistPotteryData, 'glaze' | 'glaze2' | 'glazeStyle'>): ArtistFiredDef {
+  const g1 = p.glaze;
+  const g2 = p.glaze2 ?? p.glaze;
+  const style = p.glazeStyle ?? 'solid';
+  const set = [g1, g2].sort().join('+');
+  const hasNight = g1 === 'night' || g2 === 'night';
+  if (hasNight) return FIRED_BY_ID[style === 'gradient' ? 'galaxy' : 'midnight'];
+  if (set === 'cream+cream') return FIRED_BY_ID.milk;
+  if (set === 'sky+sky') return FIRED_BY_ID.lagoon;
+  if (set === 'mint+mint') return FIRED_BY_ID.forest;
+  if (set === 'pink+pink') return FIRED_BY_ID.peach;
+  if (set === 'mint+sky') return FIRED_BY_ID.lagoon;
+  if (set === 'pink+sky') return FIRED_BY_ID.candy;
+  if (set === 'mint+pink') return FIRED_BY_ID.peach;
+  if (set.startsWith('cream+')) return FIRED_BY_ID.sorbet;
+  return FIRED_BY_ID.prism;
+}
+
+/** 도자기 실루엣 이름 — 높이·배·입 조절로 목표 모양을 만든다 */
+export type ArtistPotteryShapeId = 'tall' | 'round' | 'wide' | 'slim' | 'classic';
+export const POTTERY_SHAPES: Array<{ id: ArtistPotteryShapeId; name: string; hint: string }> = [
+  { id: 'tall', name: '높은 모양', hint: '높이를 0.8 이상으로 올려요' },
+  { id: 'round', name: '동그란 모양', hint: '배를 0.7 이상으로 불룩하게 해요' },
+  { id: 'wide', name: '넓은 입', hint: '입을 0.7 이상으로 벌려요' },
+  { id: 'slim', name: '홀쭉한 모양', hint: '배를 0.35 이하, 입을 0.35 이하로 줄여요' },
+];
+export function potterySilhouetteOf(p: Pick<ArtistPotteryData, 'height' | 'belly' | 'rim'>): ArtistPotteryShapeId {
+  if (p.height >= 0.8) return 'tall';
+  if (p.belly >= 0.7) return 'round';
+  if (p.rim >= 0.7) return 'wide';
+  if (p.belly <= 0.35 && p.rim <= 0.35) return 'slim';
+  return 'classic';
+}
+
+/** 굽기 전 유약 — 차분한 흙빛/파스텔 톤으로 낮춘 팔레트 (가마 반전 대비) */
+export function unfiredGlazePalette(light: string, mid: string, dark: string): { light: string; mid: string; dark: string } {
+  const desat = (hex: string, k: number, lift: number) => {
+    const h = hex.replace('#', '');
+    const r = parseInt(h.slice(0, 2), 16) / 255;
+    const g = parseInt(h.slice(2, 4), 16) / 255;
+    const b = parseInt(h.slice(4, 6), 16) / 255;
+    const l = (r + g + b) / 3;
+    const mix = (v: number) => Math.round((v + (l - v) * k) * 255 + lift * 255);
+    const to = (v: number) => Math.max(0, Math.min(255, mix(v))).toString(16).padStart(2, '0');
+    return `#${to(r)}${to(g)}${to(b)}`;
+  };
+  return { light: desat(light, 0.55, 0.04), mid: desat(mid, 0.5, 0.07), dark: desat(dark, 0.4, 0.1) };
+}
+
+// ── v2 페이로드 정리 ─────────────────────────────────────────
+const PIGMENT_IDS: ArtistPigmentId[] = ['red', 'yellow', 'blue', 'white', 'ink'];
+const STENCIL_IDS: ArtistStencilShapeId[] = ['cloud', 'mountain', 'flower', 'star', 'house', 'cat'];
+const PART_IDS: ArtistClayPartId[] = ['button', 'star', 'heart', 'pearl', 'ribbon', 'leaf'];
+
+/** 3단계 서프라이즈 — 스텐실·파츠 조합에 따라 달라진다 */
+export function artistSurpriseOf(stencils: ArtistStencil[], parts: ArtistClayPart[]): { id: string; title: string; line: string } {
+  const filled = stencils.filter((s) => s.filled);
+  if (filled.length === 0) return { id: 'blank', title: '아직 채우지 않은 도안', line: '스텐실에 물감을 채워 주세요!' };
+  const shapes = filled.map((s) => s.shape);
+  const kinds = Array.from(new Set(shapes));
+  const dom = shapes.reduce((best, s) => (shapes.filter((x) => x === s).length > shapes.filter((x) => x === best).length ? s : best), shapes[0]);
+  const domName = STENCIL_BY_ID[dom]?.noun ?? '그림';
+  const colCounts = new Map<string, number>();
+  for (const s of filled) {
+    const id = stencilColorId(s);
+    colCounts.set(id, (colCounts.get(id) ?? 0) + 1);
+  }
+  let topColor = 'pink';
+  let topN = 0;
+  for (const [id, n] of colCounts) if (n > topN) { topColor = id; topN = n; }
+  const colorName = ARTIST_COLOR_BY_ID[topColor]?.name ?? '';
+  if (kinds.length >= 3) {
+    return { id: `mix-${kinds.slice().sort().join('-')}`, title: '알록달록 스텐실 컬렉션', line: `${kinds.map((k) => STENCIL_BY_ID[k]?.noun).join('·')}이 한 화면에 모였어요!` };
+  }
+  if (kinds.length === 1 && filled.length >= 2) {
+    return { id: `trio-${dom}`, title: `${colorName} ${domName} 삼총사`, line: `${domName} 스텐실을 ${filled.length}개나 찍어 꽉 찬 그림이 됐어요!` };
+  }
+  if (dom === 'cat' && parts.length > 0) return { id: 'cat-party', title: `${colorName} 아기 고양이 이야기`, line: '입체 파츠가 고양이 그림에 반짝임을 더했어요!' };
+  if (dom === 'star') return { id: 'star-night', title: `${colorName} 별빛 소원`, line: '스텐실 틀을 떼자 별빛이 환하게 나타났어요!' };
+  if (dom === 'cloud') return { id: 'cloud-dream', title: `${colorName} 구름 위 산책`, line: '몽글몽글 구름이 완성됐어요!' };
+  if (dom === 'mountain') return { id: 'mountain-view', title: `${colorName} 산 위의 풍경`, line: '뾰족한 산봉우리가 멋지게 드러났어요!' };
+  if (dom === 'flower') return { id: 'flower-garden', title: `${colorName} 꽃 피는 정원`, line: '스텐실을 떼자 활짝 핀 꽃이 나타났어요!' };
+  if (dom === 'house') return { id: 'cozy-house', title: `${colorName} 아늑한 우리 집`, line: '지붕 위로 따뜻한 색이 번졌어요!' };
+  return { id: `art-${dom}`, title: `${colorName} ${domName} 아트`, line: '스텐실을 떼자 멋진 그림이 완성됐어요!' };
+}
+
+function sanitizeArtistV2(raw: Partial<ArtistWorkPayload>): ArtistWorkPayload {
+  const medium: ArtistMedium = raw.medium === 'pottery' || raw.medium === 'wood' ? raw.medium : 'paint';
+  let ratio: ArtistRatioId = raw.ratio && raw.ratio in RATIO_BY_ID ? (raw.ratio as ArtistRatioId) : 'wide';
+  if (medium === 'pottery') ratio = raw.ratio && raw.ratio in RATIO_BY_ID ? (raw.ratio as ArtistRatioId) : 'square';
+  const frame: ArtistFrameId = raw.frame && raw.frame in FRAME_BY_ID ? (raw.frame as ArtistFrameId) : 'wood';
+  const seal: ArtistSealId | null = raw.seal && raw.seal in SEAL_BY_ID ? (raw.seal as ArtistSealId) : null;
+  const sealColor = seal && raw.sealColor && raw.sealColor in ARTIST_COLOR_BY_ID ? raw.sealColor : seal ? 'red' : undefined;
+  if (medium === 'pottery') {
+    const q = (raw.pottery ?? {}) as Partial<ArtistPotteryData>;
+    const glaze = q.glaze && q.glaze in GLAZE_BY_ID ? (q.glaze as ArtistGlazeId) : 'cream';
+    const glaze2 = q.glaze2 && q.glaze2 in GLAZE_BY_ID ? (q.glaze2 as ArtistGlazeId) : glaze;
+    const glazeStyle: ArtistGlazeStyleId = q.glazeStyle === 'twotone' || q.glazeStyle === 'gradient' ? q.glazeStyle : 'solid';
+    const potteryBase: ArtistPotteryData = {
+      form: q.form && q.form in POTTERY_FORM_BY_ID ? (q.form as ArtistPotteryFormId) : 'cup',
+      clay: q.clay && q.clay in CLAY_BY_ID ? (q.clay as ArtistClayId) : 'white',
+      height: Math.max(0.5, Math.min(1, num(q.height, 0.8))),
+      belly: Math.max(0, Math.min(1, num(q.belly, 0.5))),
+      rim: Math.max(0, Math.min(1, num(q.rim, 0.5))),
+      glaze,
+      pattern: q.pattern && q.pattern in POTTERY_PATTERN_BY_ID ? (q.pattern as ArtistPotteryPatternId) : 'none',
+    };
+    const fired = potteryFiredOf({ glaze, glaze2, glazeStyle });
+    const pottery: ArtistPotteryData = { ...potteryBase, glaze2, glazeStyle, firedId: fired.id, firedName: fired.name, firedLine: fired.line };
+    const out: ArtistWorkPayload = {
+      kind: 'artist',
+      medium: 'pottery',
+      topic: raw.topic && raw.topic in TOPIC_BY_ID ? (raw.topic as ArtistTopicId) : 'landscape',
+      ratio,
+      marks: [],
+      frame,
+      seal,
+      rev: 2,
+      pottery,
+      firedId: fired.id,
+      firedName: fired.name,
+      firedLine: fired.line,
+    };
+    if (sealColor) out.sealColor = sealColor;
+    return out;
+  }
+  const rawStencils = Array.isArray(raw.stencils) ? raw.stencils : [];
+  const stencils: ArtistStencil[] = [];
+  for (const s of rawStencils.slice(0, ARTIST_V2_LIMITS.stencils)) {
+    if (!s || typeof s !== 'object') continue;
+    const sh = (s as ArtistStencil).shape;
+    if (!STENCIL_IDS.includes(sh)) continue;
+    const a = PIGMENT_IDS.includes((s as ArtistStencil).a) ? (s as ArtistStencil).a : 'red';
+    const b = PIGMENT_IDS.includes((s as ArtistStencil).b) ? (s as ArtistStencil).b : 'yellow';
+    const tex: ArtistPaintTextureId = (s as ArtistStencil).texture === 'wave' ? 'wave' : 'sponge';
+    stencils.push({
+      shape: sh,
+      x: Math.max(0.08, Math.min(0.92, clamp01((s as ArtistStencil).x))),
+      y: Math.max(0.1, Math.min(0.9, clamp01((s as ArtistStencil).y))),
+      size: Math.max(0.18, Math.min(0.66, num((s as ArtistStencil).size, 0.36))),
+      a,
+      b,
+      mix: Math.max(0, Math.min(100, Math.round(num((s as ArtistStencil).mix, 50) / 10) * 10)),
+      texture: tex,
+      filled: !!(s as ArtistStencil).filled,
+    });
+  }
+  const rawParts = Array.isArray(raw.parts) ? raw.parts : [];
+  const parts: ArtistClayPart[] = [];
+  for (const p of rawParts.slice(0, ARTIST_V2_LIMITS.parts)) {
+    if (!p || typeof p !== 'object') continue;
+    const id = (p as ArtistClayPart).id;
+    if (!PART_IDS.includes(id)) continue;
+    parts.push({ id, x: clamp01((p as ArtistClayPart).x), y: clamp01((p as ArtistClayPart).y) });
+  }
+  const surprise = artistSurpriseOf(stencils, parts);
+  const out: ArtistWorkPayload = {
+    kind: 'artist',
+    medium: 'paint',
+    topic: raw.topic && raw.topic in TOPIC_BY_ID ? (raw.topic as ArtistTopicId) : 'free',
+    ratio,
+    marks: [],
+    frame,
+    seal,
+    rev: 2,
+    stencils,
+    parts,
+    surpriseId: surprise.id,
+    surpriseTitle: surprise.title,
+    surpriseLine: surprise.line,
+  };
+  if (sealColor) out.sealColor = sealColor;
+  return out;
+}
+
+/** v2 회화 조건 판정 */
+export function evaluateArtistConditionV2(condition: MissionCondition, payload: ArtistWorkPayload, evidence?: ArtistEvidence): boolean {
+  const key = condition.key;
+  const val = String(condition.value);
+  const medium = artistMediumOf(payload);
+  const pot = payload.pottery;
+  const stencils = payload.stencils ?? [];
+  const parts = payload.parts ?? [];
+  if (key === 'medium') return medium === val;
+  if (key === 'stencils') return stencils.length >= Number(condition.value);
+  if (key.startsWith('stencil:')) {
+    const shape = key.slice('stencil:'.length);
+    const need = condition.value === true ? 1 : Number(condition.value);
+    return stencils.filter((s) => s.shape === shape).length >= (Number.isFinite(need) && need > 0 ? need : 1);
+  }
+  if (key === 'parts') return parts.length >= Number(condition.value);
+  if (key.startsWith('part:')) return parts.some((p) => p.id === key.slice('part:'.length));
+  if (key === 'texture') {
+    if (condition.value === true) return stencils.some((s) => s.filled);
+    return stencils.some((s) => s.filled && s.texture === val);
+  }
+  if (key === 'clay') return medium === 'pottery' && pot?.clay === val;
+  if (key === 'glaze') return medium === 'pottery' && (pot?.glaze === val || pot?.glaze2 === val);
+  if (key === 'glaze2') return medium === 'pottery' && (pot?.glaze2 ?? pot?.glaze) === val;
+  if (key === 'glazeStyle') return medium === 'pottery' && (pot?.glazeStyle ?? 'solid') === val;
+  if (key === 'shape') return medium === 'pottery' && !!pot && potterySilhouetteOf(pot) === val;
+  if (key === 'fired') return medium === 'pottery' && !!pot && potteryFiredOf(pot).id === val;
+  if (key === 'pottery_form') return medium === 'pottery' && pot?.form === val;
+  if (key === 'pottery_pattern') return medium === 'pottery' && pot?.pattern === val;
+  if (key === 'frame') return payload.frame === val;
+  if (key.startsWith('frame:')) return payload.frame === key.slice('frame:'.length);
+  if (key === 'seal') {
+    if (condition.value === true) return payload.seal !== null;
+    return payload.seal === val;
+  }
+  if (key === 'ratio') return payload.ratio === val;
+  if (key === 'topic') return payload.topic === val;
+  if (key.startsWith('color:')) {
+    const id = key.slice('color:'.length);
+    if (medium === 'paint') {
+      if (stencils.some((s) => s.filled && stencilColorId(s) === id)) return true;
+      // 예전 스탬프·획이 남아 있는 경우(호환) — 면적 근사
+      if (payload.marks.length === 0) return false;
+      const r = evidence?.colorRatio?.[id] ?? artistColorCoverageFallback(payload)[id] ?? 0;
+      return r >= ARTIST_COLOR_MIN_RATIO;
+    }
+    return false;
+  }
+  if (key.startsWith('stamp:')) {
+    const id = key.slice('stamp:'.length);
+    return payload.marks.some((m) => m.kind === 'stamp' && m.id === id);
+  }
+  return false;
+}
+
+/** 조건에 맞는 회화 v2 페이로드를 한 번에 만든다 (빠른 완성·테스트 공용) */
+export function completeArtistV2(conditions: MissionCondition[]): ArtistWorkPayload {
+  const wantMedium = conditions.find((c) => c.key === 'medium')?.value;
+  const track: ArtistMedium = wantMedium === 'pottery' ? 'pottery' : wantMedium === 'wood' ? 'pottery' : 'paint';
+  const pickFrame = (): ArtistFrameId => {
+    const fc = conditions.find((c) => c.key === 'frame');
+    if (fc && FRAME_BY_ID[String(fc.value)]) return fc.value as ArtistFrameId;
+    const fp = conditions.find((c) => c.key.startsWith('frame:'));
+    if (fp && FRAME_BY_ID[fp.key.slice('frame:'.length)]) return fp.key.slice('frame:'.length) as ArtistFrameId;
+    return 'wood';
+  };
+  const pickSeal = (): ArtistSealId | null => {
+    const sc = conditions.find((c) => c.key === 'seal');
+    if (!sc) return null;
+    if (sc.value === true) return 'heart';
+    return SEAL_BY_ID[String(sc.value)] ? (sc.value as ArtistSealId) : 'heart';
+  };
+  const frame = pickFrame();
+  const seal = pickSeal();
+  if (track === 'pottery') {
+    const pot = { ...emptyArtistPotteryData() } as ArtistPotteryData;
+    pot.glazeStyle = 'solid';
+    pot.glaze2 = pot.glaze;
+    for (const c of conditions) {
+      const v = String(c.value);
+      if (c.key === 'pottery_form' && v in POTTERY_FORM_BY_ID) pot.form = v as ArtistPotteryFormId;
+      if ((c.key === 'glaze' || c.key === 'glaze2') && v in GLAZE_BY_ID) {
+        if (c.key === 'glaze') pot.glaze = v as ArtistGlazeId;
+        else pot.glaze2 = v as ArtistGlazeId;
+      }
+      if (c.key === 'glazeStyle' && (v === 'solid' || v === 'twotone' || v === 'gradient')) {
+        pot.glazeStyle = v;
+        if (pot.glaze2 === pot.glaze && v !== 'solid') pot.glaze2 = pot.glaze === 'night' ? 'cream' : 'night';
+      }
+      if (c.key === 'clay' && v in CLAY_BY_ID) pot.clay = v as ArtistClayId;
+      if (c.key === 'pottery_pattern' && v in POTTERY_PATTERN_BY_ID) pot.pattern = v as ArtistPotteryPatternId;
+      if (c.key === 'shape') {
+        if (v === 'tall') { pot.height = 1; pot.belly = 0.45; pot.rim = 0.4; }
+        else if (v === 'round') { pot.belly = 0.9; pot.height = 0.65; pot.rim = 0.5; }
+        else if (v === 'wide') { pot.rim = 0.9; pot.belly = 0.5; pot.height = 0.65; }
+        else if (v === 'slim') { pot.belly = 0.2; pot.rim = 0.2; pot.height = 0.75; }
+      }
+      if (c.key === 'fired') {
+        // 원하는 굽기 결과가 나오는 유약 배합 찾기
+        const combos: Array<[ArtistGlazeId, ArtistGlazeId, ArtistGlazeStyleId]> = [
+          ['night', 'pink', 'gradient'],
+          ['night', 'night', 'solid'],
+          ['sky', 'mint', 'gradient'],
+          ['pink', 'sky', 'twotone'],
+          ['pink', 'mint', 'solid'],
+          ['cream', 'pink', 'solid'],
+          ['mint', 'mint', 'solid'],
+          ['sky', 'sky', 'solid'],
+          ['pink', 'pink', 'solid'],
+          ['cream', 'cream', 'solid'],
+          ['cream', 'sky', 'solid'],
+        ];
+        const hit = combos.find(([g1, g2, st]) => potteryFiredOf({ glaze: g1, glaze2: g2, glazeStyle: st }).id === v);
+        if (hit) {
+          [pot.glaze, pot.glaze2, pot.glazeStyle] = hit;
+        }
+      }
+    }
+    return sanitizeArtistPayload({ kind: 'artist', medium: 'pottery', rev: 2, frame, seal, pottery: pot, topic: 'landscape', ratio: 'square', marks: [] });
+  }
+  // 회화 트랙
+  const stencils: ArtistStencil[] = [];
+  const parts: ArtistClayPart[] = [];
+  const addStencil = (shape: ArtistStencilShapeId) => {
+    if (stencils.length >= ARTIST_V2_LIMITS.stencils || !STENCIL_BY_ID[shape]) return;
+    const order = stencils.length;
+    const pos = [
+      { x: 0.34, y: 0.46 },
+      { x: 0.66, y: 0.42 },
+      { x: 0.5, y: 0.72 },
+    ][order] ?? { x: 0.5, y: 0.5 };
+    stencils.push({ shape, x: pos.x, y: pos.y, size: 0.34, a: 'red', b: 'yellow', mix: 50, texture: 'sponge', filled: true });
+  };
+  for (const c of conditions) {
+    if (c.key.startsWith('stencil:')) {
+      const shape = c.key.slice('stencil:'.length) as ArtistStencilShapeId;
+      const need = c.value === true ? 1 : Math.max(1, Number(c.value) || 1);
+      for (let i = 0; i < need && stencils.length < ARTIST_V2_LIMITS.stencils; i++) addStencil(shape);
+    } else if (c.key === 'stencils') {
+      const need = Math.min(ARTIST_V2_LIMITS.stencils, Math.max(1, Number(c.value) || 1));
+      while (stencils.length < need) addStencil(STENCIL_IDS[stencils.length % STENCIL_IDS.length]);
+    }
+  }
+  // 물감 색 조건 — 가장 가까운 원색 배합으로 채운다
+  const colorConds = conditions.filter((c) => c.key.startsWith('color:'));
+  colorConds.forEach((c, i) => {
+    const cid = c.key.slice('color:'.length);
+    const choice = mixChoicesForColor(cid)[0];
+    if (!choice) return;
+    if (stencils.length <= i) addStencil(STENCIL_IDS[(stencils.length + 2) % STENCIL_IDS.length]);
+    const s = stencils[i];
+    if (s) {
+      s.a = choice.a;
+      s.b = choice.b;
+      s.mix = choice.mix;
+      s.filled = true;
+    }
+  });
+  for (const c of conditions) {
+    const v = String(c.value);
+    if (c.key === 'texture') {
+      const tex: ArtistPaintTextureId = v === 'wave' ? 'wave' : 'sponge';
+      if (stencils.length === 0) addStencil('star');
+      for (const s of stencils) s.texture = tex;
+    } else if (c.key === 'parts') {
+      const need = Math.min(ARTIST_V2_LIMITS.parts, Math.max(1, Number(c.value) || 1));
+      while (parts.length < need) parts.push({ id: PART_IDS[parts.length % PART_IDS.length], x: 0.3 + 0.1 * parts.length, y: 0.7 });
+    } else if (c.key.startsWith('part:')) {
+      const id = c.key.slice('part:'.length) as ArtistClayPartId;
+      if (PART_IDS.includes(id) && !parts.some((p) => p.id === id) && parts.length < ARTIST_V2_LIMITS.parts) {
+        parts.push({ id, x: 0.7 - 0.08 * parts.length, y: 0.68 });
+      }
+    }
+  }
+  if (stencils.length === 0) addStencil('cloud');
+  for (const s of stencils) s.filled = true;
+  return sanitizeArtistPayload({ kind: 'artist', medium: 'paint', rev: 2, frame, seal, topic: 'free', ratio: 'wide', marks: [], stencils, parts });
+}

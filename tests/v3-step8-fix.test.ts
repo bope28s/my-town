@@ -61,7 +61,8 @@ describe('v3 step8 fix — 농부 텃밭 성장 0~2단계 3D 점토 에셋', () 
 
   it('assets.ts 가 stage 에셋 8종을 모두 미리 불러오도록 등록한다', () => {
     expect([...FARMER_STAGE_COMMON_IDS]).toEqual(['seed', 'sprout']);
-    expect([...FARMER_STAGE_FLOWER_IDS]).toEqual(['strawberry', 'carrot', 'tomato', 'corn', 'herb', 'sunflower']);
+    // 4차 개편 — 기본 6종 + 교배 4종(무지개당근·하트토마토·캔디옥수수·달빛딸기)의 꽃 에셋까지 미리 불러온다
+    expect([...FARMER_STAGE_FLOWER_IDS]).toEqual(['strawberry', 'carrot', 'tomato', 'corn', 'herb', 'sunflower', 'rainbowcarrot', 'hearttomato', 'candycorn', 'moonberry']);
     for (const p of ['farmer/stage-seed.png', 'farmer/stage-sprout.png', ...FARMER_STAGE_FLOWER_IDS.map((id) => `farmer/stage-flower-${id}.png`)]) {
       expect(ASSET_PATHS, p).toContain(p);
     }
@@ -80,20 +81,21 @@ describe('v3 step8 fix — 농부 텃밭 성장 0~2단계 3D 점토 에셋', () 
     expect(farmerStageAsset(null, 2)).toBe('farmer/stage-flower-strawberry.png');
   });
 
-  it('FarmerScreen 은 0~2단계를 2D 벡터 도형 대신 drawFarmerStageImage 로 그린다 (열매 단계는 기존 crop PNG)', () => {
+  it('FarmerScreen 은 0~2단계를 2D 벡터 도형 대신 3D 점토 에셋 이미지(farmerStageAsset)로 그린다 (열매 단계는 crop PNG)', () => {
     const screen = read('src/screens/FarmerScreen.tsx');
-    expect(screen).toContain('drawFarmerStageImage');
-    expect(screen).toContain('const STAGE_DRAW: Record<0 | 1 | 2, { w: number; h: number; dy: number }> = {');
-    expect(screen).toContain('} else if (plant.growth <= 2) {');
+    // 4차 개편 — 밭 타일(DOM) 위에 3D 클레이 성장 에셋을 <img> 로 올린다
+    expect(screen).toContain('farmerStageAsset(crop, entry)');
+    expect(screen).toContain('farmerCropAsset(crop)');
+    expect(screen).toContain('farmerPipeAsset(t.pipe)');
+    expect(screen).toContain('farmerPestAsset(t.pestKind)');
+    expect(screen).toContain("assetUrl('farmer2/source.png')");
     // 예전 2D 벡터 새싹·꽃 색이 사라졌다
     expect(screen).not.toContain('#8CC47A');
     expect(screen).not.toContain('#6FA65F');
     expect(screen).not.toContain('// 꽃잎 6장 + 꽃심');
     expect(screen).not.toContain('// 새싹 — 줄기와 두 잎');
-    // 열매 단계는 그대로 crop-*.png
-    expect(screen).toContain('drawCropImage(ctx, plant.crop, cx, cy - 4, r.w * 0.62, r.h * 0.7);');
-    // 검증용 스테이지 경로 노출
-    expect(screen).toContain('stages: s.plants.map((p) => (p.crop ? farmerStageAsset(p.crop, p.growth) : null)),');
+    // 검증용 스테이지 준비 상태 노출
+    expect(screen).toContain('stageAssetsReady:');
   });
 
   it('render/farmer 의 drawFarmerStageImage 는 비율을 지켜 상자 안에 그린다', () => {

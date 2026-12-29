@@ -222,7 +222,7 @@ export function conditionIcon(key: string, value: unknown): IconName {
   if (key === 'ratio' || key === 'frame' || key.startsWith('frame:')) return 'frame';
   if (key === 'seal') return 'pencil';
   // 라운드10-2차 — 화실 나무 조각·물레 도자기 조건 아이콘
-  if (key === 'medium') return 'palette';
+  if (key === 'medium') return value === 'pottery' ? 'pot' : 'palette';
   if (key === 'carve') return 'pencil';
   if (key === 'wood_shape') return 'star';
   if (key === 'pottery_form') return 'pot';
@@ -245,6 +245,10 @@ export function conditionIcon(key: string, value: unknown): IconName {
       case 'corn': return 'sun';
       case 'herb': return 'leaf';
       case 'sunflower': return 'flower';
+      case 'rainbowcarrot': return 'sprout';
+      case 'hearttomato': return 'heart';
+      case 'candycorn': return 'sun';
+      case 'moonberry': return 'star';
       default: return 'sprout';
     }
   }
@@ -252,6 +256,19 @@ export function conditionIcon(key: string, value: unknown): IconName {
   if (key === 'basket' || key.startsWith('basket:')) return 'pot';
   if (key === 'count') return 'stars';
   if (key === 'tag' || key.startsWith('tag:')) return 'frame';
+  // ── 4차 개편: 농부 「물길 퍼즐 & 씨앗 교배 실험실」 조건 아이콘 ──
+  if (key === 'seed' || key.startsWith('seed:')) return 'sprout';
+  if (key === 'cross' || key.startsWith('cross:')) return 'sparkle';
+  if (key === 'grid') return 'map';
+  if (key === 'pests') return 'warn';
+  if (key === 'kinds') return 'stars';
+  // ── 4차 개편: 화실 「스텐실 아트 & 물레 가마」 조건 아이콘 ──
+  if (key === 'stencil' || key.startsWith('stencil:')) return 'frame';
+  if (key === 'parts' || key.startsWith('part:')) return 'star';
+  if (key === 'texture') return 'brush';
+  if (key === 'clay') return 'pot';
+  if (key === 'glaze2' || key === 'glazeStyle') return 'drop';
+  if (key === 'fired') return 'flame';
   // ── v3 8단계 작곡가(별빛 음악실) 조건 아이콘 ──
   if (key === 'instrument' || key.startsWith('instrument:')) return 'music';
   if (key === 'mood' || key.startsWith('mood:')) {

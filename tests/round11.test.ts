@@ -135,26 +135,25 @@ describe('라운드11 — 탁자 위 소품 접지(그림자 정중앙에 딱 �
 describe('라운드11 — 검수 리포트 P1/P2 반영', () => {
   const artist = read('src/screens/ArtistScreen.tsx');
 
-  it('P1-2: 도자기 조건(pottery_form/glaze/pottery_pattern)이 있으면 빠른 완성이 물레 도자기로 만들고, 못 채운 조건이 있으면 완성 창을 열지 않고 남은 조건을 안내한다', () => {
-    expect(artist).toContain("c.key === 'pottery_form' || c.key === 'glaze' || c.key === 'pottery_pattern'");
-    expect(artist).toContain("nmed = 'pottery';");
-    expect(artist).toContain('아직 남은 조건이 있어요');
-    expect(artist).toContain('evaluateArtistOrder(conditions, finalPayload, measureArtistEvidence(finalPayload))');
-    // 자유 창작 모드는 주문 검사를 하지 않는다 (이른 return 유지)
-    expect(artist).toContain("if (isFree) {");
+  it('P1-2: 도자기 조건(물레·유약·굽기 결과)이 있으면 빠른 완성이 물레 도자기로 만들고, 못 채운 조건이 있으면 완성 창을 열지 않고 남은 조건을 안내한다', () => {
+    // 4차 개편 — 빠른 완성은 조건에 도자기 키가 있으면 도자기 트랙으로 전환해 completeArtistV2 로 채운다
+    expect(artist).toContain("['pottery_form', 'glaze', 'glaze2', 'glazeStyle', 'shape', 'fired', 'pottery_pattern', 'clay'].includes(c.key)");
+    expect(artist).toContain('completeArtistV2(conditions)');
+    expect(artist).toContain('거의 다 됐어요!');
+    expect(artist).toContain('evaluateArtistOrder(conditions, payload)');
+    // 못 채운 조건이 있으면 완성 창을 열지 않고 missing-card 로 남은 조건을 안내한다
+    expect(artist).toContain('setMissing(checks.filter((c) => !c.met));');
+    // 자유 창작 모드는 주문 검사를 하지 않는다
+    expect(artist).toContain('if (isFree) {');
   });
 
-  it('P2-1: 전체 지우기 직전 상태를 보관해 [되돌리기] 한 번으로 통째로 복구한다 · 물레는 모양 변경 기준으로 모양 초기화 · 끍→깎 통일', () => {
-    expect(artist).toContain('clearSnapshot');
-    expect(artist).toContain("setClearSnapshot({ medium: 'wood'");
-    expect(artist).toContain("setClearSnapshot({ medium: 'paint'");
-    expect(artist).toContain("setClearSnapshot({ medium: 'pottery'");
-    expect(artist).toContain('potteryShapeChanged');
-    expect(artist).toContain("medium === 'pottery' ? '모양 초기화' : '전체 지우기'");
-    // 맨몸 clearAll 이 그림 marks 만 보던 결함 수정 — 물레는 potteryShapeChanged 로 판정
-    expect(artist).toContain("medium === 'pottery' ? !potteryShapeChanged : marks.length === 0");
-    // 되돌리기가 물레 세 값을 함께 되돌린다는 안내
-    expect(artist).toContain('되돌리기는 높이·배 불룩함·입 벌림 세 값을 함께 되돌려요');
+  it('P2-1: 되돌리기 기록을 쌓아 한 번에 되돌리고, 화면·데이터에 오탈자 끍 이 남지 않는다', () => {
+    expect(artist).toContain('pushHistory');
+    expect(artist).toContain('history.slice(0, -1)');
+    // 물레 성형 값(높이·배·입)을 되돌리고 미리보기를 다시 그린다
+    expect(artist).toContain('nudgePottery(sl.key');
+    expect(artist).toContain("key: 'height' as const");
+    expect(artist).toContain('firedOn: revealed');
     // 오탈자 통일 — 화면·데이터에 '끍' 이 남지 않는다
     for (const f of ['src/screens/ArtistScreen.tsx', 'src/data/artist.ts', 'src/render/artist.ts', 'src/domain/types.ts']) {
       expect(read(f).includes('끍'), f).toBe(false);

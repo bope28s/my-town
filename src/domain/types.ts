@@ -95,6 +95,8 @@ export interface Village {
   growthLevel?: number;
   /** 2차 개편(동물병원 영양제 실험실): 발견한 영양제·레시피 도감 기록 (최신 MAX_VET_CODEX 개) */
   vetCodex?: VetCodexEntry[];
+  /** 4차 개편(농부 교배 실험실): 발견한 교배 작물 도감 기록 */
+  farmerCodex?: FarmerCodexEntry[];
   /** 2차 개편(동물병원): 완치돼 마을에 놀러 오는 동물 친구 목록 (동물별 최신 1건, 최대 4마리) */
   curedVisitors?: CuredVisitor[];
   createdAt: number;
@@ -755,6 +757,42 @@ export interface ArtistWoodData {
   carve: ArtistCarveMark[];
 }
 
+// ── 4차 개편: 화실 「입체 물감·스텐실 아트 & 물레 가마 반전」 ──────────
+/** 회화 트랙 스텐실 모양 틀 6종 — 구름 · 산 · 꽃 · 별 · 집 · 고양이 */
+export type ArtistStencilShapeId = 'cloud' | 'mountain' | 'flower' | 'star' | 'house' | 'cat';
+/** 팔레트 원색 물감 5종 — 빨강 · 노랑 · 파랑 · 하양 · 먹색 (2색을 섞어 새 색을 만든다) */
+export type ArtistPigmentId = 'red' | 'yellow' | 'blue' | 'white' | 'ink';
+/** 스텐실 채우기 질감 2종 — 스폰지 톡톡 · 물결 붓질 */
+export type ArtistPaintTextureId = 'sponge' | 'wave';
+/** 입체 클레이 파츠 6종 — 단추 · 별 · 하트 · 진주 · 리본 · 나뭇잎 */
+export type ArtistClayPartId = 'button' | 'star' | 'heart' | 'pearl' | 'ribbon' | 'leaf';
+/** 유약 바르기 스타일 3종 — 한 가지 색 · 위아래 투톤 · 물들임 그라데이션 */
+export type ArtistGlazeStyleId = 'solid' | 'twotone' | 'gradient';
+
+/** 캔버스 위에 놓은 스텐실 한 개 — 모양·위치·크기·섞은 물감(원색 A·B, B 비율)·질감 */
+export interface ArtistStencil {
+  shape: ArtistStencilShapeId;
+  /** 정규화 좌표 (0~1) 캔버스 안 중심 */
+  x: number;
+  y: number;
+  /** 캔버스 높이 기준 크기 (0.18~0.66) */
+  size: number;
+  a: ArtistPigmentId;
+  b: ArtistPigmentId;
+  /** 0~100 — B 물감의 비율 */
+  mix: number;
+  texture: ArtistPaintTextureId;
+  /** 2단계에서 물감을 채웠는지 */
+  filled: boolean;
+}
+
+/** 캔버스 위에 올린 입체 클레이 파츠 */
+export interface ArtistClayPart {
+  id: ArtistClayPartId;
+  x: number;
+  y: number;
+}
+
 export interface ArtistPotteryData {
   form: ArtistPotteryFormId;
   clay: ArtistClayId;
@@ -766,6 +804,15 @@ export interface ArtistPotteryData {
   rim: number;
   glaze: ArtistGlazeId;
   pattern: ArtistPotteryPatternId;
+  // ── 4차 개편(rev2) 선택 필드 — 없으면 예전 저장 그대로 ──
+  /** 두 번째 유약 (투톤·물들임) */
+  glaze2?: ArtistGlazeId;
+  /** 유약 스타일 (없으면 solid) */
+  glazeStyle?: ArtistGlazeStyleId;
+  /** 가마 굽기 반전 결과 id · 이름 (예: 'galaxy' 은하수 유약) */
+  firedId?: string;
+  firedName?: string;
+  firedLine?: string;
 }
 
 export interface ArtistWorkPayload {
@@ -783,11 +830,69 @@ export interface ArtistWorkPayload {
   wood?: ArtistWoodData;
   /** medium='pottery' 일 때: 물레 도자기 데이터 */
   pottery?: ArtistPotteryData;
+  // ── 4차 개편(v2): 입체 물감·스텐실 아트 & 물레 가마 반전 ──
+  /** 4차 개편 페이로드 표시 (회화 트랙일 때) */
+  rev?: 2;
+  /** 회화 트랙: 스텐실 목록 */
+  stencils?: ArtistStencil[];
+  /** 회화 트랙: 입체 클레이 파츠 */
+  parts?: ArtistClayPart[];
+  /** 3단계 서프라이즈 카드 */
+  surpriseId?: string;
+  surpriseTitle?: string;
+  surpriseLine?: string;
+  /** 가마 굽기 반전 결과 (도자기 v2) */
+  firedId?: string;
+  firedName?: string;
+  firedLine?: string;
 }
 
 // ── v3 7단계: 농부(햇살 농장) 작품 데이터 ────────────────────────
-/** 심을 수 있는 작물 6종 — 딸기 · 당근 · 방울토마토 · 옥수수 · 허브 · 해바라기 */
-export type FarmerCropId = 'strawberry' | 'carrot' | 'tomato' | 'corn' | 'herb' | 'sunflower';
+/** 기본 작물 6종 + 4차 개편 교배 작물 4종 — 딸기 · 당근 · 방울토마토 · 옥수수 · 허브 · 해바라기 · 무지개당근 · 하트토마토 · 캔디옥수수 · 달빛딸기 */
+export type FarmerBaseCropId = 'strawberry' | 'carrot' | 'tomato' | 'corn' | 'herb' | 'sunflower';
+export type FarmerHybridCropId = 'rainbowcarrot' | 'hearttomato' | 'candycorn' | 'moonberry';
+export type FarmerCropId = FarmerBaseCropId | FarmerHybridCropId;
+/** 밭 판 종류 — 4×3 · 4×4 · 5×3 · 5×4 */
+export type FarmerGridId = 'g43' | 'g44' | 'g53' | 'g54';
+/** 물길 관 모양 3종 — 직선 · ㄱ자 · T자 */
+export type FarmerPipeKind = 'straight' | 'elbow' | 'tee';
+/** 밭 판 타일 종류 — 수원 · 밭 · 물길 · 바위 · 빈 흙 */
+export type FarmerTileKind = 'source' | 'plot' | 'pipe' | 'rock' | 'empty';
+/** 해충·잡초 4종 — 애벌레 · 달팽이 · 잡초 · (바위는 장애물) */
+export type FarmerPestId = 'caterpillar' | 'snail' | 'weed' | 'pebble';
+
+/** 밭 판 한 칸 — 타일 종류·물길·회전·해충·심긴 작물 */
+export interface FarmerTileState {
+  kind: FarmerTileKind;
+  /** kind='pipe' 일 때 관 모양 */
+  pipe?: FarmerPipeKind;
+  /** 회전 0~3 (시계방향 90° × rot) */
+  rot?: 0 | 1 | 2 | 3;
+  /** 이 타일에 해충이 올라가 물길을 막고 있는지 */
+  pest?: boolean;
+  pestKind?: FarmerPestId;
+  /** kind='plot' 일 때 심긴 작물 */
+  crop?: FarmerCropId | null;
+}
+
+/** 씨앗 교배 — 부모 두 가지와 그 결과 (결과가 교배 작물이 아니면 부모 중 하나) */
+export interface FarmerCross {
+  a: FarmerBaseCropId;
+  b: FarmerBaseCropId;
+  result: FarmerCropId;
+  /** 교배로 새로 태어났는지 */
+  hybrid: boolean;
+}
+
+/** 농장 도감 한 칸 — 발견한 교배 작물 기록 */
+export interface FarmerCodexEntry {
+  crop: FarmerHybridCropId;
+  a: FarmerBaseCropId;
+  b: FarmerBaseCropId;
+  rare: boolean;
+  firstDay: number;
+  count: number;
+}
 /** 텃밭 구획 — 4칸(아담) · 6칸(넓음) */
 export type FarmerLayoutId = 'beds4' | 'beds6';
 /** 2단계 가꾸기 도구 — 햇빛 · 물뿌리개 · 영양 흙 */
@@ -818,6 +923,19 @@ export interface FarmerWorkPayload {
   ribbon: FarmerRibbonId;
   tag: FarmerTagId;
   tagColor?: string;
+  // ── 4차 개편(v2): 물길 퍼즐 & 씨앗 교배 실험실 ──
+  rev?: 2;
+  gridId?: FarmerGridId;
+  cols?: number;
+  rows?: number;
+  tiles?: FarmerTileState[];
+  cross?: FarmerCross;
+  /** 정리한 해충 수 */
+  pestsCleared?: number;
+  /** 3단계 개화·수확 서프라이즈 */
+  surpriseId?: string;
+  surpriseTitle?: string;
+  surpriseLine?: string;
 }
 
 // ── v3 8단계: 작곡가(별빛 음악실) 작품 데이터 ────────────────────────

@@ -52,9 +52,8 @@ import {
   ARTIST_TOPICS,
   ARTIST_COLOR_MIN_RATIO,
   FIRST_ARTIST_ORDER,
-  artistCarveProgress,
   artistColorCoverageFallback,
-  autoCarveMarks,
+  completeArtistV2,
   dominantArtistColor,
   emptyArtistPayload,
   evaluateArtistCondition,
@@ -511,7 +510,7 @@ describe('v3 6단계 ②: 예술가 3단계 미니게임 데이터 · 작품 저
     for (const t of [FIRST_ARTIST_ORDER, ...ARTIST_ORDER_POOL]) {
       expect(validateArtistConditions(t.conditions), t.templateId).toBe(true);
       expect(t.conditions.length).toBeGreaterThanOrEqual(1);
-      expect(t.conditions.length).toBeLessThanOrEqual(2);
+      expect(t.conditions.length).toBeLessThanOrEqual(3);
       expect(t.reward.coins).toBeGreaterThan(0);
       expect(t.reward.xp).toBeGreaterThan(0);
     }
@@ -523,48 +522,40 @@ describe('v3 6단계 ②: 예술가 3단계 미니게임 데이터 · 작품 저
     expect(validateArtistConditions([{ key: 'color:nope', label: '', icon: '', hint: '', value: true }])).toBe(false);
     expect(validateArtistConditions([{ key: 'stamp:nope', label: '', icon: '', hint: '', value: true }])).toBe(false);
     expect(validateArtistConditions([{ key: 'frame:nope', label: '', icon: '', hint: '', value: true }])).toBe(false);
+    // 4차 개편 — 주문 조건은 1~3개까지. 4개는 거절한다
     expect(
       validateArtistConditions([
         { key: 'topic', label: '', icon: '', hint: '', value: 'landscape' },
         { key: 'color:green', label: '', icon: '', hint: '', value: true },
         { key: 'seal', label: '', icon: '', hint: '', value: true },
       ]),
+    ).toBe(true);
+    expect(
+      validateArtistConditions([
+        { key: 'stencil:cloud', label: '', icon: '', hint: '', value: 1 },
+        { key: 'color:sky', label: '', icon: '', hint: '', value: true },
+        { key: 'frame:wood', label: '', icon: '', hint: '', value: true },
+        { key: 'seal', label: '', icon: '', hint: '', value: true },
+      ]),
     ).toBe(false);
-    // 첫 주문(풍경 + 초록)은 ARTIST_OK 로 통과, 풀의 모든 주문도 각각에 맞는 그림으로 통과한다
-    expect(evaluateArtistOrder(FIRST_ARTIST_ORDER.conditions, ARTIST_OK).every((c) => c.met)).toBe(true);
-    const topicOf = (v: unknown) => (typeof v === 'string' ? (v as ArtistWorkPayload['topic']) : 'landscape');
-    for (const t of ARTIST_ORDER_POOL) {
-      let p: ArtistWorkPayload = { ...emptyArtistPayload('free', 'wide'), frame: 'wood', seal: 'heart' };
-      for (const c of t.conditions) {
-        if (c.key === 'topic') p = { ...p, topic: topicOf(c.value) };
-        else if (c.key === 'ratio') p = { ...p, ratio: c.value as ArtistWorkPayload['ratio'] };
-        else if (c.key === 'frame') p = { ...p, frame: c.value as ArtistWorkPayload['frame'] };
-        else if (c.key.startsWith('frame:')) p = { ...p, frame: c.key.slice('frame:'.length) as ArtistWorkPayload['frame'] };
-        else if (c.key === 'seal') p = { ...p, seal: 'heart' };
-        else if (c.key.startsWith('color:')) p = { ...p, marks: [...p.marks, { kind: 'stroke', color: c.key.slice('color:'.length), size: 0.06, pts: [[0.4, 0.5], [0.6, 0.5]] }] };
-        else if (c.key.startsWith('stamp:')) p = { ...p, marks: [...p.marks, { kind: 'stamp', id: c.key.slice('stamp:'.length) as 'star', x: 0.5, y: 0.5, color: 'yellow' }] };
-        // 라운드10-2차 — 나무 조각 · 물레 도자기 조건
-        else if (c.key === 'medium') {
-          if (c.value === 'wood') p = { ...p, medium: 'wood', marks: [], wood: { shape: 'cat', wood: 'light', carve: autoCarveMarks('cat') } };
-          else if (c.value === 'pottery') p = { ...p, medium: 'pottery', marks: [], pottery: { form: 'cup', clay: 'white', height: 0.8, belly: 0.5, rim: 0.5, glaze: 'cream', pattern: 'none' } };
-        } else if (c.key === 'wood_shape') {
-          const shape = c.value as NonNullable<ArtistWorkPayload['wood']>['shape'];
-          p = { ...p, medium: 'wood', marks: [], wood: { shape, wood: p.wood?.wood ?? 'light', carve: autoCarveMarks(shape) } };
-        } else if (c.key === 'carve') {
-          const shape = p.wood?.shape ?? 'cat';
-          p = { ...p, medium: 'wood', marks: [], wood: { shape, wood: p.wood?.wood ?? 'light', carve: autoCarveMarks(shape) } };
-          expect(artistCarveProgress(p.wood!)).toBeGreaterThanOrEqual(0.55);
-        } else if (c.key === 'pottery_form') {
-          p = { ...p, medium: 'pottery', marks: [], pottery: { ...(p.pottery ?? { form: 'cup', clay: 'white', height: 0.8, belly: 0.5, rim: 0.5, glaze: 'cream', pattern: 'none' }), form: c.value as NonNullable<ArtistWorkPayload['pottery']>['form'] } };
-        } else if (c.key === 'glaze') {
-          p = { ...p, medium: 'pottery', marks: [], pottery: { ...(p.pottery ?? { form: 'cup', clay: 'white', height: 0.8, belly: 0.5, rim: 0.5, glaze: 'cream', pattern: 'none' }), glaze: c.value as NonNullable<ArtistWorkPayload['pottery']>['glaze'] } };
-        } else if (c.key === 'pottery_pattern') {
-          p = { ...p, medium: 'pottery', marks: [], pottery: { ...(p.pottery ?? { form: 'cup', clay: 'white', height: 0.8, belly: 0.5, rim: 0.5, glaze: 'cream', pattern: 'none' }), pattern: c.value as NonNullable<ArtistWorkPayload['pottery']>['pattern'] } };
-        }
-      }
-      expect(evaluateArtistOrder(t.conditions, p).every((c) => c.met), t.templateId).toBe(true);
+    // 첫 주문과 풀의 모든 주문은 4차 개편 v2 빠른 완성(completeArtistV2)으로 통과한다
+    for (const t of [FIRST_ARTIST_ORDER, ...ARTIST_ORDER_POOL]) {
+      const built = completeArtistV2(t.conditions);
+      expect(built.rev, t.templateId).toBe(2);
+      expect(evaluateArtistOrder(t.conditions, built).every((c) => c.met), t.templateId).toBe(true);
     }
-    // 추천 이름
+    // v2 조건 키 유효성 검사 — 새 키(스텐실·파츠·질감·유약2·스타일·굽기 결과)도 값까지 검사한다
+    expect(validateArtistConditions([{ key: 'stencil:cloud', label: '', icon: '', hint: '', value: 1 }])).toBe(true);
+    expect(validateArtistConditions([{ key: 'stencil:nope', label: '', icon: '', hint: '', value: 1 }])).toBe(false);
+    expect(validateArtistConditions([{ key: 'part:star', label: '', icon: '', hint: '', value: true }])).toBe(true);
+    expect(validateArtistConditions([{ key: 'part:nope', label: '', icon: '', hint: '', value: true }])).toBe(false);
+    expect(validateArtistConditions([{ key: 'texture', label: '', icon: '', hint: '', value: 'wave' }])).toBe(true);
+    expect(validateArtistConditions([{ key: 'texture', label: '', icon: '', hint: '', value: 'nope' }])).toBe(false);
+    expect(validateArtistConditions([{ key: 'glazeStyle', label: '', icon: '', hint: '', value: 'gradient' }])).toBe(true);
+    expect(validateArtistConditions([{ key: 'glazeStyle', label: '', icon: '', hint: '', value: 'nope' }])).toBe(false);
+    expect(validateArtistConditions([{ key: 'fired', label: '', icon: '', hint: '', value: 'galaxy' }])).toBe(true);
+    expect(validateArtistConditions([{ key: 'fired', label: '', icon: '', hint: '', value: 'nope' }])).toBe(false);
+    // 추천 이름은 레거시(v1) 그림에서도 그대로 동작한다
     const suggested = suggestArtistTitle(ARTIST_OK);
     expect(suggested).toContain('풍경화');
     expect(suggested).toMatch(/초록|하늘/);
@@ -578,25 +569,30 @@ describe('v3 6단계 ②: 예술가 3단계 미니게임 데이터 · 작품 저
     let g = addShop(freeVillage(), 'p6', 'artist', '그림이');
     const mission = makeFirstMissionForJob(g.village.id, g.slot.slotId, 'artist', 4000);
     g = { ...g, missions: [mission] };
-    // 풍경이 아니고 초록도 없는 그림 → conditions_not_met
-    const wrong = sanitizeArtistPayload({ ...ARTIST_OK, topic: 'animal', marks: [{ kind: 'stroke', color: 'pink', size: 0.06, pts: [[0.4, 0.5], [0.6, 0.5]] }] });
-    const bad = applyMissionCompletion(g, { missionId: mission.id, work: { title: '분홍 그림', payload: wrong }, now: 5000 });
+    // 4차 개편 첫 주문: 구름 스텐실 + 하늘빛 물감 + 나무 액자
+    const goodV2 = completeArtistV2(mission.concreteConditions);
+    expect(goodV2.medium).toBe('paint');
+    expect(evaluateConditionsForJob('artist', mission.concreteConditions, goodV2).every((c) => c.met)).toBe(true);
+    // 구름이 아닌 별 스텐실 + 붉은 물감 → conditions_not_met (스텐실·색 두 조건 미충족)
+    const wrong = sanitizeArtistPayload({
+      ...goodV2,
+      stencils: (goodV2.stencils ?? []).map((st) => ({ ...st, shape: 'star' as const, a: 'red' as const, b: 'red' as const, mix: 0, filled: true })),
+      surpriseId: undefined,
+      surpriseTitle: undefined,
+      surpriseLine: undefined,
+    });
+    const bad = applyMissionCompletion(g, { missionId: mission.id, work: { title: '별 그림', payload: wrong }, now: 5000 });
     expect(bad.result.ok).toBe(false);
     expect(bad.result.reason).toBe('conditions_not_met');
-    expect(bad.result.checks.map((c) => c.met)).toEqual([false, false]);
+    expect(bad.result.checks.map((c) => c.met)).toEqual([false, false, true]);
     expect(bad.data.works).toHaveLength(0);
-    // 지우개로 초록을 지운 그림 → 여전히 불통과
-    const erasedOk = sanitizeArtistPayload({
-      ...ARTIST_OK,
-      marks: [...ARTIST_OK.marks, { kind: 'stroke', color: 'ink', size: 0.2, erase: true, pts: [[0.3, 0.62], [0.72, 0.54]] }, { kind: 'stroke', color: 'ink', size: 0.3, erase: true, pts: [[0.5, 0.58]] }],
-    });
-    const bad2 = applyMissionCompletion(g, { missionId: mission.id, work: { title: '지운 그림', payload: erasedOk }, now: 5100 });
-    expect(bad2.result.ok).toBe(false);
-    // Node(픽셀 측정 불가)에서는 기하학 근사로 판정한다
-    expect(evaluateConditionsForJob('artist', mission.concreteConditions, erasedOk).some((c) => c.key === 'color:green' && c.met)).toBe(false);
-    expect(evaluateConditionsForJob('artist', mission.concreteConditions, ARTIST_OK).every((c) => c.met)).toBe(true);
+    // 물감을 채우지 않은 스텐실은 색 조건을 채우지 못한다
+    const unfilled = sanitizeArtistPayload({ ...goodV2, stencils: (goodV2.stencils ?? []).map((st) => ({ ...st, filled: false })) });
+    expect(evaluateConditionsForJob('artist', mission.concreteConditions, unfilled).some((c) => c.key === 'color:sky' && c.met)).toBe(false);
+    // 레거시 v1 그림(marks)은 새 주문의 스텐실·색 조건을 충족하지 못한다
+    expect(evaluateConditionsForJob('artist', mission.concreteConditions, ARTIST_OK).every((c) => c.met)).toBe(false);
 
-    const ok = applyMissionCompletion(g, { missionId: mission.id, work: { title: '초록 언덕 풍경화', payload: ARTIST_OK }, now: 6000 });
+    const ok = applyMissionCompletion(g, { missionId: mission.id, work: { title: '구름 위 하늘빛 풍경', payload: goodV2 }, now: 6000 });
     expect(ok.result.ok).toBe(true);
     expect(ok.result.coinsGained).toBe(FIRST_ARTIST_ORDER.reward.coins + 80); // 빈 마을 성장 응원 보너스
     expect(ok.result.workId).toBeTruthy();
@@ -604,7 +600,12 @@ describe('v3 6단계 ②: 예술가 3단계 미니게임 데이터 · 작품 저
     expect(saved.jobId).toBe('artist');
     expect(saved.type).toBe('artist');
     expect((saved.payload as unknown as ArtistWorkPayload).kind).toBe('artist');
-    expect((saved.payload as unknown as ArtistWorkPayload).marks).toHaveLength(3);
+    expect((saved.payload as unknown as ArtistWorkPayload).rev).toBe(2);
+    expect((saved.payload as unknown as ArtistWorkPayload).stencils).toHaveLength(1);
+    expect((saved.payload as unknown as ArtistWorkPayload).stencils![0]).toMatchObject({ shape: 'cloud', filled: true });
+    expect((saved.payload as unknown as ArtistWorkPayload).frame).toBe('wood');
+    expect(evaluateArtistOrder(mission.concreteConditions, saved.payload as unknown as ArtistWorkPayload).every((c) => c.met)).toBe(true);
+    // 레거시 v1 그림도 자유 창작·저장·sanitize 는 그대로 동작한다
     // 첫 작품 추억 카드 + 첫 주문(풍경+초록) 이벤트까지
     expect(memoryBookOf(ok.data.village).some((e) => e.kind === 'first-work' && e.jobId === 'artist')).toBe(true);
     expect(checkInvariants(ok.data)).toEqual([]);
@@ -853,14 +854,15 @@ describe('v3 6단계 ④: 스토어 흐름 — 가게 짓기 · 예술가 미니
     const mission = st.data!.missions.find((m) => m.id === st.baker?.missionId)!;
     expect(mission.jobId).toBe('artist');
     expect(mission.templateId).toBe('artist-first');
-    expect(mission.orderTitle).toBe('초록 언덕 풍경화');
+    expect(mission.orderTitle).toBe('구름 위 하늘빛 풍경');
 
-    const done = await useGame.getState().completeOrder('초록 언덕 풍경화', ARTIST_OK);
+    const done = await useGame.getState().completeOrder('구름 위 하늘빛 풍경', completeArtistV2(mission.concreteConditions));
     expect(done.ok).toBe(true);
     expect(done.workId).toBeTruthy();
     st = useGame.getState();
     const savedWork = st.data!.works.find((w) => w.id === done.workId)!;
     expect(savedWork.jobId).toBe('artist');
+    expect((savedWork.payload as unknown as ArtistWorkPayload).rev).toBe(2);
     expect(st.data!.jobProgress.find((p) => p.jobId === 'artist')!.xp).toBeGreaterThanOrEqual(FIRST_ARTIST_ORDER.reward.xp);
     expect(checkInvariants(st.data!)).toEqual([]);
 
@@ -915,10 +917,11 @@ describe('v3 6단계 ⑤: 화면 · 에셋 연결 확인', () => {
     expect(works).toContain("k === 'artist'");
     expect(works).toContain('renderArtistCanvas');
     const screen = read('src/screens/ArtistScreen.tsx');
-    for (const tid of ['artist-canvas', 'artist-step-next', 'artist-step-next-2', 'artist-complete-btn', 'artist-quick-btn', 'artist-undo-btn', 'artist-clear-btn', 'artist-back-btn', 'artist-album-btn', 'artist-tools', 'artist-summary', 'artist-tool-badge', 'artist-tool-brush', 'artist-tool-bleed', 'artist-tool-stamp', 'artist-tool-eraser']) {
+    // 4차 개편 — 스텐실 아트 & 물레·가마 반전 화면의 testid
+    for (const tid of ['artist-canvas', 'artist-step-next', 'artist-step-next-2', 'artist-complete-btn', 'artist-quick-btn', 'artist-undo-btn', 'artist-back-btn', 'artist-album-btn', 'artist-tools', 'artist-summary', 'artist-tool-badge', 'artist-track-paint', 'artist-track-pottery', 'art-fill-all-btn', 'art-mode-fill', 'art-size-minus', 'art-size-plus', 'art-mix-minus', 'art-mix-plus', 'art-mix-name', 'art-fired-name', 'art-surprise-title', 'artist-pottery-canvas']) {
       expect(screen, tid).toContain(`data-testid="${tid}"`);
     }
-    for (const prefix of ['artist-step-tab-', 'artist-topic-', 'artist-ratio-', 'artist-stamp-', 'artist-color-', 'artist-brush-', 'artist-frame-', 'artist-seal-', 'artist-seal-color-']) {
+    for (const prefix of ['artist-step-tab-', 'art-shape-', 'art-part-', 'art-texture-', 'art-pig-a-', 'art-pig-b-', 'art-frame-', 'art-seal-', 'art-form-', 'art-clay-', 'art-glaze-', 'art-glaze2-', 'art-glazestyle-', 'art-pattern-', 'art-fired-']) {
       expect(screen, prefix).toContain('data-testid={`' + prefix);
     }
     expect(screen).toContain("jobId=\"artist\"");

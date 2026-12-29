@@ -20,6 +20,8 @@ import {
   type FashionWorkPayload,
   type ArtistWorkPayload,
   type FarmerWorkPayload,
+  type FarmerCodexEntry,
+  type FarmerHybridCropId,
   type ComposerWorkPayload,
   type Building,
   type GameData,
@@ -50,7 +52,7 @@ import { FIRST_FLORIST_ORDER, validateFloristConditions, evaluateFloristOrder, s
 import { FIRST_VET_ORDER, validateVetConditions, evaluateVetOrder, INGREDIENT_BY_ID, VET_HEAT_BY_ID, SYMPTOM_BY_ID, VET_GRIND_MAX, summarizeFormula, reactionFor, recipeKeyOf, animalDisplayName } from '../data/vet';
 import { FIRST_FASHION_ORDER, validateFashionConditions, evaluateFashionOrder, sanitizeFashionPayload } from '../data/fashion';
 import { FIRST_ARTIST_ORDER, validateArtistConditions, evaluateArtistOrder, sanitizeArtistPayload } from '../data/artist';
-import { FIRST_FARMER_ORDER, validateFarmerConditions, evaluateFarmerOrder, sanitizeFarmerPayload } from '../data/farmer';
+import { FIRST_FARMER_ORDER, validateFarmerConditions, evaluateFarmerOrder, sanitizeFarmerPayload, isFarmerV2, HYBRID_BY_ID } from '../data/farmer';
 import { FIRST_COMPOSER_ORDER, validateComposerConditions, evaluateComposerOrder, sanitizeComposerPayload } from '../data/composer';
 import { canMeasureFashionPixels, measureFashionEvidence } from '../render/fashionCoverage';
 import { canMeasureArtistPixels, measureArtistEvidence } from '../render/artistCoverage';
@@ -954,8 +956,12 @@ export function applyMissionCompletion(
   const withVet = jobId === 'vet' && opts.work.payload.kind === 'vet'
     ? applyVetOutcome(withMemory, opts.work.payload as VetWorkPayload, title, now)
     : withMemory;
+  // 4차 개편(농부): 교배로 태어난 새 품종을 농장 도감에 기록한다
+  const withVetFarmer = jobId === 'farmer' && opts.work.payload.kind === 'farmer' && isFarmerV2(opts.work.payload as FarmerWorkPayload)
+    ? applyFarmerOutcome(withVet, opts.work.payload as FarmerWorkPayload, now)
+    : withVet;
   // 3차 개편(부티크): 새로 만든 옷(v2)은 주인공이 바로 입고 마을을 걸어 다닌다
-  const withWardrobe = jobId === 'fashion' && isNewFashionPayload(opts.work.payload) ? applyFashionWear(withVet, workId) : withVet;
+  const withWardrobe = jobId === 'fashion' && isNewFashionPayload(opts.work.payload) ? applyFashionWear(withVetFarmer, workId) : withVetFarmer;
 
   return {
     data: touch(withWardrobe, now),
@@ -1018,8 +1024,12 @@ export function applyFreeWork(
   const withMemory = data.works.some((w) => w.jobId === jobId) ? next : recordFirstWorkMemory(next, work, now);
   // 2차 개편: 자유 창작으로 만든 영양제도 도감에 기록하고, 모든 단서에 맞으면 완치 동물이 놀러 온다
   const withVet = jobId === 'vet' && payload.kind === 'vet' ? applyVetOutcome(withMemory, payload as VetWorkPayload, work.title, now) : withMemory;
+  // 4차 개편(농부): 자유 창작으로 만든 교배 품종도 농장 도감에 기록한다
+  const withVetFarmer = jobId === 'farmer' && payload.kind === 'farmer' && isFarmerV2(payload as FarmerWorkPayload)
+    ? applyFarmerOutcome(withVet, payload as FarmerWorkPayload, now)
+    : withVet;
   // 3차 개편(부티크): 자유 창작으로 만든 옷(v2)도 주인공이 바로 입는다
-  const withWardrobe = jobId === 'fashion' && isNewFashionPayload(payload) ? applyFashionWear(withVet, workId) : withVet;
+  const withWardrobe = jobId === 'fashion' && isNewFashionPayload(payload) ? applyFashionWear(withVetFarmer, workId) : withVetFarmer;
   return {
     data: touch(withWardrobe, now),
     result: {
@@ -1105,6 +1115,32 @@ export function sanitizeVetPayload(p: VetWorkPayload): VetWorkPayload {
  *  - 약국 도감(village.vetCodex): 레시피 서명이 같은 항목은 횟수만 늘고, 새 조합은 새 항목으로 기록
  *  - 완치 동물(village.curedVisitors): 모든 단서에 맞는 영양제(matched)면 그 동물이 마을에 놀러 온다 (동물별 최신 1건 · 최대 4마리)
  */
+/**
+ * 4차 개편(농부): 씨앗 교배로 태어난 새 품종을 마을 농장 도감(village.farmerCodex)에 기록한다.
+ *  - 같은 품종은 횟수만 늘고, 처음 발견한 품종은 새 칸으로 쌓인다 (최대 12칸)
+ */
+export function applyFarmerOutcome(data: GameData, payload: FarmerWorkPayload, now = Date.now()): GameData {
+  if (!isFarmerV2(payload) || !payload.cross || !payload.cross.hybrid) return data;
+  const crop = payload.cross.result as FarmerHybridCropId;
+  if (!HYBRID_BY_ID[crop]) return data;
+  const codex: FarmerCodexEntry[] = [...(data.village.farmerCodex ?? [])];
+  const idx = codex.findIndex((e) => e.crop === crop);
+  if (idx >= 0) {
+    codex[idx] = { ...codex[idx], count: codex[idx].count + 1 };
+  } else {
+    codex.unshift({
+      crop,
+      a: payload.cross.a,
+      b: payload.cross.b,
+      rare: !!HYBRID_BY_ID[crop].rare,
+      firstDay: data.village.day,
+      count: 1,
+    });
+  }
+  void now;
+  return { ...data, village: { ...data.village, farmerCodex: codex.slice(0, 12) } };
+}
+
 export function applyVetOutcome(data: GameData, payload: VetWorkPayload, workTitle: string, now = Date.now()): GameData {
   const safe = sanitizeVetPayload(payload);
   const key = recipeKeyOf(safe.formula);
@@ -1159,8 +1195,7 @@ export function applyVetOutcome(data: GameData, payload: VetWorkPayload, workTit
   };
 }
 
-/** 3차 개편(부티크) 새 페이로드인지 — 개편 전 자유 드로잉 옷은 자동 착용하지 않는다 */
-export function isNewFashionPayload(payload: AnyWorkPayload | null | undefined): boolean {
+/** 3차 개편(부티크) 새 페이로드인지 — 개편 전 자유 드로잉 옷은 자동 착용하지 않는다 */export function isNewFashionPayload(payload: AnyWorkPayload | null | undefined): boolean {
   return !!payload && payload.kind === 'fashion' && (payload as FashionWorkPayload).rev === 2 && !!(payload as FashionWorkPayload).fabric;
 }
 

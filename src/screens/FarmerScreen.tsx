@@ -1,354 +1,144 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useGame, activityDraftKey } from '../store/gameStore';
 import { CoinPill, Modal, XpPill, TopBar } from '../components/common';
 import { Icon, conditionIcon } from '../components/Icon';
 import WorkResultModal from '../components/WorkResultModal';
+import OrderCondCompact from '../components/OrderCondCompact';
 import WorksLimitModal from '../components/WorksLimitModal';
+import FarmerCodexModal from '../components/FarmerCodexModal';
 import type {
+  FarmerBaseCropId,
   FarmerBasketId,
-  FarmerCareId,
+  FarmerCross,
   FarmerCropId,
-  FarmerLayoutId,
-  FarmerPlant,
+  FarmerGridId,
   FarmerRibbonId,
   FarmerTagId,
+  FarmerTileState,
   FarmerWorkPayload,
   OrderCheck,
   RewardResult,
 } from '../domain/types';
 import {
   BASKET_BY_ID,
-  CARE_BY_ID,
   CROP_BY_ID,
+  DEFAULT_FARMER_GRID,
+  FARMER_BASE_CROP_IDS,
+  FARMER_BASE_CROPS,
   FARMER_BASKETS,
-  FARMER_CARE,
-  FARMER_CROPS,
-  FARMER_LIMITS,
-  FARMER_LAYOUTS,
+  FARMER_GRIDS,
   FARMER_RIBBONS,
   FARMER_TAGS,
-  LAYOUT_BY_ID,
+  GRID_BY_ID,
+  HYBRID_BY_ID,
   RIBBON_BY_ID,
   TAG_BY_ID,
-  completeFarmerConditions,
+  applyFarmerSolution,
+  buildFarmerPuzzle,
+  computeFarmerWater,
+  crossSeeds,
   evaluateFarmerOrder,
-  harvestableIndices,
-  nextCareOf,
-  resizeFarmerPlants,
+  farmerSurpriseOf,
+  isFarmerPuzzleSolved,
   sanitizeFarmerPayload,
   suggestFarmerTitle,
 } from '../data/farmer';
 import { allConditionsMet } from '../data/baker';
 import { getShopName } from '../domain/logic';
 import { josa } from '../domain/josa';
-import { rrPath, starPath } from '../render/canvas';
-import { drawFarmerArtInBox, drawFarmerStageImage, farmerBasketBox, farmerStageAsset } from '../render/farmer';
-import { assetUrl, assetSize, getImage, hasImage } from '../assets';
+import { farmerCropAsset, farmerPestAsset, farmerPipeAsset, farmerStageAsset } from '../render/farmer';
+import { assetUrl } from '../assets';
 import { sound } from '../audio/sound';
 
 type Step = 1 | 2 | 3;
 
-interface FarmerDraftData {
-  step: Step;
-  layout: FarmerLayoutId;
-  plants: FarmerPlant[];
-  harvested: FarmerCropId[];
-  basket: FarmerBasketId;
-  ribbon: FarmerRibbonId;
-  tag: FarmerTagId;
-  tool: FarmerCareId;
-  seed: FarmerCropId;
-  history: Array<{ plants: FarmerPlant[]; harvested: FarmerCropId[] }>;
-}
+/** 무대 배경(stage-farmer.jpg) 비율 — 배경을 cover 로 깔았을 때의 좌표계(장면 프레임)를 맞춘다 */
+const FARMER_SCENE_ASPECT = 1344 / 756;
 
-/** 캔버스 논리 좌표 (16:9) — CSS 로 무대 안에 비율을 지켜 맞춘다 */
-const FW = 1000;
-const FH = 560;
-const DPR = 2;
-const STAGE_FONT = '"Jua", "Noto Sans KR", "Noto Sans CJK KR", sans-serif';
-
-interface PlotRect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-/** 텃밭 구획 4칸(2×2) · 6칸(3×2) 의 밭 칸 자리 */
-function plotRectsFor(layout: FarmerLayoutId): PlotRect[] {
-  const count = LAYOUT_BY_ID[layout]?.count ?? 4;
-  const cols = count === 6 ? 3 : 2;
-  const rows = 2;
-  const area = { x: 30, y: 58, w: 610, h: 478 };
-  const gap = 16;
-  const cw = (area.w - gap * (cols - 1)) / cols;
-  const ch = (area.h - gap * (rows - 1)) / rows;
-  return Array.from({ length: count }, (_, i) => {
-    const c = i % cols;
-    const r = Math.floor(i / cols);
-    return { x: area.x + c * (cw + gap), y: area.y + r * (ch + gap), w: cw, h: ch };
-  });
-}
-
-interface FxParticle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  born: number;
-  dur: number;
-  color: string;
-  size: number;
-  kind: 'drop' | 'spark' | 'seed';
-}
-
-function clamp01(n: number): number {
-  return Math.max(0, Math.min(1, n));
-}
-
-/** 가로 스크롤 줄 — 내용이 넘칠 때만 양끝 화살표(스크롤 단서)를 보여 준다 */
-function HScroll({ className = '', testId, children }: { className?: string; testId: string; children: React.ReactNode }) {
+function useCoverFrame(aspect: number) {
   const ref = useRef<HTMLDivElement | null>(null);
-  const [ov, setOv] = useState({ left: false, right: false });
-  const update = () => {
-    const el = ref.current;
-    if (!el) return;
-    const max = el.scrollWidth - el.clientWidth;
-    const left = el.scrollLeft > 2;
-    const right = max > 2 && el.scrollLeft < max - 2;
-    setOv((cur) => (cur.left === left && cur.right === right ? cur : { left, right }));
-  };
+  const [size, setSize] = useState({ w: 0, h: 0 });
   useEffect(() => {
-    update();
     const el = ref.current;
     if (!el) return;
+    const update = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) return;
+      const w = Math.max(r.width, r.height * aspect);
+      const h = w / aspect;
+      setSize((p) => (Math.abs(p.w - w) < 0.5 && Math.abs(p.h - h) < 0.5 ? p : { w, h }));
+    };
+    update();
     const ro = new ResizeObserver(update);
     ro.observe(el);
-    return () => ro.disconnect();
-  }, [children]);
-  const nudge = (dir: -1 | 1) => {
-    const el = ref.current;
-    if (!el) return;
-    const step = Math.max(110, el.clientWidth - 8);
-    el.scrollLeft = Math.max(0, Math.min(el.scrollWidth - el.clientWidth, el.scrollLeft + dir * step));
-    update();
-  };
+    window.addEventListener('resize', update);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, [aspect]);
+  return { ref, size };
+}
+
+function FarmerScene({ children, className }: { children: ReactNode; className?: string }) {
+  const { ref, size } = useCoverFrame(FARMER_SCENE_ASPECT);
   return (
-    <div className={`h-scroll-wrap ${ov.left ? 'more-left' : ''} ${ov.right ? 'more-right' : ''}`}>
-      {ov.left && (
-        <button type="button" className="h-scroll-arrow left" data-testid={`${testId}-left`} aria-label="왼쪽으로 더 보기" onClick={() => nudge(-1)}>
-          <Icon name="arrowLeft" size={14} />
-        </button>
-      )}
-      <div className={`h-scroll ${className}`} ref={ref} onScroll={update} data-testid={testId}>
+    <div className="farmer-scene" ref={ref}>
+      <div
+        className={`farmer-scene-frame ${className ?? ''}`}
+        style={{ width: size.w || undefined, height: size.h || undefined, visibility: size.w ? 'visible' : 'hidden' }}
+      >
         {children}
       </div>
-      {ov.right && (
-        <button type="button" className="h-scroll-arrow right" data-testid={`${testId}-right`} aria-label="오른쪽으로 더 보기" onClick={() => nudge(1)}>
-          <Icon name="arrowRight" size={14} />
-        </button>
-      )}
     </div>
   );
 }
 
-/** 열매 단계(3) 미리보기 PNG 를 상자 안에 비율을 지켜 그린다 */
-function drawCropImage(ctx: CanvasRenderingContext2D, crop: FarmerCropId, cx: number, cy: number, maxW: number, maxH: number, alpha = 1): void {
-  const def = CROP_BY_ID[crop];
-  if (!def) return;
-  const img = getImage(def.asset);
-  const sz = hasImage(def.asset) ? assetSize(def.asset) : { w: 1, h: 1 };
-  const aspect = sz.w / Math.max(1, sz.h);
-  let w = maxW;
-  let h = w / aspect;
-  if (h > maxH) {
-    h = maxH;
-    w = h * aspect;
+function hashSeed(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
   }
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.drawImage(img, cx - w / 2, cy - h / 2, w, h);
-  ctx.restore();
+  return (h >>> 0) || 1;
 }
 
-/** 2단계 돌봄 표시 — 햇빛 · 물 · 영양 흙 작은 원형 배지 */
-function drawCareBadge(ctx: CanvasRenderingContext2D, care: FarmerCareId, cx: number, cy: number, r: number): void {
-  const color = care === 'sun' ? '#F2B33D' : care === 'water' ? '#6FB4E0' : '#B08055';
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(255, 253, 248, 0.97)';
-  ctx.fill();
-  ctx.lineWidth = Math.max(2, r * 0.2);
-  ctx.strokeStyle = color;
-  ctx.stroke();
-  ctx.fillStyle = color;
-  ctx.strokeStyle = color;
-  ctx.lineCap = 'round';
-  if (care === 'sun') {
-    ctx.beginPath();
-    ctx.arc(cx, cy, r * 0.36, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.lineWidth = Math.max(1.5, r * 0.16);
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      ctx.beginPath();
-      ctx.moveTo(cx + Math.cos(a) * r * 0.54, cy + Math.sin(a) * r * 0.54);
-      ctx.lineTo(cx + Math.cos(a) * r * 0.76, cy + Math.sin(a) * r * 0.76);
-      ctx.stroke();
-    }
-  } else if (care === 'water') {
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - r * 0.52);
-    ctx.bezierCurveTo(cx + r * 0.5, cy - r * 0.04, cx + r * 0.42, cy + r * 0.46, cx, cy + r * 0.46);
-    ctx.bezierCurveTo(cx - r * 0.42, cy + r * 0.46, cx - r * 0.5, cy - r * 0.04, cx, cy - r * 0.52);
-    ctx.fill();
-  } else {
-    // 영양 흙: 흙더미 + 작은 싹
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + r * 0.3, r * 0.5, r * 0.24, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(cx, cy + r * 0.2);
-    ctx.lineTo(cx, cy - r * 0.28);
-    ctx.lineWidth = Math.max(1.5, r * 0.14);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.ellipse(cx - r * 0.2, cy - r * 0.26, r * 0.24, r * 0.14, -0.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(cx + r * 0.2, cy - r * 0.34, r * 0.24, r * 0.14, 0.6, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
+function puzzleSeedFor(baseSeed: number, gridId: FarmerGridId): number {
+  const gi = Math.max(0, FARMER_GRIDS.findIndex((g) => g.id === gridId));
+  return (baseSeed + gi * 1013) | 0;
 }
 
-/** 밭 칸 대비 성장 0~2단계 3D 점토 PNG 크기·위치 — 씨앗(작고 낮게) · 새싹(중간) · 꽃(키 크게) */
-const STAGE_DRAW: Record<0 | 1 | 2, { w: number; h: number; dy: number }> = {
-  0: { w: 0.48, h: 0.5, dy: 0.06 },
-  1: { w: 0.54, h: 0.72, dy: 0.02 },
-  2: { w: 0.48, h: 0.8, dy: 0.0 },
-};
-
-/** 밭 한 칸에 흙·작물(성장 단계)·돌봄 표시를 그린다 */
-function drawPlot(ctx: CanvasRenderingContext2D, r: PlotRect, plant: FarmerPlant, step: Step, popScale = 1, pulse = 0): void {
-  const cx = r.x + r.w / 2;
-  const cy = r.y + r.h / 2;
-  ctx.save();
-  // 밭 그림자
-  ctx.fillStyle = 'rgba(60, 44, 32, 0.22)';
-  rrPath(ctx, r.x + 5, r.y + 10, r.w, r.h, 28);
-  ctx.fill();
-  // 흙 두둑
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(popScale, popScale);
-  ctx.translate(-cx, -cy);
-  const soil = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
-  soil.addColorStop(0, '#C4996F');
-  soil.addColorStop(0.45, '#B0845B');
-  soil.addColorStop(1, '#8D6446');
-  rrPath(ctx, r.x, r.y, r.w, r.h, 28);
-  ctx.fillStyle = soil;
-  ctx.fill();
-  ctx.lineWidth = 5;
-  ctx.strokeStyle = '#D9B88F';
-  ctx.stroke();
-  // 흙 결 점박이
-  ctx.save();
-  rrPath(ctx, r.x + 4, r.y + 4, r.w - 8, r.h - 8, 24);
-  ctx.clip();
-  for (let i = 0; i < 26; i++) {
-    const px = r.x + ((i * 97 + 31) % 100) / 100 * r.w;
-    const py = r.y + ((i * 53 + 17) % 100) / 100 * r.h;
-    ctx.beginPath();
-    ctx.ellipse(px, py, 5 + (i % 3) * 2, 2.2, 0, 0, Math.PI * 2);
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(110, 76, 48, 0.35)' : 'rgba(232, 200, 160, 0.25)';
-    ctx.fill();
-  }
-  ctx.restore();
-
-  if (!plant.crop) {
-    // 빈 밭 — 점선 테두리와 씨앗 구멍
-    ctx.save();
-    ctx.setLineDash([9, 8]);
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(255, 250, 236, 0.55)';
-    rrPath(ctx, r.x + 14, r.y + 14, r.w - 28, r.h - 28, 20);
-    ctx.stroke();
-    ctx.restore();
-    const holeR = Math.min(30, r.h * 0.14);
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + 6, holeR, holeR * 0.55, 0, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(96, 64, 40, 0.55)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 248, 232, 0.85)';
-    ctx.lineWidth = 4;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(cx - 12, cy + 6);
-    ctx.lineTo(cx + 12, cy + 6);
-    ctx.moveTo(cx, cy - 6);
-    ctx.lineTo(cx, cy + 18);
-    ctx.stroke();
-  } else if (plant.growth <= 2) {
-    // 성장 0~2단계 — 씨앗 · 새싹 · 작물 색 꽃 3D 점토 PNG (render/farmer 의 farmerStageAsset)
-    //  v3 8+9단계 시안 피드백: 단순 2D 벡터 도형을 쓰지 않고 바구니·열매(crop-*.png)와 같은 점토 톤 에셋을 그린다
-    const st = STAGE_DRAW[plant.growth as 0 | 1 | 2];
-    drawFarmerStageImage(ctx, plant.crop, plant.growth, cx, cy + r.h * st.dy, r.w * st.w, r.h * st.h, 1);
-  } else {
-    // 열매 — 다 자란 작물 PNG (수확한 자리면 흐리게 + 체크)
-    const picked = !!plant.harvested;
-    ctx.save();
-    ctx.globalAlpha = picked ? 0.32 : 1;
-    drawCropImage(ctx, plant.crop, cx, cy - 4, r.w * 0.62, r.h * 0.7);
-    ctx.restore();
-    if (picked) {
-      // 수확한 자리 — 초록 체크 배지
-      ctx.beginPath();
-      ctx.arc(cx + r.w * 0.24, cy - r.h * 0.26, 20, 0, Math.PI * 2);
-      ctx.fillStyle = '#7FAE6E';
-      ctx.fill();
-      ctx.strokeStyle = '#FFFDF8';
-      ctx.lineWidth = 4;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.moveTo(cx + r.w * 0.24 - 8, cy - r.h * 0.26 + 1);
-      ctx.lineTo(cx + r.w * 0.24 - 2, cy - r.h * 0.26 + 7);
-      ctx.lineTo(cx + r.w * 0.24 + 9, cy - r.h * 0.26 - 6);
-      ctx.stroke();
-    } else if (step === 3) {
-      // 수확 기다리는 반짝임 고리
-      ctx.save();
-      ctx.strokeStyle = `rgba(255, 224, 130, ${0.65 + 0.3 * Math.sin(pulse * Math.PI * 2)})`;
-      ctx.lineWidth = 6;
-      rrPath(ctx, r.x + 6, r.y + 6, r.w - 12, r.h - 12, 24);
-      ctx.stroke();
-      ctx.fillStyle = '#FFE08A';
-      for (const [dx, dy] of [[-0.3, -0.3], [0.32, -0.22], [0.26, 0.3]] as const) {
-        starPath(ctx, cx + dx * r.w, cy + dy * r.h, 4, 11, 4, pulse * Math.PI);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
-  }
-  ctx.restore();
-
-  // 2단계 — 다음에 필요한 돌봄 배지
-  if (step === 2 && plant.crop && plant.growth < 3) {
-    const need = nextCareOf(plant);
-    if (need) drawCareBadge(ctx, need, r.x + r.w - 26, r.y + 26, 20);
-  }
-  ctx.restore();
+/** 밭에 심은 작물 목록 (밭 타일 순서) */
+function plotEntries(tiles: FarmerTileState[]): Array<{ idx: number; crop: FarmerCropId | null }> {
+  const out: Array<{ idx: number; crop: FarmerCropId | null }> = [];
+  tiles.forEach((t, i) => {
+    if (t.kind === 'plot') out.push({ idx: i, crop: t.crop ?? null });
+  });
+  return out;
 }
 
-/**
- * v3 7단계 — 농부(햇살 농장) 3단계 미니게임.
- *  1) 씨앗 고르기 & 텃밭 구획에 심기 — 4칸/6칸 텃밭에 작물 6종 씨앗을 심는다
- *  2) 햇빛 창문 · 물뿌리개 · 영양 흙으로 가꾸기 — 작물이 기다리는 돌봄을 골라 눌러 새싹→꽃→열매로 키운다
- *  3) 수확 & 바구니 담기 — 다 자란 작물을 톡톡 수확해 바구니(3종)에 담고 리본(4색)·라벨 태그(4종)를 골라 완성
- */
+interface FarmerDraftData {
+  [key: string]: unknown;
+  step: Step;
+  gridId: FarmerGridId;
+  baseSeed: number;
+  tiles: FarmerTileState[];
+  a: FarmerBaseCropId;
+  b: FarmerBaseCropId;
+  harvested: FarmerCropId[];
+  harvestedPlots: number[];
+  growth: Record<number, number>;
+  pestsCleared: number;
+  basket: FarmerBasketId;
+  ribbon: FarmerRibbonId;
+  tag: FarmerTagId;
+  growthDone: boolean;
+}
+
+function cloneTiles(tiles: FarmerTileState[]): FarmerTileState[] {
+  return tiles.map((t) => ({ ...t }));
+}
+
 export default function FarmerScreen() {
   const data = useGame((s) => s.data);
   const session = useGame((s) => s.baker);
@@ -374,6 +164,7 @@ export default function FarmerScreen() {
     }
     return null;
   }, [session, data]);
+  const seedV2 = !!seedWork && seedWork.rev === 2;
 
   const isFree = session?.mode === 'free';
   const draftKey = activityDraftKey('farmer', session);
@@ -381,16 +172,52 @@ export default function FarmerScreen() {
     const d = draftKey ? useGame.getState().activityDrafts[draftKey]?.data : undefined;
     return (d as FarmerDraftData | undefined) ?? null;
   });
-  const [step, setStep] = useState<Step>(initialDraft?.step ?? (seedWork ? 2 : 1));
-  const [layout, setLayout] = useState<FarmerLayoutId>(initialDraft?.layout ?? seedWork?.layout ?? 'beds4');
-  const [plants, setPlants] = useState<FarmerPlant[]>(initialDraft?.plants ?? seedWork?.plants ?? resizeFarmerPlants([], seedWork?.layout ?? 'beds4'));
-  const [harvested, setHarvested] = useState<FarmerCropId[]>(initialDraft?.harvested ?? seedWork?.harvested ?? []);
+
+  const missionSeed = mission?.templateId ? hashSeed(`farmer:${mission.templateId}`) : hashSeed(`free:${session?.seedWorkId ?? 'new'}`);
+  const [step, setStep] = useState<Step>(initialDraft?.step ?? (seedV2 ? 3 : 1));
+  const [gridId, setGridId] = useState<FarmerGridId>(
+    initialDraft?.gridId ?? (seedV2 && seedWork?.gridId ? seedWork.gridId : DEFAULT_FARMER_GRID),
+  );
+  const [baseSeed, setBaseSeed] = useState<number>(initialDraft?.baseSeed ?? missionSeed);
+  const puzzle = useMemo(() => buildFarmerPuzzle(gridId, puzzleSeedFor(baseSeed, gridId)), [gridId, baseSeed]);
+  const puzzleRef = useRef(puzzle);
+  puzzleRef.current = puzzle;
+  const gridDef = GRID_BY_ID[gridId] ?? FARMER_GRIDS[0];
+
+  const [a, setA] = useState<FarmerBaseCropId>(
+    initialDraft?.a ?? (seedV2 && seedWork?.cross ? (seedWork.cross.a as FarmerBaseCropId) : 'strawberry'),
+  );
+  const [b, setB] = useState<FarmerBaseCropId>(
+    initialDraft?.b ?? (seedV2 && seedWork?.cross ? (seedWork.cross.b as FarmerBaseCropId) : 'tomato'),
+  );
+  const cross: FarmerCross = useMemo(() => crossSeeds(a, b), [a, b]);
+
+  const [tiles, setTiles] = useState<FarmerTileState[]>(() => {
+    if (initialDraft?.tiles && initialDraft.tiles.length === puzzle.tiles.length) return cloneTiles(initialDraft.tiles);
+    if (seedV2 && seedWork?.tiles && seedWork.tiles.length === puzzle.tiles.length) return cloneTiles(seedWork.tiles);
+    return cloneTiles(puzzle.tiles);
+  });
+  const [harvested, setHarvested] = useState<FarmerCropId[]>(() => initialDraft?.harvested ?? (seedV2 ? [...(seedWork?.harvested ?? [])] : []));
+  const [harvestedPlots, setHarvestedPlots] = useState<number[]>(() => initialDraft?.harvestedPlots ?? []);
+  const [growth, setGrowth] = useState<Record<number, number>>(() => {
+    if (initialDraft?.growth) return { ...initialDraft.growth };
+    if (seedV2) {
+      const g: Record<number, number> = {};
+      plotEntries(seedWork?.tiles ?? []).forEach((p) => {
+        g[p.idx] = 3;
+      });
+      return g;
+    }
+    return {};
+  });
+  const [pestsCleared, setPestsCleared] = useState<number>(initialDraft?.pestsCleared ?? (seedV2 ? seedWork?.pestsCleared ?? 0 : 0));
   const [basket, setBasket] = useState<FarmerBasketId>(initialDraft?.basket ?? seedWork?.basket ?? 'wicker');
   const [ribbon, setRibbon] = useState<FarmerRibbonId>(initialDraft?.ribbon ?? seedWork?.ribbon ?? 'pink');
   const [tag, setTag] = useState<FarmerTagId>(initialDraft?.tag ?? seedWork?.tag ?? 'heart');
-  const [tool, setTool] = useState<FarmerCareId>(initialDraft?.tool ?? 'water');
-  const [seed, setSeed] = useState<FarmerCropId>(initialDraft?.seed ?? 'strawberry');
-  const [history, setHistory] = useState<FarmerDraftData['history']>(initialDraft?.history ?? []);
+  const [growthDone, setGrowthDone] = useState<boolean>(initialDraft?.growthDone ?? seedV2);
+  const [history, setHistory] = useState<FarmerTileState[][]>([]);
+  const [burst, setBurst] = useState<{ idx: number; kind: 'water' | 'pop' | 'pest' } | null>(null);
+
   const [exitConfirm, setExitConfirm] = useState(false);
   const [missing, setMissing] = useState<OrderCheck[] | null>(null);
   const [checkOpen, setCheckOpen] = useState(false);
@@ -400,29 +227,19 @@ export default function FarmerScreen() {
   const [savingNow, setSavingNow] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
   const [, setLimitTried] = useState(false);
-  const [clearConfirm, setClearConfirm] = useState(false);
+  const [codexOpen, setCodexOpen] = useState(false);
+  const [condOpen, setCondOpen] = useState(false);
 
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const stateRef = useRef({ step, layout, plants, harvested, basket, ribbon, tag, tool, seed });
-  stateRef.current = { step, layout, plants, harvested, basket, ribbon, tag, tool, seed };
-  const fxRef = useRef<FxParticle[]>([]);
-  const popRef = useRef<{ index: number; start: number } | null>(null);
-  const animRef = useRef<number | null>(null);
-  const paintRef = useRef<(now?: number) => void>(() => {});
+  const growTimers = useRef<number[]>([]);
+  const stateRef = useRef({ step, gridId, tiles, a, b, cross, harvested, harvestedPlots, growth, pestsCleared, basket, ribbon, tag, growthDone });
+  stateRef.current = { step, gridId, tiles, a, b, cross, harvested, harvestedPlots, growth, pestsCleared, basket, ribbon, tag, growthDone };
 
-  const payload: FarmerWorkPayload = {
-    kind: 'farmer',
-    layout,
-    plants,
-    harvested,
-    basket,
-    ribbon,
-    tag,
-    tagColor: TAG_BY_ID[tag]?.hex ?? '#E8757F',
-  };
-  const rects = useMemo(() => plotRectsFor(layout), [layout]);
-  const rectsRef = useRef(rects);
-  rectsRef.current = rects;
+  const water = useMemo(() => computeFarmerWater(tiles, gridDef.cols, gridDef.rows), [tiles, gridDef.cols, gridDef.rows]);
+  const plots = useMemo(() => plotEntries(tiles), [tiles]);
+  const plantedCount = plots.filter((p) => p.crop !== null).length;
+  const allPlanted = plots.length > 0 && plantedCount === plots.length;
+  const pestsRemaining = tiles.filter((t) => t.pest).length;
+  const solved = isFarmerPuzzleSolved(tiles, gridDef.cols, gridDef.rows);
 
   useEffect(() => {
     if (session?.mode === 'order' && !mission) void ensureJobMission('farmer');
@@ -432,173 +249,80 @@ export default function FarmerScreen() {
     (window as unknown as { __MT_FARMER__?: unknown }).__MT_FARMER__ = {
       getState: () => {
         const s = stateRef.current;
+        const gd = GRID_BY_ID[s.gridId] ?? FARMER_GRIDS[0];
+        const w = computeFarmerWater(s.tiles, gd.cols, gd.rows);
+        const plotsNow = plotEntries(s.tiles);
         return {
           step: s.step,
-          layout: s.layout,
-          plants: s.plants.map((p) => ({ crop: p.crop, growth: p.growth, harvested: !!p.harvested })),
-          // 성장 0~2단계 3D 점토 에셋 경로 · 로드 여부 (검증용)
-          stages: s.plants.map((p) => (p.crop ? farmerStageAsset(p.crop, p.growth) : null)),
-          stageAssetsReady: s.plants
-            .filter((p) => p.crop !== null && p.growth <= 2)
-            .every((p) => {
-              const a = farmerStageAsset(p.crop, p.growth);
-              return !a || hasImage(a);
-            }),
-          planted: s.plants.filter((p) => p.crop !== null).length,
-          ready: harvestableIndices({ kind: 'farmer', layout: s.layout, plants: s.plants, harvested: s.harvested, basket: s.basket, ribbon: s.ribbon, tag: s.tag }).length,
-          harvested: s.harvested,
+          gridId: s.gridId,
+          cols: gd.cols,
+          rows: gd.rows,
+          a: s.a,
+          b: s.b,
+          cross: s.cross,
+          tiles: cloneTiles(s.tiles),
+          planted: plotsNow.filter((p) => p.crop !== null).length,
+          plots: plotsNow.length,
+          harvested: [...s.harvested],
+          harvestedPlots: [...s.harvestedPlots],
+          growth: { ...s.growth },
+          growthDone: s.growthDone,
+          pestsRemaining: s.tiles.filter((t) => t.pest).length,
+          pestsCleared: s.pestsCleared,
+          wateredPlots: w.wateredPlots,
+          wet: w.wet,
+          solved: isFarmerPuzzleSolved(s.tiles, gd.cols, gd.rows),
+          solutionRots: { ...puzzleRef.current.solutionRots },
+          puzzleSeed: puzzleRef.current.seed,
           basket: s.basket,
           ribbon: s.ribbon,
           tag: s.tag,
-          tool: s.tool,
-          seed: s.seed,
+          stageAssetsReady: plotsNow.every((p) => {
+            if (!p.crop) return true;
+            const g = s.growth[p.idx] ?? 3;
+            if (g >= 3) return true;
+            return !!farmerStageAsset(p.crop, g);
+          }),
         };
       },
     };
     return () => {
-      if (animRef.current !== null) cancelAnimationFrame(animRef.current);
+      for (const id of growTimers.current) window.clearTimeout(id);
+      growTimers.current = [];
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ── 캔버스 그리기: 텃밭 구획 4~6칸 → 작물(성장 단계) → 수확 바구니 → 반짝이 효과 ──
-  const paint = (now = performance.now()) => {
-    const cv = canvasRef.current;
-    if (!cv) return;
-    const ctx = cv.getContext('2d');
-    if (!ctx) return;
-    const s = stateRef.current;
-    const currentRects = rectsRef.current;
-    const curPayload: FarmerWorkPayload = {
-      kind: 'farmer',
-      layout: s.layout,
-      plants: s.plants,
-      harvested: s.harvested,
-      basket: s.basket,
-      ribbon: s.ribbon,
-      tag: s.tag,
-      tagColor: TAG_BY_ID[s.tag]?.hex ?? '#E8757F',
-    };
-    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    ctx.clearRect(0, 0, FW, FH);
-
-    // 왼쪽: 텃밭 두둑 판
-    ctx.save();
-    const tray = { x: 14, y: 40, w: 642, h: 506 };
-    ctx.fillStyle = 'rgba(255, 251, 240, 0.55)';
-    rrPath(ctx, tray.x, tray.y, tray.w, tray.h, 34);
-    ctx.fill();
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = 'rgba(201, 167, 127, 0.55)';
-    ctx.stroke();
-    ctx.font = `700 26px ${STAGE_FONT}`;
-    ctx.fillStyle = '#6B4F3A';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    const trayTitle =
-      s.step === 1
-        ? '🌱 씨앗을 심을 텃밭'
-        : s.step === 2
-          ? '☀️💧🟤 돌봄으로 키우는 텃밭'
-          : '🧺 다 자란 작물을 톡톡 수확해요';
-    ctx.fillText(trayTitle, tray.x + 26, tray.y - 14);
-    ctx.restore();
-
-    // 밭 칸들
-    const pulse = popRef.current ? clamp01((now - popRef.current.start) / 320) : 0;
-    currentRects.forEach((r, i) => {
-      const plant = s.plants[i] ?? { crop: null, growth: 0 as const };
-      let popScale = 1;
-      if (popRef.current && popRef.current.index === i) {
-        const t = clamp01((now - popRef.current.start) / 320);
-        popScale = 1 + Math.sin(t * Math.PI) * 0.07;
-      }
-      drawPlot(ctx, r, plant, s.step, popScale, pulse);
-    });
-
-    // 오른쪽: 수확 바구니 판
-    ctx.save();
-    const bz = { x: 668, y: 40, w: 318, h: 506 };
-    ctx.fillStyle = 'rgba(255, 251, 240, 0.62)';
-    rrPath(ctx, bz.x, bz.y, bz.w, bz.h, 34);
-    ctx.fill();
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = 'rgba(201, 167, 127, 0.55)';
-    ctx.stroke();
-    ctx.font = `700 24px ${STAGE_FONT}`;
-    ctx.fillStyle = '#6B4F3A';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(`수확 바구니 · ${s.harvested.length}개`, bz.x + bz.w / 2, bz.y + 70);
-    ctx.font = `600 17px ${STAGE_FONT}`;
-    ctx.fillStyle = '#8A6E58';
-    ctx.fillText(
-      s.step === 3 ? (s.harvested.length === 0 ? '다 자란 작물을 톡톡 눌러 담아요' : `${BASKET_BY_ID[s.basket]?.name ?? '바구니'} · ${RIBBON_BY_ID[s.ribbon]?.name ?? '리본'}`) : '3단계에서 수확한 작물이 담겨요',
-      bz.x + bz.w / 2,
-      bz.y + 98,
-    );
-    ctx.restore();
-    // 바구니 그림 (render/farmer 와 같은 렌더러)
-    const size = 360;
-    const bb = farmerBasketBox(curPayload, size);
-    const box = { x: 643 + bb.x, y: 172 + bb.y, w: bb.w, h: bb.h };
-    ctx.save();
-    if (s.step !== 3) ctx.globalAlpha = 0.82;
-    drawFarmerArtInBox(ctx, curPayload, box);
-    ctx.restore();
-
-    // 돌보기·수확 반짝이 효과
-    for (const fx of fxRef.current) {
-      const t = clamp01((now - fx.born) / fx.dur);
-      const x = fx.x + fx.vx * t;
-      const y = fx.y + fx.vy * t + 40 * t * t;
-      ctx.save();
-      ctx.globalAlpha = 1 - t;
-      if (fx.kind === 'drop') {
-        ctx.beginPath();
-        ctx.arc(x, y, fx.size * (1 - 0.3 * t), 0, Math.PI * 2);
-        ctx.fillStyle = fx.color;
-        ctx.fill();
-      } else if (fx.kind === 'spark') {
-        starPath(ctx, x, y, 4, fx.size * (1 + 0.4 * t), fx.size * 0.4, t * 2);
-        ctx.fillStyle = fx.color;
-        ctx.fill();
-      } else {
-        ctx.beginPath();
-        ctx.ellipse(x, y, fx.size, fx.size * 0.68, 0.4, 0, Math.PI * 2);
-        ctx.fillStyle = fx.color;
-        ctx.fill();
-      }
-      ctx.restore();
-    }
-  };
-  paintRef.current = paint;
-
-  const schedulePaint = () => {
-    if (animRef.current !== null) return;
-    animRef.current = requestAnimationFrame((now) => {
-      animRef.current = null;
-      const live = fxRef.current.filter((f) => now - f.born < f.dur);
-      fxRef.current = live;
-      if (popRef.current && now - popRef.current.start > 340) popRef.current = null;
-      paintRef.current(now);
-      if (fxRef.current.length > 0 || popRef.current) schedulePaint();
-    });
-  };
-
-  useEffect(() => {
-    paintRef.current(performance.now());
-  });
-
-  // 작업 초안 저장 (완료·저장된 작품은 제외)
+  // 작업 초안 저장
   useEffect(() => {
     if (!draftKey || saved) return;
-    useGame.getState().setActivityDraft(draftKey, 'farmer', { step, layout, plants, harvested, basket, ribbon, tag, tool, seed, history });
-  }, [draftKey, saved, step, layout, plants, harvested, basket, ribbon, tag, tool, seed, history]);
+    const d: FarmerDraftData = { step, gridId, baseSeed, tiles, a, b, harvested, harvestedPlots, growth, pestsCleared, basket, ribbon, tag, growthDone };
+    useGame.getState().setActivityDraft(draftKey, 'farmer', d);
+  }, [draftKey, saved, step, gridId, baseSeed, tiles, a, b, harvested, harvestedPlots, growth, pestsCleared, basket, ribbon, tag, growthDone]);
 
   if (!data || !session) return null;
 
   const conditions = !isFree && mission ? mission.concreteConditions : [];
   const condDefByKey = new Map(conditions.map((c) => [c.key, c]));
+  const payload: FarmerWorkPayload = sanitizeFarmerPayload({
+    kind: 'farmer',
+    layout: 'beds4',
+    plants: [],
+    harvested,
+    basket,
+    ribbon,
+    tag,
+    rev: 2,
+    gridId,
+    cols: gridDef.cols,
+    rows: gridDef.rows,
+    tiles,
+    cross,
+    pestsCleared,
+    ...(growthDone && cross.hybrid
+      ? (({ id, title, line }) => ({ surpriseId: id, surpriseTitle: title, surpriseLine: line }))(farmerSurpriseOf(cross, true))
+      : {}),
+  });
   const checks = conditions.length > 0 ? evaluateFarmerOrder(conditions, payload) : [];
   const suggested = suggestFarmerTitle(payload);
   const firstFree = !data.settings.tutorialState.includes('free-created');
@@ -608,17 +332,206 @@ export default function FarmerScreen() {
   const jobProgress = data.jobProgress.find((p) => p.jobId === 'farmer');
   const orderTitle = isFree ? '자유 창작' : mission?.orderTitle ?? '주문';
   const orderFrom = isFree ? '나의 상상' : `${mission?.fromName ?? '친구'}의 부탁`;
-  const seedDef = CROP_BY_ID[seed];
-  const planted = plants.filter((p) => p.crop !== null).length;
-  const readyCount = harvestableIndices(payload).length;
-  const sproutN = plants.filter((p) => p.crop && p.growth === 1).length;
-  const flowerN = plants.filter((p) => p.crop && p.growth === 2).length;
-  const fruitN = plants.filter((p) => p.crop && p.growth === 3).length;
-  const hasWork = plants.some((p) => p.crop !== null) || harvested.length > 0;
-  const canUndo = history.length > 0;
+  const codex = data.village.farmerCodex ?? [];
+  const codexCount = codex.filter((e) => e.crop in HYBRID_BY_ID).length;
+  const crossDef = CROP_BY_ID[cross.result];
+  const crossHybrid = cross.hybrid ? HYBRID_BY_ID[cross.result] : null;
+  const hasWork = plantedCount > 0 || pestsCleared > 0 || harvested.length > 0 || tiles.some((t) => t.kind === 'pipe' && t.rot !== (puzzle.solutionRots[tiles.indexOf(t)] ?? 0));
+
+  // ── 3단계 개화 애니메이션 ──
+  const startGrowth = () => {
+    for (const id of growTimers.current) window.clearTimeout(id);
+    growTimers.current = [];
+    const px = plotEntries(stateRef.current.tiles).map((p) => p.idx);
+    const next: Record<number, number> = {};
+    px.forEach((idx) => (next[idx] = 0));
+    setGrowth(next);
+    setGrowthDone(false);
+    px.forEach((idx, k) => {
+      for (let g = 1; g <= 3; g++) {
+        const id = window.setTimeout(() => {
+          setGrowth((cur) => ({ ...cur, [idx]: g }));
+          if (g === 3) sound.play('bloom');
+          else if (g === 2) sound.play('sparkle');
+        }, 220 + k * 130 + g * 260);
+        growTimers.current.push(id);
+      }
+    });
+    const doneId = window.setTimeout(() => setGrowthDone(true), 260 + px.length * 130 + 3 * 260 + 260);
+    growTimers.current.push(doneId);
+  };
+
+  const pushHistory = () => setHistory((h) => [...h.slice(-29), cloneTiles(stateRef.current.tiles)]);
+  const undo = () => {
+    if (history.length === 0) return;
+    const last = history[history.length - 1];
+    setHistory(history.slice(0, -1));
+    setTiles(last);
+    sound.play('remove');
+  };
+
+  const applyGrid = (id: FarmerGridId) => {
+    if (id === gridId) return;
+    sound.play('page');
+    const nextPuzzle = buildFarmerPuzzle(id, puzzleSeedFor(baseSeed, id));
+    setGridId(id);
+    setTiles(cloneTiles(nextPuzzle.tiles));
+    setHarvested([]);
+    setHarvestedPlots([]);
+    setGrowth({});
+    setGrowthDone(false);
+    setPestsCleared(0);
+    setHistory([]);
+  };
+
+  const chooseParent = (slot: 'a' | 'b', id: FarmerBaseCropId) => {
+    const cur = stateRef.current;
+    let na = cur.a;
+    let nb = cur.b;
+    if (slot === 'a') {
+      na = id;
+      if (id === nb) nb = FARMER_BASE_CROP_IDS.find((x) => x !== id) ?? 'carrot';
+    } else {
+      nb = id;
+      if (id === na) na = FARMER_BASE_CROP_IDS.find((x) => x !== id) ?? 'strawberry';
+    }
+    const nc = crossSeeds(na, nb);
+    setA(na);
+    setB(nb);
+    sound.play('snap');
+    // 이미 밭에 심어 둔 씨앗은 새 교배 결과로 바뀐다
+    setTiles((prev) => {
+      const hasPlanted = prev.some((t) => t.kind === 'plot' && t.crop);
+      if (!hasPlanted) return prev;
+      return prev.map((t) => (t.kind === 'plot' && t.crop ? { ...t, crop: nc.result } : t));
+    });
+    if (cur.step === 1) {
+      const def = CROP_BY_ID[nc.result];
+      setToast(nc.hybrid ? `교배 성공! ${def?.name ?? '새 품종'}이 태어났어요!` : `${def?.name ?? '작물'} 씨앗이에요 — 다른 조합도 해 봐요!`, 'sprout', nc.hybrid ? 'good' : 'info');
+    }
+  };
+
+  const plantPlot = (idx: number) => {
+    const cur = stateRef.current;
+    const t = cur.tiles[idx];
+    if (!t || t.kind !== 'plot') return;
+    pushHistory();
+    const next = cloneTiles(cur.tiles);
+    if (next[idx].crop) {
+      next[idx] = { ...next[idx], crop: null };
+      sound.play('remove');
+    } else {
+      next[idx] = { ...next[idx], crop: cur.cross.result };
+      sound.play('pop');
+      setBurst({ idx, kind: 'pop' });
+    }
+    setTiles(next);
+    setHarvestedPlots((h) => h.filter((i) => i !== idx));
+    setHarvested([]);
+  };
+
+  const plantAll = () => {
+    const cur = stateRef.current;
+    pushHistory();
+    setTiles(cloneTiles(cur.tiles).map((t) => (t.kind === 'plot' ? { ...t, crop: cur.cross.result } : t)));
+    setHarvestedPlots([]);
+    setHarvested([]);
+    sound.play('place');
+    setToast(
+      cross.hybrid ? `${crossDef?.name ?? '작물'} 씨앗 ${plots.length}개를 밭에 심었어요!` : `${crossDef?.name ?? '작물'} 씨앗을 밭에 심었어요. 다른 교배 조합도 해 볼까요?`,
+      'sprout',
+      'good',
+    );
+  };
+
+  const tapTileStep2 = (idx: number) => {
+    const cur = stateRef.current;
+    const t = cur.tiles[idx];
+    if (!t) return;
+    if (t.pest) {
+      pushHistory();
+      const next = cloneTiles(cur.tiles);
+      const { pest: _p, pestKind: _pk, ...rest } = next[idx];
+      void _p;
+      void _pk;
+      next[idx] = rest;
+      setTiles(next);
+      setPestsCleared((n) => n + 1);
+      sound.play('pop');
+      setBurst({ idx, kind: 'pest' });
+      setToast(t.pestKind === 'weed' ? '잡초를 뽑았어요! 물길이 트여요.' : '해충을 살살 쫓아냈어요!', 'check', 'good');
+      return;
+    }
+    if (t.kind === 'pipe') {
+      pushHistory();
+      const next = cloneTiles(cur.tiles);
+      next[idx] = { ...next[idx], rot: (((t.rot ?? 0) + 1) % 4) as 0 | 1 | 2 | 3 };
+      setTiles(next);
+      sound.play('tap');
+      setBurst({ idx, kind: 'water' });
+      return;
+    }
+    sound.play('softError');
+    setToast('물길 관 타일을 눌러 회전시켜요! 해충이 있으면 먼저 눌러 정리해요.', 'info', 'soft');
+  };
+
+  const harvestPlot = (idx: number) => {
+    const cur = stateRef.current;
+    const t = cur.tiles[idx];
+    if (!t || t.kind !== 'plot' || !t.crop) return;
+    if (!cur.growthDone || (cur.growth[idx] ?? 0) < 3) {
+      sound.play('softError');
+      setToast('아직 작물이 자라는 중이에요!', 'info', 'soft');
+      return;
+    }
+    if (cur.harvestedPlots.includes(idx)) {
+      sound.play('tap');
+      return;
+    }
+    const cropName = CROP_BY_ID[t.crop]?.name ?? '작물';
+    setHarvestedPlots((h) => [...h, idx]);
+    setHarvested((h) => [...h, t.crop as FarmerCropId]);
+    sound.play('pop');
+    setBurst({ idx, kind: 'pop' });
+    setToast(`${cropName}을 바구니에 담았어요! (${cur.harvested.length + 1}/${plots.length})`, 'sprout', 'good');
+  };
+
+  const onStageTap = (idx: number) => {
+    const cur = stateRef.current;
+    if (cur.step === 1) {
+      plantPlot(idx);
+    } else if (cur.step === 2) {
+      tapTileStep2(idx);
+    } else {
+      harvestPlot(idx);
+    }
+  };
+
+  const goStep = (next: Step) => {
+    const cur = stateRef.current;
+    if (next === cur.step) return;
+    if (next === 2) {
+      if (!allPlanted) {
+        sound.play('softError');
+        setToast('먼저 밭에 씨앗을 모두 심어 주세요!', 'sprout', 'soft');
+        return;
+      }
+    }
+    if (next === 3) {
+      const solvedNow = isFarmerPuzzleSolved(cur.tiles, gridDef.cols, gridDef.rows);
+      if (!solvedNow) {
+        sound.play('softError');
+        setToast('아직 물이 닿지 않은 밭이 있어요! 물길을 이어 주세요.', 'info', 'soft');
+        return;
+      }
+    }
+    sound.play('page');
+    setStep(next);
+    if (next === 3 && !cur.growthDone) startGrowth();
+  };
 
   const onBack = () => {
-    if (!saved && hasWork) {
+    if (!saved && hasWork && step !== 1) {
       sound.play('tap');
       setExitConfirm(true);
       return;
@@ -627,217 +540,15 @@ export default function FarmerScreen() {
     leaveBaker();
   };
 
-  const snapshot = () => ({
-    plants: plants.map((p) => ({ ...p })),
-    harvested: [...harvested],
-  });
-  const commit = (nextPlants: FarmerPlant[], nextHarvested: FarmerCropId[], push = true) => {
-    if (push) setHistory((h) => [...h.slice(-39), snapshot()]);
-    setPlants(nextPlants);
-    setHarvested(nextHarvested);
-  };
-
-  const spawnFx = (index: number, kind: FxParticle['kind'], color: string, n = 10) => {
-    const r = rectsRef.current[index];
-    if (!r) return;
-    const now = performance.now();
-    const cx = r.x + r.w / 2;
-    const cy = r.y + r.h / 2;
-    const parts: FxParticle[] = [];
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2 + Math.random() * 0.5;
-      const sp = 30 + Math.random() * 46;
-      parts.push({
-        x: cx + (Math.random() - 0.5) * r.w * 0.3,
-        y: cy + (Math.random() - 0.5) * r.h * 0.25,
-        vx: Math.cos(a) * sp,
-        vy: Math.sin(a) * sp - 26,
-        born: now,
-        dur: 560 + Math.random() * 240,
-        color,
-        size: 5 + Math.random() * 4,
-        kind,
-      });
-    }
-    fxRef.current = [...fxRef.current, ...parts];
-    popRef.current = { index, start: now };
-    schedulePaint();
-  };
-
-  /** 캔버스 클릭 좌표 → 밭 칸 번호 */
-  const plotFromEvent = (e: React.PointerEvent<HTMLCanvasElement>): number => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * FW;
-    const y = ((e.clientY - rect.top) / Math.max(1, rect.height)) * FH;
-    return rectsRef.current.findIndex((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
-  };
-
-  const onPlotTap = (idx: number) => {
-    if (idx < 0) return;
-    const cur = stateRef.current;
-    const plant = cur.plants[idx] ?? { crop: null, growth: 0 as const };
-    const next = cur.plants.map((p) => ({ ...p }));
-    const curHarvested = [...cur.harvested];
-
-    if (cur.step === 1) {
-      const sd = CROP_BY_ID[cur.seed];
-      if (plant.crop === null) {
-        next[idx] = { crop: cur.seed, growth: 0 };
-        commit(next, curHarvested);
-        sound.play('pop');
-        spawnFx(idx, 'seed', sd?.hex ?? '#F2DCA8', 8);
-        setToast(`${sd?.name ?? '씨앗'} 씨앗을 심었어요!`, 'sprout', 'good');
-      } else if (plant.crop === cur.seed) {
-        next[idx] = { crop: null, growth: 0 };
-        commit(next, curHarvested);
-        sound.play('remove');
-        setToast(`${sd?.name ?? '작물'}을 뽑았어요.`, 'info', 'info');
-      } else {
-        const prevName = CROP_BY_ID[plant.crop]?.name ?? '작물';
-        next[idx] = { crop: cur.seed, growth: 0 };
-        commit(next, curHarvested);
-        sound.play('pop');
-        spawnFx(idx, 'seed', sd?.hex ?? '#F2DCA8', 8);
-        setToast(`${prevName} 자리에 ${sd?.name ?? '씨앗'} 씨앗을 다시 심었어요!`, 'sprout', 'good');
-      }
-      return;
-    }
-
-    if (cur.step === 2) {
-      if (!plant.crop) {
-        sound.play('softError');
-        setToast('먼저 1단계에서 씨앗을 심어 주세요!', 'info', 'soft');
-        return;
-      }
-      const cropDef = CROP_BY_ID[plant.crop];
-      if (plant.growth >= 3) {
-        sound.play('tap');
-        setToast(`${cropDef?.name ?? '작물'}는 벌써 다 자랐어요! 3단계에서 수확해요.`, 'sparkle', 'info');
-        return;
-      }
-      const need = nextCareOf(plant);
-      if (need === cur.tool) {
-        next[idx] = { ...plant, growth: (plant.growth + 1) as FarmerPlant['growth'] };
-        commit(next, curHarvested);
-        const g = plant.growth + 1;
-        sound.play(g === 1 ? 'water' : g === 2 ? 'bloom' : 'sparkle');
-        spawnFx(
-          idx,
-          cur.tool === 'water' ? 'drop' : cur.tool === 'sun' ? 'spark' : 'seed',
-          cur.tool === 'water' ? '#8FCBF0' : cur.tool === 'sun' ? '#FFE08A' : '#C89B6D',
-          12,
-        );
-        const stageName = g === 1 ? '새싹이 쑥!' : g === 2 ? '꽃이 활짝!' : '열매가 탐스럽게 열렸어요!';
-        setToast(`${cropDef?.name ?? '작물'} — ${stageName}`, 'sprout', 'good');
-      } else if (need) {
-        sound.play('softError');
-        const needDef = CARE_BY_ID[need];
-        setToast(`${cropDef?.name ?? '작물'}는 지금 ${needDef?.name}이 필요해요! (${needDef?.toolName})`, 'info', 'soft');
-      }
-      return;
-    }
-
-    // step 3 — 수확
-    if (!plant.crop) return;
-    const cropDef = CROP_BY_ID[plant.crop];
-    if (plant.growth < 3) {
-      sound.play('softError');
-      setToast(`아직 ${cropDef?.name ?? '작물'}이 다 자라지 않았어요. 2단계에서 돌봐 주세요!`, 'info', 'soft');
-      return;
-    }
-    if (plant.harvested) {
-      sound.play('tap');
-      setToast(`${cropDef?.name ?? '작물'}은 이미 바구니에 담았어요!`, 'info', 'info');
-      return;
-    }
-    if (curHarvested.length >= FARMER_LIMITS.harvested) {
-      sound.play('softError');
-      setToast('바구니가 가득 찼어요! 되돌리기로 조금 덜어 주세요.', 'info', 'soft');
-      return;
-    }
-    next[idx] = { ...plant, harvested: true };
-    curHarvested.push(plant.crop);
-    commit(next, curHarvested);
-    sound.play('pop');
-    spawnFx(idx, 'spark', cropDef?.hex ?? '#FFE08A', 10);
-    setToast(`${cropDef?.name ?? '작물'}을 바구니에 담았어요! (${curHarvested.length}개)`, 'sprout', 'good');
-  };
-
-  const onCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    onPlotTap(plotFromEvent(e));
-  };
-
-  const undo = () => {
-    if (history.length === 0) return;
-    const last = history[history.length - 1];
-    setHistory(history.slice(0, -1));
-    setPlants(last.plants.map((p) => ({ ...p })));
-    setHarvested([...last.harvested]);
-    sound.play('remove');
-  };
-
-  const clearAll = () => {
-    if (!hasWork) return;
-    sound.play('tap');
-    setClearConfirm(true);
-  };
-  const doClearAll = () => {
-    setClearConfirm(false);
-    setHistory((h) => [...h.slice(-39), snapshot()]);
-    const layoutCount = LAYOUT_BY_ID[layout]?.count ?? 4;
-    setPlants(Array.from({ length: layoutCount }, () => ({ crop: null, growth: 0 as const })));
-    setHarvested([]);
-    sound.play('remove');
-    setToast('텃밭과 바구니를 모두 비웠어요! 되돌리기로 하나씩 되살릴 수도 있어요.', 'info', 'info');
-  };
-
-  const applySeed = (id: FarmerCropId) => {
-    setSeed(id);
-    sound.play('snap');
-  };
-
-  const applyLayout = (id: FarmerLayoutId) => {
-    if (id === layout) return;
-    const before = plants;
-    const resized = resizeFarmerPlants(before, id);
-    const kept = resized.filter((p) => p.crop !== null).length;
-    const beforePlanted = before.filter((p) => p.crop !== null).length;
-    const dropped = beforePlanted - kept;
-    if (beforePlanted > 0) setHistory((h) => [...h.slice(-39), snapshot()]);
-    setLayout(id);
-    setPlants(resized);
-    // 줄어서 사라진 칸의 수확 표시 정리
-    if (dropped > 0) {
-      const keptCrops = new Set<FarmerCropId>();
-      resized.forEach((p) => {
-        if (p.crop && p.harvested) keptCrops.add(p.crop);
-      });
-      setHarvested((h) => h.filter((c) => keptCrops.has(c)));
-    }
-    sound.play('select');
-  };
-
-  const applyCareTool = (id: FarmerCareId) => {
-    setTool(id);
-    sound.play('select');
-  };
-
-  const goStep = (next: Step) => {
-    if (next === step) return;
-    sound.play('page');
-    setStep(next);
-  };
-
   const onComplete = () => {
+    if (harvested.length === 0 || harvestedPlots.length < plots.length) {
+      sound.play('softError');
+      setToast('다 자란 작물을 톡톡 눌러 모두 수확해 주세요!', 'sprout', 'soft');
+      return;
+    }
     if (!isFree && !allConditionsMet(checks)) {
       sound.play('softError');
       setMissing(checks.filter((c) => !c.met));
-      return;
-    }
-    if (harvested.length === 0) {
-      sound.play('softError');
-      setToast('다 자란 작물을 톡톡 눌러 바구니에 담아 주세요!', 'sprout', 'soft');
       return;
     }
     sound.play('page');
@@ -846,50 +557,118 @@ export default function FarmerScreen() {
   };
 
   const quickComplete = () => {
-    if (isFree) {
-      // 자유 창작: 심은 작물을 다 자라게 해 하나 수확하고 바구니를 완성한다
-      let p = sanitizeFarmerPayload({ ...payload });
-      const idxs = harvestableIndices(p);
-      let plants2 = p.plants.map((pl) => ({ ...pl }));
-      let harvested2 = [...p.harvested];
-      if (idxs.length > 0) {
-        const i = idxs[0];
-        plants2[i] = { ...plants2[i], harvested: true };
-        harvested2.push(plants2[i].crop as FarmerCropId);
-      } else if (plants2.some((pl) => pl.crop)) {
-        const i = plants2.findIndex((pl) => pl.crop !== null);
-        plants2[i] = { ...plants2[i], growth: 3, harvested: true };
-        harvested2.push(plants2[i].crop as FarmerCropId);
-      } else {
-        plants2[0] = { crop: seed, growth: 3, harvested: true };
-        harvested2.push(seed);
+    const cur = stateRef.current;
+    let targetCross = cur.cross;
+    let nextTiles = cloneTiles(cur.tiles);
+    let nextGrid = cur.gridId;
+    let nextPests = cur.pestsCleared;
+    if (!isFree && conditions.length > 0) {
+      // 주문 조건에 맞는 교배·밭 판·해충 상태를 만든다
+      const gridCond = conditions.find((c) => c.key === 'grid');
+      const gId: FarmerGridId = gridCond && GRID_BY_ID[String(gridCond.value)] ? (gridCond.value as FarmerGridId) : cur.gridId;
+      nextGrid = gId;
+      const crossCond = conditions.find((c) => c.key === 'cross');
+      const seedCond = conditions.find((c) => c.key === 'seed');
+      let harvestTarget: string | null = null;
+      for (const c of conditions) {
+        if (c.key === 'harvest' || c.key === 'crop') harvestTarget = String(c.value);
+        else if (c.key.startsWith('harvest:') || c.key.startsWith('crop:')) harvestTarget = c.key.slice(c.key.indexOf(':') + 1);
+        if (harvestTarget) break;
       }
-      p = sanitizeFarmerPayload({ ...p, plants: plants2, harvested: harvested2 });
-      setHistory((h) => [...h.slice(-39), snapshot()]);
-      setPlants(p.plants);
-      setHarvested(p.harvested);
-      setMissing(null);
-      setCheckOpen(true);
-      return;
+      const wantResult = crossCond ? String(crossCond.value) : harvestTarget;
+      const wantSeed = seedCond ? String(seedCond.value) : null;
+      let pair: [FarmerBaseCropId, FarmerBaseCropId] | null = null;
+      const allPairs: Array<[FarmerBaseCropId, FarmerBaseCropId]> = [];
+      for (let i = 0; i < FARMER_BASE_CROP_IDS.length; i++)
+        for (let j = i + 1; j < FARMER_BASE_CROP_IDS.length; j++) allPairs.push([FARMER_BASE_CROP_IDS[i], FARMER_BASE_CROP_IDS[j]]);
+      const matches = allPairs.filter(([pa, pb]) => {
+        const cc = crossSeeds(pa, pb);
+        if (wantResult && !(cc.result === wantResult)) return false;
+        if (wantSeed && pa !== wantSeed && pb !== wantSeed) return false;
+        return true;
+      });
+      if (matches.length > 0) pair = matches[0];
+      else if (wantResult && (FARMER_BASE_CROP_IDS as string[]).includes(wantResult)) {
+        const base = FARMER_BASE_CROP_IDS.find((id) => id !== wantResult) ?? 'carrot';
+        pair = [wantResult as FarmerBaseCropId, base];
+      } else pair = allPairs[0];
+      targetCross = crossSeeds(pair[0], pair[1]);
+      const pz = buildFarmerPuzzle(gId, puzzleSeedFor(baseSeed, gId));
+      nextTiles = applyFarmerSolution(pz.tiles, pz.solutionRots);
+      nextPests = pz.pests;
+    } else {
+      // 자유 창작 — 지금 밭 판의 정답 회전 적용·해충 정리
+      const pz = buildFarmerPuzzle(cur.gridId, puzzleSeedFor(baseSeed, cur.gridId));
+      nextTiles = applyFarmerSolution(pz.tiles, pz.solutionRots);
+      nextPests = pz.pests;
     }
-    const out = completeFarmerConditions(payload, conditions);
-    setHistory((h) => [...h.slice(-39), snapshot()]);
-    setLayout(out.layout);
-    setPlants(out.plants);
-    setHarvested(out.harvested);
-    setBasket(out.basket);
-    setRibbon(out.ribbon);
-    setTag(out.tag);
+    const pEntries = plotEntries(nextTiles);
+    // 서로 다른 작물 조건(kinds)이 있으면 밭마다 다른 기본 작물도 심는다
+    const kindsCond = conditions.find((c) => c.key === 'kinds');
+    const wantKinds = kindsCond ? Math.max(1, Number(kindsCond.value) || 1) : 1;
+    const extras = Object.keys(CROP_BY_ID).filter((id) => id !== targetCross.result) as FarmerCropId[];
+    const crops: FarmerCropId[] = [];
+    pEntries.forEach((p, k) => {
+      const crop = k === 0 ? targetCross.result : k < wantKinds ? extras[k - 1] ?? targetCross.result : targetCross.result;
+      nextTiles[p.idx] = { ...nextTiles[p.idx], crop };
+      crops.push(crop);
+    });
+    const g3: Record<number, number> = {};
+    pEntries.forEach((p) => (g3[p.idx] = 3));
+    // 바구니·리본·라벨 조건 반영
+    const pickVal = (key: string) => conditions.find((c) => c.key === key)?.value;
+    const bRaw = String(pickVal('basket') ?? cur.basket);
+    const rRaw = String(pickVal('ribbon') ?? cur.ribbon);
+    const tRaw = String(pickVal('tag') ?? cur.tag);
+    if (nextGrid !== cur.gridId) setGridId(nextGrid);
+    setA(targetCross.a);
+    setB(targetCross.b);
+    setTiles(nextTiles);
+    setPestsCleared(nextPests);
+    setGrowth(g3);
+    setGrowthDone(true);
+    setHarvested(crops);
+    setHarvestedPlots(pEntries.map((p) => p.idx));
+    setBasket(bRaw in BASKET_BY_ID ? (bRaw as FarmerBasketId) : cur.basket);
+    setRibbon(rRaw in RIBBON_BY_ID ? (rRaw as FarmerRibbonId) : cur.ribbon);
+    setTag(tRaw in TAG_BY_ID ? (tRaw as FarmerTagId) : cur.tag);
+    setStep(3);
+    for (const id of growTimers.current) window.clearTimeout(id);
+    growTimers.current = [];
     sound.play('page');
     setMissing(null);
-    setCheckOpen(true);
+    setToast('빠른 완성! 주문 조건을 한 번에 채웠어요.', 'sparkle', 'good');
+  };
+
+  const buildOutPayload = (): FarmerWorkPayload => {
+    const cur = stateRef.current;
+    const surprise = farmerSurpriseOf(cur.cross, cur.cross.hybrid);
+    return sanitizeFarmerPayload({
+      kind: 'farmer',
+      layout: 'beds4',
+      plants: [],
+      harvested: cur.harvested,
+      basket: cur.basket,
+      ribbon: cur.ribbon,
+      tag: cur.tag,
+      rev: 2,
+      gridId: cur.gridId,
+      cols: gridDef.cols,
+      rows: gridDef.rows,
+      tiles: cur.tiles,
+      cross: cur.cross,
+      pestsCleared: cur.pestsCleared,
+      surpriseId: surprise.id,
+      surpriseTitle: surprise.title,
+      surpriseLine: surprise.line,
+    });
   };
 
   const doSave = async () => {
     if (savingNow || saved) return;
     setSavingNow(true);
     const title = (workName.trim() || suggested).slice(0, 24);
-    const outPayload = sanitizeFarmerPayload(payload);
+    const outPayload = buildOutPayload();
     const res = isFree ? await saveFreeCreation(title, outPayload) : await completeOrder(title, outPayload);
     setSavingNow(false);
     if (res.ok) {
@@ -920,6 +699,10 @@ export default function FarmerScreen() {
       sound.play('softError');
       setToast('아직 문을 열지 않은 가게예요. 지어진 가게에서 농사를 지어 봐요!', 'lock', 'soft');
       setCheckOpen(false);
+    } else if (res.reason === 'conditions_not_met') {
+      sound.play('softError');
+      setCheckOpen(false);
+      setMissing((res.checks ?? []).filter((c) => !c.met));
     } else {
       sound.play('softError');
       setToast('잠깐! 조건을 다시 확인해 볼까요?', 'info', 'soft');
@@ -931,7 +714,7 @@ export default function FarmerScreen() {
     setLimitOpen(false);
     setCheckOpen(false);
     if (draftKey) {
-      useGame.getState().setActivityDraft(draftKey, 'farmer', { step, layout, plants, harvested, basket, ribbon, tag, tool, seed, history });
+      useGame.getState().setActivityDraft(draftKey, 'farmer', { step, gridId, baseSeed, tiles, a, b, harvested, harvestedPlots, growth, pestsCleared, basket, ribbon, tag, growthDone });
     }
     openAlbum({ returnToActivity: true });
   };
@@ -943,59 +726,89 @@ export default function FarmerScreen() {
     setLimitOpen(false);
   };
 
-  const resetForNew = () => {
-    useGame.getState().clearActivityDraft(draftKey);
-    setStep(1);
-    setLayout('beds4');
-    setPlants(resizeFarmerPlants([], 'beds4'));
-    setHarvested([]);
-    setBasket('wicker');
-    setRibbon('pink');
-    setTag('heart');
-    setTool('water');
-    setSeed('strawberry');
-    setHistory([]);
-    setMissing(null);
-    setSaved(false);
-    setReward(null);
-    setWorkName('');
-    setCheckOpen(false);
-    setLimitOpen(false);
-    setLimitTried(false);
-  };
-
   const again = async () => {
     setCheckOpen(false);
-    if (isFree) resetForNew();
-    else await openBaker('order', null, 'farmer');
+    if (isFree) {
+      // 자유 창작 새 밭 — 새 퍼즐로 초기화
+      for (const id of growTimers.current) window.clearTimeout(id);
+      growTimers.current = [];
+      useGame.getState().clearActivityDraft(draftKey);
+      const nSeed = (Math.floor(Math.random() * 1_000_000) + 1) | 0;
+      setBaseSeed(nSeed);
+      setGridId(DEFAULT_FARMER_GRID);
+      setTiles(cloneTiles(buildFarmerPuzzle(DEFAULT_FARMER_GRID, nSeed).tiles));
+      setStep(1);
+      setA('strawberry');
+      setB('tomato');
+      setHarvested([]);
+      setHarvestedPlots([]);
+      setGrowth({});
+      setGrowthDone(false);
+      setPestsCleared(0);
+      setBasket('wicker');
+      setRibbon('pink');
+      setTag('heart');
+      setHistory([]);
+      setMissing(null);
+      setSaved(false);
+      setReward(null);
+      setWorkName('');
+      setCheckOpen(false);
+    } else {
+      await openBaker('order', null, 'farmer');
+    }
   };
+
+  // ── 표시 문구 ──
+  const speech =
+    step === 1
+      ? allPlanted
+        ? `${crossDef?.name ?? '작물'} 씨앗을 다 심었어요! 이제 물길을 이어 볼까요?`
+        : '부모 씨앗 두 개를 고르면 새 품종이 태어나요. 밭 칸을 눌러 심어요!'
+      : step === 2
+        ? solved
+          ? '물이 모든 밭에 시원하게 흘렀어요! 다음은 개화·수확!'
+          : pestsRemaining > 0
+            ? `물길을 막은 해충·잡초가 ${pestsRemaining}개 있어요. 눌러서 정리해요!`
+            : '물이 든 관을 눌러 90°씩 돌려 수원에서 모든 밭까지 물길을 이어요!'
+        : growthDone
+          ? harvestedPlots.length >= plots.length
+            ? '수확 완성! 바구니와 리본을 골라 볼까요?'
+            : '쑥쑥 자랐어요! 반짝이는 밭 칸을 눌러 톡톡 수확해요!'
+          : '씨앗이 쑥쑥 자라는 중이에요…';
 
   const toolBadge =
     step === 1
-      ? `1단계 · ${seedDef?.name ?? '씨앗'} 씨앗을 고르고 텃밭 칸을 눌러 심어요`
+      ? `1단계 · 씨앗 교배 & 밭 배치 — ${a === b ? '두 씨앗' : `${CROP_BY_ID[a]?.name} × ${CROP_BY_ID[b]?.name}`}`
       : step === 2
-        ? `2단계 · ${CARE_BY_ID[tool]?.toolName ?? ''} — 표시가 있는 밭 칸을 눌러요`
-        : harvested.length === 0 && readyCount === 0
-          ? '3단계 · 2단계에서 작물을 먼저 키워요'
-          : harvested.length === 0
-            ? '3단계 · 반짝이는 밭 칸을 눌러 수확해요'
-            : '3단계 · 바구니와 리본, 라벨을 골라요';
+        ? `2단계 · 물길 회전 퍼즐 — 관을 눌러 회전, 해충은 눌러 정리`
+        : growthDone
+          ? `3단계 · 개화·수확 — 밭 칸을 눌러 수확하고 바구니를 완성!`
+          : '3단계 · 작물이 쑥쑥 자라는 중…';
 
   const summaryText =
     step === 1
-      ? `${LAYOUT_BY_ID[layout]?.name ?? ''} · 심은 씨앗 ${planted}개`
+      ? `${gridDef.name} · 밭 ${plots.length}곳 · 심은 씨앗 ${plantedCount}개`
       : step === 2
-        ? `씨앗 ${plants.filter((p) => p.crop && p.growth === 0).length} · 새싹 ${sproutN} · 꽃 ${flowerN} · 열매 ${fruitN}`
-        : `수확 ${harvested.length}개 · ${BASKET_BY_ID[basket]?.name ?? ''} · ${RIBBON_BY_ID[ribbon]?.name ?? ''} · ${TAG_BY_ID[tag]?.name ?? ''}`;
+        ? `물길 ${water.wet.length}칸 · 물이 닿은 밭 ${water.wateredPlots.length}/${plots.length} · 남은 해충 ${pestsRemaining}`
+        : `수확 ${harvested.length}/${plots.length} · ${BASKET_BY_ID[basket]?.name ?? ''} · ${RIBBON_BY_ID[ribbon]?.name ?? ''} · ${TAG_BY_ID[tag]?.name ?? ''}`;
+
+  const growthOf = (idx: number): number => {
+    if (step < 3) return 0;
+    if (growthDone && growth[idx] === undefined) return 3;
+    return growth[idx] ?? 0;
+  };
+
+  const isWetTile = (idx: number) => water.wet.includes(idx);
+  const plotWatered = (idx: number) => water.wateredPlots.includes(idx);
 
   return (
     <div
-      className="screen baker-screen activity-screen farmer-screen"
+      className="screen baker-screen activity-screen farmer-screen mg4-farmer"
       data-testid="farmer-screen"
       data-step={step}
-      data-layout={layout}
-      data-tool={tool}
-      data-seed={seed}
+      data-grid={gridId}
+      data-cross={cross.result}
     >
       <TopBar
         left={
@@ -1004,7 +817,7 @@ export default function FarmerScreen() {
               <Icon name="arrowLeft" size={15} /> <span>{shopName}{josa(shopName, '으로/로')}</span>
             </button>
             <span className="hud-village">
-              <Icon name={isFree ? 'sprout' : 'sprout'} size={16} /> {isFree ? '자유 창작' : '농부 주문'}
+              <Icon name="sprout" size={16} /> {isFree ? '자유 창작' : '농부 주문'}
             </span>
           </>
         }
@@ -1016,6 +829,10 @@ export default function FarmerScreen() {
         }
         right={
           <>
+            <button className="btn btn-hud btn-sage" data-testid="farmer-codex-btn" onClick={() => { sound.play('page'); setCodexOpen(true); }}>
+              <Icon name="book" size={18} />
+              <span className="hud-btn-label">도감 {codexCount}/4</span>
+            </button>
             <button className="btn btn-hud btn-sage" data-testid="farmer-album-btn" onClick={() => openAlbum()}>
               <Icon name="book" size={18} />
               <span className="hud-btn-label">앨범</span>
@@ -1060,11 +877,12 @@ export default function FarmerScreen() {
                   </li>
                 ))}
               </ul>
+              <OrderCondCompact checks={checks} open={condOpen} onOpen={() => setCondOpen(true)} onClose={() => setCondOpen(false)} testIdPrefix="farmer-cond" />
               <div className="free-ribbon">
                 <Icon name="heart" size={16} />
                 <span>
                   나머지는 <b>마음대로!</b>
-                  <small>텃밭 구획·작물·바구니·리본 모두 내 마음</small>
+                  <small>밭 크기·교배 조합·물길 모양·바구니 모두 내 마음</small>
                 </span>
               </div>
             </>
@@ -1074,259 +892,486 @@ export default function FarmerScreen() {
               <Icon name="sprout" size={20} />
               <span>
                 무엇이든 <b>마음대로!</b>
-                <small>씨앗을 심고 가꿔 나만의 수확 바구니를 만들어요.</small>
+                <small>씨앗을 교배하고 물길 퍼즐로 밭에 물을 대 새 품종을 키워요.</small>
               </span>
             </div>
           )}
-          <div className="baker-steps step-tabs" role="tablist" aria-label="농사 순서 — 단계를 눌러 언제든 돌아가요">
-            {(
-              [
-                { id: 1 as Step, label: '심기' },
-                { id: 2 as Step, label: '가꾸기' },
-                { id: 3 as Step, label: '수확·바구니' },
-              ]
-            ).map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                role="tab"
-                aria-selected={step === s.id}
-                className={`bstep step-tab ${step === s.id ? 'now' : ''} ${step > s.id ? 'done' : ''}`}
-                data-testid={`farmer-step-tab-${s.id}`}
-                onClick={() => goStep(s.id)}
-              >
-                <b>{step > s.id ? <Icon name="check" size={10} strokeWidth={2.4} /> : s.id}</b>
-                {s.label}
-              </button>
-            ))}
-          </div>
-          {data.works.length >= 200 && (
-            <div className="works-limit-pill" data-testid="works-limit-pill">
-              <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 새 작품 저장 전에 하나를 정리해요
+          <div className="flo-memo-card mg4-farm-memo" data-testid="farmer-memo-card">
+            <div className="mg4-cross-mini">
+              <span className="mg4-cross-parent">
+                <img src={assetUrl(CROP_BY_ID[a]?.asset ?? '')} alt="" draggable={false} />
+              </span>
+              <Icon name="plus" size={13} />
+              <span className="mg4-cross-parent">
+                <img src={assetUrl(CROP_BY_ID[b]?.asset ?? '')} alt="" draggable={false} />
+              </span>
+              <Icon name="arrowRight" size={13} />
+              <span className={`mg4-cross-result ${cross.hybrid ? 'hybrid' : ''}`}>
+                <img src={assetUrl(crossDef?.asset ?? '')} alt="" draggable={false} />
+              </span>
             </div>
-          )}
+            <b data-testid="farmer-cross-name">
+              {crossDef?.name ?? '작물'} {cross.hybrid ? (crossHybrid?.rare ? '★ 희귀 품종!' : '· 새 품종!') : '(새 품종 아님)'}
+            </b>
+            <small>
+              {cross.hybrid ? crossHybrid?.desc : '두 씨앗이 서로 비슷해서 새 품종이 나오지 않았어요. 다른 조합을 찾아봐요!'}
+            </small>
+          </div>
+          <div className="order-panel-foot">
+            <div className="baker-steps step-tabs" role="tablist" aria-label="농사 순서 — 단계를 눌러 언제든 돌아가요">
+              {(
+                [
+                  { id: 1 as Step, label: '교배·심기' },
+                  { id: 2 as Step, label: '물길 퍼즐' },
+                  { id: 3 as Step, label: '개화·수확' },
+                ]
+              ).map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={step === s.id}
+                  className={`bstep step-tab ${step === s.id ? 'now' : ''} ${step > s.id ? 'done' : ''}`}
+                  data-testid={`farmer-step-tab-${s.id}`}
+                  onClick={() => goStep(s.id)}
+                >
+                  <b>{step > s.id ? <Icon name="check" size={10} strokeWidth={2.4} /> : s.id}</b>
+                  {s.label}
+                </button>
+              ))}
+            </div>
+            {data.works.length >= 200 && (
+              <div className="works-limit-pill" data-testid="works-limit-pill">
+                <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 새 작품 저장 전에 하나를 정리해요
+              </div>
+            )}
+          </div>
         </aside>
 
         <div className="baker-stage-wrap">
-          <div className="activity-stage farmer-stage" style={{ backgroundImage: `url(${assetUrl('img/stage-farmer.jpg')})` }}>
-            <div className="farmer-canvas-wrap">
-              <canvas
-                ref={canvasRef}
-                width={FW * DPR}
-                height={FH * DPR}
-                className="farmer-canvas"
-                data-testid="farmer-canvas"
-                data-step={step}
-                aria-label="텃밭에 씨앗을 심고 작물을 키워 바구니에 담는 무대"
-                onPointerDown={onCanvasPointerDown}
-              />
+          <div
+            className={`activity-stage farmer-stage mg4-farm-stage step-${step}`}
+            data-testid="farmer-stage"
+            style={{ backgroundImage: `url(${assetUrl('img/stage-farmer.jpg')})` }}
+          >
+            <div className="vet-speech" data-testid="farmer-speech">
+              {speech}
             </div>
-            <span className="fashion-tool-badge farmer-tool-badge" data-testid="farmer-tool-badge">
+            <FarmerScene>
+              <div
+                className={`mg4-board-wrap ${solved && step === 2 ? 'solved' : ''}`}
+                data-cols={gridDef.cols}
+                data-rows={gridDef.rows}
+              >
+                <div
+                  className="mg4-board"
+                  data-testid="farmer-board"
+                  style={{
+                    aspectRatio: `${gridDef.cols} / ${gridDef.rows}`,
+                    gridTemplateColumns: `repeat(${gridDef.cols}, 1fr)`,
+                    gridTemplateRows: `repeat(${gridDef.rows}, 1fr)`,
+                  }}
+                >
+                  {tiles.map((t, idx) => {
+                    const wet = isWetTile(idx);
+                    const entry = t.kind === 'plot' ? growthOf(idx) : 0;
+                    const crop = t.crop ?? null;
+                    const watered = plotWatered(idx);
+                    const donePlot = harvestedPlots.includes(idx);
+                    const cropStageAsset =
+                      t.kind === 'plot' && crop
+                        ? entry >= 3
+                          ? farmerCropAsset(crop)
+                          : farmerStageAsset(crop, entry)
+                        : null;
+                    return (
+                      <div
+                        key={idx}
+                        className={`mg4-tile mg4-tile-${t.kind} ${wet ? 'wet' : ''} ${t.pest ? 'has-pest' : ''} ${watered ? 'watered' : ''} ${donePlot ? 'picked' : ''}`}
+                        data-testid={`farmer-tile-${idx}`}
+                        data-kind={t.kind}
+                        data-wet={wet ? 'true' : 'false'}
+                        data-rot={t.kind === 'pipe' ? t.rot ?? 0 : undefined}
+                        data-pest={t.pest ? 'true' : 'false'}
+                        data-crop={crop ?? ''}
+                        data-watered={watered ? 'true' : 'false'}
+                      >
+                        <button
+                          type="button"
+                          className="mg4-tile-btn"
+                          data-testid={`farmer-cell-${idx}`}
+                          aria-label={
+                            t.kind === 'source'
+                              ? '수원 우물'
+                              : t.kind === 'plot'
+                                ? crop
+                                  ? `${CROP_BY_ID[crop]?.name ?? '작물'} 밭`
+                                  : '빈 밭'
+                                : t.kind === 'pipe'
+                                  ? t.pest
+                                    ? '해충이 막은 물길 관'
+                                    : '물길 관 회전'
+                                  : t.kind === 'rock'
+                                    ? '바위'
+                                    : '빈 흙'
+                          }
+                          onClick={() => onStageTap(idx)}
+                        >
+                          {t.kind === 'source' && <img className="mg4-tile-img" src={assetUrl('farmer2/source.png')} alt="수원" draggable={false} />}
+                          {t.kind === 'pipe' && (
+                            <img
+                              className={`mg4-tile-img mg4-pipe-img ${wet ? 'wet' : ''}`}
+                              src={assetUrl(farmerPipeAsset(t.pipe))}
+                              alt=""
+                              draggable={false}
+                              style={{ transform: `rotate(${(t.rot ?? 0) * 90}deg)` }}
+                            />
+                          )}
+                          {t.kind === 'rock' && <img className="mg4-tile-img mg4-rock-img" src={assetUrl('farmer2/pest-pebble.png')} alt="바위" draggable={false} />}
+                          {t.kind === 'plot' && (
+                            <span className="mg4-soil">
+                              {crop && (
+                                <img
+                                  key={`${crop}-${entry}`}
+                                  className={`mg4-crop-img ${entry <= 2 && step === 3 ? 'growing' : ''}`}
+                                  src={assetUrl(cropStageAsset ?? '')}
+                                  alt={CROP_BY_ID[crop]?.name ?? '작물'}
+                                  draggable={false}
+                                  data-stage={entry}
+                                />
+                              )}
+                              {!crop && step === 1 && (
+                                <span className="mg4-plant-hint" aria-hidden="true">
+                                  <Icon name="plus" size={15} />
+                                </span>
+                              )}
+                              {crop && step === 1 && (
+                                <span className="mg4-seed-dot" aria-hidden="true">
+                                  {CROP_BY_ID[crop]?.name}
+                                </span>
+                              )}
+                              {step === 2 && watered && (
+                                <span className="mg4-drop-badge" aria-hidden="true">
+                                  <Icon name="drop" size={12} />
+                                </span>
+                              )}
+                              {step === 3 && growthDone && entry >= 3 && !donePlot && (
+                                <span className="mg4-harvest-badge" aria-hidden="true">
+                                  <Icon name="sparkle" size={13} />
+                                </span>
+                              )}
+                              {donePlot && (
+                                <span className="mg4-picked-badge" aria-hidden="true">
+                                  <Icon name="check" size={12} strokeWidth={2.4} />
+                                </span>
+                              )}
+                            </span>
+                          )}
+                          {t.pest && (
+                            <img
+                              className="mg4-pest-img"
+                              src={assetUrl(farmerPestAsset(t.pestKind))}
+                              alt={t.pestKind === 'weed' ? '잡초' : '해충'}
+                              draggable={false}
+                            />
+                          )}
+                          {wet && t.kind === 'pipe' && <span className="mg4-water-shine" aria-hidden="true" />}
+                          {burst && burst.idx === idx && <span className={`mg4-burst burst-${burst.kind}`} aria-hidden="true" />}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+                <span className="mg4-board-shadow" aria-hidden="true" />
+              </div>
+            </FarmerScene>
+            {step === 3 && growthDone && (
+              <div className="flo-surprise mg4-surprise" data-testid="farmer-surprise">
+                <b data-testid="farmer-surprise-title">
+                  <Icon name="sparkle" size={14} /> {farmerSurpriseOf(cross, cross.hybrid).title}
+                </b>
+                <span data-testid="farmer-surprise-line">{farmerSurpriseOf(cross, cross.hybrid).line}</span>
+              </div>
+            )}
+            <span className="fashion-tool-badge farmer-tool-badge mg4-tool-badge" data-testid="farmer-tool-badge">
               {toolBadge}
             </span>
-            <div className="fashion-summary farmer-summary" data-testid="farmer-summary">
+            <div className="fashion-summary farmer-summary mg4-summary" data-testid="farmer-summary">
               {summaryText}
             </div>
           </div>
 
-          <div className="baker-tools activity-tools fashion-tools farmer-tools" data-testid="farmer-tools">
-            <div className="activity-tool-scroll farmer-tool-scroll">
-              {step === 1 && (
-                <>
-                  <div className="tool-group fashion-row">
-                    <span className="tool-label">1단계 · 텃밭 구획을 골라요</span>
-                    <div className="farmer-layout-row" role="group" aria-label="텃밭 구획 고르기">
-                      {FARMER_LAYOUTS.map((l) => (
-                        <button
-                          key={l.id}
-                          type="button"
-                          className={`tool-chip farmer-layout-chip ${layout === l.id ? 'on' : ''}`}
-                          data-testid={`farmer-layout-${l.id}`}
-                          aria-pressed={layout === l.id}
-                          title={l.hint}
-                          onClick={() => applyLayout(l.id)}
-                        >
-                          {layout === l.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                          <span className={`farmer-layout-shape farmer-layout-${l.id}`} aria-hidden="true">
-                            {Array.from({ length: l.count }, (_, i) => (
-                              <i key={i} />
-                            ))}
+          {/* ── 단계별 도구판 ── */}
+          {step === 1 && (
+            <div className="baker-tools activity-tools farmer-tools mg4-tools" data-testid="farmer-tools">
+              <div className="activity-tool-scroll">
+                <div className="tool-group scroll-x">
+                  <span className="tool-label">
+                    밭 크기 <small>주문·난이도에 맞게 골라요</small>
+                  </span>
+                  <div className="chip-row">
+                    {FARMER_GRIDS.map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        className={`tool-chip mg4-grid-chip ${gridId === g.id ? 'on' : ''}`}
+                        data-testid={`farmer-grid-${g.id}`}
+                        aria-pressed={gridId === g.id}
+                        title={g.hint}
+                        onClick={() => applyGrid(g.id)}
+                      >
+                        {gridId === g.id && <Icon name="check" size={13} strokeWidth={2.4} />}
+                        {g.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="tool-group scroll-x">
+                  <span className="tool-label">
+                    부모 씨앗 A <small>두 번째 씨앗과 만나요</small>
+                  </span>
+                  <div className="chip-row">
+                    {FARMER_BASE_CROPS.map((c) => (
+                      <button
+                        key={`a-${c.id}`}
+                        type="button"
+                        className={`shape-card pick-card mg4-parent-card ${a === c.id ? 'on' : ''} ${b === c.id ? 'is-b' : ''}`}
+                        data-testid={`farmer-parentA-${c.id}`}
+                        aria-pressed={a === c.id}
+                        title={c.hint}
+                        onClick={() => chooseParent('a', c.id as FarmerBaseCropId)}
+                      >
+                        <span className="pick-thumb">
+                          <img src={assetUrl(c.asset)} alt="" draggable={false} />
+                        </span>
+                        <span className="shape-name">{c.name}</span>
+                        {a === c.id && (
+                          <span className="thumb-check" aria-hidden="true">
+                            <Icon name="check" size={11} strokeWidth={2.4} />
                           </span>
-                          {l.name}
-                        </button>
-                      ))}
-                    </div>
+                        )}
+                      </button>
+                    ))}
                   </div>
-                  <div className="tool-group fashion-row">
-                    <span className="tool-label">
-                      씨앗 고르기 {seedDef ? <small>· {seedDef.hint}</small> : null}
-                    </span>
-                    <HScroll className="fashion-tool-row" testId="farmer-seed-row">
-                      {FARMER_CROPS.map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          className={`pick-card farmer-seed-card ${seed === c.id ? 'on' : ''}`}
-                          data-testid={`farmer-seed-${c.id}`}
-                          aria-pressed={seed === c.id}
-                          title={c.hint}
-                          onClick={() => applySeed(c.id)}
-                        >
-                          <span className="pick-thumb">
-                            <img src={assetUrl(c.asset)} alt="" draggable={false} />
+                </div>
+                <div className="tool-group scroll-x">
+                  <span className="tool-label">
+                    부모 씨앗 B <small>빨간 테두리가 B 씨앗</small>
+                  </span>
+                  <div className="chip-row">
+                    {FARMER_BASE_CROPS.map((c) => (
+                      <button
+                        key={`b-${c.id}`}
+                        type="button"
+                        className={`shape-card pick-card mg4-parent-card mg4-parent-b ${b === c.id ? 'on' : ''} ${a === c.id ? 'is-a' : ''}`}
+                        data-testid={`farmer-parentB-${c.id}`}
+                        aria-pressed={b === c.id}
+                        title={c.hint}
+                        onClick={() => chooseParent('b', c.id as FarmerBaseCropId)}
+                      >
+                        <span className="pick-thumb">
+                          <img src={assetUrl(c.asset)} alt="" draggable={false} />
+                        </span>
+                        <span className="shape-name">{c.name}</span>
+                        {b === c.id && (
+                          <span className="thumb-check" aria-hidden="true">
+                            <Icon name="check" size={11} strokeWidth={2.4} />
                           </span>
-                          <span className="shape-name">{c.name}</span>
-                          {seed === c.id && (
-                            <span className="thumb-check" aria-hidden="true">
-                              <Icon name="check" size={11} strokeWidth={2.4} />
-                            </span>
-                          )}
-                        </button>
-                      ))}
-                    </HScroll>
+                        )}
+                      </button>
+                    ))}
                   </div>
-                </>
-              )}
-
-              {step === 2 && (
-                <>
-                  <div className="tool-group fashion-row">
-                    <span className="tool-label">2단계 · 돌봄 도구를 골라 밭 칸을 눌러요</span>
-                    <HScroll className="fashion-tool-row" testId="farmer-care-row">
-                      {FARMER_CARE.map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          className={`tool-chip farmer-care-chip ${tool === c.id ? 'on' : ''}`}
-                          data-testid={`farmer-care-${c.id}`}
-                          aria-pressed={tool === c.id}
-                          title={c.hint}
-                          onClick={() => applyCareTool(c.id)}
-                        >
-                          {tool === c.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                          <Icon name={c.id === 'sun' ? 'sun' : c.id === 'water' ? 'drop' : 'sprout'} size={15} /> {c.toolName}
-                        </button>
-                      ))}
-                    </HScroll>
-                  </div>
-                  <div className="tool-group fashion-row">
-                    <span className="tool-label">
-                      {CARE_BY_ID[tool]?.name} <small>· {CARE_BY_ID[tool]?.hint}</small>
-                    </span>
-                    <div className="farmer-care-tip">
-                      밭 칸 위의 <b>돌봄 표시</b>와 같은 도구를 골라 칸을 누르면 <b>새싹 → 꽃 → 열매</b>로 쑥쑥 자라요!
-                    </div>
-                  </div>
-                </>
-              )}
-
-              {step === 3 && (
-                <>
-                  <div className="tool-group fashion-row farmer-row-full">
-                    <span className="tool-label">3단계 · 완성 바구니</span>
-                    <HScroll className="fashion-tool-row" testId="farmer-basket-row">
-                      {FARMER_BASKETS.map((b) => (
-                        <button
-                          key={b.id}
-                          type="button"
-                          className={`pick-card farmer-basket-card ${basket === b.id ? 'on' : ''}`}
-                          data-testid={`farmer-basket-${b.id}`}
-                          aria-pressed={basket === b.id}
-                          title={b.hint}
-                          onClick={() => {
-                            setBasket(b.id);
-                            sound.play('select');
-                          }}
-                        >
-                          <span className="pick-thumb">
-                            <img src={assetUrl(b.asset)} alt="" draggable={false} />
-                          </span>
-                          <span className="shape-name">{b.name}</span>
-                          {basket === b.id && (
-                            <span className="thumb-check" aria-hidden="true">
-                              <Icon name="check" size={11} strokeWidth={2.4} />
-                            </span>
-                          )}
-                        </button>
-                      ))}
-                    </HScroll>
-                  </div>
-                  <div className="tool-group fashion-row farmer-row-full">
-                    <span className="tool-label">리본 색</span>
-                    <HScroll className="fashion-tool-row" testId="farmer-ribbon-row">
-                      {FARMER_RIBBONS.map((r) => (
-                        <button
-                          key={r.id}
-                          type="button"
-                          className={`tool-chip farmer-ribbon-chip ${ribbon === r.id ? 'on' : ''}`}
-                          data-testid={`farmer-ribbon-${r.id}`}
-                          aria-pressed={ribbon === r.id}
-                          title={r.hint}
-                          onClick={() => {
-                            setRibbon(r.id);
-                            sound.play('snap');
-                          }}
-                        >
-                          {ribbon === r.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                          <span className="farmer-ribbon-swatch" aria-hidden="true" style={{ background: r.hex }} />
-                          {r.name}
-                        </button>
-                      ))}
-                    </HScroll>
-                  </div>
-                  <div className="tool-group fashion-row farmer-row-full">
-                    <span className="tool-label">라벨 태그</span>
-                    <HScroll className="fashion-tool-row" testId="farmer-tag-row">
-                      {FARMER_TAGS.map((t) => (
-                        <button
-                          key={t.id}
-                          type="button"
-                          className={`tool-chip farmer-tag-chip ${tag === t.id ? 'on' : ''}`}
-                          data-testid={`farmer-tag-${t.id}`}
-                          aria-pressed={tag === t.id}
-                          title={t.hint}
-                          onClick={() => {
-                            setTag(t.id);
-                            sound.play('stamp');
-                          }}
-                        >
-                          {tag === t.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                          <Icon name={t.id === 'heart' ? 'heart' : t.id === 'star' ? 'star' : t.id === 'leaf' ? 'leaf' : 'sun'} size={15} /> {t.name.replace(' 라벨', '')}
-                        </button>
-                      ))}
-                    </HScroll>
-                  </div>
-                </>
-              )}
-            </div>
-
-            <div className="tool-actions fashion-actions farmer-actions">
-              <button className="btn btn-ghost btn-sm" data-testid="farmer-undo-btn" disabled={!canUndo} onClick={undo}>
-                <Icon name="undo" size={14} /> 되돌리기
-              </button>
-              <button className="btn btn-ghost btn-sm" data-testid="farmer-clear-btn" disabled={!hasWork} onClick={clearAll}>
-                <Icon name="trash" size={14} /> 전체 비우기
-              </button>
-              <button className="btn btn-ghost btn-sm" data-testid="farmer-quick-btn" onClick={quickComplete}>
-                <Icon name="sparkle" size={14} /> 빠른 완성
-              </button>
-              {step === 1 && (
+                </div>
+              </div>
+              <div className="tool-actions mg4-actions">
+                <button className="btn btn-sm btn-ghost" data-testid="farmer-undo-btn" disabled={history.length === 0} onClick={undo}>
+                  <Icon name="undo" size={14} /> 되돌리기
+                </button>
+                <button className="btn btn-sm btn-ghost" data-testid="farmer-plant-all-btn" onClick={plantAll}>
+                  <Icon name="sprout" size={14} /> 밭에 모두 심기
+                </button>
+                <button className="btn btn-sm btn-ghost" data-testid="farmer-quick-btn" onClick={quickComplete}>
+                  <Icon name="sparkle" size={14} /> 빠른 완성
+                </button>
                 <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="farmer-step-next" onClick={() => goStep(2)}>
-                  다음: 가꾸기 <Icon name="arrowRight" size={16} />
+                  다음: 물길 퍼즐 <Icon name="arrowRight" size={16} />
                 </button>
-              )}
-              {step === 2 && (
-                <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="farmer-step-next-2" onClick={() => goStep(3)}>
-                  다음: 수확 <Icon name="arrowRight" size={16} />
+              </div>
+            </div>
+          )}
+
+          {step === 2 && (
+            <div className="baker-tools activity-tools farmer-tools mg4-tools" data-testid="farmer-tools">
+              <div className="activity-tool-scroll">
+                <div className="tool-group scroll-x">
+                  <span className="tool-label">
+                    물길 퍼즐 <small>수원(우물)에서 모든 밭까지 물길을 이어요</small>
+                  </span>
+                  <div className="mg4-puzzle-tip">
+                    <span className="mg4-tip-chip">
+                      <Icon name="rotate" size={13} /> 관을 누르면 90° 회전
+                    </span>
+                    <span className="mg4-tip-chip">
+                      <Icon name="warn" size={13} /> 해충·잡초는 먼저 눌러 정리
+                    </span>
+                    <span className={`mg4-tip-chip ${solved ? 'ok' : ''}`} data-testid="farmer-water-status">
+                      <Icon name="drop" size={13} /> 물이 닿은 밭 {water.wateredPlots.length}/{plots.length}
+                    </span>
+                    <span className="mg4-tip-chip" data-testid="farmer-pest-status">
+                      <Icon name="sprout" size={13} /> 남은 해충 {pestsRemaining}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <div className="tool-actions mg4-actions">
+                <button className="btn btn-sm btn-ghost" data-testid="farmer-undo-btn" disabled={history.length === 0} onClick={undo}>
+                  <Icon name="undo" size={14} /> 되돌리기
                 </button>
-              )}
-              {step === 3 && (
+                <button className="btn btn-sm btn-ghost" data-testid="farmer-shuffle-btn" onClick={() => {
+                  // 같은 밭 크기로 새 물길 판을 섞는다 (심어 둔 밭 작물은 그대로)
+                  const nextSeed = baseSeed + 7;
+                  const pz = buildFarmerPuzzle(gridId, puzzleSeedFor(nextSeed, gridId));
+                  const cur = stateRef.current;
+                  const merged = cloneTiles(pz.tiles).map((t, i) => {
+                    const oldT = cur.tiles[i];
+                    return t.kind === 'plot' && oldT && oldT.kind === 'plot' ? { ...t, crop: oldT.crop ?? cur.cross.result } : t;
+                  });
+                  setBaseSeed(nextSeed);
+                  setTiles(merged);
+                  setPestsCleared(0);
+                  setHistory([]);
+                  sound.play('whoosh');
+                  setToast('물길을 새로 섞었어요!', 'info', 'info');
+                }}>
+                  <Icon name="refresh" size={14} /> 다시 섞기
+                </button>
+                <button className="btn btn-sm btn-ghost" data-testid="farmer-quick-btn" onClick={quickComplete}>
+                  <Icon name="sparkle" size={14} /> 빠른 완성
+                </button>
+                <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="farmer-step-next-2" disabled={!solved} onClick={() => goStep(3)}>
+                  다음: 개화·수확 <Icon name="arrowRight" size={16} />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {step === 3 && (
+            <div className="baker-tools activity-tools farmer-tools mg4-tools" data-testid="farmer-tools">
+              <div className="activity-tool-scroll">
+                <div className="tool-group scroll-x mg4-species-group">
+                  <span className="tool-label">
+                    품종 카드 <small>수확한 작물의 새 품종 이야기</small>
+                  </span>
+                  <div className={`mg4-species-card ${cross.hybrid ? 'hybrid' : ''}`} data-testid="farmer-species-card">
+                    <span className="mg4-species-thumb">
+                      <img src={assetUrl(crossDef?.asset ?? '')} alt="" draggable={false} />
+                    </span>
+                    <span className="mg4-species-text">
+                      <b>
+                        {crossDef?.name ?? '작물'} {crossHybrid?.rare ? '★ 숨은 희귀 품종' : cross.hybrid ? '· 새 품종' : ''}
+                      </b>
+                      <small>{cross.hybrid ? crossHybrid?.desc : '두 씨앗이 서로 닮아 새 품종이 나오지 않았어요 — 다른 조합에 도전해 봐요!'}</small>
+                    </span>
+                  </div>
+                </div>
+                <div className="tool-group scroll-x">
+                  <span className="tool-label">
+                    완성 바구니 <small>수확한 작물을 담아요</small>
+                  </span>
+                  <div className="chip-row">
+                    {FARMER_BASKETS.map((bs) => (
+                      <button
+                        key={bs.id}
+                        type="button"
+                        className={`pick-card farmer-basket-card ${basket === bs.id ? 'on' : ''}`}
+                        data-testid={`farmer-basket-${bs.id}`}
+                        aria-pressed={basket === bs.id}
+                        title={bs.hint}
+                        onClick={() => {
+                          setBasket(bs.id);
+                          sound.play('select');
+                        }}
+                      >
+                        <span className="pick-thumb">
+                          <img src={assetUrl(bs.asset)} alt="" draggable={false} />
+                        </span>
+                        <span className="shape-name">{bs.name}</span>
+                        {basket === bs.id && (
+                          <span className="thumb-check" aria-hidden="true">
+                            <Icon name="check" size={11} strokeWidth={2.4} />
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="tool-group scroll-x">
+                  <span className="tool-label">리본 색</span>
+                  <div className="chip-row">
+                    {FARMER_RIBBONS.map((r) => (
+                      <button
+                        key={r.id}
+                        type="button"
+                        className={`tool-chip farmer-ribbon-chip ${ribbon === r.id ? 'on' : ''}`}
+                        data-testid={`farmer-ribbon-${r.id}`}
+                        aria-pressed={ribbon === r.id}
+                        title={r.hint}
+                        onClick={() => {
+                          setRibbon(r.id);
+                          sound.play('snap');
+                        }}
+                      >
+                        {ribbon === r.id && <Icon name="check" size={13} strokeWidth={2.4} />}
+                        <span className="farmer-ribbon-swatch" aria-hidden="true" style={{ background: r.hex }} />
+                        {r.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="tool-group scroll-x">
+                  <span className="tool-label">라벨 태그</span>
+                  <div className="chip-row">
+                    {FARMER_TAGS.map((tg) => (
+                      <button
+                        key={tg.id}
+                        type="button"
+                        className={`tool-chip farmer-tag-chip ${tag === tg.id ? 'on' : ''}`}
+                        data-testid={`farmer-tag-${tg.id}`}
+                        aria-pressed={tag === tg.id}
+                        title={tg.hint}
+                        onClick={() => {
+                          setTag(tg.id);
+                          sound.play('stamp');
+                        }}
+                      >
+                        {tag === tg.id && <Icon name="check" size={13} strokeWidth={2.4} />}
+                        <Icon name={tg.id === 'heart' ? 'heart' : tg.id === 'star' ? 'star' : tg.id === 'leaf' ? 'leaf' : 'sun'} size={15} /> {tg.name.replace(' 라벨', '')}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <div className="tool-actions mg4-actions">
+                <button className="btn btn-sm btn-ghost" data-testid="farmer-harvest-all-btn" onClick={() => {
+                  const cur = stateRef.current;
+                  if (!cur.growthDone) return;
+                  const remaining = plotEntries(cur.tiles).filter((p) => p.crop && !cur.harvestedPlots.includes(p.idx));
+                  if (remaining.length === 0) return;
+                  setHarvestedPlots((h) => [...h, ...remaining.map((p) => p.idx)]);
+                  setHarvested((h) => [...h, ...remaining.map((p) => p.crop as FarmerCropId)]);
+                  sound.play('pop');
+                }}>
+                  <Icon name="sprout" size={14} /> 모두 수확
+                </button>
+                <button className="btn btn-sm btn-ghost" data-testid="farmer-quick-btn" onClick={quickComplete}>
+                  <Icon name="sparkle" size={14} /> 빠른 완성
+                </button>
                 <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="farmer-complete-btn" onClick={onComplete}>
                   바구니 완성! <Icon name="sparkle" size={16} />
                 </button>
-              )}
+              </div>
             </div>
-          </div>
+          )}
 
           {missing && missing.length > 0 && (
             <div className="missing-card" data-testid="missing-card">
@@ -1349,38 +1394,15 @@ export default function FarmerScreen() {
         </div>
       </div>
 
-      {clearConfirm && (
-        <Modal
-          title="텃밭과 바구니를 모두 비울까요?"
-          icon="trash"
-          onClose={() => setClearConfirm(false)}
-          className="confirm-card"
-          testId="farmer-clear-confirm"
-        >
-          <p className="modal-text">
-            지금 심은 작물 {planted}개 · 수확한 작물 {harvested.length}개가 모두 사라져요.
-          </p>
-          <p className="modal-text soft">하나씩 되돌리고 싶으면 [되돌리기]를 눌러요.</p>
-          <div className="modal-actions">
-            <button className="btn btn-ghost" data-testid="farmer-clear-cancel" onClick={() => setClearConfirm(false)}>
-              그만두기
-            </button>
-            <button className="btn btn-rose" data-testid="farmer-clear-confirm-btn" onClick={doClearAll}>
-              <Icon name="trash" size={14} /> 모두 비우기
-            </button>
-          </div>
-        </Modal>
-      )}
-
       {exitConfirm && (
         <Modal
-          title="농사 짓던 텃밭을 그만둘까요?"
+          title="농사 짓던 밭을 그만둘까요?"
           icon="sprout"
           onClose={() => setExitConfirm(false)}
           className="confirm-card"
           testId="work-exit-confirm"
         >
-          <p className="modal-text">지금 나가면 심은 씨앗과 가꾼 작물, 바구니가 사라져요.</p>
+          <p className="modal-text">지금 나가면 심은 씨앗과 물길 퍼즐이 사라져요.</p>
           <div className="modal-actions">
             <button className="btn btn-ghost" data-testid="work-exit-cancel" onClick={() => setExitConfirm(false)}>
               계속 농사짓기
@@ -1407,7 +1429,7 @@ export default function FarmerScreen() {
         isFree={!!isFree}
         mission={mission}
         checks={checks}
-        payload={payload}
+        payload={buildOutPayload()}
         suggested={suggested}
         workName={workName}
         setWorkName={setWorkName}
@@ -1441,6 +1463,9 @@ export default function FarmerScreen() {
           onCleanup={limitCleanup}
         />
       )}
+
+      <FarmerCodexModal open={codexOpen} codex={codex} onClose={() => setCodexOpen(false)} />
     </div>
   );
 }
+

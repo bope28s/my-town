@@ -11,18 +11,26 @@ import type {
   ArtistWorkPayload,
 } from '../domain/types';
 import {
+  ARTIST_CLAY_PARTS,
   ARTIST_COLORS,
   ARTIST_LIMITS,
   ARTIST_WOOD_TONES,
   CLAY_BY_ID,
+  CLAY_PART_BY_ID,
   GLAZE_BY_ID,
   RATIO_BY_ID,
   STAMP_BY_ID,
+  STENCIL_BY_ID,
   WOOD_TONE_BY_ID,
   artistColorHex,
   artistMediumOf,
+  isArtistV2,
+  mixPigmentHex,
+  potteryFiredOf,
   potteryHalfWidth,
+  unfiredGlazePalette,
 } from '../data/artist';
+import type { ArtistStencil } from '../domain/types';
 import { assetSize, getImage, hasImage } from '../assets';
 import { heartPath, mulberry32, rrPath, starPath } from './canvas';
 
@@ -1106,7 +1114,7 @@ const potteryBitmapCache = new Map<string, PotteryBitmap>();
  *  · 미세한 점토·유약 노이즈(법선 흔들림 + 알베도 반점) · 입 안쪽 깊은 3D 음영 · 굽 아래 AO
  *  · 2D 외곽선(stroke)·딱딱한 수평선 없이 부드러운 실루엣 알파로 끝난다
  */
-function buildPotteryBitmap(data: ArtistPotteryData, size: number, wheelOk: boolean): PotteryBitmap {
+function buildPotteryBitmap(data: ArtistPotteryData, size: number, wheelOk: boolean, firedOn: boolean): PotteryBitmap {
   const g = potteryGeom(data, size, wheelOk);
   const { cx, baseY, potH, topY, maxR, rimRy, baseRy, r0, rTop, rMax } = g;
   const clay = CLAY_BY_ID[data.clay] ?? Object.values(CLAY_BY_ID)[0];
@@ -1114,9 +1122,37 @@ function buildPotteryBitmap(data: ArtistPotteryData, size: number, wheelOk: bool
   const clayD = hexRgb(clay.dark);
   const clayM = hexRgb(clay.mid);
   const clayL = hexRgb(clay.light);
-  const glaD = hexRgb(glaze.dark);
-  const glaM = hexRgb(glaze.mid);
-  const glaL = hexRgb(glaze.light);
+  // 4차 개편(v2): 유약 배합(투톤·물들임)·가마 굽기 반전 팔레트
+  const glaze2Def = GLAZE_BY_ID[data.glaze2 ?? data.glaze] ?? glaze;
+  const glazeStyle = data.glazeStyle ?? 'solid';
+  const v2Pot = data.glazeStyle !== undefined || data.glaze2 !== undefined;
+  const firedDef = v2Pot && firedOn ? potteryFiredOf(data) : null;
+  const ep = (p: { light: string; mid: string; dark: string }) => ({ light: hexRgb(p.light), mid: hexRgb(p.mid), dark: hexRgb(p.dark) });
+  let palA = ep(glaze);
+  let palB = ep(glaze2Def);
+  if (firedDef) {
+    palA = { light: hexRgb(firedDef.light), mid: hexRgb(firedDef.mid), dark: hexRgb(firedDef.dark) };
+    palB = palA;
+  } else if (v2Pot) {
+    // 굽기 전 — 차분한 흙빛/파스텔 유약
+    palA = ep(unfiredGlazePalette(glaze.light, glaze.mid, glaze.dark));
+    palB = ep(unfiredGlazePalette(glaze2Def.light, glaze2Def.mid, glaze2Def.dark));
+  }
+  const lerpTri = (a: [number, number, number], b: [number, number, number], k: number): [number, number, number] => [
+    a[0] + (b[0] - a[0]) * k,
+    a[1] + (b[1] - a[1]) * k,
+    a[2] + (b[2] - a[2]) * k,
+  ];
+  const palAt = (t: number): { light: [number, number, number]; mid: [number, number, number]; dark: [number, number, number] } => {
+    if (!v2Pot || glazeStyle === 'solid') return palA;
+    const k = Math.max(0, Math.min(1, t));
+    if (glazeStyle === 'twotone') return k >= 0.5 ? palB : palA;
+    return { light: lerpTri(palA.light, palB.light, k), mid: lerpTri(palA.mid, palB.mid, k), dark: lerpTri(palA.dark, palB.dark, k) };
+  };
+  const topPal = palAt(1);
+  const glaD = topPal.dark;
+  const glaM = topPal.mid;
+  const glaL = topPal.light;
 
   const ringPeriod = size * 0.06;
   const ringK = (2 * Math.PI) / ringPeriod;
@@ -1228,6 +1264,11 @@ function buildPotteryBitmap(data: ArtistPotteryData, size: number, wheelOk: bool
     if (r <= 0.01) continue;
     const rp = ((rRows[Math.min(bh - 1, py + 1)] ?? 0) - (rRows[Math.max(0, py - 1)] ?? 0)) * 0.5; // dr/dy (화면 y 아래 양수)
     const rowOff = py * bw * 4;
+    // 4차 개편 — 높이에 따른 유약 색 (투톤·물들임)
+    const rowPal = v2Pot ? palAt((y - topY) / potH) : null;
+    const glaDr = rowPal ? rowPal.dark : glaD;
+    const glaMr = rowPal ? rowPal.mid : glaM;
+    const glaLr = rowPal ? rowPal.light : glaL;
     for (let px = 0; px < bw; px++) {
       const xo = bx0 + px + 0.5 - cx;
       const ax = Math.abs(xo);
@@ -1324,10 +1365,17 @@ function buildPotteryBitmap(data: ArtistPotteryData, size: number, wheelOk: bool
       let cg = col[1];
       let cb = col[2];
       if (gMix > 0.001) {
-        mixPal(col, [glaD[0], glaD[1], glaD[2]], [glaM[0], glaM[1], glaM[2]], [glaL[0], glaL[1], glaL[2]], L);
+        mixPal(col, [glaDr[0], glaDr[1], glaDr[2]], [glaMr[0], glaMr[1], glaMr[2]], [glaLr[0], glaLr[1], glaLr[2]], L);
         cr = cr + (col[0] - cr) * gMix;
         cg = cg + (col[1] - cg) * gMix;
         cb = cb + (col[2] - cb) * gMix;
+      }
+      // 가마 반전 — 반짝이는 별가루 글리터 (은하수·무지개 유약)
+      if (firedDef?.glitter && gMix > 0.3 && v2 > 0.58) {
+        const gl = (v2 - 0.58) * 1.6 * gMix;
+        cr += (255 - cr) * gl;
+        cg += (246 - cg) * gl;
+        cb += (255 - cb) * gl;
       }
       // subsurface clay warmth — 명암 경계(터미네이터) 언저리에서 흙이 붉게 달아오른다
       const sss = Math.pow(1 - Math.max(0, Math.min(1, ndl)), 2.2) * (0.3 + 0.7 * nz) * (0.16 * gMix + 0.34 * clayK);
@@ -1469,11 +1517,11 @@ function buildPotteryBitmap(data: ArtistPotteryData, size: number, wheelOk: bool
   return { canvas, bx0, by0 };
 }
 
-function getPotteryBitmap(data: ArtistPotteryData, size: number, wheelOk: boolean): PotteryBitmap {
-  const key = `${data.form}|${data.clay}|${data.glaze}|${data.height.toFixed(3)}|${data.belly.toFixed(3)}|${data.rim.toFixed(3)}|${Math.round(size)}|${wheelOk ? 1 : 0}`;
+function getPotteryBitmap(data: ArtistPotteryData, size: number, wheelOk: boolean, firedOn: boolean): PotteryBitmap {
+  const key = `${data.form}|${data.clay}|${data.glaze}|${data.glaze2 ?? ''}|${data.glazeStyle ?? ''}|${firedOn ? 1 : 0}|${data.height.toFixed(3)}|${data.belly.toFixed(3)}|${data.rim.toFixed(3)}|${Math.round(size)}|${wheelOk ? 1 : 0}`;
   const hit = potteryBitmapCache.get(key);
   if (hit) return hit;
-  const bmp = buildPotteryBitmap(data, size, wheelOk);
+  const bmp = buildPotteryBitmap(data, size, wheelOk, firedOn);
   if (potteryBitmapCache.size > 12) {
     const first = potteryBitmapCache.keys().next().value;
     if (first !== undefined) potteryBitmapCache.delete(first);
@@ -1483,10 +1531,12 @@ function getPotteryBitmap(data: ArtistPotteryData, size: number, wheelOk: boolea
 }
 
 /** 물감·유약 문양(줄무늬·점·별·하트) — 3D 몸통 위에 곡면을 따라 부드럽게 얹는다 */
-function drawPotteryPattern(ctx: CanvasRenderingContext2D, data: ArtistPotteryData, g: PotteryGeom, cx: number, topY: number, potH: number, size: number): void {
+function drawPotteryPattern(ctx: CanvasRenderingContext2D, data: ArtistPotteryData, g: PotteryGeom, cx: number, topY: number, potH: number, size: number, firedOn = true): void {
   if (data.pattern === 'none') return;
   const glaze = GLAZE_BY_ID[data.glaze] ?? Object.values(GLAZE_BY_ID)[0];
-  const patCol = rgbMix(glaze.light, '#FFFFFF', 0.5);
+  const v2Pot = data.glazeStyle !== undefined || data.glaze2 !== undefined;
+  const fired = v2Pot && firedOn ? potteryFiredOf(data) : null;
+  const patCol = fired ? rgbMix(fired.accent, '#FFFFFF', 0.25) : v2Pot ? rgbMix(unfiredGlazePalette(glaze.light, glaze.mid, glaze.dark).light, '#FFFFFF', 0.4) : rgbMix(glaze.light, '#FFFFFF', 0.5);
   const midY = topY + potH * 0.5;
   ctx.save();
   ctx.globalAlpha = 0.9;
@@ -1551,9 +1601,12 @@ export function drawPottery(
   x: number,
   y: number,
   size: number,
-  opts: { bg?: boolean } = {},
+  opts: { bg?: boolean; firedOn?: boolean; wheel?: boolean } = {},
 ): void {
-  const wheelOk = hasImage(POTTERY_WHEEL_ASSET);
+  const v2Pot = data.glazeStyle !== undefined || data.glaze2 !== undefined;
+  const firedOn = opts.firedOn ?? v2Pot;
+  const drawWheel = opts.wheel !== false;
+  const wheelOk = drawWheel && hasImage(POTTERY_WHEEL_ASSET);
   const g = potteryGeom(data, size, wheelOk);
   const { cx, baseY, potH, topY, baseRy, r0 } = g;
 
@@ -1575,24 +1628,26 @@ export function drawPottery(
 
   // 2) 3D 물레 회전판 (접지 그림자 포함 에셋) — 가로세로를 눌러 도자기 입 호와 같은 시점으로
   const wheelFaceY = baseY + size * 0.012;
-  if (wheelOk) {
-    const img = getImage(POTTERY_WHEEL_ASSET) as HTMLImageElement;
-    const ar = img.naturalWidth && img.naturalHeight ? img.naturalHeight / img.naturalWidth : 0.7626;
-    const ww = size * 0.88;
-    const wh = ww * ar * 0.56;
-    const wx = cx - WHEEL_FACE.cx * ww;
-    const wy = wheelFaceY - WHEEL_FACE.cy * wh;
-    ctx.drawImage(img, wx, wy, ww, wh);
-  } else {
-    // 에셋이 없을 때의 벡터 대체 물레판
-    ctx.beginPath();
-    ctx.ellipse(cx, wheelFaceY, size * 0.36, size * 0.075, 0, 0, Math.PI * 2);
-    ctx.fillStyle = '#D9C8B4';
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(cx, wheelFaceY, size * 0.28, size * 0.05, 0, 0, Math.PI * 2);
-    ctx.fillStyle = '#EFE2D0';
-    ctx.fill();
+  if (drawWheel) {
+    if (wheelOk) {
+      const img = getImage(POTTERY_WHEEL_ASSET) as HTMLImageElement;
+      const ar = img.naturalWidth && img.naturalHeight ? img.naturalHeight / img.naturalWidth : 0.7626;
+      const ww = size * 0.88;
+      const wh = ww * ar * 0.56;
+      const wx = cx - WHEEL_FACE.cx * ww;
+      const wy = wheelFaceY - WHEEL_FACE.cy * wh;
+      ctx.drawImage(img, wx, wy, ww, wh);
+    } else {
+      // 에셋이 없을 때의 벡터 대체 물레판
+      ctx.beginPath();
+      ctx.ellipse(cx, wheelFaceY, size * 0.36, size * 0.075, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#D9C8B4';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(cx, wheelFaceY, size * 0.28, size * 0.05, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#EFE2D0';
+      ctx.fill();
+    }
   }
 
   // 3) 물레 위 도자기 접지 그림자 (부드러운 타원 AO)
@@ -1611,11 +1666,11 @@ export function drawPottery(
   ctx.restore();
 
   // 4) 3D 법선 셰이딩 몸통 (오프스크린 ImageData → 캐시)
-  const bmp = getPotteryBitmap(data, size, wheelOk);
+  const bmp = getPotteryBitmap(data, size, wheelOk, firedOn);
   ctx.drawImage(bmp.canvas, x + bmp.bx0, y + bmp.by0);
 
   // 5) 문양
-  drawPotteryPattern(ctx, data, g, cx, topY, potH, size);
+  drawPotteryPattern(ctx, data, g, cx, topY, potH, size, firedOn);
 
   // 6) 사인 도장
   if (seal) {
@@ -1623,6 +1678,182 @@ export function drawPottery(
     drawArtistSealShape(ctx, seal, x + size * 0.88, y + size * 0.88, r, artistColorHex(sealColor));
   }
   ctx.restore();
+}
+
+// ══════════════════════════════════════════════════════════════
+// 4차 개편 — 회화 v2: 3D 클레이 스텐실 마스크에 섞은 물감·질감을 입히고, 입체 파츠를 올린다
+// ══════════════════════════════════════════════════════════════
+const stencilTintCache = new Map<string, HTMLCanvasElement>();
+
+function hashStr(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/** 스텐실 모양 하나를 섞은 물감 색·질감으로 물들인 캔버스 (3D 클레이 음영 유지) */
+export function getStencilTintedCanvas(st: Pick<ArtistStencil, 'shape' | 'a' | 'b' | 'mix' | 'texture'>): HTMLCanvasElement | null {
+  const def = STENCIL_BY_ID[st.shape];
+  if (!def || !hasImage(def.asset)) return null;
+  const key = `${st.shape}|${st.a}|${st.b}|${st.mix}|${st.texture}`;
+  const hit = stencilTintCache.get(key);
+  if (hit) return hit;
+  const img = getImage(def.asset) as HTMLImageElement;
+  const w = img.naturalWidth || img.width || 300;
+  const h = img.naturalHeight || img.height || 300;
+  const c = makeOffscreen(w, h);
+  const ctx = c.getContext('2d') as CanvasRenderingContext2D;
+  const base = mixPigmentHex(st.a, st.b, st.mix);
+  // 1) 모양 실루엣 그대로 물감 색 채우기
+  ctx.drawImage(img, 0, 0, w, h);
+  ctx.globalCompositeOperation = 'source-in';
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, w, h);
+  // 2) 질감 — 스폰지 톡톡 / 물결 붓질 (실루엣 안에만)
+  ctx.globalCompositeOperation = 'source-atop';
+  const rnd = mulberry32(hashStr(key) % 100000);
+  const mn = Math.min(w, h);
+  if (st.texture === 'sponge') {
+    const n = Math.round((w * h) / (mn * mn) * 95);
+    for (let i = 0; i < n; i++) {
+      const x = rnd() * w;
+      const y = rnd() * h;
+      const r = mn * (0.035 + rnd() * 0.075);
+      const light = rnd() > 0.5;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, light ? 'rgba(255, 252, 240, 0.34)' : 'rgba(40, 24, 12, 0.16)');
+      g.addColorStop(1, light ? 'rgba(255, 252, 240, 0)' : 'rgba(40, 24, 12, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else {
+    // 물결 붓질 — 살살 흐르는 곡선 띠 + 옅은 하이라이트
+    const bands = 7;
+    for (let b = 0; b < bands; b++) {
+      const y0 = h * (0.12 + (b / (bands - 1)) * 0.76);
+      const amp = h * 0.035;
+      const ph = rnd() * Math.PI * 2;
+      const light = b % 2 === 0;
+      ctx.beginPath();
+      for (let x = -10; x <= w + 10; x += 8) {
+        const y = y0 + Math.sin((x / w) * Math.PI * 4 + ph) * amp;
+        if (x === -10) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = light ? 'rgba(255, 250, 236, 0.42)' : 'rgba(38, 22, 12, 0.16)';
+      ctx.lineWidth = h * (light ? 0.05 : 0.035);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+    }
+    // 붓 끝 톡톡 — 표면에 남는 결
+    for (let i = 0; i < 26; i++) {
+      const x = rnd() * w;
+      const y = rnd() * h;
+      const r = mn * (0.015 + rnd() * 0.03);
+      ctx.beginPath();
+      ctx.ellipse(x, y, r * 2.2, r * 0.8, rnd() * Math.PI, 0, Math.PI * 2);
+      ctx.fillStyle = rnd() > 0.5 ? 'rgba(255, 250, 236, 0.3)' : 'rgba(40, 24, 12, 0.12)';
+      ctx.fill();
+    }
+  }
+  // 3) 원래 3D 클레이 음영을 곱해 입체감 유지
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.globalAlpha = 0.5;
+  ctx.drawImage(img, 0, 0, w, h);
+  ctx.globalAlpha = 1;
+  // 4) 위쪽 하이라이트 — 스텐실 표면의 말랑한 광택
+  ctx.globalCompositeOperation = 'source-atop';
+  const hl = ctx.createLinearGradient(0, 0, 0, h);
+  hl.addColorStop(0, 'rgba(255, 255, 250, 0.22)');
+  hl.addColorStop(0.45, 'rgba(255, 255, 250, 0)');
+  hl.addColorStop(1, 'rgba(30, 16, 8, 0.12)');
+  ctx.fillStyle = hl;
+  ctx.fillRect(0, 0, w, h);
+  ctx.globalCompositeOperation = 'source-over';
+  if (stencilTintCache.size > 40) {
+    const first = stencilTintCache.keys().next().value;
+    if (first !== undefined) stencilTintCache.delete(first);
+  }
+  stencilTintCache.set(key, c);
+  return c;
+}
+
+/**
+ * 회화 v2 도화지 위 내용 — 스텐실(물감·질감) → 입체 클레이 파츠 → 사인 도장.
+ *  불투명 캔버스(W×H)에 그려 돌려준다 (화면 미리보기·앨범 렌더 공용).
+ */
+export function renderArtistV2Canvas(
+  payload: ArtistWorkPayload,
+  W: number,
+  H: number,
+  opts: { paper?: boolean } = {},
+): HTMLCanvasElement {
+  const c = makeOffscreen(W, H);
+  const ctx = c.getContext('2d') as CanvasRenderingContext2D;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  if (opts.paper !== false) ctx.drawImage(getArtistPaper(W, H), 0, 0, W, H);
+  const stencils = payload.stencils ?? [];
+  // 스텐실 — 놓은 순서대로. 겹치면 물감이 살짝 비쳐 섞여 보인다
+  for (const st of stencils) {
+    const tinted = getStencilTintedCanvas(st);
+    const aspect = tinted ? tinted.width / Math.max(1, tinted.height) : 1.2;
+    const h = st.size * H;
+    const w = h * aspect;
+    const cx = st.x * W;
+    const cy = st.y * H;
+    ctx.save();
+    // 접지 느낌의 부드러운 그림자
+    ctx.globalAlpha = 0.16;
+    ctx.fillStyle = '#3b2a1c';
+    ctx.beginPath();
+    ctx.ellipse(cx + w * 0.02, cy + h * 0.44, w * 0.42, h * 0.1, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    ctx.globalAlpha = st.filled ? 0.95 : 1;
+    const clayDef = STENCIL_BY_ID[st.shape];
+    if (!st.filled && clayDef && hasImage(clayDef.asset)) {
+      // 아직 물감을 채우지 않은 스텐실 — 흰 3D 클레이 틀 그대로
+      ctx.drawImage(getImage(clayDef.asset) as HTMLImageElement, cx - w / 2, cy - h / 2, w, h);
+    } else if (tinted) {
+      ctx.drawImage(tinted, cx - w / 2, cy - h / 2, w, h);
+    } else {
+      // 에셋이 없을 때의 단순 실루엣 대체
+      ctx.fillStyle = st.filled ? mixPigmentHex(st.a, st.b, st.mix) : 'rgba(255,250,240,0.6)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, w * 0.42, h * 0.42, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  // 입체 클레이 파츠
+  const parts = payload.parts ?? [];
+  for (const p of parts) {
+    const def = CLAY_PART_BY_ID[p.id] ?? ARTIST_CLAY_PARTS[0];
+    if (!hasImage(def.asset)) continue;
+    const img = getImage(def.asset) as HTMLImageElement;
+    const aspect = (img.naturalWidth || img.width || 1) / Math.max(1, img.naturalHeight || img.height || 1);
+    const h = def.size * H;
+    const w = h * aspect;
+    const cx = p.x * W;
+    const cy = p.y * H;
+    ctx.save();
+    ctx.shadowColor = 'rgba(45, 30, 18, 0.4)';
+    ctx.shadowBlur = H * 0.02;
+    ctx.shadowOffsetY = H * 0.012;
+    ctx.drawImage(img, cx - w / 2, cy - h / 2, w, h);
+    ctx.restore();
+  }
+  // 사인 도장
+  drawArtistSealInPaper(ctx, W, H, payload.seal, payload.sealColor ?? 'red');
+  return c;
 }
 
 // ── 통합: 액자에 담긴 완성 그림을 (x,y,w,h) 박스에 그린다 ─────────────
@@ -1656,6 +1887,13 @@ export function renderArtistFramed(ctx: CanvasRenderingContext2D, payload: Artis
   const py = y + border;
   const pw = w - border * 2;
   const ph = h - border * 2;
+  if (isArtistV2(payload)) {
+    // 4차 개편 — 스텐실 아트: 도화지 + 스텐실 물감 + 입체 파츠 + 사인 도장 + 액자
+    const art = renderArtistV2Canvas(payload, W, H);
+    ctx.drawImage(art, px, py, pw, ph);
+    drawArtistFrameRing(ctx, x, y, w, h, border, payload.frame);
+    return;
+  }
   // 1) 도화지 + 밑그림 + 물감 레이어
   ctx.save();
   ctx.beginPath();

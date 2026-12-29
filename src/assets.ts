@@ -46,7 +46,24 @@ export const FARMER_CROP_IDS = ['strawberry', 'carrot', 'tomato', 'corn', 'herb'
 export const FARMER_BASKET_IDS = ['wicker', 'crate', 'cloth'] as const;
 // v3 8+9단계 시안 피드백 — 농부 텃밭 성장 0~2단계(씨앗 · 새싹 · 작물 색 꽃) 3D 점토 PNG
 export const FARMER_STAGE_COMMON_IDS = ['seed', 'sprout'] as const;
-export const FARMER_STAGE_FLOWER_IDS = ['strawberry', 'carrot', 'tomato', 'corn', 'herb', 'sunflower'] as const;
+export const FARMER_STAGE_FLOWER_IDS = ['strawberry', 'carrot', 'tomato', 'corn', 'herb', 'sunflower', 'rainbowcarrot', 'hearttomato', 'candycorn', 'moonberry'] as const;
+// 4차 개편 — 농부 물길 타일·교배 작물·해충 3D 클레이 에셋 + 화실 스텐실·가마
+const FARMER2_PIPE_IDS = ['source', 'pipe-straight', 'pipe-elbow', 'pipe-tee'] as const;
+const FARMER2_HYBRID_IDS = ['rainbowcarrot', 'hearttomato', 'candycorn', 'moonberry'] as const;
+const FARMER2_PEST_IDS = ['caterpillar', 'snail', 'weed', 'pebble'] as const;
+export const FARMER2_ASSET_PATHS: string[] = [
+  ...FARMER2_PIPE_IDS.map((id) => `farmer2/${id}.png`),
+  ...FARMER2_HYBRID_IDS.map((id) => `farmer2/hybrid-${id}.png`),
+  ...FARMER2_PEST_IDS.map((id) => `farmer2/pest-${id}.png`),
+];
+const ARTIST2_STENCIL_IDS = ['cloud', 'mountain', 'flower', 'star', 'house', 'cat'] as const;
+export const ARTIST2_ASSET_PATHS: string[] = [
+  ...ARTIST2_STENCIL_IDS.map((id) => `artist2/stencil-${id}.png`),
+  'artist2/kiln-closed.png',
+  'artist2/kiln-open.png',
+  'artist2/pedestal.png',
+  'artist2/glaze-jar.png',
+];
 // 라운드10 — 마을 성장 풍경 3D 클레이 에셋 8종(분수·꽃화단 2종·노점·가로등·무대·축제 배너 2종)
 export const GROWTH_SCENERY_ASSET_IDS = ['fountain', 'flowerbed-1', 'flowerbed-2', 'stall', 'lamp', 'stage', 'banner-1', 'banner-2'] as const;
 // 2차 개편 보정 — 동물병원 3D 클레이 조제 소품(절구 · 영양제 4형태 · 빈 플라스크)
@@ -137,6 +154,8 @@ export const ASSET_PATHS: string[] = [
   'artist/wood-carve-tex.jpg',
   'artist/pottery-wheel.png',
   ...FARMER_CROP_IDS.map((id) => `farmer/crop-${id}.png`),
+  ...FARMER2_ASSET_PATHS,
+  ...ARTIST2_ASSET_PATHS,
   ...FARMER_BASKET_IDS.map((id) => `farmer/basket-${id}.png`),
   ...FARMER_STAGE_COMMON_IDS.map((id) => `farmer/stage-${id}.png`),
   ...FARMER_STAGE_FLOWER_IDS.map((id) => `farmer/stage-flower-${id}.png`),

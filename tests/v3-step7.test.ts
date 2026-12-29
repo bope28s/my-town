@@ -52,6 +52,7 @@ import {
   FARMER_TAGS,
   FIRST_FARMER_ORDER,
   completeFarmerConditions,
+  completeFarmerV2,
   dominantFarmerCrop,
   emptyFarmerPayload,
   evaluateFarmerCondition,
@@ -503,7 +504,7 @@ describe('v3 7단계 ②: 농부 3단계 미니게임 데이터 · 작품 저장
     for (const t of [FIRST_FARMER_ORDER, ...FARMER_ORDER_POOL]) {
       expect(validateFarmerConditions(t.conditions), t.templateId).toBe(true);
       expect(t.conditions.length).toBeGreaterThanOrEqual(1);
-      expect(t.conditions.length).toBeLessThanOrEqual(2);
+      expect(t.conditions.length).toBeLessThanOrEqual(3);
       expect(t.reward.coins).toBeGreaterThan(0);
       expect(t.reward.xp).toBeGreaterThan(0);
     }
@@ -514,21 +515,45 @@ describe('v3 7단계 ②: 농부 3단계 미니게임 데이터 · 작품 저장
     expect(validateFarmerConditions([{ key: 'layout', label: '', icon: '', hint: '', value: 'nope' }])).toBe(false);
     expect(validateFarmerConditions([{ key: 'basket:nope', label: '', icon: '', hint: '', value: true }])).toBe(false);
     expect(validateFarmerConditions([{ key: 'count', label: '', icon: '', hint: '', value: 0 }])).toBe(false);
+    // 4차 개편 — 주문 조건 1~3개. 4개는 거절한다
     expect(
       validateFarmerConditions([
         { key: 'crop', label: '', icon: '', hint: '', value: 'strawberry' },
         { key: 'harvest', label: '', icon: '', hint: '', value: 'strawberry' },
         { key: 'count', label: '', icon: '', hint: '', value: 2 },
       ]),
+    ).toBe(true);
+    expect(
+      validateFarmerConditions([
+        { key: 'cross', label: '', icon: '', hint: '', value: 'rainbowcarrot' },
+        { key: 'harvest', label: '', icon: '', hint: '', value: 'rainbowcarrot' },
+        { key: 'grid', label: '', icon: '', hint: '', value: 'g44' },
+        { key: 'pests', label: '', icon: '', hint: '', value: 2 },
+      ]),
     ).toBe(false);
-    expect(evaluateFarmerOrder(FIRST_FARMER_ORDER.conditions, FARMER_OK).every((c) => c.met)).toBe(true);
-    // 풀의 모든 주문은 빠른 완성으로 조건을 채울 수 있고, 바구니에는 최소 1개 수확이 담긴다
-    for (const t of FARMER_ORDER_POOL) {
-      const done = completeFarmerConditions(emptyFarmerPayload('beds4'), t.conditions);
+    // v2 조건 키 유효성 — 교배·밭 판·해충·품종 수·씨앗
+    expect(validateFarmerConditions([{ key: 'cross', label: '', icon: '', hint: '', value: 'rainbowcarrot' }])).toBe(true);
+    expect(validateFarmerConditions([{ key: 'cross', label: '', icon: '', hint: '', value: 'nope' }])).toBe(false);
+    expect(validateFarmerConditions([{ key: 'grid', label: '', icon: '', hint: '', value: 'g44' }])).toBe(true);
+    expect(validateFarmerConditions([{ key: 'grid', label: '', icon: '', hint: '', value: 'nope' }])).toBe(false);
+    expect(validateFarmerConditions([{ key: 'pests', label: '', icon: '', hint: '', value: 2 }])).toBe(true);
+    expect(validateFarmerConditions([{ key: 'pests', label: '', icon: '', hint: '', value: 99 }])).toBe(false);
+    expect(validateFarmerConditions([{ key: 'kinds', label: '', icon: '', hint: '', value: 3 }])).toBe(true);
+    expect(validateFarmerConditions([{ key: 'kinds', label: '', icon: '', hint: '', value: 0 }])).toBe(false);
+    expect(validateFarmerConditions([{ key: 'seed', label: '', icon: '', hint: '', value: 'carrot' }])).toBe(true);
+    expect(validateFarmerConditions([{ key: 'seed', label: '', icon: '', hint: '', value: 'nope' }])).toBe(false);
+    // 4차 개편 첫 주문과 풀의 모든 주문은 v2 빠른 완성(completeFarmerV2)으로 조건을 채울 수 있고, 최소 1개 수확이 담긴다
+    for (const t of [FIRST_FARMER_ORDER, ...FARMER_ORDER_POOL]) {
+      const done = completeFarmerV2(t.conditions);
+      expect(done.rev, t.templateId).toBe(2);
       expect(evaluateFarmerOrder(t.conditions, done).every((c) => c.met), t.templateId).toBe(true);
       expect(done.harvested.length, t.templateId).toBeGreaterThanOrEqual(1);
       expect(checkInvariants({ ...freeVillage(), works: [makeFarmerWork(freeVillage(), 'w-t', 't', done)] })).toEqual([]);
     }
+    // 레거시(v1) 조건도 completeFarmerConditions 로 그대로 채워진다
+    const legacyDone = completeFarmerConditions(emptyFarmerPayload('beds4'), [{ key: 'harvest', label: '', icon: '', hint: '', value: 'strawberry' }]);
+    expect(legacyDone.rev).toBeUndefined();
+    expect(evaluateFarmerOrder([{ key: 'harvest', label: '', icon: '', hint: '', value: 'strawberry' }], legacyDone).every((c) => c.met)).toBe(true);
     // 빠른 완성 — 6칸 텃밭 + 4개 이상 수확
     const doneCount = completeFarmerConditions(emptyFarmerPayload('beds4'), [
       { key: 'layout', label: '', icon: '', hint: '', value: 'beds6' },
@@ -548,29 +573,36 @@ describe('v3 7단계 ②: 농부 3단계 미니게임 데이터 · 작품 저장
     let g = addShop(freeVillage(), 'p5', 'farmer', '단비');
     const mission = makeFirstMissionForJob(g.village.id, g.slot.slotId, 'farmer', 4000);
     g = { ...g, missions: [mission] };
-    // 딸기가 없는 바구니 → conditions_not_met
+    // 4차 개편 첫 주문: 무지개당근 교배 + 무지개당근 수확
+    const goodV2 = completeFarmerV2(mission.concreteConditions);
+    expect(goodV2.gridId).toBe('g43');
+    expect(goodV2.cross?.result).toBe('rainbowcarrot');
+    expect(evaluateConditionsForJob('farmer', mission.concreteConditions, goodV2).every((c) => c.met)).toBe(true);
+    // 교배가 다른 작물(딸기×딸기)이고 수확도 딸기 → conditions_not_met
     const wrong = sanitizeFarmerPayload({
-      ...FARMER_OK,
-      plants: [{ crop: 'carrot', growth: 3, harvested: true }, { crop: null, growth: 0 }, { crop: null, growth: 0 }, { crop: null, growth: 0 }],
-      harvested: ['carrot'],
+      ...goodV2,
+      cross: { a: 'strawberry', b: 'herb', result: 'strawberry', hybrid: false },
+      tiles: (goodV2.tiles ?? []).map((t) => (t.kind === 'plot' ? { ...t, crop: 'strawberry' as const } : t)),
+      harvested: ['strawberry'],
+      surpriseId: undefined,
+      surpriseTitle: undefined,
+      surpriseLine: undefined,
     });
-    const bad = applyMissionCompletion(g, { missionId: mission.id, work: { title: '당근 바구니', payload: wrong }, now: 5000 });
+    expect(wrong.cross).toMatchObject({ a: 'strawberry', b: 'herb', result: 'strawberry', hybrid: false });
+    const bad = applyMissionCompletion(g, { missionId: mission.id, work: { title: '딸기 바구니', payload: wrong }, now: 5000 });
     expect(bad.result.ok).toBe(false);
     expect(bad.result.reason).toBe('conditions_not_met');
     expect(bad.result.checks.map((c) => c.met)).toEqual([false, false]);
     expect(bad.data.works).toHaveLength(0);
-    // 딸기를 심었지만 아직 수확하지 않은 바구니 → 수확 조건 불통과
-    const plantedOnly = sanitizeFarmerPayload({
-      ...FARMER_OK,
-      plants: [{ crop: 'strawberry', growth: 2 }, { crop: null, growth: 0 }, { crop: null, growth: 0 }, { crop: null, growth: 0 }],
-      harvested: [],
-    });
+    // 무지개당근을 심었지만 아직 수확하지 않은 바구니 → 수확 조건 불통과
+    const plantedOnly = sanitizeFarmerPayload({ ...goodV2, harvested: [] });
     const bad2 = applyMissionCompletion(g, { missionId: mission.id, work: { title: '아직 꽃', payload: plantedOnly }, now: 5100 });
     expect(bad2.result.ok).toBe(false);
     expect(evaluateConditionsForJob('farmer', mission.concreteConditions, plantedOnly).map((c) => c.met)).toEqual([true, false]);
-    expect(evaluateConditionsForJob('farmer', mission.concreteConditions, FARMER_OK).every((c) => c.met)).toBe(true);
+    // 레거시 v1 바구니는 새 주문(교배 품종) 조건을 충족하지 못한다
+    expect(evaluateConditionsForJob('farmer', mission.concreteConditions, FARMER_OK).every((c) => c.met)).toBe(false);
 
-    const ok = applyMissionCompletion(g, { missionId: mission.id, work: { title: '딸기 가득 수확 바구니', payload: FARMER_OK }, now: 6000 });
+    const ok = applyMissionCompletion(g, { missionId: mission.id, work: { title: '무지개당근 수확 바구니', payload: goodV2 }, now: 6000 });
     expect(ok.result.ok).toBe(true);
     expect(ok.result.coinsGained).toBe(FIRST_FARMER_ORDER.reward.coins + 80);
     expect(ok.result.workId).toBeTruthy();
@@ -578,7 +610,17 @@ describe('v3 7단계 ②: 농부 3단계 미니게임 데이터 · 작품 저장
     expect(saved.jobId).toBe('farmer');
     expect(saved.type).toBe('farmer');
     expect((saved.payload as unknown as FarmerWorkPayload).kind).toBe('farmer');
-    expect((saved.payload as unknown as FarmerWorkPayload).harvested).toEqual(['strawberry', 'carrot']);
+    expect((saved.payload as unknown as FarmerWorkPayload).rev).toBe(2);
+    expect((saved.payload as unknown as FarmerWorkPayload).gridId).toBe('g43');
+    expect((saved.payload as unknown as FarmerWorkPayload).cross).toMatchObject({ result: 'rainbowcarrot', hybrid: true });
+    expect(['carrot']).toContain([(saved.payload as unknown as FarmerWorkPayload).cross!.a, (saved.payload as unknown as FarmerWorkPayload).cross!.b].find((x) => x === 'carrot'));
+    expect((saved.payload as unknown as FarmerWorkPayload).harvested.length).toBeGreaterThanOrEqual(1);
+    expect((saved.payload as unknown as FarmerWorkPayload).tiles).toHaveLength(12);
+    // 교배 도감에 발견 기록이 남는다
+    const codex = (ok.data.village as unknown as { farmerCodex?: Array<{ crop: string; count: number; a: string; b: string }> }).farmerCodex ?? [];
+    const rbCodex = codex.find((e) => e.crop === 'rainbowcarrot');
+    expect(rbCodex).toMatchObject({ crop: 'rainbowcarrot', count: 1 });
+    expect([rbCodex!.a, rbCodex!.b]).toContain('carrot');
     expect(memoryBookOf(ok.data.village).some((e) => e.kind === 'first-work' && e.jobId === 'farmer')).toBe(true);
     expect(checkInvariants(ok.data)).toEqual([]);
 
@@ -811,14 +853,15 @@ describe('v3 7단계 ④: 스토어 흐름 — 가게 짓기 · 농부 미니게
     const mission = st.data!.missions.find((m) => m.id === st.baker?.missionId)!;
     expect(mission.jobId).toBe('farmer');
     expect(mission.templateId).toBe('farmer-first');
-    expect(mission.orderTitle).toBe('딸기 가득 수확 바구니');
+    expect(mission.orderTitle).toBe('무지개당근 수확 바구니');
 
-    const done = await useGame.getState().completeOrder('딸기 가득 수확 바구니', FARMER_OK);
+    const done = await useGame.getState().completeOrder('무지개당근 수확 바구니', completeFarmerV2(mission.concreteConditions));
     expect(done.ok).toBe(true);
     expect(done.workId).toBeTruthy();
     st = useGame.getState();
     const savedWork = st.data!.works.find((w) => w.id === done.workId)!;
     expect(savedWork.jobId).toBe('farmer');
+    expect((savedWork.payload as unknown as FarmerWorkPayload).rev).toBe(2);
     expect(st.data!.jobProgress.find((p) => p.jobId === 'farmer')!.xp).toBeGreaterThanOrEqual(FIRST_FARMER_ORDER.reward.xp);
     expect(checkInvariants(st.data!)).toEqual([]);
 
@@ -873,17 +916,22 @@ describe('v3 7단계 ⑤: 화면 · 에셋 연결 확인', () => {
     expect(works).toContain("k === 'farmer'");
     expect(works).toContain('renderFarmerCanvas');
     const screen = read('src/screens/FarmerScreen.tsx');
-    for (const tid of ['farmer-canvas', 'farmer-step-next', 'farmer-step-next-2', 'farmer-complete-btn', 'farmer-quick-btn', 'farmer-undo-btn', 'farmer-clear-btn', 'farmer-back-btn', 'farmer-album-btn', 'farmer-tools', 'farmer-summary', 'farmer-tool-badge']) {
+    // 4차 개편 — 물길 퍼즐·씨앗 교배 화면의 testid
+    for (const tid of ['farmer-board', 'farmer-step-next', 'farmer-step-next-2', 'farmer-complete-btn', 'farmer-quick-btn', 'farmer-undo-btn', 'farmer-back-btn', 'farmer-album-btn', 'farmer-codex-btn', 'farmer-tools', 'farmer-summary', 'farmer-tool-badge', 'farmer-plant-all-btn', 'farmer-shuffle-btn', 'farmer-water-status', 'farmer-pest-status', 'farmer-harvest-all-btn', 'farmer-cross-name', 'farmer-memo-card', 'farmer-species-card', 'farmer-surprise-title']) {
       expect(screen, tid).toContain(`data-testid="${tid}"`);
     }
-    for (const prefix of ['farmer-step-tab-', 'farmer-layout-', 'farmer-seed-', 'farmer-care-', 'farmer-basket-', 'farmer-ribbon-', 'farmer-tag-']) {
+    for (const prefix of ['farmer-step-tab-', 'farmer-grid-', 'farmer-parentA-', 'farmer-parentB-', 'farmer-tile-', 'farmer-cell-', 'farmer-basket-', 'farmer-ribbon-', 'farmer-tag-']) {
       expect(screen, prefix).toContain('data-testid={`' + prefix);
     }
     expect(screen).toContain('jobId="farmer"');
     expect(screen).toContain('stage-farmer.jpg');
-    // 주문 패널의 조건 표시(testid cond-…)와 빠른 완성 연결
+    // 주문 패널의 조건 표시(testid cond-…)와 4차 개편 퍼즐 핵심 연동
     expect(screen).toContain('data-testid={`cond-${c.key}`}');
-    expect(screen).toContain('completeFarmerConditions');
+    expect(screen).toContain('evaluateFarmerOrder');
+    expect(screen).toContain('isFarmerPuzzleSolved');
+    expect(screen).toContain('buildFarmerPuzzle');
+    expect(screen).toContain('computeFarmerWater');
+    expect(screen).toContain('FarmerCodexModal');
   });
 
   it('농부 에셋 파일이 모두 있고, 건물 스프라이트·방 배경·가구·작물·바구니·밀짚모자가 등록돼 있다', () => {

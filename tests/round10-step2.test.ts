@@ -370,27 +370,32 @@ describe('라운드10-2차 ④: 화실 — 나무 조각 · 물레 도자기', (
     expect(suggestArtistTitle(emptyArtistPayload('free', 'square'))).toBe('그림');
   });
 
-  it('화실 화면·렌더러에 나무 조각·물레 도자기 구현이 연결돼 있다', () => {
+  it('화실 화면·렌더러에 물레 도자기·스텐실 아트 구현이 연결돼 있다 (4차 개편 — 조각 트랙은 화면에서 제외, 렌더·레거시 호환은 유지)', () => {
     const screen = read('src/screens/ArtistScreen.tsx');
+    // 4차 개편 트랙: ① 회화(스텐실 아트) ② 도자기(물레·유약·가마 반전)
+    expect(screen).toContain('artist-track-paint');
+    expect(screen).toContain('artist-track-pottery');
     for (const tid of [
-      'artist-medium-${m.id}',
-      'artist-wood-shape-${s.id}',
-      'artist-wood-tone-${t.id}',
-      'artist-pottery-form-${f.id}',
-      'artist-clay-${c.id}',
-      'artist-chisel-${c.id}',
-      'artist-rim-${r.id}',
-      'artist-glaze-${g.id}',
-      'artist-pottery-pattern-${pt.id}',
+      'art-form-${f.id}',
+      'art-clay-${c.id}',
+      'art-glaze-${g.id}',
+      'art-glaze2-${g.id}',
+      'art-pattern-${pt.id}',
+      'art-shape-${sh.id}',
+      'art-part-${p.id}',
+      'art-frame-${f.id}',
+      'art-seal-${sl.id}',
+      'art-fired-${f.id}',
     ]) {
       expect(screen, tid).toContain(`\`${tid}\``);
     }
-    expect(screen).toContain('artistCarveProgress');
-    expect(screen).toContain('autoCarveMarks');
-    expect(screen).toContain('drawWoodCarving');
     expect(screen).toContain('drawPottery');
-    expect(screen).toContain('data-medium={medium}');
+    expect(screen).toContain('renderArtistV2Canvas');
+    // 조각(wood) 트랙은 4차 개편에서 화면 UI 로 노출하지 않는다
+    expect(screen).not.toContain('drawWoodCarving');
+    expect(screen).not.toContain('autoCarveMarks');
     const render = read('src/render/artist.ts');
+    // 레거시 렌더·호환은 그대로 남는다
     expect(render).toContain('export function drawWoodCarving');
     expect(render).toContain('export function drawPottery');
     expect(render).toContain('export function traceWoodShapePath');

@@ -25,8 +25,8 @@ import type {
 } from './types';
 import { JOB_BY_ID } from '../data/jobs';
 import { guestDefOf } from '../data/guests';
-import { FRAME_BY_ID } from '../data/artist';
-import { BASKET_BY_ID, dominantFarmerCrop, sanitizeFarmerPayload } from '../data/farmer';
+import { FRAME_BY_ID, POTTERY_FORM_BY_ID, potteryFiredOf, stencilColorId } from '../data/artist';
+import { BASKET_BY_ID, CROP_BY_ID as FARMER_CROP_BY_ID, dominantFarmerCrop, sanitizeFarmerPayload } from '../data/farmer';
 import { COVER_BY_ID as COMPOSER_COVER_BY_ID, INSTRUMENT_BY_ID as COMPOSER_INSTRUMENT_BY_ID, MOOD_BY_ID as COMPOSER_MOOD_BY_ID, composerNoteCount, composerTopPitchIds, sanitizeComposerPayload } from '../data/composer';
 import { FABRIC_BY_ID as FASHION_FABRIC_BY_ID, mixDyeHex, nearestTargetColor } from '../data/fashion';
 import { josa } from './josa';
@@ -258,6 +258,44 @@ export function workTokenOf(work: Pick<Work, 'jobId' | 'title' | 'payload'>): Me
     };
   }
   if (jobId === 'artist') {
+    if (p.rev === 2) {
+      // 4차 개편(v2) — 회화(스텐실·파츠) · 도자기(가마 반전)
+      if (p.medium === 'pottery' && isObj(p.pottery)) {
+        const pot = p.pottery as { form?: string; glaze?: string; glaze2?: string; glazeStyle?: string };
+        const formId = typeof pot.form === 'string' ? pot.form : 'cup';
+        const formName = POTTERY_FORM_BY_ID[formId]?.noun ?? '컵';
+        const fired = pot.glaze ? potteryFiredOf({ glaze: pot.glaze as never, glaze2: pot.glaze2 as never, glazeStyle: pot.glazeStyle as never }) : null;
+        const firedName = typeof p.firedName === 'string' ? p.firedName : fired?.name ?? '도자기';
+        return {
+          jobId: 'artist',
+          title,
+          look: `pottery:${formId}`,
+          colors: fired ? [fired.id] : [],
+          note: [`도자기 ${formName}`, firedName].join(' · ').slice(0, 60),
+        };
+      }
+      const stencilsRaw = Array.isArray(p.stencils) ? p.stencils : [];
+      const partsRaw = Array.isArray(p.parts) ? p.parts : [];
+      const shapes: string[] = [];
+      const colors: string[] = [];
+      for (const s of stencilsRaw) {
+        if (!isObj(s) || !s.filled) continue;
+        if (typeof s.shape === 'string') shapes.push(s.shape);
+        if (typeof s.a === 'string' && typeof s.b === 'string') {
+          const cid = stencilColorId({ a: s.a as never, b: s.b as never, mix: Number(s.mix) || 0 });
+          if (!colors.includes(cid)) colors.push(cid);
+        }
+      }
+      const domShape = shapes[0] ?? 'cloud';
+      const frameName = FRAME_BY_ID[typeof p.frame === 'string' ? p.frame : 'wood']?.name ?? '액자';
+      return {
+        jobId: 'artist',
+        title,
+        look: `stencil:${domShape}`,
+        colors: colors.slice(0, MEMORY_COLORS_MAX),
+        note: [`스텐실 ${stencilsRaw.length}개`, partsRaw.length > 0 ? `파츠 ${partsRaw.length}개` : null, frameName].filter(Boolean).join(' · ').slice(0, 60),
+      };
+    }
     const marks = Array.isArray(p.marks) ? p.marks : [];
     const colorIds: string[] = [];
     let strokes = 0;
@@ -294,6 +332,19 @@ export function workTokenOf(work: Pick<Work, 'jobId' | 'title' | 'payload'>): Me
   if (jobId === 'farmer') {
     // v3 7단계 — 농부: 대표 작물·수확 색·바구니 종류를 작은 토큰으로 남긴다
     const fp = sanitizeFarmerPayload(p as Partial<FarmerWorkPayload>);
+    if (fp.rev === 2) {
+      // 4차 개편(v2) — 교배 품종·수확 작물·정리한 해충
+      const res = fp.cross?.result ?? dominantFarmerCrop(fp) ?? 'strawberry';
+      const cropName = FARMER_CROP_BY_ID[res]?.name ?? '작물';
+      const basketName = BASKET_BY_ID[fp.basket]?.name ?? '바구니';
+      return {
+        jobId: 'farmer',
+        title,
+        look: res,
+        colors: Array.from(new Set(fp.harvested)).slice(0, MEMORY_COLORS_MAX),
+        note: `${fp.cross?.hybrid ? '새 품종 ' : ''}${cropName} · 수확 ${fp.harvested.length}개 · ${basketName}`.slice(0, 60),
+      };
+    }
     const crop = dominantFarmerCrop(fp) ?? 'strawberry';
     const basketName = BASKET_BY_ID[fp.basket]?.name ?? '바구니';
     return {

@@ -6,7 +6,7 @@ import type { MemoryWorkToken } from '../domain/types';
 import { CAKE_CREAM_BY_ID, CAKE_SPONGES, DISH_COLOR_BY_ID, ICING_BY_ID, SPONGE_BY_ID } from '../data/baker';
 import { FLOWER_BY_ID } from '../data/florist';
 import { BASE_BY_ID, COLOR_BY_ID, DYE_BY_ID } from '../data/fashion';
-import { ARTIST_COLOR_BY_ID, TOPIC_BY_ID as ARTIST_TOPIC_BY_ID } from '../data/artist';
+import { ARTIST_COLOR_BY_ID, FIRED_BY_ID as ARTIST_FIRED_BY_ID, POTTERY_FORM_BY_ID as ARTIST_POTTERY_FORM_BY_ID, STENCIL_BY_ID as ARTIST_STENCIL_BY_ID, TOPIC_BY_ID as ARTIST_TOPIC_BY_ID } from '../data/artist';
 import { CROP_BY_ID as FARMER_CROP_BY_ID } from '../data/farmer';
 import { INSTRUMENT_BY_ID as COMPOSER_INSTRUMENT_BY_ID, PITCH_BY_INDEX as COMPOSER_PITCH_BY_INDEX } from '../data/composer';
 
@@ -47,7 +47,7 @@ export function memoryWorkView(token: MemoryWorkToken): MemoryWorkView {
       }
       if (token.jobId === 'florist') return FLORIST_TOKEN_HEX[c];
       if (token.jobId === 'vet') return /^#[0-9a-fA-F]{6}$/.test(c) ? c : VET_CARD_HEX[c];
-      if (token.jobId === 'artist') return ARTIST_COLOR_BY_ID[c]?.hex;
+      if (token.jobId === 'artist') return ARTIST_COLOR_BY_ID[c]?.hex ?? ARTIST_FIRED_BY_ID[c]?.mid;
       if (token.jobId === 'farmer') return FARMER_CROP_BY_ID[c]?.hex;
       if (token.jobId === 'composer') return COMPOSER_PITCH_BY_INDEX[Number(c)]?.hex ?? c;
       return COLOR_BY_ID[c]?.hex ?? DYE_BY_ID[c]?.hex;
@@ -60,7 +60,11 @@ export function memoryWorkView(token: MemoryWorkToken): MemoryWorkView {
   else if (token.jobId === 'florist') lookLabel = FLOWER_BY_ID[token.look]?.name ?? '꽃';
   else if (token.jobId === 'vet') lookLabel = token.look === 'cat' ? '고양이' : token.look === 'rabbit' ? '토끼' : '강아지';
   else if (token.jobId === 'fashion') lookLabel = BASE_BY_ID[token.look]?.name ?? '의상';
-  else if (token.jobId === 'artist') lookLabel = ARTIST_TOPIC_BY_ID[token.look]?.noun ?? '그림';
+  else if (token.jobId === 'artist') {
+    if (token.look.startsWith('pottery:')) lookLabel = `도자기 ${ARTIST_POTTERY_FORM_BY_ID[token.look.slice('pottery:'.length)]?.noun ?? '그릇'}`;
+    else if (token.look.startsWith('stencil:')) lookLabel = `${ARTIST_STENCIL_BY_ID[token.look.slice('stencil:'.length)]?.name ?? '그림'} 스텐실`;
+    else lookLabel = ARTIST_TOPIC_BY_ID[token.look]?.noun ?? '그림';
+  }
   else if (token.jobId === 'farmer') lookLabel = FARMER_CROP_BY_ID[token.look]?.lookLabel ?? '작물';
   else if (token.jobId === 'composer') lookLabel = COMPOSER_INSTRUMENT_BY_ID[token.look]?.name ?? '피아노';
 

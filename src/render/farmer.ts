@@ -1,5 +1,5 @@
-import type { FarmerBasketId, FarmerCropId, FarmerPlant, FarmerTagId, FarmerWorkPayload } from '../domain/types';
-import { BASKET_BY_ID, CROP_BY_ID, FARMER_CROPS, RIBBON_BY_ID, TAG_BY_ID } from '../data/farmer';
+import type { FarmerBasketId, FarmerCropId, FarmerPestId, FarmerPipeKind, FarmerPlant, FarmerTagId, FarmerWorkPayload } from '../domain/types';
+import { BASKET_BY_ID, CROP_BY_ID, FARMER_CROPS, RIBBON_BY_ID, TAG_BY_ID, isFarmerV2 } from '../data/farmer';
 import { assetSize, getImage, hasImage } from '../assets';
 import { heartPath, mulberry32, rrPath, starPath } from './canvas';
 
@@ -21,12 +21,45 @@ export const FARMER_STAGE_ASSET = {
   sprout: 'farmer/stage-sprout.png',
 } as const;
 
+/** 4차 개편 — 물길 타일·수원·해충 3D 클레이 에셋 */
+export const FARMER2_ASSET = {
+  source: 'farmer2/source.png',
+  straight: 'farmer2/pipe-straight.png',
+  elbow: 'farmer2/pipe-elbow.png',
+  tee: 'farmer2/pipe-tee.png',
+} as const;
+
+export function farmerPipeAsset(kind: FarmerPipeKind | undefined): string {
+  if (kind === 'elbow') return FARMER2_ASSET.elbow;
+  if (kind === 'tee') return FARMER2_ASSET.tee;
+  return FARMER2_ASSET.straight;
+}
+
+export function farmerPestAsset(kind: FarmerPestId | undefined): string {
+  if (kind === 'snail') return 'farmer2/pest-snail.png';
+  if (kind === 'weed') return 'farmer2/pest-weed.png';
+  if (kind === 'pebble') return 'farmer2/pest-pebble.png';
+  return 'farmer2/pest-caterpillar.png';
+}
+
+/** 작물 에셋 경로 — 기본 6종은 farmer/crop-*, 교배 4종은 farmer2/hybrid-* */
+export function farmerCropAsset(crop: FarmerCropId | null | undefined): string | null {
+  if (!crop) return null;
+  return CROP_BY_ID[crop]?.asset ?? null;
+}
+
 export function farmerStageAsset(crop: FarmerCropId | null | undefined, growth: number): string | null {
   if (growth <= 0) return FARMER_STAGE_ASSET.seed;
   if (growth === 1) return FARMER_STAGE_ASSET.sprout;
   if (growth === 2) {
     const id = crop && CROP_BY_ID[crop] ? crop : 'strawberry';
-    return `farmer/stage-flower-${id}.png`;
+    const path = `farmer/stage-flower-${id}.png`;
+    // 교배 작물의 꽃 에셋이 없으면 기본 작물 꽃으로 대신한다
+    if (!hasImage(path) && id in { rainbowcarrot: 1, hearttomato: 1, candycorn: 1, moonberry: 1 }) {
+      const fb = id === 'rainbowcarrot' ? 'carrot' : id === 'hearttomato' ? 'tomato' : id === 'candycorn' ? 'corn' : 'strawberry';
+      return `farmer/stage-flower-${fb}.png`;
+    }
+    return path;
   }
   return null;
 }
@@ -344,7 +377,135 @@ export function drawFarmerArtInBox(ctx: CanvasRenderingContext2D, payload: Farme
   drawTagShape(ctx, payload.tag, tagCx, tagCy, tagR, tagColor);
 }
 
+/** 4차 개편 — 밭 판(물길 타일·심긴 작물·해충)을 상자 안에 그린다 (배경 없음) */
+export function drawFarmerV2ArtInBox(ctx: CanvasRenderingContext2D, payload: FarmerWorkPayload, box: BasketBox): void {
+  const tiles = payload.tiles ?? [];
+  const cols = payload.cols ?? 4;
+  const rows = payload.rows ?? 3;
+  if (tiles.length === 0) return;
+  const gap = box.w * 0.014;
+  const tile = Math.min((box.w - gap * (cols - 1)) / cols, (box.h * 0.78 - gap * (rows - 1)) / rows);
+  const boardW = tile * cols + gap * (cols - 1);
+  const boardH = tile * rows + gap * (rows - 1);
+  const ox = box.x + (box.w - boardW) / 2;
+  const oy = box.y + box.h * 0.045;
+
+  // 판 깔개 (따뜻한 나무 쟁반 느낌의 접지 그늘포함)
+  ctx.save();
+  rrPath(ctx, ox - tile * 0.1, oy - tile * 0.08, boardW + tile * 0.2, boardH + tile * 0.16, tile * 0.14);
+  ctx.fillStyle = 'rgba(80, 55, 34, 0.16)';
+  ctx.fill();
+  const trayG = ctx.createLinearGradient(0, oy, 0, oy + boardH);
+  trayG.addColorStop(0, 'rgba(255, 250, 238, 0.78)');
+  trayG.addColorStop(1, 'rgba(236, 220, 194, 0.78)');
+  rrPath(ctx, ox - tile * 0.1, oy - tile * 0.1, boardW + tile * 0.2, boardH + tile * 0.18, tile * 0.14);
+  ctx.fillStyle = trayG;
+  ctx.fill();
+  ctx.restore();
+
+  const fit = (asset: string, cx: number, cy: number, maxW: number, maxH: number, rotDeg = 0) => {
+    if (!hasImage(asset)) return;
+    const img = getImage(asset);
+    const sz = assetSize(asset);
+    const aspect = sz.w / Math.max(1, sz.h);
+    let w = maxW;
+    let h = w / aspect;
+    if (h > maxH) {
+      h = maxH;
+      w = h * aspect;
+    }
+    ctx.save();
+    ctx.translate(cx, cy);
+    if (rotDeg) ctx.rotate((rotDeg * Math.PI) / 180);
+    ctx.drawImage(img, -w / 2, -h / 2, w, h);
+    ctx.restore();
+  };
+
+  tiles.forEach((t, i) => {
+    const c = i % cols;
+    const r = Math.floor(i / cols);
+    const tx = ox + c * (tile + gap);
+    const ty = oy + r * (tile + gap);
+    const cx = tx + tile / 2;
+    const cy = ty + tile / 2;
+    // 타일 접지 그늘
+    ctx.save();
+    ctx.fillStyle = 'rgba(72, 52, 34, 0.2)';
+    rrPath(ctx, tx + tile * 0.06, ty + tile * 0.1, tile * 0.96, tile * 0.96, tile * 0.16);
+    ctx.fill();
+    ctx.restore();
+    if (t.kind === 'source') {
+      fit(FARMER2_ASSET.source, cx, cy, tile * 1.02, tile * 1.02);
+    } else if (t.kind === 'pipe') {
+      fit(farmerPipeAsset(t.pipe), cx, cy, tile * 0.94, tile * 0.94, (t.rot ?? 0) * 90);
+    } else if (t.kind === 'rock') {
+      fit('farmer2/pest-pebble.png', cx, cy + tile * 0.04, tile * 0.82, tile * 0.7);
+    } else if (t.kind === 'plot') {
+      // 클레이 흙 두둑 — 입체 그라데이션 + 하이라이트
+      const soil = ctx.createLinearGradient(0, ty, 0, ty + tile);
+      soil.addColorStop(0, '#D3A97D');
+      soil.addColorStop(0.45, '#B98860');
+      soil.addColorStop(1, '#8F6345');
+      rrPath(ctx, tx, ty, tile, tile, tile * 0.2);
+      ctx.fillStyle = soil;
+      ctx.fill();
+      ctx.save();
+      rrPath(ctx, tx, ty, tile, tile, tile * 0.2);
+      ctx.clip();
+      const hl = ctx.createRadialGradient(tx + tile * 0.32, ty + tile * 0.22, tile * 0.02, tx + tile * 0.32, ty + tile * 0.22, tile * 0.8);
+      hl.addColorStop(0, 'rgba(255, 240, 214, 0.5)');
+      hl.addColorStop(1, 'rgba(255, 240, 214, 0)');
+      ctx.fillStyle = hl;
+      ctx.fillRect(tx, ty, tile, tile);
+      // 흙 결 점박이
+      for (let k = 0; k < 9; k++) {
+        const px = tx + tile * (0.14 + ((k * 37) % 72) / 100);
+        const py = ty + tile * (0.62 + ((k * 23) % 28) / 100);
+        ctx.beginPath();
+        ctx.ellipse(px, py, tile * 0.045, tile * 0.022, 0, 0, Math.PI * 2);
+        ctx.fillStyle = k % 2 === 0 ? 'rgba(108, 72, 44, 0.4)' : 'rgba(240, 208, 166, 0.35)';
+        ctx.fill();
+      }
+      ctx.restore();
+      if (t.crop) {
+        const asset = farmerCropAsset(t.crop);
+        if (asset) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.ellipse(cx, ty + tile * 0.84, tile * 0.26, tile * 0.08, 0, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(55, 36, 20, 0.32)';
+          ctx.fill();
+          ctx.restore();
+          fit(asset, cx, ty + tile * 0.52, tile * 0.82, tile * 0.95);
+        }
+      }
+    } else {
+      // 빈 흙 칸 — 아주 옅은 크림 타일
+      rrPath(ctx, tx, ty, tile, tile, tile * 0.18);
+      ctx.fillStyle = 'rgba(255, 250, 238, 0.42)';
+      ctx.fill();
+    }
+    if (t.pest) {
+      fit(farmerPestAsset(t.pestKind), cx, cy + tile * 0.02, tile * 0.82, tile * 0.72);
+    }
+  });
+
+  // 리본 보우 — 쟁반 오른쪽 위 모서리 · 라벨 태그 — 왼쪽 아래
+  const ribbon = RIBBON_BY_ID[payload.ribbon] ?? RIBBON_BY_ID.pink;
+  drawBow(ctx, ox + boardW + tile * 0.06, oy - tile * 0.02, tile * 0.13, ribbon.hex, shadeHex(ribbon.hex, -0.22), lightenHex(ribbon.hex, 0.3));
+  const tag = TAG_BY_ID[payload.tag] ?? TAG_BY_ID.heart;
+  drawTagShape(ctx, payload.tag, ox - tile * 0.08, oy + boardH * 0.72, tile * 0.17, payload.tagColor ?? tag.hex);
+}
+
+export function farmerV2Box(size: number): BasketBox {
+  return { x: size * 0.06, y: size * 0.07, w: size * 0.88, h: size * 0.86 };
+}
+
 function drawFarmerArt(ctx: CanvasRenderingContext2D, payload: FarmerWorkPayload, size: number): void {
+  if (isFarmerV2(payload)) {
+    drawFarmerV2ArtInBox(ctx, payload, farmerV2Box(size));
+    return;
+  }
   drawFarmerArtInBox(ctx, payload, basketBoxOf(payload, size));
 }
 

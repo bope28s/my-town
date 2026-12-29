@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useGame, activityDraftKey } from '../store/gameStore';
 import { CoinPill, Modal, XpPill, TopBar } from '../components/common';
 import { Icon, conditionIcon } from '../components/Icon';
@@ -6,161 +6,143 @@ import WorkResultModal from '../components/WorkResultModal';
 import WorksLimitModal from '../components/WorksLimitModal';
 import OrderCondCompact from '../components/OrderCondCompact';
 import type {
-  ArtistCarveMark,
+  ArtistClayPart,
+  ArtistClayPartId,
   ArtistFrameId,
   ArtistGlazeId,
-  ArtistMark,
-  ArtistMedium,
+  ArtistGlazeStyleId,
+  ArtistPaintTextureId,
+  ArtistPigmentId,
   ArtistPotteryData,
   ArtistPotteryFormId,
   ArtistPotteryPatternId,
-  ArtistRatioId,
   ArtistSealId,
-  ArtistStampMark,
-  ArtistStrokeMark,
-  ArtistTopicId,
-  ArtistWoodData,
-  ArtistWoodShapeId,
+  ArtistStencil,
+  ArtistStencilShapeId,
   ArtistWorkPayload,
   OrderCheck,
   RewardResult,
 } from '../domain/types';
 import {
-  ARTIST_BRUSHES,
-  ARTIST_CARVE_MIN_PROGRESS,
+  ARTIST_CLAY_PARTS,
   ARTIST_CLAYS,
   ARTIST_COLORS,
-  ARTIST_COLOR_BY_ID,
+  ARTIST_FIRED,
   ARTIST_FRAMES,
   ARTIST_GLAZES,
-  ARTIST_LIMITS,
-  ARTIST_MEDIUMS,
+  ARTIST_PIGMENTS,
   ARTIST_POTTERY_FORMS,
   ARTIST_POTTERY_PATTERNS,
-  ARTIST_RATIOS,
   ARTIST_SEALS,
-  ARTIST_STAMPS,
-  ARTIST_TOPICS,
-  ARTIST_WOOD_CHISELS,
-  ARTIST_WOOD_SHAPES,
-  ARTIST_WOOD_TONES,
-  BRUSH_BY_ID,
+  ARTIST_STENCILS,
+  ARTIST_TEXTURES,
+  ARTIST_V2_LIMITS,
+  CLAY_PART_BY_ID,
   FRAME_BY_ID,
-  RATIO_BY_ID,
-  SEAL_BY_ID,
-  STAMP_BY_ID,
-  TOPIC_BY_ID,
-  WOOD_CHISEL_BY_ID,
-  artistCarveProgress,
-  artistMediumOf,
-  autoCarveMarks,
+  GLAZE_BY_ID,
+  POTTERY_FORM_BY_ID,
+  POTTERY_PATTERN_BY_ID,
+  POTTERY_SHAPES,
+  STENCIL_BY_ID,
+  artistColorHex,
+  artistSurpriseOf,
+  completeArtistV2,
   emptyArtistPotteryData,
-  emptyArtistWoodData,
-  evaluateArtistCondition,
   evaluateArtistOrder,
+  mixPigmentHex,
+  nearestArtistColor,
+  potteryFiredOf,
+  potterySilhouetteOf,
   sanitizeArtistPayload,
+  stencilColorId,
   suggestArtistTitle,
-  usedArtistColors,
-  type ArtistStampId,
-  type ArtistTool,
 } from '../data/artist';
 import { allConditionsMet } from '../data/baker';
 import { getShopName } from '../domain/logic';
 import { josa } from '../domain/josa';
-import {
-  ARTIST_BASE_W,
-  ARTIST_FRAME_RATIO,
-  artistCanvasSize,
-  drawArtistFrameRing,
-  drawArtistSealInPaper,
-  drawPottery,
-  drawWoodCarving,
-  getArtistGuideLayer,
-  getArtistPaper,
-  renderArtistPaintLayer,
-} from '../render/artist';
-import { measureArtistEvidence } from '../render/artistCoverage';
+import { artistCanvasSize, drawPottery, renderArtistV2Canvas } from '../render/artist';
 import { assetUrl } from '../assets';
 import { sound } from '../audio/sound';
 
 type Step = 1 | 2 | 3;
+type Track = 'paint' | 'pottery';
 
-interface ArtistDraftData {
-  step: Step;
-  topic: ArtistTopicId;
-  ratio: ArtistRatioId;
-  marks: ArtistMark[];
-  frame: ArtistFrameId;
-  seal: ArtistSealId | null;
-  sealColor: string;
-  tool: ArtistTool;
-  color: string;
-  brushId: string;
-  stampId: ArtistStampId;
-  /** 라운드10-2차 — 매체·나무 조각·물레 도자기 */
-  medium?: ArtistMedium;
-  wood?: ArtistWoodData;
-  pottery?: ArtistPotteryData;
-  chiselId?: string;
-}
+const ARTIST_SCENE_ASPECT = 1344 / 756;
+const PAINT_CANVAS = artistCanvasSize('wide'); // 800 × 600
+const POTTERY_CANVAS = 640;
 
-function clamp01(n: number): number {
-  return Math.max(0, Math.min(1, n));
-}
-
-/** 가로 스크롤 줄 — 내용이 넘칠 때만 양끝 화살표(스크롤 단서)를 보여 준다 */
-function HScroll({ className = '', testId, children }: { className?: string; testId: string; children: React.ReactNode }) {
+function useCoverFrame(aspect: number) {
   const ref = useRef<HTMLDivElement | null>(null);
-  const [ov, setOv] = useState({ left: false, right: false });
-  const update = () => {
-    const el = ref.current;
-    if (!el) return;
-    const max = el.scrollWidth - el.clientWidth;
-    const left = el.scrollLeft > 2;
-    const right = max > 2 && el.scrollLeft < max - 2;
-    setOv((cur) => (cur.left === left && cur.right === right ? cur : { left, right }));
-  };
+  const [size, setSize] = useState({ w: 0, h: 0 });
   useEffect(() => {
-    update();
     const el = ref.current;
     if (!el) return;
+    const update = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) return;
+      const w = Math.max(r.width, r.height * aspect);
+      const h = w / aspect;
+      setSize((p) => (Math.abs(p.w - w) < 0.5 && Math.abs(p.h - h) < 0.5 ? p : { w, h }));
+    };
+    update();
     const ro = new ResizeObserver(update);
     ro.observe(el);
-    return () => ro.disconnect();
-  }, [children]);
-  const nudge = (dir: -1 | 1) => {
-    const el = ref.current;
-    if (!el) return;
-    const step = Math.max(110, el.clientWidth - 8);
-    el.scrollLeft = Math.max(0, Math.min(el.scrollWidth - el.clientWidth, el.scrollLeft + dir * step));
-    update();
-  };
+    window.addEventListener('resize', update);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, [aspect]);
+  return { ref, size };
+}
+
+function ArtistScene({ children, className }: { children: ReactNode; className?: string }) {
+  const { ref, size } = useCoverFrame(ARTIST_SCENE_ASPECT);
   return (
-    <div className={`h-scroll-wrap ${ov.left ? 'more-left' : ''} ${ov.right ? 'more-right' : ''}`}>
-      {ov.left && (
-        <button type="button" className="h-scroll-arrow left" data-testid={`${testId}-left`} aria-label="왼쪽으로 더 보기" onClick={() => nudge(-1)}>
-          <Icon name="arrowLeft" size={14} />
-        </button>
-      )}
-      <div className={`h-scroll ${className}`} ref={ref} onScroll={update} data-testid={testId}>
+    <div className="artist-scene" ref={ref}>
+      <div
+        className={`artist-scene-frame ${className ?? ''}`}
+        style={{ width: size.w || undefined, height: size.h || undefined, visibility: size.w ? 'visible' : 'hidden' }}
+      >
         {children}
       </div>
-      {ov.right && (
-        <button type="button" className="h-scroll-arrow right" data-testid={`${testId}-right`} aria-label="오른쪽으로 더 보기" onClick={() => nudge(1)}>
-          <Icon name="arrowRight" size={14} />
-        </button>
-      )}
     </div>
   );
 }
 
-/**
- * v3 6단계 — 예술가(알록 화실) 3단계 미니게임.
- *  1) 도화지·밑그림 고르기 — 주제(풍경·꽃·동물·자유 캔버스) × 캔버스 비율(정사각·가로·세로)
- *  2) 물감 색칠·꾸미기 — 붓 굵기 · 지우개 · 물감 번짐 · 별/나뭇잎/반짝이 스탬프 · 12색 팔레트
- *  3) 액자·사인 완성 — 액자 테두리 4종 + 화가 사인 도장(색 선택)
- * 패션디자이너(옷 모양 위에 꾸미기)와 달리 빈 캔버스 위에 직접 그리는 '손맛'이 다르다.
- */
+const DEFAULT_STENCIL_POS: Array<{ x: number; y: number }> = [
+  { x: 0.31, y: 0.42 },
+  { x: 0.68, y: 0.4 },
+  { x: 0.5, y: 0.68 },
+];
+
+function clamp(n: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, n));
+}
+
+interface ArtistDraftData {
+  [key: string]: unknown;
+  step: Step;
+  track: Track;
+  stencils: ArtistStencil[];
+  parts: ArtistClayPart[];
+  selectedIdx: number;
+  pigA: ArtistPigmentId;
+  pigB: ArtistPigmentId;
+  mix: number;
+  texture: ArtistPaintTextureId;
+  armedPart: ArtistClayPartId | null;
+  frame: ArtistFrameId;
+  seal: ArtistSealId | null;
+  sealColor: string;
+  pottery: ArtistPotteryData;
+  kilnOpen: boolean;
+}
+
+function makePottery(): ArtistPotteryData {
+  return { ...emptyArtistPotteryData(), glazeStyle: 'solid', glaze2: 'sky', height: 0.65, belly: 0.5, rim: 0.5 };
+}
+
 export default function ArtistScreen() {
   const data = useGame((s) => s.data);
   const session = useGame((s) => s.baker);
@@ -186,30 +168,45 @@ export default function ArtistScreen() {
     }
     return null;
   }, [session, data]);
+  const seedV2 = !!seedWork && seedWork.rev === 2;
 
   const isFree = session?.mode === 'free';
   const draftKey = activityDraftKey('artist', session);
-  // 앨범·설정을 잠깐 다녀와도 그리던 그림·단계가 그대로 남도록 메모리 초안에서 복원한다
   const [initialDraft] = useState<ArtistDraftData | null>(() => {
     const d = draftKey ? useGame.getState().activityDrafts[draftKey]?.data : undefined;
     return (d as ArtistDraftData | undefined) ?? null;
   });
-  const [step, setStep] = useState<Step>(initialDraft?.step ?? (seedWork ? 2 : 1));
-  const [topic, setTopic] = useState<ArtistTopicId>(initialDraft?.topic ?? seedWork?.topic ?? 'landscape');
-  const [ratio, setRatio] = useState<ArtistRatioId>(initialDraft?.ratio ?? seedWork?.ratio ?? 'wide');
-  const [marks, setMarks] = useState<ArtistMark[]>(initialDraft?.marks ?? seedWork?.marks ?? []);
+
+  const seedPottery: ArtistPotteryData | null = seedV2 && seedWork?.medium === 'pottery' && seedWork.pottery ? seedWork.pottery : null;
+
+  const [step, setStep] = useState<Step>(initialDraft?.step ?? (seedV2 ? 3 : 1));
+  const [track, setTrack] = useState<Track>(
+    initialDraft?.track ?? (seedV2 && seedWork?.medium === 'pottery' ? 'pottery' : 'paint'),
+  );
+  const [stencils, setStencils] = useState<ArtistStencil[]>(
+    initialDraft?.stencils ??
+      (seedV2 && seedWork?.medium !== 'pottery' && seedWork?.stencils
+        ? seedWork.stencils.map((s) => ({ ...s, filled: true }))
+        : []),
+  );
+  const [parts, setParts] = useState<ArtistClayPart[]>(
+    initialDraft?.parts ?? (seedV2 && seedWork?.medium !== 'pottery' ? (seedWork?.parts ?? []).map((p) => ({ ...p })) : []),
+  );
+  const [selectedIdx, setSelectedIdx] = useState<number>(initialDraft?.selectedIdx ?? 0);
+  const [pigA, setPigA] = useState<ArtistPigmentId>(initialDraft?.pigA ?? 'blue');
+  const [pigB, setPigB] = useState<ArtistPigmentId>(initialDraft?.pigB ?? 'white');
+  const [mix, setMix] = useState<number>(initialDraft?.mix ?? 50);
+  const [texture, setTexture] = useState<ArtistPaintTextureId>(initialDraft?.texture ?? 'sponge');
+  const [armedPart, setArmedPart] = useState<ArtistClayPartId | null>(initialDraft?.armedPart ?? null);
   const [frame, setFrame] = useState<ArtistFrameId>(initialDraft?.frame ?? seedWork?.frame ?? 'wood');
-  const [seal, setSeal] = useState<ArtistSealId | null>(initialDraft ? initialDraft.seal : seedWork?.seal ?? null);
-  const [sealColor, setSealColor] = useState(initialDraft?.sealColor ?? seedWork?.sealColor ?? 'red');
-  const [tool, setTool] = useState<ArtistTool>(initialDraft?.tool ?? 'brush');
-  const [color, setColor] = useState(initialDraft?.color ?? 'green');
-  const [brushId, setBrushId] = useState(initialDraft?.brushId ?? 'medium');
-  const [stampId, setStampId] = useState<ArtistStampId>(initialDraft?.stampId ?? 'star');
-  // 라운드10-2차 — 창작 매체(그림·나무 조각·물레 도자기)
-  const [medium, setMedium] = useState<ArtistMedium>(initialDraft?.medium ?? (seedWork ? artistMediumOf(seedWork) : 'paint'));
-  const [wood, setWood] = useState<ArtistWoodData>(initialDraft?.wood ?? seedWork?.wood ?? emptyArtistWoodData());
-  const [pottery, setPottery] = useState<ArtistPotteryData>(initialDraft?.pottery ?? seedWork?.pottery ?? emptyArtistPotteryData());
-  const [chiselId, setChiselId] = useState(initialDraft?.chiselId ?? 'wide');
+  const [seal, setSeal] = useState<ArtistSealId | null>(initialDraft?.seal ?? seedWork?.seal ?? null);
+  const [sealColor] = useState<string>(initialDraft?.sealColor ?? seedWork?.sealColor ?? 'red');
+  const [pottery, setPottery] = useState<ArtistPotteryData>(
+    initialDraft?.pottery ?? (seedPottery ? { ...seedPottery } : makePottery()),
+  );
+  const [kilnOpen, setKilnOpen] = useState<boolean>(initialDraft?.kilnOpen ?? (seedV2 ? true : false));
+
+  const [history, setHistory] = useState<Array<{ stencils: ArtistStencil[]; parts: ArtistClayPart[] }>>([]);
   const [exitConfirm, setExitConfirm] = useState(false);
   const [missing, setMissing] = useState<OrderCheck[] | null>(null);
   const [checkOpen, setCheckOpen] = useState(false);
@@ -219,155 +216,67 @@ export default function ArtistScreen() {
   const [savingNow, setSavingNow] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
   const [, setLimitTried] = useState(false);
-  const [condDetailOpen, setCondDetailOpen] = useState(false);
-  const [clearConfirm, setClearConfirm] = useState(false);
-  /** 전체 지우기·모양 초기화 직전 상태 — 다음 작업 전까지 [되돌리기] 한 번으로 통째로 복구한다 */
-  const [clearSnapshot, setClearSnapshot] = useState<
-    | { medium: 'wood'; wood: ArtistWoodData }
-    | { medium: 'pottery'; pottery: ArtistPotteryData }
-    | { medium: 'paint'; marks: ArtistMark[] }
-    | null
-  >(null);
+  const [condOpen, setCondOpen] = useState(false);
 
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const liveRef = useRef<{ active: boolean; pointerId: number; stroke: ArtistStrokeMark | null; carve?: ArtistCarveMark | null; lastSound: number }>({
-    active: false,
-    pointerId: -1,
-    stroke: null,
-    carve: null,
-    lastSound: 0,
-  });
-  /** 물레 도자기 — 끌기 시작점과 시작 값 (위아래=높이, 좌우=배) */
-  const potDragRef = useRef<{ pointerId: number; x: number; y: number; height: number; belly: number } | null>(null);
-  const carveDoneNotifiedRef = useRef(false);
-  const rafRef = useRef<number | null>(null);
-  const marksRef = useRef(marks);
-  marksRef.current = marks;
-  const stateRef = useRef({ step, topic, ratio, marks, frame, seal, sealColor, tool, color, brushId, stampId, medium, wood, pottery, chiselId });
-  stateRef.current = { step, topic, ratio, marks, frame, seal, sealColor, tool, color, brushId, stampId, medium, wood, pottery, chiselId };
+  const paintCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const potteryCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const kilnTimer = useRef<number | null>(null);
+  const stateRef = useRef({ step, track, stencils, parts, selectedIdx, pigA, pigB, mix, texture, armedPart, frame, seal, sealColor, pottery, kilnOpen });
+  stateRef.current = { step, track, stencils, parts, selectedIdx, pigA, pigB, mix, texture, armedPart, frame, seal, sealColor, pottery, kilnOpen };
 
-  const payload: ArtistWorkPayload =
-    medium === 'wood'
-      ? { kind: 'artist', medium: 'wood', topic, ratio, marks: [], frame, seal, ...(seal ? { sealColor } : {}), wood }
-      : medium === 'pottery'
-        ? { kind: 'artist', medium: 'pottery', topic, ratio: 'square', marks: [], frame, seal, ...(seal ? { sealColor } : {}), pottery }
-        : { kind: 'artist', topic, ratio, marks, frame, seal, ...(seal ? { sealColor } : {}) };
-  // 나무 조각·물레 도자기는 정사각 무대, 그림은 캔버스 비율
-  const cs = medium === 'paint' ? artistCanvasSize(ratio) : { w: ARTIST_BASE_W, h: ARTIST_BASE_W };
-  // 물감 레이어(획·번짐)에 실제로 남은 색 픽셀 비율로 조건을 판정한다 (지우개로 지우면 줄어든다)
-  const evidence = useMemo(() => measureArtistEvidence(payload), [medium, topic, ratio, marks, frame, seal, sealColor, wood, pottery]); // eslint-disable-line react-hooks/exhaustive-deps
-  const evidenceRef = useRef(evidence);
-  evidenceRef.current = evidence;
-  // 나무 조각 진행도 (0~1)
-  const carveProgress = medium === 'wood' ? artistCarveProgress(wood) : 0;
+  const mixHex = mixPigmentHex(pigA, pigB, mix);
+  const mixNear = nearestArtistColor(mixHex);
+  const mixedStencilColor = stencilColorId({ a: pigA, b: pigB, mix });
+  const mixColorName = ARTIST_COLORS.find((c) => c.id === mixedStencilColor)?.name ?? mixNear.name;
 
   useEffect(() => {
     if (session?.mode === 'order' && !mission) void ensureJobMission('artist');
   }, [session, mission, ensureJobMission]);
 
   useEffect(() => {
-    (window as unknown as { __MT_ARTIST__?: unknown }).__MT_ARTIST__ = {
-      getState: () => {
-        const s = stateRef.current;
-        const med = s.medium;
-        const p: ArtistWorkPayload =
-          med === 'wood'
-            ? { kind: 'artist', medium: 'wood', topic: s.topic, ratio: s.ratio, marks: [], frame: s.frame, seal: s.seal, ...(s.seal ? { sealColor: s.sealColor } : {}), wood: s.wood }
-            : med === 'pottery'
-              ? { kind: 'artist', medium: 'pottery', topic: s.topic, ratio: s.ratio, marks: [], frame: s.frame, seal: s.seal, ...(s.seal ? { sealColor: s.sealColor } : {}), pottery: s.pottery }
-              : { kind: 'artist', topic: s.topic, ratio: s.ratio, marks: s.marks, frame: s.frame, seal: s.seal, ...(s.seal ? { sealColor: s.sealColor } : {}) };
-        return {
-          step: s.step,
-          medium: med,
-          topic: s.topic,
-          ratio: s.ratio,
-          marks: s.marks.length,
-          strokes: s.marks.filter((m) => m.kind === 'stroke' && !m.erase).length,
-          bleeds: s.marks.filter((m) => m.kind === 'bleed').length,
-          stamps: s.marks.filter((m) => m.kind === 'stamp').length,
-          colors: usedArtistColors(p),
-          frame: s.frame,
-          seal: s.seal,
-          sealColor: s.sealColor,
-          tool: s.tool,
-          color: s.color,
-          brushId: s.brushId,
-          stampId: s.stampId,
-          chiselId: s.chiselId,
-          wood: { shape: s.wood.shape, wood: s.wood.wood, carveMarks: s.wood.carve.length, progress: med === 'wood' ? artistCarveProgress(s.wood) : 0 },
-          pottery: { form: s.pottery.form, clay: s.pottery.clay, height: s.pottery.height, belly: s.pottery.belly, rim: s.pottery.rim, glaze: s.pottery.glaze, pattern: s.pottery.pattern },
-          coverage: evidenceRef.current.colorRatio ?? null,
-          evidenceSource: evidenceRef.current.source,
-        };
-      },
-    };
     return () => {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      if (kilnTimer.current) window.clearTimeout(kilnTimer.current);
     };
   }, []);
 
-  // ── 캔버스 다시 그리기 (그림: 도화지→밑그림→물감→사인→액자 / 나무 조각 / 물레 도자기) ──
-  const paint = () => {
-    const cv = canvasRef.current;
-    if (!cv) return;
-    const ctx = cv.getContext('2d');
-    if (!ctx) return;
-    const W = cs.w;
-    const H = cs.h;
-    ctx.clearRect(0, 0, W, H);
-    if (medium === 'wood') {
-      // 조각칼로 깎는 중인 획을 바로 그려 미리 보여 준다
-      const live = liveRef.current;
-      const liveCarve = live.active && live.carve ? live.carve : null;
-      const data: ArtistWoodData = { ...wood, carve: liveCarve ? [...wood.carve, liveCarve] : wood.carve };
-      drawWoodCarving(ctx, data, seal, sealColor, 0, 0, W, { showGuide: true });
-      return;
-    }
-    if (medium === 'pottery') {
-      drawPottery(ctx, pottery, seal, sealColor, 0, 0, W, { bg: true });
-      return;
-    }
-    const border = Math.min(W, H) * ARTIST_FRAME_RATIO;
-    const px = border;
-    const py = border;
-    const pw = W - border * 2;
-    const ph = H - border * 2;
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(px, py, pw, ph);
-    ctx.clip();
-    ctx.translate(px, py);
-    ctx.scale(pw / W, ph / H);
-    ctx.drawImage(getArtistPaper(W, H), 0, 0);
-    const guide = getArtistGuideLayer(topic, W, H);
-    if (guide) ctx.drawImage(guide, 0, 0);
-    const live = liveRef.current;
-    const liveMark = live.active && live.stroke ? live.stroke : null;
-    if (marks.length > 0 || liveMark) {
-      ctx.drawImage(renderArtistPaintLayer(marks, W, H, liveMark), 0, 0);
-    }
-    drawArtistSealInPaper(ctx, W, H, seal, sealColor);
-    ctx.restore();
-    drawArtistFrameRing(ctx, 0, 0, W, H, border, frame);
-  };
-  const paintRef = useRef(paint);
-  paintRef.current = paint;
-
-  useEffect(() => {
-    paintRef.current();
-  }); // 상태가 바뀔 때마다 다시 그린다
-
-  // 작업 초안 저장 (완료·저장된 작품은 제외)
-  useEffect(() => {
-    if (!draftKey || saved) return;
-    useGame.getState().setActivityDraft(draftKey, 'artist', { step, topic, ratio, marks, frame, seal, sealColor, tool, color, brushId, stampId, medium, wood, pottery, chiselId });
-  }, [draftKey, saved, step, topic, ratio, marks, frame, seal, sealColor, tool, color, brushId, stampId, medium, wood, pottery, chiselId]);
-
   if (!data || !session) return null;
+
+  // ── 페이로드 ──
+  const surprise = artistSurpriseOf(stencils, parts);
+  const paintPayload: ArtistWorkPayload = sanitizeArtistPayload({
+    kind: 'artist',
+    medium: 'paint',
+    rev: 2,
+    topic: 'free',
+    ratio: 'wide',
+    marks: [],
+    frame,
+    seal,
+    sealColor,
+    stencils,
+    parts,
+    surpriseId: surprise.id,
+    surpriseTitle: surprise.title,
+    surpriseLine: surprise.line,
+  });
+  const fired = potteryFiredOf(pottery);
+  const potteryPayload: ArtistWorkPayload = sanitizeArtistPayload({
+    kind: 'artist',
+    medium: 'pottery',
+    rev: 2,
+    topic: 'landscape',
+    ratio: 'square',
+    marks: [],
+    frame,
+    seal,
+    sealColor,
+    pottery,
+  });
+  const payload: ArtistWorkPayload = track === 'pottery' ? potteryPayload : paintPayload;
 
   const conditions = !isFree && mission ? mission.concreteConditions : [];
   const condDefByKey = new Map(conditions.map((c) => [c.key, c]));
-  const checks = conditions.length > 0 ? evaluateArtistOrder(conditions, payload, evidence) : [];
+  const checks = conditions.length > 0 ? evaluateArtistOrder(conditions, payload) : [];
   const suggested = suggestArtistTitle(payload);
   const firstFree = !data.settings.tutorialState.includes('free-created');
   const freeXp = firstFree ? 5 : 0;
@@ -376,21 +285,277 @@ export default function ArtistScreen() {
   const jobProgress = data.jobProgress.find((p) => p.jobId === 'artist');
   const orderTitle = isFree ? '자유 창작' : mission?.orderTitle ?? '주문';
   const orderFrom = isFree ? '나의 상상' : `${mission?.fromName ?? '친구'}의 부탁`;
-  const brushDef = BRUSH_BY_ID[brushId] ?? ARTIST_BRUSHES[1];
-  const chiselDef = WOOD_CHISEL_BY_ID[chiselId] ?? ARTIST_WOOD_CHISELS[1];
-  const hasWork =
-    medium === 'wood'
-      ? wood.carve.length > 0 || seal !== null
-      : medium === 'pottery'
-        ? true
-        : marks.length > 0 || seal !== null;
-  const strokeCount = marks.filter((m) => m.kind === 'stroke' && !m.erase).length;
-  const bleedCount = marks.filter((m) => m.kind === 'bleed').length;
-  const stampCount = marks.filter((m) => m.kind === 'stamp').length;
-  const erasedStrokeCount = marks.filter((m) => m.kind === 'stroke' && m.erase).length;
+
+  const filledCount = stencils.filter((s) => s.filled).length;
+  const silhouette = potterySilhouetteOf(pottery);
+  const silhouetteName = POTTERY_SHAPES.find((s) => s.id === silhouette)?.name ?? '기본 모양';
+
+  useEffect(() => {
+    (window as unknown as { __MT_ARTIST__?: unknown }).__MT_ARTIST__ = {
+      getState: () => {
+        const s = stateRef.current;
+        const hex = mixPigmentHex(s.pigA, s.pigB, s.mix);
+        const near = nearestArtistColor(hex);
+        const sur = artistSurpriseOf(s.stencils, s.parts);
+        const fd = potteryFiredOf(s.pottery);
+        return {
+          step: s.step,
+          track: s.track,
+          stencils: s.stencils.map((x) => ({ ...x, colorId: stencilColorId(x) })),
+          parts: s.parts.map((p) => ({ ...p })),
+          filledCount: s.stencils.filter((x) => x.filled).length,
+          selectedIdx: s.selectedIdx,
+          pigA: s.pigA,
+          pigB: s.pigB,
+          mix: s.mix,
+          mixHex: hex,
+          mixColorId: near.id,
+          mixColorName: ARTIST_COLORS.find((c) => c.id === stencilColorId({ a: s.pigA, b: s.pigB, mix: s.mix }))?.name ?? near.name,
+          texture: s.texture,
+          armedPart: s.armedPart,
+          frame: s.frame,
+          seal: s.seal,
+          surpriseTitle: sur.title,
+          pottery: { ...s.pottery },
+          silhouette: potterySilhouetteOf(s.pottery),
+          firedId: fd.id,
+          firedName: fd.name,
+          kilnOpen: s.kilnOpen,
+        };
+      },
+    };
+  }, []);
+
+  // 작업 초안 저장
+  useEffect(() => {
+    if (!draftKey || saved) return;
+    const d: ArtistDraftData = { step, track, stencils, parts, selectedIdx, pigA, pigB, mix, texture, armedPart, frame, seal, sealColor, pottery, kilnOpen };
+    useGame.getState().setActivityDraft(draftKey, 'artist', d);
+  }, [draftKey, saved, step, track, stencils, parts, selectedIdx, pigA, pigB, mix, texture, armedPart, frame, seal, sealColor, pottery, kilnOpen]);
+
+  // ── 캔버스 그리기 ──
+  useEffect(() => {
+    const cv = paintCanvasRef.current;
+    if (!cv) return;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    const W = PAINT_CANVAS.w;
+    const H = PAINT_CANVAS.h;
+    const revealed = step === 3;
+    const shown = stencils.map((s) => ({ ...s, filled: revealed ? true : s.filled }));
+    const art = renderArtistV2Canvas({ ...paintPayload, stencils: shown }, W, H);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.drawImage(art, 0, 0, cv.width, cv.height);
+  }, [step, stencils, parts, frame, seal, sealColor, track, paintPayload]);
+
+  useEffect(() => {
+    const cv = potteryCanvasRef.current;
+    if (!cv) return;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    const S = cv.width;
+    const revealed = step === 3 && kilnOpen;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    drawPottery(ctx, pottery, seal, sealColor, 0, 0, S, { bg: false, firedOn: revealed, wheel: step < 3 });
+  }, [pottery, seal, sealColor, step, kilnOpen, track]);
+
+  // ── 3단계 진입: 가마 문이 열리는 반전 ──
+  const openKilnReveal = () => {
+    if (kilnTimer.current) window.clearTimeout(kilnTimer.current);
+    setKilnOpen(false);
+    kilnTimer.current = window.setTimeout(() => {
+      setKilnOpen(true);
+      sound.play('fanfare');
+      setTimeout(() => sound.play('sparkle'), 300);
+    }, 720);
+  };
+
+  // ── 도우미 ──
+  const pushHistory = () => setHistory((h) => [...h.slice(-19), { stencils: stencils.map((s) => ({ ...s })), parts: parts.map((p) => ({ ...p })) }]);
+  const undo = () => {
+    if (history.length === 0) return;
+    const last = history[history.length - 1];
+    setHistory(history.slice(0, -1));
+    setStencils(last.stencils);
+    setParts(last.parts);
+    sound.play('remove');
+  };
+
+  const addStencil = (shape: ArtistStencilShapeId) => {
+    if (stencils.length >= ARTIST_V2_LIMITS.stencils) {
+      sound.play('softError');
+      setToast('스텐실은 3개까지 놓을 수 있어요! 하나를 빼고 놓아 주세요.', 'info', 'soft');
+      return;
+    }
+    pushHistory();
+    const pos = DEFAULT_STENCIL_POS[stencils.length] ?? { x: 0.5, y: 0.5 };
+    const next: ArtistStencil = {
+      shape,
+      x: pos.x,
+      y: pos.y,
+      size: 0.36,
+      a: pigA,
+      b: pigB,
+      mix,
+      texture,
+      filled: false,
+    };
+    setStencils((prev) => [...prev, next]);
+    setSelectedIdx(stencils.length);
+    sound.play('place');
+    setToast(`${STENCIL_BY_ID[shape]?.name ?? ''} 스텐실을 놓았어요. 캔버스를 눌러 자리를 옮겨요!`, 'palette', 'good');
+  };
+
+  const canvasNorm = (e: React.PointerEvent<HTMLCanvasElement>): { x: number; y: number } => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return {
+      x: clamp((e.clientX - rect.left) / Math.max(1, rect.width), 0, 1),
+      y: clamp((e.clientY - rect.top) / Math.max(1, rect.height), 0, 1),
+    };
+  };
+
+  /** 캔버스 위 점이 스텐실 안에 있는지 (대략 타원 판정) */
+  const stencilHit = (st: ArtistStencil, x: number, y: number): boolean => {
+    const aspect = PAINT_CANVAS.w / PAINT_CANVAS.h;
+    const halfW = (st.size * 0.62) / aspect;
+    const halfH = st.size * 0.55;
+    return Math.abs(x - st.x) <= halfW && Math.abs(y - st.y) <= halfH;
+  };
+
+  const onPaintCanvasTap = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const { x, y } = canvasNorm(e);
+    const cur = stateRef.current;
+    if (cur.track !== 'paint') return;
+    if (cur.step === 1) {
+      // 기존 스텐실을 누르면 선택, 빈 곳을 누르면 선택한 스텐실을 그 자리로 이동
+      for (let i = cur.stencils.length - 1; i >= 0; i--) {
+        if (stencilHit(cur.stencils[i], x, y)) {
+          setSelectedIdx(i);
+          sound.play('select');
+          return;
+        }
+      }
+      if (cur.stencils.length === 0) {
+        setToast('먼저 아래에서 스텐실 모양 틀을 골라 놓아요!', 'palette', 'soft');
+        sound.play('softError');
+        return;
+      }
+      const idx = Math.min(cur.selectedIdx, cur.stencils.length - 1);
+      pushHistory();
+      setStencils((prev) => prev.map((s, i) => (i === idx ? { ...s, x: clamp(x, 0.12, 0.88), y: clamp(y, 0.14, 0.86) } : s)));
+      sound.play('place');
+      return;
+    }
+    if (cur.step === 2) {
+      if (cur.armedPart) {
+        if (cur.parts.length >= ARTIST_V2_LIMITS.parts) {
+          sound.play('softError');
+          setToast('입체 파츠는 6개까지 올릴 수 있어요!', 'info', 'soft');
+          return;
+        }
+        pushHistory();
+        setParts((prev) => [...prev, { id: cur.armedPart as ArtistClayPartId, x: clamp(x, 0.06, 0.94), y: clamp(y, 0.06, 0.94) }]);
+        sound.play('stamp');
+        setToast(`${CLAY_PART_BY_ID[cur.armedPart]?.name ?? '파츠'}를 캔버스에 콕 올렸어요!`, 'palette', 'good');
+        return;
+      }
+      // 물감 채우기 모드 — 누른 스텐실에 지금 섞은 색·질감 채우기
+      for (let i = cur.stencils.length - 1; i >= 0; i--) {
+        if (stencilHit(cur.stencils[i], x, y)) {
+          pushHistory();
+          setStencils((prev) =>
+            prev.map((s, k) => (k === i ? { ...s, a: cur.pigA, b: cur.pigB, mix: cur.mix, texture: cur.texture, filled: true } : s)),
+          );
+          setSelectedIdx(i);
+          sound.play('water');
+          setToast(`${STENCIL_BY_ID[cur.stencils[i].shape]?.name ?? ''} 스텐실을 ${mixColorName}빛으로 채웠어요!`, 'palette', 'good');
+          return;
+        }
+      }
+      sound.play('softError');
+      setToast('스텐실 위를 누르면 지금 섞은 물감으로 채워져요!', 'palette', 'soft');
+    }
+  };
+
+  const fillAllStencils = () => {
+    const cur = stateRef.current;
+    if (cur.stencils.length === 0) return;
+    pushHistory();
+    setStencils((prev) => prev.map((s) => ({ ...s, a: cur.pigA, b: cur.pigB, mix: cur.mix, texture: cur.texture, filled: true })));
+    sound.play('water');
+    setToast(`스텐실 ${cur.stencils.length}개를 ${mixColorName}빛으로 채웠어요!`, 'palette', 'good');
+  };
+
+  const resizeSelected = (delta: number) => {
+    const cur = stateRef.current;
+    if (cur.stencils.length === 0) return;
+    const idx = clamp(cur.selectedIdx, 0, cur.stencils.length - 1);
+    pushHistory();
+    setStencils((prev) => prev.map((s, i) => (i === idx ? { ...s, size: clamp(Math.round((s.size + delta) * 100) / 100, 0.18, 0.66) } : s)));
+    sound.play('tap');
+  };
+
+  const removeSelected = () => {
+    const cur = stateRef.current;
+    if (cur.stencils.length === 0) return;
+    const idx = clamp(cur.selectedIdx, 0, cur.stencils.length - 1);
+    pushHistory();
+    setStencils((prev) => prev.filter((_, i) => i !== idx));
+    setSelectedIdx((i) => Math.max(0, Math.min(i, cur.stencils.length - 2)));
+    sound.play('remove');
+  };
+
+  const removePart = (idx: number) => {
+    pushHistory();
+    setParts((prev) => prev.filter((_, i) => i !== idx));
+    sound.play('remove');
+  };
+
+  const setPotteryField = <K extends keyof ArtistPotteryData>(key: K, value: ArtistPotteryData[K]) => {
+    setPottery((p) => ({ ...p, [key]: value }));
+    sound.play('tap');
+  };
+
+  const nudgePottery = (key: 'height' | 'belly' | 'rim', delta: number) => {
+    setPottery((p) => {
+      const lo = key === 'height' ? 0.5 : 0;
+      const hi = 1;
+      const v = Math.round(clamp(p[key] + delta, lo, hi) * 100) / 100;
+      return { ...p, [key]: v };
+    });
+    sound.play('tap');
+  };
+
+  // ── 단계 이동 ──
+  const goStep = (next: Step) => {
+    const cur = stateRef.current;
+    if (next === cur.step) return;
+    if (next === 2) {
+      if (cur.track === 'paint' && cur.stencils.length === 0) {
+        sound.play('softError');
+        setToast('먼저 스텐실 모양 틀을 캔버스에 놓아 주세요!', 'palette', 'soft');
+        return;
+      }
+    }
+    if (next === 3) {
+      if (cur.track === 'paint' && cur.stencils.some((s) => !s.filled)) {
+        sound.play('softError');
+        setToast('아직 물감을 채우지 않은 스텐실이 있어요! 스텐실을 눌러 채워 주세요.', 'palette', 'soft');
+        return;
+      }
+    }
+    sound.play('page');
+    setStep(next);
+    if (next === 3 && cur.track === 'pottery' && !cur.kilnOpen) openKilnReveal();
+  };
 
   const onBack = () => {
-    if (!saved && hasWork) {
+    const cur = stateRef.current;
+    const hasWork = cur.track === 'paint' ? cur.stencils.length > 0 : cur.step > 1 || cur.pottery.form !== 'cup';
+    if (!saved && hasWork && cur.step > 1) {
       sound.play('tap');
       setExitConfirm(true);
       return;
@@ -399,321 +564,15 @@ export default function ArtistScreen() {
     leaveBaker();
   };
 
-  const commitMarks = (next: ArtistMark[]) => {
-    marksRef.current = next;
-    setMarks(next);
-  };
-
-  /** 캔버스(액자 포함) 클릭 좌표를 도화지 정규화 좌표(0~1)로 바꾼다 */
-  const normFromEvent = (e: React.PointerEvent<HTMLCanvasElement>): [number, number] => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const border = Math.min(cs.w, cs.h) * ARTIST_FRAME_RATIO;
-    const pw = cs.w - border * 2;
-    const ph = cs.h - border * 2;
-    const px = ((e.clientX - rect.left) / Math.max(1, rect.width)) * cs.w;
-    const py = ((e.clientY - rect.top) / Math.max(1, rect.height)) * cs.h;
-    return [clamp01((px - border) / pw), clamp01((py - border) / ph)];
-  };
-
-  /** 나무 조각·물레 도자기 — 캔버스 전체 기준 정규화 좌표 (0~1) */
-  const normSquareFromEvent = (e: React.PointerEvent<HTMLCanvasElement>): [number, number] => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const px = ((e.clientX - rect.left) / Math.max(1, rect.width)) * cs.w;
-    const py = ((e.clientY - rect.top) / Math.max(1, rect.height)) * cs.h;
-    return [clamp01(px / cs.w), clamp01(py / cs.h)];
-  };
-
-  const schedulePaint = () => {
-    if (rafRef.current !== null) return;
-    rafRef.current = requestAnimationFrame(() => {
-      rafRef.current = null;
-      paintRef.current();
-    });
-  };
-
-  const onCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (step !== 2) return;
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    // 새 작업을 시작하면 지우기 직전 상태 복구 기회는 끝난다
-    if (clearSnapshot) setClearSnapshot(null);
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      /* noop */
-    }
-    // 라운드10-2차 — 나무 조각: 누르고 끌면 조각칼로 깎는다
-    if (medium === 'wood') {
-      const [nx, ny] = normSquareFromEvent(e);
-      if (wood.carve.length >= ARTIST_LIMITS.carveMarks) {
-        setToast('조각이 가득 찼어요! 되돌리기나 전체 지우기로 정리해 봐요.', 'info', 'soft');
-        return;
-      }
-      const carve: ArtistCarveMark = { pts: [[nx, ny]], size: chiselDef.size };
-      liveRef.current = { active: true, pointerId: e.pointerId, stroke: null, carve, lastSound: performance.now() };
-      sound.play('brush');
-      return;
-    }
-    // 라운드10-2차 — 물레 도자기: 위아래로 끌면 높이, 좌우로 끌면 배
-    if (medium === 'pottery') {
-      const [nx, ny] = normSquareFromEvent(e);
-      potDragRef.current = { pointerId: e.pointerId, x: nx, y: ny, height: pottery.height, belly: pottery.belly };
-      sound.play('tap');
-      return;
-    }
-    const [nx, ny] = normFromEvent(e);
-    if (marksRef.current.length >= ARTIST_LIMITS.marks) {
-      setToast('그림이 가득 찼어요! 되돌리기나 전체 지우기로 정리해 봐요.', 'info', 'soft');
-      return;
-    }
-    if (tool === 'stamp') {
-      const stamp: ArtistStampMark = {
-        kind: 'stamp',
-        id: stampId,
-        x: nx,
-        y: ny,
-        color,
-        size: 0.14,
-        rot: ((marksRef.current.length * 37) % 31) - 15,
-      };
-      commitMarks([...marksRef.current, stamp]);
-      sound.play('stamp');
-      return;
-    }
-    if (tool === 'bleed') {
-      commitMarks([...marksRef.current, { kind: 'bleed', color, x: nx, y: ny, size: brushDef.bleed }]);
-      sound.play('water');
-      return;
-    }
-    // 붓 / 지우개 — 손가락·마우스 드래그로 실시간 드로잉
-    const stroke: ArtistStrokeMark = {
-      kind: 'stroke',
-      color,
-      size: brushDef.size,
-      ...(tool === 'eraser' ? { erase: true } : {}),
-      pts: [[nx, ny]],
-    };
-    liveRef.current = { active: true, pointerId: e.pointerId, stroke, lastSound: performance.now() };
-    sound.play('brush');
-  };
-
-  const onCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (medium === 'pottery') {
-      const drag = potDragRef.current;
-      if (!drag || drag.pointerId !== e.pointerId) return;
-      const [nx, ny] = normSquareFromEvent(e);
-      const nextHeight = Math.max(0.5, Math.min(1, drag.height - (ny - drag.y) * 2.2));
-      const nextBelly = Math.max(0, Math.min(1, drag.belly + (nx - drag.x) * 2.4));
-      setPottery((p) =>
-        Math.abs(p.height - nextHeight) < 0.004 && Math.abs(p.belly - nextBelly) < 0.004
-          ? p
-          : { ...p, height: Number(nextHeight.toFixed(3)), belly: Number(nextBelly.toFixed(3)) },
-      );
-      return;
-    }
-    const live = liveRef.current;
-    if (!live.active || live.pointerId !== e.pointerId) return;
-    // 나무 조각 — 깎는 중인 획을 실시간으로 늘려 간다
-    if (medium === 'wood') {
-      const c = live.carve;
-      if (!c) return;
-      const [nx, ny] = normSquareFromEvent(e);
-      const last = c.pts[c.pts.length - 1];
-      if (Math.hypot(nx - last[0], ny - last[1]) < 0.012) return;
-      if (c.pts.length >= ARTIST_LIMITS.carvePoints) return;
-      c.pts.push([nx, ny]);
-      const now = performance.now();
-      if (now - live.lastSound > 220) {
-        live.lastSound = now;
-        sound.play('brush');
-      }
-      schedulePaint();
-      return;
-    }
-    if (!live.stroke) return;
-    const [nx, ny] = normFromEvent(e);
-    const pts = live.stroke.pts;
-    const last = pts[pts.length - 1];
-    if (Math.hypot(nx - last[0], (ny - last[1]) / Math.max(0.2, RATIO_BY_ID[ratio]?.aspect ?? 1)) < 0.006) return;
-    if (pts.length >= ARTIST_LIMITS.pointsPerStroke) return;
-    pts.push([nx, ny]);
-    const now = performance.now();
-    if (now - live.lastSound > 260) {
-      live.lastSound = now;
-      sound.play('brush');
-    }
-    schedulePaint();
-  };
-
-  const finishStroke = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (medium === 'pottery') {
-      if (potDragRef.current && potDragRef.current.pointerId === e.pointerId) {
-        potDragRef.current = null;
-        try {
-          e.currentTarget.releasePointerCapture(e.pointerId);
-        } catch {
-          /* noop */
-        }
-      }
-      return;
-    }
-    const live = liveRef.current;
-    if (!live.active || live.pointerId !== e.pointerId) return;
-    live.active = false;
-    const st = live.stroke;
-    const cv = live.carve;
-    live.stroke = null;
-    live.carve = null;
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {
-      /* noop */
-    }
-    // 나무 조각 — 획을 목록에 더하고 진행도를 확인
-    if (medium === 'wood') {
-      if (!cv || cv.pts.length === 0) return;
-      if (wood.carve.length >= ARTIST_LIMITS.carveMarks) {
-        setToast('조각이 가득 찼어요! 되돌리기나 전체 지우기로 정리해 봐요.', 'info', 'soft');
-        paintRef.current();
-        return;
-      }
-      const next = [...wood.carve, cv];
-      setWood((w) => ({ ...w, carve: next }));
-      const prog = artistCarveProgress({ shape: wood.shape, carve: next });
-      if (prog >= ARTIST_CARVE_MIN_PROGRESS && !carveDoneNotifiedRef.current) {
-        carveDoneNotifiedRef.current = true;
-        setToast('모양이 나무판 위에 드러났어요! 멋진 조각이에요 ✨', 'sparkle', 'good');
-        sound.play('select');
-      }
-      paintRef.current();
-      return;
-    }
-    if (!st || st.pts.length === 0) return;
-    if (marksRef.current.length >= ARTIST_LIMITS.marks) {
-      setToast('그림이 가득 찼어요! 되돌리기나 전체 지우기로 정리해 봐요.', 'info', 'soft');
-      paintRef.current();
-      return;
-    }
-    commitMarks([...marksRef.current, st]);
-    paintRef.current();
-  };
-
-  /** 물레 도자기 모양(높이·배·입)이 기본값에서 바뀌었는지 — '모양 초기화' 버튼 기준 */
-  const potteryDefault = emptyArtistPotteryData();
-  const potteryShapeChanged =
-    Math.abs(pottery.height - potteryDefault.height) > 0.004 ||
-    Math.abs(pottery.belly - potteryDefault.belly) > 0.004 ||
-    Math.abs(pottery.rim - potteryDefault.rim) > 0.004;
-  /** [되돌리기]로 통째로 복구할 수 있는 지우기 직전 상태가 있는지 */
-  const canRestoreClear = clearSnapshot !== null && clearSnapshot.medium === medium;
-
-  const undo = () => {
-    if (medium === 'wood') {
-      if (wood.carve.length === 0) {
-        if (clearSnapshot?.medium === 'wood') {
-          // 전체 지우기 직후 — [되돌리기] 한 번으로 지우기 전 조각을 통째로 되살린다
-          setWood(clearSnapshot.wood);
-          carveDoneNotifiedRef.current = false;
-          setClearSnapshot(null);
-          sound.play('place');
-          setToast('지우기 전 나무 조각으로 되돌렸어요!', 'info', 'info');
-        }
-        return;
-      }
-      const next = wood.carve.slice(0, -1);
-      setWood((w) => ({ ...w, carve: next }));
-      if (artistCarveProgress({ shape: wood.shape, carve: next }) < ARTIST_CARVE_MIN_PROGRESS) carveDoneNotifiedRef.current = false;
-      sound.play('remove');
-      return;
-    }
-    if (medium === 'pottery') {
-      // 되돌리기 한 번은 높이·배 불룩함·입 벌림 세 값을 함께 되돌린다 (모양·흙·유약·문양은 그대로)
-      if (clearSnapshot?.medium === 'pottery') {
-        setPottery(clearSnapshot.pottery);
-        setClearSnapshot(null);
-        setToast('초기화 전 물레 모양으로 되돌렸어요!', 'info', 'info');
-      } else {
-        setPottery((p) => ({ ...emptyArtistPotteryData(), form: p.form, clay: p.clay, glaze: p.glaze, pattern: p.pattern }));
-      }
-      sound.play('remove');
-      return;
-    }
-    if (marks.length === 0) {
-      if (clearSnapshot?.medium === 'paint') {
-        // 전체 지우기 직후 — [되돌리기] 한 번으로 지우기 전 그림을 통째로 되살린다
-        commitMarks(clearSnapshot.marks);
-        setClearSnapshot(null);
-        sound.play('place');
-        setToast('지우기 전 그림으로 되돌렸어요!', 'info', 'info');
-        return;
-      }
-      if (clearSnapshot?.medium === 'wood' || clearSnapshot?.medium === 'pottery') return;
-      return;
-    }
-    commitMarks(marksRef.current.slice(0, -1));
-    sound.play('remove');
-  };
-
-  const clearAll = () => {
-    if (medium === 'wood') {
-      if (wood.carve.length === 0) return;
-    } else if (medium === 'pottery') {
-      if (!potteryShapeChanged) return;
-    } else if (marks.length === 0) return;
-    // 실수로 다 지우지 않도록 확인 창을 거친다 (그만두면 그대로 유지)
-    sound.play('tap');
-    setClearConfirm(true);
-  };
-  const doClearAll = () => {
-    setClearConfirm(false);
-    if (medium === 'wood') {
-      // 지우기 직전 상태를 한 번 보관 — 다음 작업 전까지 [되돌리기]로 통째로 복구
-      setClearSnapshot({ medium: 'wood', wood: { ...wood, carve: wood.carve.map((c) => ({ ...c, pts: c.pts.map((p) => [p[0], p[1]] as [number, number]) })) } });
-      setWood((w) => ({ ...w, carve: [] }));
-      carveDoneNotifiedRef.current = false;
-      sound.play('remove');
-      setToast('깎은 조각을 모두 지웠어요! [되돌리기]를 한 번 누르면 지우기 전으로 되살아나요.', 'info', 'info');
-      return;
-    }
-    if (medium === 'pottery') {
-      setClearSnapshot({ medium: 'pottery', pottery: { ...pottery } });
-      setPottery((p) => ({ ...emptyArtistPotteryData(), form: p.form, clay: p.clay, glaze: p.glaze, pattern: p.pattern }));
-      sound.play('remove');
-      setToast('물레 위의 흙을 처음 모양으로 되돌렸어요! [되돌리기]를 누르면 초기화 전 모양으로 돌아가요.', 'info', 'info');
-      return;
-    }
-    setClearSnapshot({ medium: 'paint', marks: marksRef.current.map((m) => ({ ...m })) });
-    commitMarks([]);
-    sound.play('remove');
-    setToast('그린 물감과 스탬프를 모두 지웠어요! [되돌리기]를 한 번 누르면 지우기 전으로 되살아나요.', 'info', 'info');
-  };
-
-  const applyColor = (id: string) => {
-    setColor(id);
-    if (tool === 'eraser') setTool('brush');
-    sound.play('snap');
-  };
-
-  const goStep = (next: Step) => {
-    if (next === step) return;
-    if (next === 3 && !seal) setSeal('heart');
-    sound.play('page');
-    setStep(next);
-  };
-
   const onComplete = () => {
+    if (track === 'paint' && stencils.some((s) => !s.filled)) {
+      sound.play('softError');
+      setToast('모든 스텐실에 물감을 채워 주세요!', 'palette', 'soft');
+      return;
+    }
     if (!isFree && !allConditionsMet(checks)) {
       sound.play('softError');
       setMissing(checks.filter((c) => !c.met));
-      return;
-    }
-    if (medium === 'wood' && carveProgress < 0.2) {
-      sound.play('softError');
-      setToast('조각칼로 나무판을 깎어 모양을 만들어 보세요! 조각칼을 누르고 문질러요.', 'pencil', 'soft');
-      return;
-    }
-    if (!seal) {
-      sound.play('softError');
-      setToast('사인 도장을 골라 주세요!', 'pencil', 'soft');
       return;
     }
     sound.play('page');
@@ -722,133 +581,58 @@ export default function ArtistScreen() {
   };
 
   const quickComplete = () => {
+    const cur = stateRef.current;
     if (isFree) {
-      if (medium === 'wood' && artistCarveProgress(wood) < ARTIST_CARVE_MIN_PROGRESS) {
-        setWood((w) => ({ ...w, carve: autoCarveMarks(w.shape) }));
-        carveDoneNotifiedRef.current = true;
+      // 자유 창작 — 지금 트랙 그대로 완성
+      if (cur.track === 'paint') {
+        setStencils((prev) => (prev.length === 0 ? [{ shape: 'cloud', x: 0.4, y: 0.45, size: 0.36, a: cur.pigA, b: cur.pigB, mix: cur.mix, texture: cur.texture, filled: true }] : prev.map((s) => ({ ...s, filled: true }))));
+      } else {
+        setPottery((p) => ({ ...p }));
+        setKilnOpen(true);
       }
-      if (!seal) setSeal('heart');
-      setMissing(null);
-      setCheckOpen(true);
+      setStep(3);
+      sound.play('page');
       return;
     }
-    let nmed: ArtistMedium = medium;
-    // 도자기 주문(형태·유약·문양 조건)은 그림 탭에서 시작했어도 물레 도자기로 만든다
-    if (conditions.some((c) => c.key === 'pottery_form' || c.key === 'glaze' || c.key === 'pottery_pattern')) {
-      nmed = 'pottery';
-    }
-    let nt = topic;
-    let nr = ratio;
-    let nf = frame;
-    let ns = seal;
-    let nsc = sealColor;
-    let nm = [...marksRef.current];
-    let nw: ArtistWoodData = { ...wood, carve: [...wood.carve] };
-    let npo: ArtistPotteryData = { ...pottery };
-    const build = (): ArtistWorkPayload =>
-      nmed === 'wood'
-        ? { kind: 'artist', medium: 'wood', topic: nt, ratio: nr, marks: [], frame: nf, seal: ns, ...(ns ? { sealColor: nsc } : {}), wood: nw }
-        : nmed === 'pottery'
-          ? { kind: 'artist', medium: 'pottery', topic: nt, ratio: nr, marks: [], frame: nf, seal: ns, ...(ns ? { sealColor: nsc } : {}), pottery: npo }
-          : { kind: 'artist', topic: nt, ratio: nr, marks: nm, frame: nf, seal: ns, ...(ns ? { sealColor: nsc } : {}) };
-    for (let pass = 0; pass < 2; pass++) {
-      for (const c of conditions) {
-        const cur = build();
-        if (evaluateArtistCondition(c, cur, measureArtistEvidence(cur))) continue;
-        if (c.key === 'medium') {
-          nmed = (c.value as ArtistMedium) ?? nmed;
-        } else if (c.key === 'wood_shape') {
-          nw = { ...nw, shape: (c.value as ArtistWoodShapeId) ?? nw.shape };
-        } else if (c.key === 'carve') {
-          nw = { ...nw, carve: autoCarveMarks(nw.shape) };
-          carveDoneNotifiedRef.current = true;
-        } else if (c.key === 'pottery_form') {
-          npo = { ...npo, form: (c.value as ArtistPotteryFormId) ?? npo.form };
-        } else if (c.key === 'glaze') {
-          npo = { ...npo, glaze: (c.value as ArtistGlazeId) ?? npo.glaze };
-        } else if (c.key === 'pottery_pattern') {
-          npo = { ...npo, pattern: (c.value as ArtistPotteryPatternId) ?? npo.pattern };
-        } else if (c.key === 'topic') {
-          nt = (c.value as ArtistTopicId) ?? nt;
-        } else if (c.key === 'ratio') {
-          nr = (c.value as ArtistRatioId) ?? nr;
-        } else if (c.key === 'frame') {
-          nf = (c.value as ArtistFrameId) ?? nf;
-        } else if (c.key.startsWith('frame:')) {
-          const id = c.key.slice('frame:'.length);
-          if (id in FRAME_BY_ID) nf = id as ArtistFrameId;
-        } else if (c.key === 'seal') {
-          ns = typeof c.value === 'string' && c.value in SEAL_BY_ID ? (c.value as ArtistSealId) : ns ?? 'heart';
-          if (!nsc) nsc = 'red';
-        } else if (c.key.startsWith('color:')) {
-          const col = c.key.slice('color:'.length);
-          const stroke: ArtistStrokeMark = {
-            kind: 'stroke',
-            color: col in ARTIST_COLOR_BY_ID ? col : 'green',
-            size: 0.06,
-            pts: [
-              [0.34, 0.56],
-              [0.44, 0.46],
-              [0.54, 0.52],
-              [0.64, 0.42],
-            ],
-          };
-          nm = [...nm, stroke];
-        } else if (c.key.startsWith('stamp:')) {
-          const id = c.key.slice('stamp:'.length);
-          const stamp: ArtistStampMark = { kind: 'stamp', id: id in STAMP_BY_ID ? (id as ArtistStampId) : 'star', x: 0.5, y: 0.52, color: 'yellow', size: 0.14, rot: 0 };
-          nm = [...nm, stamp];
-        }
+    // 주문 조건 → 한 번에 완성
+    const wantMedium = conditions.find((c) => c.key === 'medium')?.value;
+    const nextTrack: Track = wantMedium === 'pottery' || conditions.some((c) => ['pottery_form', 'glaze', 'glaze2', 'glazeStyle', 'shape', 'fired', 'pottery_pattern', 'clay'].includes(c.key)) ? 'pottery' : 'paint';
+    setTrack(nextTrack);
+    // 조건별로 만든 페이로드에서 상태를 그대로 가져온다
+    const built = buildFromConditions(conditions);
+    if (built.medium === 'pottery' && built.pottery) {
+      setPottery({ ...built.pottery });
+      setKilnOpen(true);
+    } else {
+      const st = (built.stencils ?? []).map((s) => ({ ...s, filled: true }));
+      const pts = built.parts ?? [];
+      setStencils(st);
+      setParts(pts);
+      if (st[0]) {
+        setPigA(st[0].a);
+        setPigB(st[0].b);
+        setMix(st[0].mix);
+        setTexture(st[0].texture);
       }
+      setSelectedIdx(0);
     }
-    // 나무 조각으로 빠졌는데 깎은 자리가 너무 적으면 자동으로 깎어 둔다
-    if (nmed === 'wood' && artistCarveProgress(nw) < 0.2) {
-      nw = { ...nw, carve: autoCarveMarks(nw.shape) };
-      carveDoneNotifiedRef.current = true;
-    }
-    if (!ns && step === 3) ns = 'heart';
-    // 주문 모드: 마지막 조건 검사까지 통과했을 때만 완성 창을 연다 — 못 채운 조건이 있으면 남은 조건과 도구를 안내한다
-    if (conditions.length > 0) {
-      const finalPayload = build();
-      const finalChecks = evaluateArtistOrder(conditions, finalPayload, measureArtistEvidence(finalPayload));
-      const unmet = finalChecks.filter((c) => !c.met);
-      if (unmet.length > 0) {
-        setMedium(nmed);
-        setTopic(nt);
-        setRatio(nr);
-        setFrame(nf);
-        if (ns) setSeal(ns);
-        if (nsc) setSealColor(nsc);
-        setWood(nw);
-        setPottery(npo);
-        commitMarks(nm);
-        setMissing(unmet);
-        sound.play('softError');
-        setToast(`아직 남은 조건이 있어요: ${unmet.map((c) => `${c.label} — ${c.hint}`).join(' / ')}`, 'info', 'soft');
-        return;
-      }
-    }
-    setMedium(nmed);
-    setTopic(nt);
-    setRatio(nr);
-    setFrame(nf);
-    if (ns) setSeal(ns);
-    if (nsc) setSealColor(nsc);
-    setWood(nw);
-    setPottery(npo);
-    commitMarks(nm);
-    if (!ns) setSeal('heart');
+    setFrame(built.frame);
+    setSeal(built.seal);
+    setStep(3);
     sound.play('page');
-    setMissing(null);
-    setCheckOpen(true);
+    setToast('빠른 완성! 주문 조건을 한 번에 채웠어요.', 'sparkle', 'good');
+  };
+
+  const buildFromConditions = (conds: typeof conditions): ArtistWorkPayload => {
+    // evaluateArtistOrder 와 같은 규칙으로 조건을 채운다 (completeArtistV2 재사용)
+    return completeArtistConditions(conds);
   };
 
   const doSave = async () => {
     if (savingNow || saved) return;
     setSavingNow(true);
     const title = (workName.trim() || suggested).slice(0, 24);
-    const finalSeal = seal ?? 'heart';
-    const outPayload: ArtistWorkPayload = sanitizeArtistPayload({ ...payload, seal: finalSeal, sealColor });
+    const outPayload = track === 'pottery' ? potteryPayload : paintPayload;
     const res = isFree ? await saveFreeCreation(title, outPayload) : await completeOrder(title, outPayload);
     setSavingNow(false);
     if (res.ok) {
@@ -859,14 +643,12 @@ export default function ArtistScreen() {
       setTimeout(() => sound.play('coin'), 340);
       if (res.leveledUp) setTimeout(() => sound.play('levelUp'), 950);
     } else if (res.reason === 'order_taken' || res.reason === 'already_completed') {
-      // 다른 창이 같은 주문을 먼저 끝내 이 작품은 실제로 저장되지 않았다 — 성공으로 안내하지 않는다
       sound.play('softError');
       setSaved(false);
       setReward(null);
       setCheckOpen(false);
-      setToast('이 주문은 다른 곳에서 먼저 마무리돼서 이 그림은 저장되지 않았어요.', 'info', 'soft');
+      setToast('이 주문은 다른 곳에서 먼저 마무리돼서 이 작품은 저장되지 않았어요.', 'info', 'soft');
     } else if (res.reason === 'works_limit') {
-      // 앨범 200개 만석: 갇히지 않도록 선택지 창을 띄운다 (임시 초안은 activityDrafts 에 남아 있다)
       sound.play('softError');
       setLimitTried(true);
       setLimitOpen(true);
@@ -879,8 +661,12 @@ export default function ArtistScreen() {
       setCheckOpen(false);
     } else if (res.reason === 'no_shop') {
       sound.play('softError');
-      setToast('아직 문을 열지 않은 가게예요. 지어진 가게에서 그려 봐요!', 'lock', 'soft');
+      setToast('아직 문을 열지 않은 가게예요. 지어진 가게에서 그림을 그려 봐요!', 'lock', 'soft');
       setCheckOpen(false);
+    } else if (res.reason === 'conditions_not_met') {
+      sound.play('softError');
+      setCheckOpen(false);
+      setMissing((res.checks ?? []).filter((c) => !c.met));
     } else {
       sound.play('softError');
       setToast('잠깐! 조건을 다시 확인해 볼까요?', 'info', 'soft');
@@ -888,12 +674,11 @@ export default function ArtistScreen() {
     }
   };
 
-  /** 만석 창 — 앨범 정리하러 가기 전에 지금 작업을 임시 초안으로 확실히 남긴다 */
   const limitCleanup = () => {
     setLimitOpen(false);
     setCheckOpen(false);
     if (draftKey) {
-      useGame.getState().setActivityDraft(draftKey, 'artist', { step, topic, ratio, marks, frame, seal, sealColor, tool, color, brushId, stampId, medium, wood, pottery, chiselId });
+      useGame.getState().setActivityDraft(draftKey, 'artist', { step, track, stencils, parts, selectedIdx, pigA, pigB, mix, texture, armedPart, frame, seal, sealColor, pottery, kilnOpen });
     }
     openAlbum({ returnToActivity: true });
   };
@@ -905,49 +690,88 @@ export default function ArtistScreen() {
     setLimitOpen(false);
   };
 
-  const resetForNew = () => {
-    useGame.getState().clearActivityDraft(draftKey);
-    setStep(1);
-    setMedium('paint');
-    setTopic('landscape');
-    setRatio('wide');
-    commitMarks([]);
-    setWood(emptyArtistWoodData());
-    setPottery(emptyArtistPotteryData());
-    setChiselId('wide');
-    carveDoneNotifiedRef.current = false;
-    setFrame('wood');
-    setSeal(null);
-    setSealColor('red');
-    setTool('brush');
-    setColor('green');
-    setBrushId('medium');
-    setStampId('star');
-    setMissing(null);
-    setSaved(false);
-    setReward(null);
-    setWorkName('');
-    setCheckOpen(false);
-    setLimitOpen(false);
-    setLimitTried(false);
-  };
-
   const again = async () => {
     setCheckOpen(false);
-    if (isFree) resetForNew();
-    else await openBaker('order', null, 'artist');
+    if (isFree) {
+      useGame.getState().clearActivityDraft(draftKey);
+      setStep(1);
+      setStencils([]);
+      setParts([]);
+      setSelectedIdx(0);
+      setFrame('wood');
+      setSeal(null);
+      setPottery(makePottery());
+      setKilnOpen(false);
+      setHistory([]);
+      setMissing(null);
+      setSaved(false);
+      setReward(null);
+      setWorkName('');
+      setCheckOpen(false);
+    } else {
+      await openBaker('order', null, 'artist');
+    }
   };
+
+  const switchTrack = (t: Track) => {
+    if (t === track) return;
+    sound.play('page');
+    setTrack(t);
+    setHistory([]);
+  };
+
+  // ── 표시 문구 ──
+  const speech =
+    step === 1
+      ? track === 'paint'
+        ? stencils.length === 0
+          ? '빈 캔버스에 바로 그리지 않아요! 스텐실 모양 틀을 골라 캔버스에 놓아요.'
+          : '캔버스를 눌러 스텐실 자리를 옮기고, 크기를 조절해 겹쳐 놓아요!'
+        : '물레 위에서 높이·배·입을 조절해 원하는 모양을 빚어요!'
+      : step === 2
+        ? track === 'paint'
+          ? '팔레트에서 두 원색을 섞어 새 색을 만들고, 스텐실을 눌러 채워요!'
+          : '유약 두 가지를 고르고 문양을 찍어요. 가마에 넣으면 어떤 색이 될까요?'
+        : track === 'paint'
+          ? '스텐실 틀을 떼어 내자 그림이 짠! 액자와 사인을 골라 완성해요!'
+          : kilnOpen
+            ? '가마 문이 활짝 열렸어요! 예상 밖의 유약 색이 반짝반짝!'
+            : '가마에 불을 지피는 중… 두근두근!';
+
+  const toolBadge =
+    step === 1
+      ? track === 'paint'
+        ? '1단계 · 도안 & 스텐실 배치 — 모양 틀을 고르고 눌러서 옮겨요'
+        : '1단계 · 물레 성형 — 높이·배·입을 조절해 빚어요'
+      : step === 2
+        ? track === 'paint'
+          ? '2단계 · 색 섞기 & 입체 질감 — 스텐실을 눌러 채우고 파츠를 올려요'
+          : '2단계 · 유약 배합 & 문양 — 두 유약과 문양을 골라요'
+        : track === 'paint'
+          ? '3단계 · 액자 마감 & 서프라이즈 전시'
+          : '3단계 · 가마 굽기 반전 & 받침대 전시';
+
+  const summaryText =
+    track === 'paint'
+      ? step === 1
+        ? `스텐실 ${stencils.length}/${ARTIST_V2_LIMITS.stencils}개 · ${stencils[selectedIdx] ? `${STENCIL_BY_ID[stencils[selectedIdx].shape]?.name} 크기 ${Math.round(stencils[selectedIdx].size * 100)}%` : '캔버스가 비어 있어요'}`
+        : step === 2
+          ? `채운 스텐실 ${filledCount}/${stencils.length} · 파츠 ${parts.length}개 · 섞은 색 ${mixColorName}`
+          : `스텐실 ${stencils.length}개 · 파츠 ${parts.length}개 · ${FRAME_BY_ID[frame]?.name ?? ''}`
+      : step === 1
+        ? `${POTTERY_FORM_BY_ID[pottery.form]?.name ?? ''} · 높이 ${Math.round(pottery.height * 100)} · 배 ${Math.round(pottery.belly * 100)} · 입 ${Math.round(pottery.rim * 100)} · ${silhouetteName}`
+        : step === 2
+          ? `${GLAZE_BY_ID[pottery.glaze]?.name ?? ''} + ${GLAZE_BY_ID[pottery.glaze2 ?? pottery.glaze]?.name ?? ''} · ${pottery.glazeStyle === 'twotone' ? '투톤' : pottery.glazeStyle === 'gradient' ? '물들임' : '한 가지 색'} · ${POTTERY_PATTERN_BY_ID[pottery.pattern]?.name ?? ''}`
+          : `${fired.name} · ${POTTERY_FORM_BY_ID[pottery.form]?.name ?? ''}`;
+
+  const activeStencil = stencils[clamp(selectedIdx, 0, Math.max(0, stencils.length - 1))] ?? null;
 
   return (
     <div
-      className="screen baker-screen activity-screen artist-screen"
+      className="screen baker-screen activity-screen artist-screen mg4-artist"
       data-testid="artist-screen"
-      data-tool={tool}
       data-step={step}
-      data-topic={topic}
-      data-ratio={ratio}
-      data-medium={medium}
-      data-carve={medium === 'wood' ? Math.round(carveProgress * 100) : undefined}
+      data-track={track}
     >
       <TopBar
         left={
@@ -956,7 +780,7 @@ export default function ArtistScreen() {
               <Icon name="arrowLeft" size={15} /> <span>{shopName}{josa(shopName, '으로/로')}</span>
             </button>
             <span className="hud-village">
-              <Icon name={isFree ? 'palette' : 'brush'} size={16} /> {isFree ? '자유 창작' : '예술가 주문'}
+              <Icon name={track === 'pottery' ? 'pot' : 'palette'} size={16} /> {isFree ? '자유 창작' : track === 'pottery' ? '도자기 주문' : '회화 주문'}
             </span>
           </>
         }
@@ -984,7 +808,7 @@ export default function ArtistScreen() {
         <aside className="order-panel artist-order" data-testid="order-panel">
           <div className="order-head">
             <span className="order-icon" data-testid="order-icon">
-              <Icon name={isFree ? 'palette' : 'brush'} size={26} strokeWidth={1.4} />
+              <Icon name="palette" size={26} strokeWidth={1.4} />
             </span>
             <div>
               <div className="order-from">{orderFrom}</div>
@@ -1012,12 +836,12 @@ export default function ArtistScreen() {
                   </li>
                 ))}
               </ul>
-              <OrderCondCompact checks={checks} open={condDetailOpen} onOpen={() => setCondDetailOpen(true)} onClose={() => setCondDetailOpen(false)} testIdPrefix="artist-cond" />
+              <OrderCondCompact checks={checks} open={condOpen} onOpen={() => setCondOpen(true)} onClose={() => setCondOpen(false)} testIdPrefix="artist-cond" />
               <div className="free-ribbon">
                 <Icon name="heart" size={16} />
                 <span>
                   나머지는 <b>마음대로!</b>
-                  <small>물감 색·붓·번짐·스탬프·액자 모두 내 마음</small>
+                  <small>스텐실 모양·색·질감·파츠·액자 모두 내 마음</small>
                 </span>
               </div>
             </>
@@ -1027,657 +851,691 @@ export default function ArtistScreen() {
               <Icon name="palette" size={20} />
               <span>
                 무엇이든 <b>마음대로!</b>
-                <small>하얀 캔버스에 물감으로 직접 그려요.</small>
+                <small>스텐실에 색을 섞어 채우거나 물레로 도자기를 빚어요.</small>
               </span>
             </div>
           )}
-          <div className="baker-steps step-tabs" role="tablist" aria-label="그리는 순서 — 단계를 눌러 언제든 돌아가요">
-            {(
-              [
-                { id: 1 as Step, label: '밑그림' },
-                { id: 2 as Step, label: '그리기' },
-                { id: 3 as Step, label: '액자·사인' },
-              ]
-            ).map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                role="tab"
-                aria-selected={step === s.id}
-                className={`bstep step-tab ${step === s.id ? 'now' : ''} ${step > s.id ? 'done' : ''}`}
-                data-testid={`artist-step-tab-${s.id}`}
-                onClick={() => goStep(s.id)}
-              >
-                <b>{step > s.id ? <Icon name="check" size={10} strokeWidth={2.4} /> : s.id}</b>
-                {s.label}
-              </button>
-            ))}
+          <div className="flo-memo-card mg4-art-memo" data-testid="artist-memo-card">
+            {track === 'paint' ? (
+              <>
+                <b>{mixColorName}빛 물감</b>
+                <div className="mg4-mix-preview">
+                  <span className="mg4-pig-chip" style={{ background: ARTIST_PIGMENTS.find((p) => p.id === pigA)?.hex }} title="물감 A" />
+                  <span className="mg4-mix-plus">+</span>
+                  <span className="mg4-pig-chip" style={{ background: ARTIST_PIGMENTS.find((p) => p.id === pigB)?.hex }} title="물감 B" />
+                  <Icon name="arrowRight" size={13} />
+                  <span className="mg4-mix-swatch" data-testid="art-mix-swatch" style={{ background: mixHex }} />
+                  <small>{mix}%</small>
+                </div>
+                <small>
+                  스텐실 {stencils.length}개 · 파츠 {parts.length}개
+                </small>
+              </>
+            ) : (
+              <>
+                <b>
+                  {silhouetteName} · {POTTERY_FORM_BY_ID[pottery.form]?.name ?? '도자기'}
+                </b>
+                <div className="mg4-mix-preview">
+                  <span className="mg4-pig-chip" style={{ background: GLAZE_BY_ID[pottery.glaze]?.mid }} title="유약 1" />
+                  <span className="mg4-mix-plus">+</span>
+                  <span className="mg4-pig-chip" style={{ background: GLAZE_BY_ID[pottery.glaze2 ?? pottery.glaze]?.mid }} title="유약 2" />
+                  <Icon name="arrowRight" size={13} />
+                  <span className="mg4-mix-swatch" style={{ background: step === 3 && kilnOpen ? fired.mid : GLAZE_BY_ID[pottery.glaze]?.mid }} />
+                  <small>{step === 3 && kilnOpen ? fired.name : '굽기 전'}</small>
+                </div>
+                <small>
+                  높이 {Math.round(pottery.height * 100)} · 배 {Math.round(pottery.belly * 100)} · 입 {Math.round(pottery.rim * 100)}
+                </small>
+              </>
+            )}
           </div>
-          {data.works.length >= 200 && (
-            <div className="works-limit-pill" data-testid="works-limit-pill">
-              <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 새 작품 저장 전에 하나를 정리해요
+          <div className="order-panel-foot">
+            <div className="baker-steps step-tabs" role="tablist" aria-label="화실 작업 순서 — 단계를 눌러 언제든 돌아가요">
+              {(
+                [
+                  { id: 1 as Step, label: track === 'paint' ? '도안' : '성형' },
+                  { id: 2 as Step, label: track === 'paint' ? '채우기' : '유약·문양' },
+                  { id: 3 as Step, label: '전시' },
+                ]
+              ).map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={step === s.id}
+                  className={`bstep step-tab ${step === s.id ? 'now' : ''} ${step > s.id ? 'done' : ''}`}
+                  data-testid={`artist-step-tab-${s.id}`}
+                  onClick={() => goStep(s.id)}
+                >
+                  <b>{step > s.id ? <Icon name="check" size={10} strokeWidth={2.4} /> : s.id}</b>
+                  {s.label}
+                </button>
+              ))}
             </div>
-          )}
+            {data.works.length >= 200 && (
+              <div className="works-limit-pill" data-testid="works-limit-pill">
+                <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 새 작품 저장 전에 하나를 정리해요
+              </div>
+            )}
+          </div>
         </aside>
 
         <div className="baker-stage-wrap">
-          <div className="activity-stage artist-stage" style={{ backgroundImage: `url(${assetUrl('img/stage-artist.jpg')})` }}>
-            <div className="artist-canvas-wrap">
-              <canvas
-                ref={canvasRef}
-                width={cs.w}
-                height={cs.h}
-                className={`artist-canvas artist-canvas-${medium}`}
-                data-testid="artist-canvas"
-                data-tool={tool}
-                data-step={step}
-                data-medium={medium}
-                aria-label={
-                  medium === 'wood'
-                    ? '조각칼로 나무판을 깎어 모양을 만드는 무대'
-                    : medium === 'pottery'
-                      ? '물레 위에서 흙을 빚어 도자기를 만드는 무대'
-                      : '물감으로 그림을 그리는 캔버스'
-                }
-                onPointerDown={onCanvasPointerDown}
-                onPointerMove={onCanvasPointerMove}
-                onPointerUp={finishStroke}
-                onPointerCancel={finishStroke}
-                onLostPointerCapture={finishStroke}
-              />
+          <div
+            className={`activity-stage artist-stage mg4-art-stage track-${track} step-${step} ${step === 3 && track === 'pottery' && kilnOpen ? 'kiln-open' : ''}`}
+            data-testid="artist-stage"
+            style={{ backgroundImage: `url(${assetUrl('img/stage-artist.jpg')})` }}
+          >
+            <div className="vet-speech" data-testid="artist-speech">
+              {speech}
             </div>
-            <span className="fashion-tool-badge artist-tool-badge" data-testid="artist-tool-badge">
-              {step === 1
-                ? medium === 'paint'
-                  ? '1단계 · 밑그림과 캔버스 모양을 골라요'
-                  : medium === 'wood'
-                    ? '1단계 · 조각할 모양과 나무를 골라요'
-                    : '1단계 · 빚을 모양과 흙을 골라요'
-                : step === 3
-                  ? medium === 'pottery'
-                    ? '3단계 · 유약과 문양, 사인 도장을 골라요'
-                    : '3단계 · 액자와 사인 도장을 골라요'
-                  : medium === 'wood'
-                    ? `${chiselDef.name} · 나무판을 누르고 끌어 깎어요`
-                    : medium === 'pottery'
-                      ? '위아래로 끌면 높이 · 좌우로 끌면 배가 불룩해져요'
-                      : tool === 'brush'
-                        ? `${brushDef.name} · 손가락으로 그려요`
-                        : tool === 'eraser'
-                          ? '지우개 · 문지르면 지워져요'
-                          : tool === 'bleed'
-                            ? '물감 번짐 · 캔버스를 눌러 번지게 해요'
-                            : `${STAMP_BY_ID[stampId]?.name ?? '스탬프'} · 캔버스를 눌러 찍어요`}
+            <ArtistScene>
+              {track === 'paint' && (
+                <div className={`mg4-easel-wrap ${step === 3 ? 'reveal' : ''}`}>
+                  <span className="mg4-easel-leg left" aria-hidden="true" />
+                  <span className="mg4-easel-leg right" aria-hidden="true" />
+                  <div className="mg4-easel-canvas" data-testid="art-canvas-wrap">
+                    <canvas
+                      ref={paintCanvasRef}
+                      width={PAINT_CANVAS.w}
+                      height={PAINT_CANVAS.h}
+                      className="mg4-art-canvas"
+                      data-testid="artist-canvas"
+                      onPointerDown={onPaintCanvasTap}
+                    />
+                    {/* 스텐실 선택 표시 & 파츠 빼기 오버레이 */}
+                    {step < 3 &&
+                      stencils.map((s, i) => (
+                        <span
+                          key={i}
+                          className={`mg4-stencil-ring ${i === selectedIdx && step === 1 ? 'selected' : ''} ${s.filled ? 'filled' : ''}`}
+                          data-testid={`art-stencil-ring-${i}`}
+                          style={{
+                            left: `${s.x * 100}%`,
+                            top: `${s.y * 100}%`,
+                            height: `${s.size * 100}%`,
+                            aspectRatio: '1 / 0.9',
+                          }}
+                        />
+                      ))}
+                    {step === 2 &&
+                      parts.map((p, i) => (
+                        <button
+                          key={`part-${i}`}
+                          type="button"
+                          className="mg4-part-remove"
+                          data-testid={`art-part-remove-${i}`}
+                          style={{
+                            left: `${p.x * 100}%`,
+                            top: `${p.y * 100}%`,
+                          }}
+                          aria-label={`${CLAY_PART_BY_ID[p.id]?.name ?? '파츠'} 빼기`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            removePart(i);
+                          }}
+                        >
+                          <Icon name="close" size={10} strokeWidth={2.6} />
+                        </button>
+                      ))}
+                  </div>
+                  <span className="mg4-easel-ledge" aria-hidden="true" />
+                  <span className="mg4-easel-shadow" aria-hidden="true" />
+                </div>
+              )}
+
+              {track === 'pottery' && (
+                <div className={`mg4-kiln-area ${step === 3 ? 'firing' : ''}`}>
+                  <div className="mg4-kiln" data-testid="art-kiln">
+                    <img
+                      className="mg4-kiln-img"
+                      src={assetUrl(step === 3 && kilnOpen ? 'artist2/kiln-open.png' : 'artist2/kiln-closed.png')}
+                      alt="가마"
+                      draggable={false}
+                    />
+                    <span className="mg4-kiln-shadow" aria-hidden="true" />
+                    {step === 3 && kilnOpen && (
+                      <span className="mg4-kiln-glow" aria-hidden="true" />
+                    )}
+                  </div>
+                  <div className={`mg4-pottery-spot ${step === 3 ? 'on-pedestal' : 'on-wheel'}`}>
+                    {step === 3 ? (
+                      <>
+                        <span className="mg4-pedestal-shadow" aria-hidden="true" />
+                        <img className="mg4-pedestal-img" src={assetUrl('artist2/pedestal.png')} alt="받침대" draggable={false} />
+                        <span className="mg4-pedestal-contact" aria-hidden="true" />
+                      </>
+                    ) : (
+                      <span className="mg4-wheel-contact" aria-hidden="true" />
+                    )}
+                    <div className={`mg4-pottery-canvas-wrap ${step < 3 ? 'spinning' : ''} ${step === 3 && kilnOpen ? 'revealed' : ''}`}>
+                      <canvas
+                        ref={potteryCanvasRef}
+                        width={POTTERY_CANVAS}
+                        height={POTTERY_CANVAS}
+                        className="mg4-pottery-canvas"
+                        data-testid="artist-pottery-canvas"
+                      />
+                    </div>
+                  </div>
+                  {step === 3 && kilnOpen && (
+                    <div className="flo-sparkles mg4-kiln-sparkles" aria-hidden="true">
+                      {[0, 1, 2, 3, 4, 5, 6].map((i) => (
+                        <span key={i} className={`flo-spark s${i}`} style={{ animationDelay: `${0.15 + i * 0.09}s` }}>
+                          <Icon name="sparkle" size={i % 2 ? 16 : 24} />
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </ArtistScene>
+
+            {step === 3 && track === 'pottery' && kilnOpen && (
+              <div className="flo-surprise mg4-surprise" data-testid="art-fired-card">
+                <b data-testid="art-fired-name">
+                  <Icon name="sparkle" size={14} /> 가마 반전! {fired.name}
+                </b>
+                <span data-testid="art-fired-line">{fired.line}</span>
+              </div>
+            )}
+            {step === 3 && track === 'paint' && (
+              <div className="flo-surprise mg4-surprise" data-testid="art-surprise-card">
+                <b data-testid="art-surprise-title">
+                  <Icon name="sparkle" size={14} /> {surprise.title}
+                </b>
+                <span data-testid="art-surprise-line">{surprise.line}</span>
+              </div>
+            )}
+            <span className="fashion-tool-badge farmer-tool-badge mg4-tool-badge" data-testid="artist-tool-badge">
+              {toolBadge}
             </span>
-            <div className="fashion-summary artist-summary" data-testid="artist-summary">
-              {medium === 'wood'
-                ? `${ARTIST_WOOD_SHAPES.find((s) => s.id === wood.shape)?.name} · ${ARTIST_WOOD_TONES.find((t) => t.id === wood.wood)?.name} · 조각 ${Math.round(carveProgress * 100)}%`
-                : medium === 'pottery'
-                  ? `${ARTIST_POTTERY_FORMS.find((f) => f.id === pottery.form)?.name} · ${ARTIST_CLAYS.find((c) => c.id === pottery.clay)?.name} · 높이 ${Math.round(pottery.height * 100)}% · 배 ${Math.round(pottery.belly * 100)}%`
-                  : `${TOPIC_BY_ID[topic]?.name} · ${RATIO_BY_ID[ratio]?.name} · 물감 ${strokeCount + bleedCount} · 스탬프 ${stampCount}`}
+            <div className="fashion-summary farmer-summary mg4-summary" data-testid="artist-summary">
+              {summaryText}
             </div>
           </div>
 
-          <div className="baker-tools activity-tools fashion-tools artist-tools" data-testid="artist-tools">
-            <div className="activity-tool-scroll artist-tool-scroll">
-              {step === 1 && (
-                <>
-                  <div className="tool-group fashion-row artist-row-full">
-                    <span className="tool-label">1단계 · 무엇을 만들까요? <small>· 화실에서는 그림·나무 조각·물레 도자기를 만들 수 있어요</small></span>
-                    <div className="composer-chip-row artist-medium-row" role="group" aria-label="만들기 종류 고르기">
-                      {ARTIST_MEDIUMS.map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          className={`tool-chip artist-medium-chip ${medium === m.id ? 'on' : ''}`}
-                          data-testid={`artist-medium-${m.id}`}
-                          aria-pressed={medium === m.id}
-                          title={m.hint}
-                          onClick={() => {
-                            setMedium(m.id);
-                            sound.play('page');
-                          }}
-                        >
-                          {medium === m.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                          <Icon name={m.icon as 'brush'} size={15} /> {m.name}
-                        </button>
-                      ))}
+          {/* ── 1단계 도구판 ── */}
+          {step === 1 && (
+            <div className="baker-tools activity-tools artist-tools mg4-tools" data-testid="artist-tools">
+              <div className="activity-tool-scroll">
+                <div className="tool-group scroll-x mg4-track-group">
+                  <span className="tool-label">
+                    만들기 트랙 <small>회화(스텐실 아트)와 도자기(물레·가마) 중 골라요</small>
+                  </span>
+                  <div className="chip-row">
+                    <button
+                      type="button"
+                      className={`tool-chip mg4-track-chip ${track === 'paint' ? 'on' : ''}`}
+                      data-testid="artist-track-paint"
+                      aria-pressed={track === 'paint'}
+                      onClick={() => switchTrack('paint')}
+                    >
+                      {track === 'paint' && <Icon name="check" size={13} strokeWidth={2.4} />}
+                      <Icon name="palette" size={14} /> 회화 · 스텐실 아트
+                    </button>
+                    <button
+                      type="button"
+                      className={`tool-chip mg4-track-chip ${track === 'pottery' ? 'on' : ''}`}
+                      data-testid="artist-track-pottery"
+                      aria-pressed={track === 'pottery'}
+                      onClick={() => switchTrack('pottery')}
+                    >
+                      {track === 'pottery' && <Icon name="check" size={13} strokeWidth={2.4} />}
+                      <Icon name="pot" size={14} /> 도자기 · 물레·가마
+                    </button>
+                  </div>
+                </div>
+                {track === 'paint' ? (
+                  <>
+                    <div className="tool-group scroll-x">
+                      <span className="tool-label">
+                        스텐실 모양 틀 <small>고르면 캔버스에 놓여요 (최대 3개)</small>
+                      </span>
+                      <div className="chip-row">
+                        {ARTIST_STENCILS.map((sh) => (
+                          <button
+                            key={sh.id}
+                            type="button"
+                            className="shape-card pick-card mg4-stencil-card"
+                            data-testid={`art-shape-${sh.id}`}
+                            title={sh.hint}
+                            onClick={() => addStencil(sh.id)}
+                          >
+                            <span className="pick-thumb">
+                              <img src={assetUrl(sh.asset)} alt="" draggable={false} />
+                            </span>
+                            <span className="shape-name">{sh.name}</span>
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                  {medium === 'paint' && (
-                    <>
-                      <div className="tool-group fashion-row">
-                        <span className="tool-label">1단계 · 어떤 밑그림을 그릴까요?</span>
-                        <HScroll className="fashion-tool-row" testId="artist-topic-row">
-                          {ARTIST_TOPICS.map((t) => (
-                            <button
-                              key={t.id}
-                              type="button"
-                              className={`tool-chip artist-topic-chip ${topic === t.id ? 'on' : ''}`}
-                              data-testid={`artist-topic-${t.id}`}
-                              aria-pressed={topic === t.id}
-                              title={t.hint}
-                              onClick={() => {
-                                setTopic(t.id);
-                                sound.play('select');
-                              }}
-                            >
-                              {topic === t.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                              <Icon name={conditionIcon('topic', t.id)} size={15} /> {t.name}
-                            </button>
-                          ))}
-                        </HScroll>
-                      </div>
-                      <div className="tool-group fashion-row">
-                        <span className="tool-label">캔버스 모양</span>
-                        <div className="artist-ratio-row" role="group" aria-label="캔버스 비율 고르기">
-                          {ARTIST_RATIOS.map((r) => (
-                            <button
-                              key={r.id}
-                              type="button"
-                              className={`tool-chip artist-ratio-chip ${ratio === r.id ? 'on' : ''}`}
-                              data-testid={`artist-ratio-${r.id}`}
-                              aria-pressed={ratio === r.id}
-                              title={r.hint}
-                              onClick={() => {
-                                setRatio(r.id);
-                                sound.play('select');
-                              }}
-                            >
-                              {ratio === r.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                              <span
-                                className="artist-ratio-shape"
-                                aria-hidden="true"
-                                style={{ width: r.aspect >= 1 ? 22 : Math.round(22 * r.aspect), height: r.aspect >= 1 ? Math.round(22 / r.aspect) : 22 }}
-                              />
-                              {r.name}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </>
-                  )}
-                  {medium === 'wood' && (
-                    <>
-                      <div className="tool-group fashion-row">
-                        <span className="tool-label">어떤 모양을 조각할까요? <small>· 모양 안을 조각칼로 깎어 내요</small></span>
-                        <HScroll className="fashion-tool-row" testId="artist-wood-shape-row">
-                          {ARTIST_WOOD_SHAPES.map((s) => (
-                            <button
-                              key={s.id}
-                              type="button"
-                              className={`tool-chip artist-wood-shape-chip ${wood.shape === s.id ? 'on' : ''}`}
-                              data-testid={`artist-wood-shape-${s.id}`}
-                              aria-pressed={wood.shape === s.id}
-                              title={s.hint}
-                              onClick={() => {
-                                setWood((w) => ({ ...w, shape: s.id, carve: [] }));
-                                carveDoneNotifiedRef.current = false;
-                                sound.play('select');
-                              }}
-                            >
-                              {wood.shape === s.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                              {s.name}
-                            </button>
-                          ))}
-                        </HScroll>
-                      </div>
-                      <div className="tool-group fashion-row">
-                        <span className="tool-label">나무 종류</span>
-                        <div className="artist-ratio-row" role="group" aria-label="나무 종류 고르기">
-                          {ARTIST_WOOD_TONES.map((t) => (
-                            <button
-                              key={t.id}
-                              type="button"
-                              className={`tool-chip artist-wood-tone-chip ${wood.wood === t.id ? 'on' : ''}`}
-                              data-testid={`artist-wood-tone-${t.id}`}
-                              aria-pressed={wood.wood === t.id}
-                              onClick={() => {
-                                setWood((w) => ({ ...w, wood: t.id }));
-                                sound.play('select');
-                              }}
-                            >
-                              {wood.wood === t.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                              <span className="artist-tone-dot" aria-hidden="true" style={{ background: t.mid }} />
-                              {t.name}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </>
-                  )}
-                  {medium === 'pottery' && (
-                    <>
-                      <div className="tool-group fashion-row">
-                        <span className="tool-label">무엇을 빚을까요? <small>· 물레 위에서 흙을 빚어요</small></span>
-                        <HScroll className="fashion-tool-row" testId="artist-pottery-form-row">
-                          {ARTIST_POTTERY_FORMS.map((f) => (
-                            <button
-                              key={f.id}
-                              type="button"
-                              className={`tool-chip artist-pottery-form-chip ${pottery.form === f.id ? 'on' : ''}`}
-                              data-testid={`artist-pottery-form-${f.id}`}
-                              aria-pressed={pottery.form === f.id}
-                              title={f.hint}
-                              onClick={() => {
-                                setPottery((p) => ({ ...p, form: f.id }));
-                                sound.play('select');
-                              }}
-                            >
-                              {pottery.form === f.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                              {f.name}
-                            </button>
-                          ))}
-                        </HScroll>
-                      </div>
-                      <div className="tool-group fashion-row">
-                        <span className="tool-label">흙 종류</span>
-                        <div className="artist-ratio-row" role="group" aria-label="흙 종류 고르기">
-                          {ARTIST_CLAYS.map((c) => (
-                            <button
-                              key={c.id}
-                              type="button"
-                              className={`tool-chip artist-clay-chip ${pottery.clay === c.id ? 'on' : ''}`}
-                              data-testid={`artist-clay-${c.id}`}
-                              aria-pressed={pottery.clay === c.id}
-                              onClick={() => {
-                                setPottery((p) => ({ ...p, clay: c.id }));
-                                sound.play('select');
-                              }}
-                            >
-                              {pottery.clay === c.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                              <span className="artist-tone-dot" aria-hidden="true" style={{ background: c.mid }} />
-                              {c.name}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </>
-                  )}
-                </>
-              )}
-
-              {step === 2 && (
-                <>
-                  {medium === 'wood' && (
-                    <>
-                      <div className="tool-group fashion-row">
-                        <span className="tool-label">
-                          2단계 · 조각칼로 깎어요
-                          <small>
-                            {' '}
-                            · 진행도 {Math.round(carveProgress * 100)}%{' '}
-                            {carveProgress >= ARTIST_CARVE_MIN_PROGRESS
-                              ? '· 모양이 드러났어요!'
-                              : `· ${Math.round(ARTIST_CARVE_MIN_PROGRESS * 100)}%부터 모양이 드러나요`}
-                          </small>
-                        </span>
-                        <HScroll className="fashion-tool-row" testId="artist-chisel-row">
-                          {ARTIST_WOOD_CHISELS.map((c) => (
-                            <button
-                              key={c.id}
-                              type="button"
-                              className={`tool-chip artist-chisel-chip ${chiselId === c.id ? 'on' : ''}`}
-                              data-testid={`artist-chisel-${c.id}`}
-                              aria-pressed={chiselId === c.id}
-                              title={c.name}
-                              onClick={() => {
-                                setChiselId(c.id);
-                                sound.play('select');
-                              }}
-                            >
-                              {chiselId === c.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                              <span
-                                className="size-dot"
-                                style={{ width: Math.round(10 + c.size * 100), height: Math.round(10 + c.size * 100) }}
-                              />{' '}
-                              {c.name}
-                            </button>
-                          ))}
-                        </HScroll>
-                      </div>
-                      <div className="tool-group fashion-row composer-row-full">
-                        <div className="composer-tip">
-                          조각칼을 누르고 <b>나무판을 문질러</b> 모양 안을 깎어 내요. 밝은 속살이 드러나면 나무 조각 완성! (
-                          {ARTIST_WOOD_SHAPES.find((s) => s.id === wood.shape)?.name})
-                        </div>
-                      </div>
-                    </>
-                  )}
-                  {medium === 'pottery' && (
-                    <>
-                      <div className="tool-group fashion-row">
-                        <span className="tool-label">
-                          2단계 · 물레로 빚어요
-                          <small> · 높이 {Math.round(pottery.height * 100)}% · 배 {Math.round(pottery.belly * 100)}%</small>
-                        </span>
-                        <div className="composer-chip-row" role="group" aria-label="도자기 입 벌리기">
-                          {([
-                            { id: 'narrow', v: 0.18, label: '좁은 입' },
-                            { id: 'mid', v: 0.5, label: '보통 입' },
-                            { id: 'wide', v: 0.85, label: '넓은 입' },
-                          ] as const).map((r) => (
-                            <button
-                              key={r.id}
-                              type="button"
-                              className={`tool-chip artist-rim-chip ${Math.abs(pottery.rim - r.v) < 0.15 ? 'on' : ''}`}
-                              data-testid={`artist-rim-${r.id}`}
-                              aria-pressed={Math.abs(pottery.rim - r.v) < 0.15}
-                              onClick={() => {
-                                setPottery((p) => ({ ...p, rim: r.v }));
-                                sound.play('select');
-                              }}
-                            >
-                              <Icon name="drop" size={14} /> {r.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <div className="tool-group fashion-row composer-row-full">
-                        <div className="composer-tip">
-                          도자기 <b>무대를 위아래로</b> 끌면 높이가, <b>좌우로</b> 끌면 배가 불룩해져요. 입은 위 버튼으로 넓게·좁게!
-                        </div>
-                      </div>
-                    </>
-                  )}
-                  {medium === 'paint' && (
-                <>
-                  <div className="tool-group fashion-row">
-                    <span className="tool-label">2단계 · 그리기 도구</span>
-                    <HScroll className="fashion-tool-row" testId="artist-tool-row">
-                      <button
-                        type="button"
-                        className={`tool-chip ${tool === 'brush' ? 'on' : ''}`}
-                        data-testid="artist-tool-brush"
-                        aria-pressed={tool === 'brush'}
-                        onClick={() => {
-                          setTool('brush');
-                          sound.play('select');
-                        }}
-                      >
-                        {tool === 'brush' && <Icon name="check" size={13} strokeWidth={2.4} />}
-                        <Icon name="brush" size={15} /> 붓
-                      </button>
-                      <button
-                        type="button"
-                        className={`tool-chip ${tool === 'bleed' ? 'on' : ''}`}
-                        data-testid="artist-tool-bleed"
-                        aria-pressed={tool === 'bleed'}
-                        onClick={() => {
-                          setTool('bleed');
-                          sound.play('select');
-                        }}
-                      >
-                        {tool === 'bleed' && <Icon name="check" size={13} strokeWidth={2.4} />}
-                        <Icon name="drop" size={15} /> 물감 번짐
-                      </button>
-                      <button
-                        type="button"
-                        className={`tool-chip ${tool === 'stamp' ? 'on' : ''}`}
-                        data-testid="artist-tool-stamp"
-                        aria-pressed={tool === 'stamp'}
-                        onClick={() => {
-                          setTool('stamp');
-                          sound.play('select');
-                        }}
-                      >
-                        {tool === 'stamp' && <Icon name="check" size={13} strokeWidth={2.4} />}
-                        <Icon name="stars" size={15} /> 스탬프
-                      </button>
-                      <button
-                        type="button"
-                        className={`tool-chip ${tool === 'eraser' ? 'on' : ''}`}
-                        data-testid="artist-tool-eraser"
-                        aria-pressed={tool === 'eraser'}
-                        onClick={() => {
-                          setTool('eraser');
-                          sound.play('select');
-                        }}
-                      >
-                        {tool === 'eraser' && <Icon name="check" size={13} strokeWidth={2.4} />}
-                        <Icon name="refresh" size={15} /> 지우개
-                      </button>
-                      {tool === 'stamp' && (
-                        <>
-                          <span className="fashion-sep" aria-hidden="true" />
-                          <span className="fashion-sub-label">도장</span>
-                          {ARTIST_STAMPS.map((s) => (
-                            <button
-                              key={s.id}
-                              type="button"
-                              className={`shape-card pick-card deco-card artist-stamp-card ${stampId === s.id ? 'on' : ''}`}
-                              data-testid={`artist-stamp-${s.id}`}
-                              aria-pressed={stampId === s.id}
-                              title={s.hint}
-                              onClick={() => {
-                                setStampId(s.id);
-                                sound.play('select');
-                              }}
-                            >
-                              <span className="pick-thumb">
-                                <img src={assetUrl(s.asset)} alt="" draggable={false} />
-                              </span>
-                              <span className="shape-name">{s.name.replace(' 스탬프', '')}</span>
-                              {stampId === s.id && (
-                                <span className="thumb-check" aria-hidden="true">
-                                  <Icon name="check" size={11} strokeWidth={2.4} />
-                                </span>
-                              )}
-                            </button>
-                          ))}
-                        </>
-                      )}
-                    </HScroll>
-                  </div>
-
-                  <div className="tool-group fashion-row fashion-color-group">
-                    <span className="tool-label">
-                      물감 색 {tool === 'eraser' ? <small>· 지우개는 색 없이</small> : <small>· {ARTIST_COLOR_BY_ID[color]?.name ?? ''}</small>}
-                    </span>
-                    <div className="fashion-palette artist-palette" data-testid="artist-palette">
-                      {ARTIST_COLORS.map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          className={`color-dot fashion-color artist-color ${color === c.id && tool !== 'eraser' ? 'on' : ''}`}
-                          data-testid={`artist-color-${c.id}`}
-                          aria-label={`물감 ${c.name}`}
-                          aria-pressed={color === c.id}
-                          title={c.name}
-                          style={{ background: `radial-gradient(circle at 35% 30%, #ffffff88, ${c.hex} 58%, #00000022)` }}
-                          onClick={() => applyColor(c.id)}
-                        >
-                          {color === c.id && tool !== 'eraser' ? <Icon name="check" size={13} strokeWidth={2.6} /> : null}
+                    <div className="tool-group scroll-x">
+                      <span className="tool-label">
+                        선택한 스텐실 <small>{activeStencil ? `${STENCIL_BY_ID[activeStencil.shape]?.name} · 크기 ${Math.round(activeStencil.size * 100)}%` : '캔버스 위 스텐실을 누르면 선택돼요'}</small>
+                      </span>
+                      <div className="chip-row">
+                        <button type="button" className="tool-chip mg4-round-chip" data-testid="art-size-minus" onClick={() => resizeSelected(-0.04)}>
+                          <Icon name="minus" size={13} /> 작게
                         </button>
-                      ))}
-                      <span className="fashion-sep" aria-hidden="true" />
-                      <span className="fashion-sub-label">굵기</span>
-                      {ARTIST_BRUSHES.map((b) => (
-                        <button
-                          key={b.id}
-                          type="button"
-                          className={`tool-chip size-chip ${brushId === b.id ? 'on' : ''}`}
-                          data-testid={`artist-brush-${b.id}`}
-                          aria-label={b.name}
-                          aria-pressed={brushId === b.id}
-                          title={b.name}
-                          onClick={() => {
-                            setBrushId(b.id);
-                            sound.play('snap');
-                          }}
-                        >
-                          <span className="size-dot" style={{ width: Math.round(6 + b.size * 80), height: Math.round(6 + b.size * 80) }} />
+                        <button type="button" className="tool-chip mg4-round-chip" data-testid="art-size-plus" onClick={() => resizeSelected(0.04)}>
+                          <Icon name="plus" size={13} /> 크게
                         </button>
-                      ))}
+                        <button type="button" className="tool-chip mg4-round-chip" data-testid="art-stencil-remove" onClick={removeSelected}>
+                          <Icon name="trash" size={13} /> 스텐실 빼기
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                </>
-                  )}
-                </>
-              )}
+                  </>
+                ) : (
+                  <>
+                    <div className="tool-group scroll-x">
+                      <span className="tool-label">
+                        모양 <small>물레 위에서 빚을 그릇을 골라요</small>
+                      </span>
+                      <div className="chip-row">
+                        {ARTIST_POTTERY_FORMS.map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            className={`tool-chip mg4-form-chip ${pottery.form === f.id ? 'on' : ''}`}
+                            data-testid={`art-form-${f.id}`}
+                            aria-pressed={pottery.form === f.id}
+                            title={f.hint}
+                            onClick={() => setPotteryField('form', f.id as ArtistPotteryFormId)}
+                          >
+                            {pottery.form === f.id && <Icon name="check" size={13} strokeWidth={2.4} />}
+                            {f.name}
+                          </button>
+                        ))}
+                        <span className="flo-chip-sep" aria-hidden="true" />
+                        {ARTIST_CLAYS.map((c) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            className={`tool-chip mg4-clay-chip ${pottery.clay === c.id ? 'on' : ''}`}
+                            data-testid={`art-clay-${c.id}`}
+                            aria-pressed={pottery.clay === c.id}
+                            title={`${c.name} 흙`}
+                            onClick={() => setPotteryField('clay', c.id)}
+                          >
+                            {pottery.clay === c.id && <Icon name="check" size={13} strokeWidth={2.4} />}
+                            <span className="mg4-pig-chip" style={{ background: c.mid }} /> {c.name}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="tool-group scroll-x">
+                      <span className="tool-label">
+                        정밀 성형 <small>높이 · 배 불룩함 · 입 벌림을 조절해 빚어요</small>
+                      </span>
+                      <div className="chip-row mg4-slider-row">
+                        {(
+                          [
+                            { key: 'height' as const, label: '높이', step: 0.05, min: 0.5, max: 1 },
+                            { key: 'belly' as const, label: '배', step: 0.1, min: 0, max: 1 },
+                            { key: 'rim' as const, label: '입', step: 0.1, min: 0, max: 1 },
+                          ]
+                        ).map((sl) => (
+                          <span key={sl.key} className="mg4-slider-group">
+                            <span className="mg4-slider-label">{sl.label}</span>
+                            <button type="button" className="tool-chip mg4-step-btn" data-testid={`art-${sl.key}-minus`} onClick={() => nudgePottery(sl.key, -sl.step)}>
+                              <Icon name="minus" size={13} />
+                            </button>
+                            <span className="mg4-slider-value" data-testid={`art-${sl.key}-value`}>
+                              {Math.round((pottery[sl.key] as number) * 100)}
+                            </span>
+                            <button type="button" className="tool-chip mg4-step-btn" data-testid={`art-${sl.key}-plus`} onClick={() => nudgePottery(sl.key, sl.step)}>
+                              <Icon name="plus" size={13} />
+                            </button>
+                          </span>
+                        ))}
+                        <span className="mg4-tip-chip ok" data-testid="art-silhouette">
+                          <Icon name="pot" size={13} /> {silhouetteName}
+                        </span>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+              <div className="tool-actions mg4-actions">
+                {track === 'paint' && (
+                  <button className="btn btn-sm btn-ghost" data-testid="artist-undo-btn" disabled={history.length === 0} onClick={undo}>
+                    <Icon name="undo" size={14} /> 되돌리기
+                  </button>
+                )}
+                <button className="btn btn-sm btn-ghost" data-testid="artist-quick-btn" onClick={quickComplete}>
+                  <Icon name="sparkle" size={14} /> 빠른 완성
+                </button>
+                <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="artist-step-next" onClick={() => goStep(2)}>
+                  다음: {track === 'paint' ? '색 섞기·채우기' : '유약·문양'} <Icon name="arrowRight" size={16} />
+                </button>
+              </div>
+            </div>
+          )}
 
-              {step === 3 && (
-                <>
-                  {medium !== 'pottery' && (
-                  <div className="tool-group fashion-row artist-row-full">
-                    <span className="tool-label">{medium === 'wood' ? '3단계 · 조각을 담을 액자' : '3단계 · 어울리는 액자'}</span>
-                    <HScroll className="fashion-tool-row" testId="artist-frame-row">
-                      {ARTIST_FRAMES.map((f) => (
+          {/* ── 2단계 도구판 ── */}
+          {step === 2 && (
+            <div className="baker-tools activity-tools artist-tools mg4-tools" data-testid="artist-tools">
+              <div className="activity-tool-scroll">
+                {track === 'paint' ? (
+                  <>
+                    <div className="tool-group scroll-x">
+                      <span className="tool-label">
+                        팔레트 원색 <small>물감 A와 B를 섞어 새 색을 만들어요</small>
+                      </span>
+                      <div className="chip-row">
+                        {ARTIST_PIGMENTS.map((p) => (
+                          <button
+                            key={`pa-${p.id}`}
+                            type="button"
+                            className={`tool-chip mg4-pig-chip-btn ${pigA === p.id ? 'on' : ''}`}
+                            data-testid={`art-pig-a-${p.id}`}
+                            aria-pressed={pigA === p.id}
+                            onClick={() => {
+                              setPigA(p.id);
+                              sound.play('select');
+                            }}
+                          >
+                            <span className="mg4-pig-chip" style={{ background: p.hex }} /> A·{p.name}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="tool-group scroll-x">
+                      <span className="tool-label">물감 B & 섞기 비율</span>
+                      <div className="chip-row">
+                        {ARTIST_PIGMENTS.map((p) => (
+                          <button
+                            key={`pb-${p.id}`}
+                            type="button"
+                            className={`tool-chip mg4-pig-chip-btn b ${pigB === p.id ? 'on' : ''}`}
+                            data-testid={`art-pig-b-${p.id}`}
+                            aria-pressed={pigB === p.id}
+                            onClick={() => {
+                              setPigB(p.id);
+                              sound.play('select');
+                            }}
+                          >
+                            <span className="mg4-pig-chip" style={{ background: p.hex }} /> B·{p.name}
+                          </button>
+                        ))}
+                        <span className="flo-chip-sep" aria-hidden="true" />
+                        <button type="button" className="tool-chip mg4-step-btn" data-testid="art-mix-minus" onClick={() => { setMix((m) => clamp(m - 10, 0, 100)); sound.play('tap'); }}>
+                          <Icon name="minus" size={13} />
+                        </button>
+                        <span className="mg4-mix-readout" data-testid="art-mix-name">
+                          <span className="mg4-mix-swatch" style={{ background: mixHex }} /> {mixColorName} · B {mix}%
+                        </span>
+                        <button type="button" className="tool-chip mg4-step-btn" data-testid="art-mix-plus" onClick={() => { setMix((m) => clamp(m + 10, 0, 100)); sound.play('tap'); }}>
+                          <Icon name="plus" size={13} />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="tool-group scroll-x">
+                      <span className="tool-label">
+                        질감 & 입체 파츠 <small>스텐실을 누르면 지금 색으로 채워져요</small>
+                      </span>
+                      <div className="chip-row">
+                        {ARTIST_TEXTURES.map((t) => (
+                          <button
+                            key={t.id}
+                            type="button"
+                            className={`tool-chip ${texture === t.id ? 'on' : ''}`}
+                            data-testid={`art-texture-${t.id}`}
+                            aria-pressed={texture === t.id}
+                            title={t.hint}
+                            onClick={() => {
+                              setTexture(t.id);
+                              sound.play('select');
+                            }}
+                          >
+                            {texture === t.id && <Icon name="check" size={13} strokeWidth={2.4} />}
+                            {t.name}
+                          </button>
+                        ))}
+                        <span className="flo-chip-sep" aria-hidden="true" />
                         <button
-                          key={f.id}
                           type="button"
-                          className={`tool-chip artist-frame-chip ${frame === f.id ? 'on' : ''}`}
-                          data-testid={`artist-frame-${f.id}`}
-                          aria-pressed={frame === f.id}
-                          title={f.hint}
+                          className={`tool-chip ${armedPart === null ? 'on' : ''}`}
+                          data-testid="art-mode-fill"
+                          aria-pressed={armedPart === null}
                           onClick={() => {
-                            setFrame(f.id);
+                            setArmedPart(null);
                             sound.play('select');
                           }}
                         >
-                          {frame === f.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                          <span className={`artist-frame-swatch artist-frame-swatch-${f.id}`} aria-hidden="true" />
-                          {f.name}
+                          <Icon name="brush" size={14} /> 물감 채우기
                         </button>
-                      ))}
-                    </HScroll>
-                  </div>
-                  )}
-                  {medium === 'pottery' && (
-                    <>
-                      <div className="tool-group fashion-row artist-row-full">
-                        <span className="tool-label">
-                          3단계 · 유약 색 <small>· {ARTIST_GLAZES.find((g) => g.id === pottery.glaze)?.name}</small>
-                        </span>
-                        <HScroll className="fashion-tool-row" testId="artist-glaze-row">
-                          {ARTIST_GLAZES.map((g) => (
-                            <button
-                              key={g.id}
-                              type="button"
-                              className={`tool-chip artist-glaze-chip ${pottery.glaze === g.id ? 'on' : ''}`}
-                              data-testid={`artist-glaze-${g.id}`}
-                              aria-pressed={pottery.glaze === g.id}
-                              onClick={() => {
-                                setPottery((p) => ({ ...p, glaze: g.id }));
-                                sound.play('select');
-                              }}
-                            >
-                              {pottery.glaze === g.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                              <span className="artist-tone-dot" aria-hidden="true" style={{ background: g.mid }} /> {g.name.replace(' 유약', '')}
-                            </button>
-                          ))}
-                        </HScroll>
+                        {ARTIST_CLAY_PARTS.map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            className={`tool-chip mg4-part-chip ${armedPart === p.id ? 'on' : ''}`}
+                            data-testid={`art-part-${p.id}`}
+                            aria-pressed={armedPart === p.id}
+                            title={p.hint}
+                            onClick={() => {
+                              setArmedPart(armedPart === p.id ? null : p.id);
+                              sound.play('select');
+                            }}
+                          >
+                            <img src={assetUrl(p.asset)} alt="" draggable={false} />
+                            {p.name}
+                          </button>
+                        ))}
+                        <button type="button" className="tool-chip" data-testid="art-fill-all-btn" onClick={fillAllStencils}>
+                          <Icon name="palette" size={14} /> 모두 이 색으로 채우기
+                        </button>
                       </div>
-                      <div className="tool-group fashion-row artist-row-full">
-                        <span className="tool-label">문양</span>
-                        <HScroll className="fashion-tool-row" testId="artist-pottery-pattern-row">
-                          {ARTIST_POTTERY_PATTERNS.map((pt) => (
-                            <button
-                              key={pt.id}
-                              type="button"
-                              className={`tool-chip artist-pottery-pattern-chip ${pottery.pattern === pt.id ? 'on' : ''}`}
-                              data-testid={`artist-pottery-pattern-${pt.id}`}
-                              aria-pressed={pottery.pattern === pt.id}
-                              onClick={() => {
-                                setPottery((p) => ({ ...p, pattern: pt.id }));
-                                sound.play('stamp');
-                              }}
-                            >
-                              {pottery.pattern === pt.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                              {pt.name}
-                            </button>
-                          ))}
-                        </HScroll>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="tool-group scroll-x">
+                      <span className="tool-label">
+                        유약 색 1 · 2 <small>두 유약을 겹쳐 발라요 (굽기 전엔 차분한 흙빛)</small>
+                      </span>
+                      <div className="chip-row">
+                        {ARTIST_GLAZES.map((g) => (
+                          <button
+                            key={`g1-${g.id}`}
+                            type="button"
+                            className={`tool-chip mg4-glaze-chip ${pottery.glaze === g.id ? 'on' : ''}`}
+                            data-testid={`art-glaze-${g.id}`}
+                            aria-pressed={pottery.glaze === g.id}
+                            onClick={() => {
+                              setPottery((p) => ({ ...p, glaze: g.id as ArtistGlazeId }));
+                              sound.play('select');
+                            }}
+                          >
+                            {pottery.glaze === g.id && <Icon name="check" size={13} strokeWidth={2.4} />}
+                            <span className="mg4-pig-chip" style={{ background: g.mid }} /> {g.name}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="tool-group scroll-x">
+                      <span className="tool-label">유약 2 & 바르기 스타일</span>
+                      <div className="chip-row">
+                        {ARTIST_GLAZES.map((g) => (
+                          <button
+                            key={`g2-${g.id}`}
+                            type="button"
+                            className={`tool-chip mg4-glaze-chip b ${(pottery.glaze2 ?? pottery.glaze) === g.id ? 'on' : ''}`}
+                            data-testid={`art-glaze2-${g.id}`}
+                            aria-pressed={(pottery.glaze2 ?? pottery.glaze) === g.id}
+                            onClick={() => {
+                              setPottery((p) => ({ ...p, glaze2: g.id as ArtistGlazeId }));
+                              sound.play('select');
+                            }}
+                          >
+                            <span className="mg4-pig-chip" style={{ background: g.mid }} /> 2·{g.name}
+                          </button>
+                        ))}
+                        <span className="flo-chip-sep" aria-hidden="true" />
+                        {(
+                          [
+                            { id: 'solid' as ArtistGlazeStyleId, name: '한 가지 색' },
+                            { id: 'twotone' as ArtistGlazeStyleId, name: '투톤' },
+                            { id: 'gradient' as ArtistGlazeStyleId, name: '물들임' },
+                          ]
+                        ).map((st) => (
+                          <button
+                            key={st.id}
+                            type="button"
+                            className={`tool-chip ${(pottery.glazeStyle ?? 'solid') === st.id ? 'on' : ''}`}
+                            data-testid={`art-glazestyle-${st.id}`}
+                            aria-pressed={(pottery.glazeStyle ?? 'solid') === st.id}
+                            onClick={() => {
+                              setPottery((p) => ({ ...p, glazeStyle: st.id }));
+                              sound.play('snap');
+                            }}
+                          >
+                            {(pottery.glazeStyle ?? 'solid') === st.id && <Icon name="check" size={13} strokeWidth={2.4} />}
+                            {st.name}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="tool-group scroll-x">
+                      <span className="tool-label">
+                        문양 스탬프 <small>도자기 둘레에 찍어요</small>
+                      </span>
+                      <div className="chip-row">
+                        {ARTIST_POTTERY_PATTERNS.map((pt) => (
+                          <button
+                            key={pt.id}
+                            type="button"
+                            className={`tool-chip ${pottery.pattern === pt.id ? 'on' : ''}`}
+                            data-testid={`art-pattern-${pt.id}`}
+                            aria-pressed={pottery.pattern === pt.id}
+                            onClick={() => {
+                              setPottery((p) => ({ ...p, pattern: pt.id as ArtistPotteryPatternId }));
+                              sound.play('stamp');
+                            }}
+                          >
+                            {pottery.pattern === pt.id && <Icon name="check" size={13} strokeWidth={2.4} />}
+                            {pt.name}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+              <div className="tool-actions mg4-actions">
+                {track === 'paint' && (
+                  <button className="btn btn-sm btn-ghost" data-testid="artist-undo-btn" disabled={history.length === 0} onClick={undo}>
+                    <Icon name="undo" size={14} /> 되돌리기
+                  </button>
+                )}
+                <button className="btn btn-sm btn-ghost" data-testid="artist-prev-btn" onClick={() => goStep(1)}>
+                  <Icon name="arrowLeft" size={14} /> 이전
+                </button>
+                <button className="btn btn-sm btn-ghost" data-testid="artist-quick-btn" onClick={quickComplete}>
+                  <Icon name="sparkle" size={14} /> 빠른 완성
+                </button>
+                <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="artist-step-next-2" onClick={() => goStep(3)}>
+                  다음: {track === 'paint' ? '액자·전시' : '가마 굽기'} <Icon name="arrowRight" size={16} />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* ── 3단계 도구판 ── */}
+          {step === 3 && (
+            <div className="baker-tools activity-tools artist-tools mg4-tools" data-testid="artist-tools">
+              <div className="activity-tool-scroll">
+                {track === 'paint' && (
+                <div className="tool-group scroll-x">
+                    <>
+                      <span className="tool-label">
+                        액자 <small>그림을 담을 3D 액자를 골라요</small>
+                      </span>
+                      <div className="chip-row">
+                        {ARTIST_FRAMES.map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            className={`tool-chip ${frame === f.id ? 'on' : ''}`}
+                            data-testid={`art-frame-${f.id}`}
+                            aria-pressed={frame === f.id}
+                            title={f.hint}
+                            onClick={() => {
+                              setFrame(f.id);
+                              sound.play('select');
+                            }}
+                          >
+                            {frame === f.id && <Icon name="check" size={13} strokeWidth={2.4} />}
+                            {f.name}
+                          </button>
+                        ))}
                       </div>
                     </>
-                  )}
-                  <div className="tool-group fashion-row artist-row-full">
-                    <span className="tool-label">화가 사인 도장</span>
-                    <HScroll className="fashion-tool-row artist-seal-row" testId="artist-seal-row">
-                      {ARTIST_SEALS.map((s) => (
-                        <button
-                          key={s.id}
-                          type="button"
-                          className={`tool-chip artist-seal-chip ${seal === s.id ? 'on' : ''}`}
-                          data-testid={`artist-seal-${s.id}`}
-                          aria-pressed={seal === s.id}
-                          title={s.hint}
-                          onClick={() => {
-                            setSeal(s.id);
-                            sound.play('stamp');
-                          }}
-                        >
-                          {seal === s.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                          <Icon name={s.id === 'heart' ? 'heart' : s.id === 'star' ? 'star' : s.id === 'flower' ? 'flower' : 'paw'} size={15} /> {s.name.replace(' 도장', '')}
-                        </button>
-                      ))}
-                      <span className="fashion-sep" aria-hidden="true" />
-                      <span className="fashion-sub-label">도장 색</span>
-                      {ARTIST_COLORS.map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          className={`color-dot fashion-color artist-color artist-seal-color ${sealColor === c.id ? 'on' : ''}`}
-                          data-testid={`artist-seal-color-${c.id}`}
-                          aria-label={`도장 색 ${c.name}`}
-                          aria-pressed={sealColor === c.id}
-                          title={c.name}
-                          style={{ background: `radial-gradient(circle at 35% 30%, #ffffff88, ${c.hex} 58%, #00000022)` }}
-                          onClick={() => {
-                            setSealColor(c.id);
-                            if (!seal) setSeal('heart');
-                            sound.play('snap');
-                          }}
-                        >
-                          {sealColor === c.id ? <Icon name="check" size={13} strokeWidth={2.6} /> : null}
-                        </button>
-                      ))}
-                    </HScroll>
+                </div>
+                )}
+                {track === 'pottery' && (
+                <div className="tool-group scroll-x">
+                    <>
+                      <span className="tool-label">
+                        가마 결과 <small>{step === 3 && kilnOpen ? `${fired.name} — ${fired.line}` : '굽는 중…'}</small>
+                      </span>
+                      <div className="chip-row">
+                        {ARTIST_FIRED.map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            className={`tool-chip mg4-fired-chip ${fired.id === f.id ? 'on' : ''}`}
+                            data-testid={`art-fired-${f.id}`}
+                            disabled={fired.id !== f.id}
+                            title={f.name}
+                          >
+                            {fired.id === f.id && <Icon name="check" size={13} strokeWidth={2.4} />}
+                            <span className="mg4-pig-chip" style={{ background: f.mid }} /> {f.name.replace(' 유약', '')}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                </div>
+                )}
+                <div className="tool-group scroll-x">
+                  <span className="tool-label">사인 도장 <small>작품 모서리에 콕 찍어요</small></span>
+                  <div className="chip-row">
+                    {ARTIST_SEALS.map((sl) => (
+                      <button
+                        key={sl.id}
+                        type="button"
+                        className={`tool-chip ${seal === sl.id ? 'on' : ''}`}
+                        data-testid={`art-seal-${sl.id}`}
+                        aria-pressed={seal === sl.id}
+                        title={sl.hint}
+                        onClick={() => {
+                          setSeal(seal === sl.id ? null : sl.id);
+                          sound.play('stamp');
+                        }}
+                      >
+                        {seal === sl.id && <Icon name="check" size={13} strokeWidth={2.4} />}
+                        <span className="mg4-pig-chip" style={{ background: artistColorHex(sealColor) }} /> {sl.name}
+                      </button>
+                    ))}
                   </div>
-                </>
-              )}
-
-            </div>
-
-            <div className="tool-actions fashion-actions artist-actions">
-              <button
-                className="btn btn-ghost btn-sm"
-                data-testid="artist-undo-btn"
-                disabled={step !== 2 || (medium === 'wood' ? wood.carve.length === 0 && !canRestoreClear : medium === 'pottery' ? false : marks.length === 0 && !canRestoreClear)}
-                title={medium === 'pottery' ? '높이·배 불룩함·입 벌림을 함께 처음 모양으로 되돌려요' : canRestoreClear ? '전체 지우기 직전 상태를 통째로 되살려요' : '마지막 작업을 하나 되돌려요'}
-                onClick={undo}
-              >
-                <Icon name="undo" size={14} /> 되돌리기
-              </button>
-              <button
-                className="btn btn-ghost btn-sm"
-                data-testid="artist-clear-btn"
-                disabled={step !== 2 || (medium === 'wood' ? wood.carve.length === 0 : medium === 'pottery' ? !potteryShapeChanged : marks.length === 0)}
-                title={medium === 'pottery' ? '물레 모양(높이·배·입)을 처음 모양으로 초기화해요' : '그린 것을 모두 지워요'}
-                onClick={clearAll}
-              >
-                <Icon name="trash" size={14} /> {medium === 'pottery' ? '모양 초기화' : '전체 지우기'}
-              </button>
-              <button className="btn btn-ghost btn-sm" data-testid="artist-quick-btn" onClick={quickComplete}>
-                <Icon name="sparkle" size={14} /> 빠른 완성
-              </button>
-              {step === 1 && (
-                <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="artist-step-next" onClick={() => goStep(2)}>
-                  다음: {medium === 'paint' ? '그리기' : medium === 'wood' ? '조각하기' : '물레로 빚기'} <Icon name="arrowRight" size={16} />
+                </div>
+              </div>
+              <div className="tool-actions mg4-actions">
+                <button className="btn btn-sm btn-ghost" data-testid="artist-prev-btn" onClick={() => goStep(2)}>
+                  <Icon name="arrowLeft" size={14} /> 이전
                 </button>
-              )}
-              {step === 2 && (
-                <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="artist-step-next-2" onClick={() => goStep(3)}>
-                  다음: {medium === 'pottery' ? '유약·문양' : '액자'} <Icon name="arrowRight" size={16} />
+                <button className="btn btn-sm btn-ghost" data-testid="artist-quick-btn" onClick={quickComplete}>
+                  <Icon name="sparkle" size={14} /> 빠른 완성
                 </button>
-              )}
-              {step === 3 && (
                 <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="artist-complete-btn" onClick={onComplete}>
-                  {medium === 'wood' ? '조각 완성!' : medium === 'pottery' ? '도자기 완성!' : '그림 완성!'} <Icon name="sparkle" size={16} />
+                  작품 완성! <Icon name="sparkle" size={16} />
                 </button>
-              )}
+              </div>
             </div>
-          </div>
+          )}
 
           {missing && missing.length > 0 && (
             <div className="missing-card" data-testid="missing-card">
@@ -1700,49 +1558,18 @@ export default function ArtistScreen() {
         </div>
       </div>
 
-      {clearConfirm && (
-        <Modal
-          title={medium === 'wood' ? '깎은 조각을 모두 지울까요?' : medium === 'pottery' ? '물레 위의 흙을 처음 모양으로 되돌릴까요?' : '그린 물감을 모두 지울까요?'}
-          icon="trash"
-          onClose={() => setClearConfirm(false)}
-          className="confirm-card"
-          testId="artist-clear-confirm"
-        >
-          <p className="modal-text">
-            {medium === 'wood'
-              ? `지금까지 깎은 조각칼 자국 ${wood.carve.length}개가 모두 사라져요.`
-              : medium === 'pottery'
-                ? '높이·배 불룩함·입 벌림이 처음 모양으로 돌아가요. 모양·흙·유약·문양은 그대로 남아요.'
-                : `지금까지 그린 물감 ${strokeCount + bleedCount}개 · 스탬프 ${stampCount}개 · 지우개 ${erasedStrokeCount}번이 모두 사라져요.`}
-          </p>
-          <p className="modal-text soft">
-            {medium === 'pottery'
-              ? '되돌리기는 높이·배 불룩함·입 벌림 세 값을 함께 되돌려요. 초기화 직후에는 [되돌리기] 한 번으로 초기화 전 모양을 통째로 되살릴 수 있어요.'
-              : '지우기 직후 [되돌리기]를 한 번 누르면 지우기 전 상태를 통째로 되살릴 수 있어요. 그 전에 하나씩 지우고 싶어도 [되돌리기]를 눌러요.'}
-          </p>
-          <div className="modal-actions">
-            <button className="btn btn-ghost" data-testid="artist-clear-cancel" onClick={() => setClearConfirm(false)}>
-              그만두기
-            </button>
-            <button className="btn btn-rose" data-testid="artist-clear-confirm-btn" onClick={doClearAll}>
-              <Icon name="trash" size={14} /> 모두 지우기
-            </button>
-          </div>
-        </Modal>
-      )}
-
       {exitConfirm && (
         <Modal
-          title="그리던 그림을 그만둘까요?"
-          icon="brush"
+          title="만들던 작품을 그만둘까요?"
+          icon="palette"
           onClose={() => setExitConfirm(false)}
           className="confirm-card"
           testId="work-exit-confirm"
         >
-          <p className="modal-text">지금 나가면 지금까지 그린 물감·스탬프·액자가 사라져요.</p>
+          <p className="modal-text">지금 나가면 스텐실과 빚은 도자기가 사라져요.</p>
           <div className="modal-actions">
             <button className="btn btn-ghost" data-testid="work-exit-cancel" onClick={() => setExitConfirm(false)}>
-              계속 그리기
+              계속 만들기
             </button>
             <button
               className="btn btn-rose"
@@ -1766,7 +1593,7 @@ export default function ArtistScreen() {
         isFree={!!isFree}
         mission={mission}
         checks={checks}
-        payload={{ ...payload, seal: seal ?? 'heart', sealColor }}
+        payload={track === 'pottery' ? potteryPayload : paintPayload}
         suggested={suggested}
         workName={workName}
         setWorkName={setWorkName}
@@ -1781,7 +1608,6 @@ export default function ArtistScreen() {
           leaveBaker();
         }}
         onClose={() => {
-          // 저장 완료 창 X → 가게 화면으로 정상 복귀 (뒤에서 이어 그린 데이터가 유실되지 않게)
           setCheckOpen(false);
           leaveBaker();
         }}
@@ -1803,4 +1629,9 @@ export default function ArtistScreen() {
       )}
     </div>
   );
+}
+
+/** 주문 조건을 한 번에 채운 v2 작품 페이로드 (빠른 완성·테스트 공용) */
+function completeArtistConditions(conditions: Parameters<typeof evaluateArtistOrder>[0]): ArtistWorkPayload {
+  return completeArtistV2(conditions);
 }
