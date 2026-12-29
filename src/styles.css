@@ -11483,6 +11483,8 @@ body,
   .mg4-farmer .activity-stage { margin: 4px 6px 0; min-height: 140px; }
   /* 짧은 화면: 장면 프레임 아랫부분(탁자·작업대)에 맞춰 보여 주고, 안내 말풍선은 배지로 대신한다 */
   .farmer-scene-frame, .artist-scene-frame { top: auto; bottom: 0; transform: translateX(-50%); }
+  /* 화실 배경도 프레임과 같이 아랫면 기준으로 맞춰 — 물레·받침대·가마가 배경 탁자 상판에 접지 */
+  .mg4-artist .artist-stage { background-position: center bottom; }
   .mg4-farm-stage > .vet-speech, .mg4-art-stage > .vet-speech { display: none; }
   .mg4-board-wrap { bottom: 8%; height: 32%; }
   .mg4-easel-wrap { bottom: 12%; height: 34%; }
