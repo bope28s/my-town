@@ -269,6 +269,13 @@ export default function VillageScreen() {
           onMoveBuilding={(jobId, plotId) => void onMoveBuilding(jobId, plotId)}
           onEmptyPlotTap={onEmptyPlotTap}
           onOpenNews={() => openModal('news')}
+          onGroundTap={() => {
+            // 주인공을 고르지 않은 채 빈 땅을 누르면 — 어떻게 걸어가는지 한 줄로 알려 준다
+            if (!playerSelected && !layoutMode) {
+              sound.play('tap');
+              setToast('내 캐릭터를 먼저 누르고, 걷고 싶은 길·빈 땅을 눌러 주세요!', 'tap', 'info');
+            }
+          }}
           onPlazaWorkTap={(workId) => {
             const w = data.works.find((x) => x.id === workId);
             if (!w) return;
@@ -560,7 +567,7 @@ export default function VillageScreen() {
 
         {!layoutMode && (
           <div className="map-help" aria-hidden="true">
-            끌어서 둘러보기 · 휠/핀치로 확대 · 가게를 눌러 들어가기
+            끌어서 둘러보기 · 휠/핀치로 확대 · 캐릭터를 누른 뒤 빈 땅을 누르면 걸어가요
           </div>
         )}      </div>
       {legacyNotice && (

@@ -63,7 +63,7 @@ import { BAKER_ORDER_POOL, FIRST_BAKER_ORDER } from '../data/baker';
 import { FLORIST_ORDER_POOL, FIRST_FLORIST_ORDER } from '../data/florist';
 import { VET_ORDER_POOL, FIRST_VET_ORDER } from '../data/vet';
 import { FASHION_ORDER_POOL, FIRST_FASHION_ORDER } from '../data/fashion';
-import { ARTIST_ORDER_POOL, FIRST_ARTIST_ORDER } from '../data/artist';
+import { ARTIST_ORDER_POOL, FIRST_ARTIST_ORDER, isArtistOrderFulfillable } from '../data/artist';
 import { FARMER_ORDER_POOL, FIRST_FARMER_ORDER } from '../data/farmer';
 import { COMPOSER_ORDER_POOL, FIRST_COMPOSER_ORDER } from '../data/composer';
 import { isOpenJob } from '../data/jobs';
@@ -1150,6 +1150,39 @@ export const useGame = create<GameStore>()((set, get) => {
       if (!hasShopForJob(cur, jobId)) return null;
       const existing = cur.missions.find((m) => m.jobId === jobId && m.status === 'open');
       if (existing) {
+        // 개편 전에 받은 화실 주문이 현행 도구로 이행할 수 없으면(예: 사라진 밑그림·나무 조각·스탬프 조건)
+        // ID(templateId)가 같아도 조건 자체를 현행 빠른 완성으로 판정해 교체한다. 기존 작품·보상·완료 수는 그대로 보존한다.
+        if (jobId === 'artist' && !isArtistOrderFulfillable(existing.concreteConditions)) {
+          const poolSet = ORDER_POOLS.artist;
+          const doneCount = completedOrderCount(cur, jobId);
+          const nextTpl = doneCount === 0 ? poolSet.first : poolSet.pool[(doneCount - 1) % poolSet.pool.length];
+          const replacement = makeJobMissionFromTemplate(
+            cur.village.id,
+            cur.slot.slotId,
+            jobId,
+            {
+              templateId: nextTpl.templateId,
+              title: nextTpl.title,
+              icon: nextTpl.icon,
+              fromName: nextTpl.fromName,
+              type: nextTpl.type,
+              conditions: nextTpl.conditions,
+              reward: nextTpl.reward,
+            },
+            cur.village.day,
+          );
+          const next: GameData = {
+            ...cur,
+            missions: [
+              ...cur.missions.map((m) => (m.id === existing.id ? { ...m, status: 'expired' as const } : m)),
+              replacement,
+            ],
+          };
+          set({ data: next, baker: { mode: 'order', missionId: replacement.id, seedWorkId: null, villageInstanceId: currentInstanceIdOf(next) } });
+          queuePersist(next);
+          get().setToast('예전에 받은 화실 주문을 지금 도구에 맞는 새 주문으로 바꿨어요!', 'palette', 'info');
+          return replacement;
+        }
         set({ baker: { mode: 'order', missionId: existing.id, seedWorkId: null, villageInstanceId: currentInstanceIdOf(cur) } });
         return existing;
       }

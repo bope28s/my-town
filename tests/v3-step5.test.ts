@@ -554,7 +554,8 @@ describe('v3 5단계 ③: 마을 성장 (광장 분수 · 꽃 화단 · 거리 �
       savedPresets: [],
     }));
     const obstacles = buildObstacles(allBuilt);
-    expect(obstacles.length).toBe(VILLAGE_PLOT_IDS.length);
+    // 라운드12: 울타리 장애물(kind 'fence')이 함께 들어오므로 가게 상자만 센다
+    expect(obstacles.filter((o) => o.kind === 'shop').length).toBe(VILLAGE_PLOT_IDS.length);
 
     const segDist = (px: number, py: number, ax: number, ay: number, bx: number, by: number) => {
       const dx = bx - ax;

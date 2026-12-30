@@ -26,7 +26,9 @@ import {
   FASHION_FABRICS,
   FASHION_V2_MAX_DECOS,
   TARGET_COLOR_BY_ID,
+  FASHION_COLOR_TOLERANCE,
   buildFashionPayload,
+  colorDistanceHex,
   evaluateFashionOrder,
   fashionBaseBox,
   isFashionV2,
@@ -151,7 +153,10 @@ export default function FashionScreen() {
   );
   const [dyeA, setDyeA] = useState<FashionDyeId>(initialDraft?.dyeA ?? (seedV2 ? (seedWork!.dye?.a as FashionDyeId) : 'berry'));
   const [dyeB, setDyeB] = useState<FashionDyeId>(initialDraft?.dyeB ?? (seedV2 ? (seedWork!.dye?.b as FashionDyeId) : 'cream'));
-  const [mix, setMix] = useState<number>(initialDraft?.mix ?? (seedV2 ? seedWork!.dye?.mix ?? 50 : 55));
+  // 첫 주문('분홍빛 면 원피스')은 기본값 그대로면 색 조건이 이미 맞아 버려 섞을 필요가 없다 —
+  // 일부러 진한 쪽(딸기 위주 25%)에서 시작해 아이가 직접 크림을 더 넣어 분홍빛을 만들도록 유도한다
+  const firstOrderStartMix = mission?.templateId === 'fashion-first' && !seedV2 ? 25 : 55;
+  const [mix, setMix] = useState<number>(initialDraft?.mix ?? (seedV2 ? seedWork!.dye?.mix ?? 50 : firstOrderStartMix));
   const [dyeStyle, setDyeStyle] = useState<FashionDyeStyleId>(
     initialDraft?.dyeStyle ?? (seedV2 ? seedWork!.dyeStyle ?? 'solid' : 'solid'),
   );
@@ -267,7 +272,35 @@ export default function FashionScreen() {
   const orderFrom = isFree ? '나의 상상' : `${mission?.fromName ?? '친구'}의 부탁`;
   const colorCond = conditions.find((c) => c.key === 'color');
   const colorTarget = colorCond ? TARGET_COLOR_BY_ID[String(colorCond.value)] ?? null : null;
-  const colorCondMet = colorTarget ? nearest.distance <= 25 : false;
+  const colorCondMet = colorTarget ? nearest.distance <= FASHION_COLOR_TOLERANCE : false;
+  // 목표 색과 다를 때 방향 안내 — 같은 두 물감으로 목표에 가장 가까운 비율을 찾아 어느 물감을 더 넣을지 알려 준다
+  const colorGuide = (() => {
+    if (!colorTarget || colorCondMet) return '';
+    let bestMix = mix;
+    let bestD = Infinity;
+    for (let m = 0; m <= 100; m += 5) {
+      const d = colorDistanceHex(mixDyeHex(dyeA, dyeB, m), colorTarget.hex);
+      if (d < bestD) {
+        bestD = d;
+        bestMix = m;
+      }
+    }
+    if (bestD <= FASHION_COLOR_TOLERANCE + 8) {
+      const nameB = DYE_BY_ID[dyeB]?.name ?? 'B';
+      const nameA = DYE_BY_ID[dyeA]?.name ?? 'A';
+      if (bestMix > mix) return `지금 색이 진해요 — 「${nameB}」${josa(nameB, '을/를')} 더 넣어 봐!`;
+      return `지금 색이 연해요 — 「${nameA}」${josa(nameA, '을/를')} 더 넣어 봐!`;
+    }
+    const lum = (hex: string) => {
+      const n = parseInt(hex.replace('#', ''), 16);
+      return 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
+    };
+    const cur = lum(mixedHex);
+    const tgt = lum(colorTarget.hex);
+    if (cur < tgt - 8) return '지금 색이 진해요 — 크림 같은 밝은 물감을 더 넣어 봐!';
+    if (cur > tgt + 8) return '지금 색이 연해요 — 진한 물감을 더 넣어 봐!';
+    return '물감 종류를 바꿔서 섞어 봐!';
+  })();
   const decoCondZones = conditions.filter((c) => c.key.startsWith('deco:') && ['top', 'middle', 'bottom'].includes(String(c.value)));
 
   // 무대에 표시할 꾸밈 구역 안내 (조건이 요구하는 위/아래 구역)
@@ -636,6 +669,11 @@ export default function FashionScreen() {
                     지금 <i className="fa-swatch" style={{ background: mixedHex }} /> {nearest.target.name}
                   </span>
                   <span className={`fa-match ${colorCondMet ? 'ok' : ''}`}>{colorCondMet ? '딱 맞아요!' : nearest.distance < 60 ? '거의 다 됐어요' : '더 비슷하게!'}</span>
+                  {colorGuide && (
+                    <span className="fa-color-guide" data-testid="fa-color-guide">
+                      <Icon name="info" size={12} /> {colorGuide}
+                    </span>
+                  )}
                 </div>
               )}
             </div>

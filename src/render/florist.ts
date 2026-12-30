@@ -300,6 +300,21 @@ function drawV2Arrangement(ctx: CanvasRenderingContext2D, payload: FloristWorkPa
   ctx.ellipse(mcx, mcy, mrx, mry, 0, 0, Math.PI);
   ctx.closePath();
   ctx.clip();
+  // 잎가지 줄기 — 잎 아래 끝(밑동)에서 그릇 입구 속으로 이어 잎이 공중에 뜨지 않는다 (꽃줄기와 같은 입구 클립)
+  for (const l of leaves) {
+    const side = l.slot === 0 ? -1 : 1;
+    const lx = 256 + side * FLORIST_LEAF_DX_H * H2PX;
+    const ly = rimY - FLORIST_LEAF_LIFT_H * H2PX;
+    const leafH = 96;
+    const leafW = leafH * (239 / 240);
+    const rad = ((side < 0 ? -36 : 36) * Math.PI) / 180;
+    const ox = (0.22 - 0.5) * leafW;
+    const oy = (0.9 - 0.5) * leafH;
+    const bx = lx + ox * Math.cos(rad) - oy * Math.sin(rad);
+    const by = ly + ox * Math.sin(rad) + oy * Math.cos(rad);
+    const ex = 256 + side * 0.62 * layout.mouthHalfW * H2PX;
+    drawV2Stem(ctx, bx, by, ex, mouthY, 6.2);
+  }
   const stemDrawOrder = [2, 1, 3, 0, 4];
   for (const slotId of stemDrawOrder) {
     const st = stems.find((s) => s.slot === slotId);

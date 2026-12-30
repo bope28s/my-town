@@ -33,6 +33,11 @@ function giverShopName(data: GameData, jobId: JobId | null): string {
   return b ? getShopName(b) : JOB_BY_ID[jobId]?.buildingName ?? '가게';
 }
 
+/** 소식 창 '놀러 온 손님' 목록 — 같은 손님이 여러 이벤트로 겹쳐도 한 번만 보여 준다 */
+export function uniqueOpenGuestIds(events: Array<{ guestId?: string | null }>): string[] {
+  return Array.from(new Set(events.filter((e) => e.guestId).map((e) => e.guestId as string))).slice(0, MAX_VILLAGE_GUESTS);
+}
+
 /**
  * 라운드9 — '소식' 창 = 내 퀘스트 수첩.
  * 수락한 부탁(진행중 · 보고대기)의 진행 상황만 보여 준다. (순간이동 없음 — 건물 위 ! 를 눌러 들어가 수락·보고)
@@ -67,7 +72,8 @@ export function NewsBoardModal() {
   const skippedToday = st.skippedDay === day;
   const openJobs = openShopJobsOf(data);
   const unlocked = unlockedGuestsOf(st);
-  const visibleGuests = open.filter((e) => e.guestId).map((e) => e.guestId!).slice(0, MAX_VILLAGE_GUESTS);
+  // 같은 손님이 여러 단계 이벤트로 겹쳐 열려 있어도 이름은 한 번만 보여 준다(중복 제거)
+  const visibleGuests = uniqueOpenGuestIds(open);
 
   const pickerWorks = picker ? works.filter((w) => w.jobId === picker.kind) : [];
 
@@ -403,7 +409,10 @@ export function EventCelebration() {
   const screen = useGame((s) => s.screen);
   const celebration = useGame((s) => s.eventCelebration);
   const dismiss = useGame((s) => s.dismissEventCelebration);
+  const toast = useGame((s) => s.toast);
   if (!data || !celebration) return null;
+  // 상단 슬롯 공유: 토스트가 떠 있는 동안은 잠시 숨겼다가(토스트가 사라지면) 이어서 보여 준다 — 겹침 방지
+  if (toast) return null;
   if (screen !== 'village' && screen !== 'interior' && screen !== 'album') return null;
   const crewName = (() => {
     const crew = data.residents.find((r) => !r.isGuide && r.jobId === celebration.heroJobId && r.id !== data.village.protagonistId);
@@ -463,8 +472,11 @@ export function GrowthCelebration() {
   const growth = useGame((s) => s.growthCelebration);
   const eventCelebration = useGame((s) => s.eventCelebration);
   const dismiss = useGame((s) => s.dismissGrowthCelebration);
+  const toast = useGame((s) => s.toast);
   if (!data || !growth || eventCelebration) return null;
-  if (screen !== 'village' && screen !== 'interior' && screen !== 'album') return null;
+  // 토스트(잠깐)가 먼저 지나가고, 실내에서는 손님 부탁 카드를 가리지 않도록 마을·앨범에서만 띄운다(마을로 돌아오면 다시 보여 줌)
+  if (toast) return null;
+  if (screen !== 'village' && screen !== 'album') return null;
   return (
     <div className="event-celebration-layer growth-celebration-layer" data-testid="growth-celebration" role="status" aria-live="polite">
       <div className="event-celebration-card growth-celebration-card">

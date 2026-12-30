@@ -53,7 +53,8 @@ describe('마을 부지 10곳 재배치', () => {
     expect(PLOT_SPRITE.GROUND_Y * PLOT_SCALE).toBeCloseTo(143.5, 1);
     expect(PLOT_BADGE.W * 0.86).toBeCloseTo(163.4, 1);
     expect(PLOT_BADGE.H * 0.86).toBeCloseTo(39.6, 1);
-    expect(PLOT_FOOTPRINT.HALF_W).toBe(82);
+    // 라운드12: 전체 보기에서 가장자리 빈터 표지판이 잘리지 않도록 ±100으로 넓힘
+    expect(PLOT_FOOTPRINT.HALF_W).toBe(100);
     expect(PLOT_FOOTPRINT.TOP).toBe(182);
   });
 

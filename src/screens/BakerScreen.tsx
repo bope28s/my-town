@@ -86,10 +86,10 @@ interface BakerDraftData {
 }
 
 const MAX_TOPPINGS = 8;
-const STEP_LABELS: Array<{ id: CakeStep; label: string }> = [
-  { id: 1, label: '층·굽기' },
-  { id: 2, label: '꾸미기' },
-  { id: 3, label: '단면 컷' },
+const STEP_LABELS: Array<{ id: CakeStep; label: string; short: string }> = [
+  { id: 1, label: '층·굽기', short: '쌓기' },
+  { id: 2, label: '꾸미기', short: '꾸미기' },
+  { id: 3, label: '단면 컷', short: '자르기' },
 ];
 
 export default function BakerScreen() {
@@ -669,7 +669,8 @@ export default function BakerScreen() {
               {STEP_LABELS.map((s, i) => (
                 <span key={s.id} className={`bstep ${step === s.id ? 'now' : ''} ${step > s.id ? 'done' : ''}`} data-testid={`baker-step-${s.id}`}>
                   <b>{i + 1}</b>
-                  {s.label}
+                  <span className="bstep-label-full">{s.label}</span>
+                  <span className="bstep-label-short">{s.short}</span>
                 </span>
               ))}
             </div>

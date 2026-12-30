@@ -211,9 +211,30 @@ export default function FloristScreen() {
   const [card, setCard] = useState<string>(
     initialDraft?.card ?? (seedWork && seedWork.card !== 'none' ? seedWork.card : 'heart'),
   );
-  const [selectedFlower, setSelectedFlower] = useState<FloristFlowerId>(initialDraft?.selectedFlower ?? 'rose');
-  const [selectedTint, setSelectedTint] = useState<FloristTintId>(initialDraft?.selectedTint ?? 'pink');
+  // 첫 주문의 꽃·색 조건을 기본 선택으로 맞춰 둔다 (예: '봄 햇살 튤립 꽃병' → 튤립 · 버터)
+  const orderFlower = mission?.concreteConditions.find((c) => c.key.startsWith('flower:'))?.key.slice('flower:'.length);
+  const orderTint = mission?.concreteConditions.find((c) => c.key.startsWith('tint:'))?.key.slice('tint:'.length);
+  const [selectedFlower, setSelectedFlower] = useState<FloristFlowerId>(
+    initialDraft?.selectedFlower ?? (orderFlower && FLORIST_FLOWERS.some((f) => f.id === orderFlower) ? (orderFlower as FloristFlowerId) : 'rose'),
+  );
+  const [selectedTint, setSelectedTint] = useState<FloristTintId>(
+    initialDraft?.selectedTint ?? (orderTint && FLORIST_TINTS.some((t) => t.id === orderTint) ? (orderTint as FloristTintId) : 'pink'),
+  );
   const [selectedLeaf, setSelectedLeaf] = useState<FloristLeafId>(initialDraft?.selectedLeaf ?? 'green');
+  const arrangeScrollRef = useRef<HTMLDivElement | null>(null);
+  const flowerGroupRef = useRef<HTMLDivElement | null>(null);
+  const leafGroupRef = useRef<HTMLDivElement | null>(null);
+  const vesselGroupRef = useRef<HTMLDivElement | null>(null);
+  const scrollToolsTo = (which: 'vessel' | 'flower' | 'leaf') => {
+    const sc = arrangeScrollRef.current;
+    const g = which === 'flower' ? flowerGroupRef.current : which === 'leaf' ? leafGroupRef.current : vesselGroupRef.current;
+    if (!sc || !g) return;
+    const sr = sc.getBoundingClientRect();
+    const gr = g.getBoundingClientRect();
+    const left = Math.max(0, sc.scrollLeft + (gr.left - sr.left) - 6);
+    const top = Math.max(0, sc.scrollTop + (gr.top - sr.top) - 4);
+    sc.scrollTo({ left, top, behavior: 'smooth' });
+  };
 
   const [exitConfirm, setExitConfirm] = useState(false);
   const [missing, setMissing] = useState<OrderCheck[] | null>(null);
@@ -321,6 +342,22 @@ export default function FloristScreen() {
   const ribbonBottom = 100 - (vesselLayout.rimY + vesselLayout.ribbonLift) - ribbonH;
   const leafSlotOf = (slot: number) => leaves.find((l) => l.slot === slot) ?? null;
   const stemSlotOf = (slot: number) => stems.find((s) => s.slot === slot) ?? null;
+  // 잎가지 줄기 — 잎가지 아래 끝(줄기 밑동)에서 그릇 입구 속까지 이어져 잎이 공중에 뜨지 않는다
+  const LEAF_STEM_BASE = { x: 0.22, y: 0.9 }; // 잎 이미지(세로 기준) 줄기 밑동 위치 비율
+  const leafStems = leafDefs.flatMap((ls) => {
+    if (!leafSlotOf(ls.id)) return [];
+    const rad = (ls.rot * Math.PI) / 180;
+    const hSvg = 120; // 잎 자리 높이 12% (SVG 1000 기준)
+    const cxp = ls.x * (1777.78 / 100);
+    const cyp = ls.y * 10;
+    const lx = (LEAF_STEM_BASE.x - 0.5) * hSvg;
+    const ly = (LEAF_STEM_BASE.y - 0.5) * hSvg;
+    const bx = cxp + lx * Math.cos(rad) - ly * Math.sin(rad);
+    const by = cyp + lx * Math.sin(rad) + ly * Math.cos(rad);
+    const ex = 888.89 + (ls.id === 0 ? -0.62 : 0.62) * vesselLayout.mouthHalfW * 10;
+    const ey = vesselLayout.mouthY * 10;
+    return [{ id: ls.id, bx, by, ex, ey }];
+  });
 
   const spriteForStem = (st: FloristStem): { url: string; kind: FloristSpriteKind } => {
     // 2단계에서 물·햇빛·영양이 모두 맞으면 봉오리가 반쯤 열리고(half), 3단계에서 활짝(bloom) 핀다
@@ -333,10 +370,9 @@ export default function FloristScreen() {
     setVessel(id);
     const def = VESSEL_BY_ID[id];
     if (!def.colors.some((c) => c.id === vesselColor)) setVesselColor(def.colors[0].id);
-    if (id !== 'bouquet' && payload.wrap !== 'none') {
-      // 꽃다발일 때만 포장지 색을 쓴다 — 다른 그릇으로 바꾸면 포장 조건은 자동으로 풀린다
-    }
     sound.play('select');
+    // 그릇을 골랐으면 이어서 꽃 목록이 보이도록 도구판을 꽃 그룹으로 넘긴다
+    window.requestAnimationFrame(() => scrollToolsTo('flower'));
   };
   const chooseVesselColor = (c: string) => {
     setVesselColor(c);
@@ -700,6 +736,54 @@ export default function FloristScreen() {
               {speech}
             </div>
             <FloristScene>
+              {/* 잎가지 줄기 — 잎 뒤·그릇 앞, 입구 반달 안쪽까지만 보이게 클립 */}
+              {leafStems.length > 0 && (
+                <svg
+                  className="flo-stems flo-leaf-stems"
+                  viewBox="0 0 1777.78 1000"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
+                  data-testid="flo-leaf-stems"
+                >
+                  <defs>
+                    <clipPath id="flo-leaf-stems-clip" clipPathUnits="userSpaceOnUse">
+                      <rect x="0" y="0" width="1777.78" height={stemClip.cy} />
+                      <path
+                        d={`M ${stemClip.cx - stemClip.rx} ${stemClip.cy} A ${stemClip.rx} ${stemClip.ry} 0 0 0 ${stemClip.cx + stemClip.rx} ${stemClip.cy} Z`}
+                      />
+                    </clipPath>
+                    {leafStems.map((g) => (
+                      <linearGradient
+                        key={g.id}
+                        id={`flo-leaf-grad-${g.id}`}
+                        gradientUnits="userSpaceOnUse"
+                        x1={g.bx}
+                        y1={g.by}
+                        x2={g.ex}
+                        y2={g.ey}
+                      >
+                        <stop offset="0%" stopColor="#b7c79a" />
+                        <stop offset="50%" stopColor="#7f9e64" />
+                        <stop offset="100%" stopColor="#4e7343" />
+                      </linearGradient>
+                    ))}
+                  </defs>
+                  <g clipPath="url(#flo-leaf-stems-clip)">
+                    {leafStems.map((g) => {
+                      const d = `M ${g.bx.toFixed(2)} ${g.by.toFixed(2)} C ${(g.bx + (g.ex - g.bx) * 0.3).toFixed(2)} ${(g.by + (g.ey - g.by) * 0.4).toFixed(2)}, ${(g.ex + (g.bx - g.ex) * 0.35).toFixed(2)} ${(g.ey - (g.ey - g.by) * 0.35).toFixed(2)}, ${g.ex.toFixed(2)} ${g.ey.toFixed(2)}`;
+                      const common = { d, fill: 'none', strokeLinecap: 'round' as const };
+                      return (
+                        <g key={g.id} data-testid={`flo-leaf-stem-${g.id}`}>
+                          <path {...common} stroke="rgba(36,44,22,0.2)" strokeWidth={9} transform="translate(1.2 1.8)" />
+                          <path {...common} stroke="#3d5a33" strokeWidth={8.4} />
+                          <path {...common} stroke={`url(#flo-leaf-grad-${g.id})`} strokeWidth={5.8} />
+                        </g>
+                      );
+                    })}
+                  </g>
+                </svg>
+              )}
+
               {/* 잎 자리 (꽃 뒤) */}
               {leafDefs.map((ls) => {
                 const placed = leafSlotOf(ls.id);
@@ -872,21 +956,23 @@ export default function FloristScreen() {
                 </div>
               )}
             </FloristScene>
-            {bloomed && payload.surpriseTitle && (
-              <div className="flo-surprise" data-testid="flo-surprise">
-                <b data-testid="flo-surprise-title">
-                  <Icon name="sparkle" size={14} /> {payload.surpriseTitle}
-                </b>
-                <span data-testid="flo-surprise-line">{payload.surpriseLine}</span>
-              </div>
-            )}
           </div>
+
+          {/* 3단계 개화 안내 — 완성품 무대 밖, 도구판 위 별도 슬롯 */}
+          {bloomed && payload.surpriseTitle && (
+            <div className="flo-surprise-bar" data-testid="flo-surprise">
+              <b data-testid="flo-surprise-title">
+                <Icon name="sparkle" size={14} /> {payload.surpriseTitle}
+              </b>
+              <span data-testid="flo-surprise-line">{payload.surpriseLine}</span>
+            </div>
+          )}
 
           {/* ── 단계별 도구판 ── */}
           {stage === 'arrange' && (
             <div className="baker-tools activity-tools flo-tools flo-arrange-tools" data-testid="flo-arrange-tools">
-              <div className="activity-tool-scroll">
-                <div className="tool-group scroll-x">
+              <div className="activity-tool-scroll" ref={arrangeScrollRef}>
+                <div className="tool-group scroll-x" ref={vesselGroupRef}>
                   <span className="tool-label">
                     그릇 <small>꽃을 꽂을 그릇을 골라요</small>
                   </span>
@@ -916,11 +1002,22 @@ export default function FloristScreen() {
                         <i style={{ background: vesselColorSwatch(c.id) }} /> {c.name}
                       </button>
                     ))}
+                    <button
+                      type="button"
+                      className="cake-chip flo-goto-chip"
+                      data-testid="flo-goto-flowers"
+                      onClick={() => scrollToolsTo('flower')}
+                    >
+                      꽃 고르기 <Icon name="arrowRight" size={13} />
+                    </button>
                   </div>
                 </div>
-                <div className="tool-group scroll-x">
+                <div className="tool-group scroll-x" ref={flowerGroupRef}>
                   <span className="tool-label">
                     꽃 봉오리 <small>꽃을 고르고 무대의 빈 자리를 누르면 꽂혀요</small>
+                    <button type="button" className="flo-goto-back" aria-label="그릇 고르기로 돌아가기" onClick={() => scrollToolsTo('vessel')}>
+                      <Icon name="arrowLeft" size={12} /> 그릇
+                    </button>
                   </span>
                   <div className="chip-row">
                     {FLORIST_FLOWERS.map((f) => (
@@ -958,9 +1055,17 @@ export default function FloristScreen() {
                         <span>{t.name}</span>
                       </button>
                     ))}
+                    <button
+                      type="button"
+                      className="cake-chip flo-goto-chip"
+                      data-testid="flo-goto-leaves"
+                      onClick={() => scrollToolsTo('leaf')}
+                    >
+                      잎 가지 <Icon name="arrowRight" size={13} />
+                    </button>
                   </div>
                 </div>
-                <div className="tool-group scroll-x">
+                <div className="tool-group scroll-x" ref={leafGroupRef}>
                   <span className="tool-label">
                     잎 가지 <small>꽃 뒤 왼쪽·오른쪽 자리를 눌러 꽂아요</small>
                   </span>
@@ -1036,10 +1141,10 @@ export default function FloristScreen() {
                           <span className="flo-gauge-marker" data-inzone={inZone ? 'true' : 'false'} style={{ left: `${v}%` }} />
                         </div>
                         <div className="flo-gauge-btns">
-                          <button type="button" className="btn btn-ghost btn-sm" data-testid={`flo-step-${k}-minus`} onClick={() => adjustCare(k, -FLORIST_CARE_STEP)}>
+                          <button type="button" className="btn btn-ghost btn-sm" data-testid={`flo-step-${k}-minus`} aria-label={`${FLORIST_CARE_LABELS[k].name} 줄이기`} onClick={() => adjustCare(k, -FLORIST_CARE_STEP)}>
                             <Icon name="minus" size={14} />
                           </button>
-                          <button type="button" className="btn btn-wood btn-sm" data-testid={`flo-step-${k}-plus`} onClick={() => adjustCare(k, FLORIST_CARE_STEP)}>
+                          <button type="button" className="btn btn-wood btn-sm" data-testid={`flo-step-${k}-plus`} aria-label={`${FLORIST_CARE_LABELS[k].name} 늘리기`} onClick={() => adjustCare(k, FLORIST_CARE_STEP)}>
                             <Icon name="plus" size={14} />
                           </button>
                         </div>

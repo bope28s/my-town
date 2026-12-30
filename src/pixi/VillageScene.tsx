@@ -196,6 +196,8 @@ interface Props {
   onConfirmCancel?: () => void;
   /** 라운드9: 실내에서 막 나온 가게 — 마을로 돌아오면 주인공이 그 문 앞에 선다 */
   spawnJobId?: JobId | null;
+  /** 라운드12: 주인공을 선택하지 않은 채 빈 땅을 눌렀을 때 — 같은 자리에서 안내 토스트를 띄운다 */
+  onGroundTap?: (lx: number, ly: number) => void;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -235,10 +237,10 @@ interface Rect {
 }
 const overlaps = (a: Rect, b: Rect): boolean => !(a.r <= b.l || a.l >= b.r || a.b <= b.t || a.t >= b.b);
 
-export default function VillageScene({ data, reducedMotion, layoutMode = false, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, bindApi, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId }: Props) {
+export default function VillageScene({ data, reducedMotion, layoutMode = false, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, bindApi, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const latest = useRef({ data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId });
-  latest.current = { data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId };
+  const latest = useRef({ data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap });
+  latest.current = { data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap };
   const bindApiRef = useRef(bindApi);
   bindApiRef.current = bindApi;
   const signSyncRef = useRef<(() => void) | null>(null);
@@ -1943,6 +1945,8 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         selectedPlot = null;
         syncSelectionVisuals();
       }
+      // 주인공을 아직 선택하지 않았으면 빈 땅 탭은 안내만 한다(어떻게 걸어가는지 알려 주는 토스트)
+      latest.current.onGroundTap?.(lx, ly);
     };
 
     const onPointerDown = (e: PointerEvent) => {
@@ -2625,8 +2629,8 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
             if (actors[i] === a) continue;
             score += overlapArea(rect, faceRects[i]) * 0.25;
           }
-          // 라운드9: 지난 프레임에 고른 자리에는 작은 이점을 줘 — 이름표가 좌우로 깜빡이지 않는다
-          if (a.tagChoice === ci) score -= 1.2;
+          // 라운드9: 지난 프레임에 고른 자리에는 이점을 줘 — 이름표가 좌우로 깜빡이지 않는다(라운드12: 흔들림 줄이려 조금 키움)
+          if (a.tagChoice === ci) score -= 2.4;
           if (score < bestScore) {
             bestScore = score;
             best = c;
@@ -2667,7 +2671,8 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         a.shadow.scale.set(0.385 * s, 0.3125 * s);
         a.shadow.position.set(0, 2 + bob);
         a.shadow.alpha = 0.55 - bob * 0.02;
-        a.tag.position.set(a.x + a.tagDx, a.y - bob + 2 + a.tagOffset);
+        // 이름표는 걸을 때 위아래로 튀지 않게 발밑 높이에 고정한다 (이동 중 미세한 흔들림 방지)
+        a.tag.position.set(a.x + a.tagDx, a.y + 2 + a.tagOffset);
         // 이름표 화면 크기 보정 (전체 보기에서는 너무 작아지지 않게만; 겹침 방지를 위해 아주 멀리선 숨김)
         a.tag.visible = S >= 0.28;
         a.tag.scale.set(0.5 * tagScreenScale, 0.5 * tagScreenScale);
@@ -2768,6 +2773,13 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         const leftWorld = (chosen.l - vx - curOx) / S;
         const bottomWorld = (chosen.b - vy - curOy) / S;
         sp.position.set(leftWorld + bw / (2 * S), bottomWorld);
+        // 말한 주민이 화면 밖으로 걸어 나가면 말풍선도 함께 숨긴다(화면 가장자리에 붙어 남지 않게)
+        const halfWVis = view.vw / (2 * S);
+        const halfHVis = view.vh / (2 * S);
+        const actorOnScreen =
+          a.x >= view.cx - halfWVis + 6 && a.x <= view.cx + halfWVis - 6 &&
+          a.y >= view.cy - halfHVis + 24 && a.y <= view.cy + halfHVis - 4;
+        sp.visible = actorOnScreen;
         sp.alpha = Math.min(1, activeBubble.timer * 3);
         if (activeBubble.timer <= 0) {
           const who = a;

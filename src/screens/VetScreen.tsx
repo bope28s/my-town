@@ -575,7 +575,10 @@ export default function VetScreen() {
               <div>
                 <div className="order-from">{orderFrom}</div>
                 <div className="order-title" data-testid="order-title">
-                  {orderTitle}
+                  <span className="order-title-full">{orderTitle}</span>
+                  <span className="order-title-short" data-testid="order-title-short">
+                    {isFree ? '자유 진료' : `${animalName} 진료`}
+                  </span>
                 </div>
               </div>
             </div>

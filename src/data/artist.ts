@@ -1444,6 +1444,7 @@ export function evaluateArtistConditionV2(condition: MissionCondition, payload: 
 
 /** 조건에 맞는 회화 v2 페이로드를 한 번에 만든다 (빠른 완성·테스트 공용) */
 export function completeArtistV2(conditions: MissionCondition[]): ArtistWorkPayload {
+  // (구 v2 주문 호환 판정 isArtistOrderFulfillable 이 이 함수를 재사용한다)
   const wantMedium = conditions.find((c) => c.key === 'medium')?.value;
   const track: ArtistMedium = wantMedium === 'pottery' ? 'pottery' : wantMedium === 'wood' ? 'pottery' : 'paint';
   const pickFrame = (): ArtistFrameId => {
@@ -1564,4 +1565,20 @@ export function completeArtistV2(conditions: MissionCondition[]): ArtistWorkPayl
   if (stencils.length === 0) addStencil('cloud');
   for (const s of stencils) s.filled = true;
   return sanitizeArtistPayload({ kind: 'artist', medium: 'paint', rev: 2, frame, seal, topic: 'free', ratio: 'wide', marks: [], stencils, parts });
+}
+
+/**
+ * 이 화실 주문을 현행(4차 개편 v2) 게임에서 이행할 수 있는지 판정한다.
+ * 개편 전 v2 주문(예: '초록 언덕 풍경화'의 topic·color:green, 나무 조각 wood_shape·carve, 스탬프 stamp:*)은
+ * ID(templateId 'artist-first' 등)가 지금 주문과 같아도 현행 도구로는 만들 수 없다 —
+ * 그래서 ID 비교가 아니라 조건 자체를 현재의 빠른 완성(completeArtistV2)으로 만들어 평가해 본다.
+ */
+export function isArtistOrderFulfillable(conditions: MissionCondition[]): boolean {
+  if (!validateArtistConditions(conditions)) return false;
+  try {
+    const payload = completeArtistV2(conditions);
+    return evaluateArtistOrder(conditions, payload).every((c) => c.met);
+  } catch {
+    return false;
+  }
 }

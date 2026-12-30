@@ -1,8 +1,30 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+import { execSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+
+// 타이틀 화면 구석의 작은 버전/빌드 표기용 — package.json 버전 + git 짧은 해시(설치된 PWA가 구버전인지 눈으로 확인)
+const pkgVersion = (() => {
+  try {
+    return JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf-8')).version ?? '0.1.0';
+  } catch {
+    return '0.1.0';
+  }
+})();
+const gitShort = (() => {
+  try {
+    return execSync('git rev-parse --short HEAD', { cwd: new URL('.', import.meta.url).pathname, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+  } catch {
+    return 'dev';
+  }
+})();
 
 export default defineConfig({
+  define: {
+    __APP_VERSION__: JSON.stringify(pkgVersion),
+    __APP_BUILD__: JSON.stringify(gitShort),
+  },
   plugins: [
     react(),
     VitePWA({

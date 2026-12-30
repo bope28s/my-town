@@ -223,6 +223,8 @@ export default function ArtistScreen() {
   const kilnTimer = useRef<number | null>(null);
   const stateRef = useRef({ step, track, stencils, parts, selectedIdx, pigA, pigB, mix, texture, armedPart, frame, seal, sealColor, pottery, kilnOpen });
   stateRef.current = { step, track, stencils, parts, selectedIdx, pigA, pigB, mix, texture, armedPart, frame, seal, sealColor, pottery, kilnOpen };
+  /** 화면에 처음 들어왔을 때의 초안 스냅샷 — 1단계에서도 바꿈이 있으면 이탈 확인을 띄운다 */
+  const initialSnapRef = useRef<string | null>(null);
 
   const mixHex = mixPigmentHex(pigA, pigB, mix);
   const mixNear = nearestArtistColor(mixHex);
@@ -240,6 +242,10 @@ export default function ArtistScreen() {
   }, []);
 
   if (!data || !session) return null;
+
+  const snapNow = JSON.stringify({ track, stencils, parts, frame, seal, pottery });
+  if (initialSnapRef.current === null) initialSnapRef.current = snapNow;
+  const draftChanged = snapNow !== initialSnapRef.current;
 
   // ── 페이로드 ──
   const surprise = artistSurpriseOf(stencils, parts);
@@ -555,7 +561,7 @@ export default function ArtistScreen() {
   const onBack = () => {
     const cur = stateRef.current;
     const hasWork = cur.track === 'paint' ? cur.stencils.length > 0 : cur.step > 1 || cur.pottery.form !== 'cup';
-    if (!saved && hasWork && cur.step > 1) {
+    if (!saved && (hasWork || draftChanged)) {
       sound.play('tap');
       setExitConfirm(true);
       return;
@@ -597,9 +603,17 @@ export default function ArtistScreen() {
     // 주문 조건 → 한 번에 완성
     const wantMedium = conditions.find((c) => c.key === 'medium')?.value;
     const nextTrack: Track = wantMedium === 'pottery' || conditions.some((c) => ['pottery_form', 'glaze', 'glaze2', 'glazeStyle', 'shape', 'fired', 'pottery_pattern', 'clay'].includes(c.key)) ? 'pottery' : 'paint';
-    setTrack(nextTrack);
     // 조건별로 만든 페이로드에서 상태를 그대로 가져온다
     const built = buildFromConditions(conditions);
+    // 만든 결과를 다시 판정 — 현행 도구로 채울 수 없는 옛 주문이면 성공 문구를 내지 않고 부족한 조건만 알려 준다
+    const builtChecks = evaluateArtistOrder(conditions, built);
+    if (!allConditionsMet(builtChecks)) {
+      sound.play('softError');
+      setMissing(builtChecks.filter((c) => !c.met));
+      return;
+    }
+    setMissing(null);
+    setTrack(nextTrack);
     if (built.medium === 'pottery' && built.pottery) {
       setPottery({ ...built.pottery });
       setKilnOpen(true);

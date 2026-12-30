@@ -48,7 +48,8 @@ export const TEX_DPR = 2;
 /** 가게 그림이 실제로 차지하는 월드 영역(발밑 기준점 대비): 좌우 ±HALF_W, 지붕 꼭대기 −ROOF_TOP, 바닥 +FOOT */
 export const SHOP_FOOTPRINT = { HALF_W: 144, ROOF_TOP: 282, FOOT: 14 } as const;
 /** 빈 부지 표시(그림 + 배지 + 이름표)의 최대 범위(발밑 기준점 대비): 좌우 ±HALF_W, 위 −TOP, 아래 +BOTTOM */
-export const PLOT_FOOTPRINT = { HALF_W: 82, TOP: 182, BOTTOM: 40 } as const;
+// 라운드12: 빈터 표지판 스프라이트(360×0.52 → ±94)와 이름 배지가 전체 보기 좌우 가장자리에서 잘리지 않게 여유를 둔다
+export const PLOT_FOOTPRINT = { HALF_W: 100, TOP: 182, BOTTOM: 40 } as const;
 
 /** 간판 글씨를 보드 폭에 맞게 1~2줄로 나눈다 (띄어쓰기 우선, 한 단어가 길면 글자 수로 고르게 분할) */
 function layoutSignLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines = 2): string[] {

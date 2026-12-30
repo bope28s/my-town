@@ -427,7 +427,8 @@ function recolorWithMask(
     const mr = maskData[i] / 255;
     const mg = maskData[i + 1] / 255;
     const mb = maskData[i + 2] / 255;
-    const wHair = eyeKeepout?.[i >> 2] ? 0 : mr;
+    // 피부(G)로 잡힌 경계 픽셀은 머리 염색에서 제외한다 — 밝은 머리색(금발 등)이 턱·목 테두리로 번지지 않게
+    const wHair = eyeKeepout?.[i >> 2] ? 0 : mr * (1 - mg);
     const wSkin = mg * (1 - mr);
     const wFab = mb * (1 - mr) * (1 - mg);
     if (wHair < 0.004 && wSkin < 0.004 && wFab < 0.004) continue;

@@ -11370,7 +11370,7 @@ body,
 /* 도자기 — 물레 · 가마 · 받침대 */
 .mg4-kiln-area { position: absolute; inset: 0; pointer-events: none; }
 .mg4-kiln { position: absolute; right: 9%; bottom: 15.5%; height: 31%; aspect-ratio: 0.8; z-index: 3; }
-.mg4-kiln-img { width: 100%; height: 100%; object-fit: contain; display: block; filter: drop-shadow(0 6px 6px rgba(40, 25, 10, 0.35)); }
+.mg4-kiln-img { width: 100%; height: 100%; object-fit: contain; object-position: center bottom; display: block; filter: drop-shadow(0 6px 6px rgba(40, 25, 10, 0.35)); }
 .mg4-kiln-shadow {
   position: absolute; left: 8%; right: 8%; bottom: -2%; height: 12%; border-radius: 50%;
   background: radial-gradient(ellipse at center, rgba(40, 25, 10, 0.5), rgba(40, 25, 10, 0) 72%); z-index: -1;
@@ -11551,4 +11551,148 @@ body,
   }
   .mg4-farmer .mg4-summary,
   .mg4-artist.artist-screen .mg4-summary { top: 4px; right: 4px; font-size: 10.5px; padding: 0 6px; max-width: 46vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   라운드12 — 농부·꽃집·화실 마감 보정
+   ══════════════════════════════════════════════════════════════ */
+
+/* 새 품종·개화 안내를 무대 밖(도구판 위) 별도 슬롯으로 */
+.mg4-surprise-bar, .flo-surprise-bar {
+  display: flex; align-items: center; gap: 8px; flex: 0 0 auto;
+  margin: 5px 10px 0; padding: 4px 11px; border-radius: 12px;
+  border: 2px solid #e7bc4a; background: #fff7dd;
+  box-shadow: 0 2px 6px rgba(70, 55, 40, 0.12);
+  min-width: 0; overflow: hidden;
+}
+.mg4-surprise-bar b, .flo-surprise-bar b {
+  font-size: 13.5px; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; flex: none;
+}
+.mg4-surprise-bar span, .flo-surprise-bar span {
+  font-size: 12px; line-height: 1.25; color: #5b4f44; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* 농부: 씨앗 ①·② 고정 라벨 */
+.mg4-seed-label { display: inline-flex; align-items: center; gap: 4px; }
+.mg4-seed-num {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 17px; height: 17px; border-radius: 50%; font-style: normal; font-weight: 800;
+  font-family: var(--font-body); font-size: 12px; line-height: 1; flex: none;
+  color: #fff;
+}
+.mg4-seed-num.a { background: #4f7a4a; }
+.mg4-seed-num.b { background: #c95d55; }
+.mg4-cross-parent { display: inline-flex; align-items: center; gap: 2px; }
+.mg4-cross-parent .mg4-seed-num { width: 14px; height: 14px; font-size: 10px; }
+.mg4-parent-tag {
+  position: absolute; left: 2px; top: 2px; width: 15px; height: 15px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 800; line-height: 1; color: #fff; pointer-events: none; z-index: 2;
+}
+.mg4-parent-tag.a { background: #4f7a4a; }
+.mg4-parent-tag.b { background: #c95d55; }
+.mg4-parent-a.on { box-shadow: inset 0 0 0 2px #4f7a4a, 0 2px 5px rgba(60, 45, 30, 0.18); }
+.mg4-parent-b.on { box-shadow: inset 0 0 0 2px #c95d55, 0 2px 5px rgba(60, 45, 30, 0.18); }
+.mg4-parent-card { position: relative; }
+
+/* 농부: 세 가지 품종 주문 안내 */
+.mg4-kinds-tip {
+  flex: 1 0 100%; width: 100%; display: flex; align-items: center; gap: 5px;
+  padding: 3px 9px; border-radius: 10px; background: #fff6dc; border: 1.5px solid #e7c46a;
+  color: #6b4f16; font-size: 12.5px; font-weight: 700; line-height: 1.25;
+}
+.mg4-kinds-tip svg { flex: none; }
+
+/* 농부: 바구니 이름·리본 칩이 줄바꿈/말줄임으로 잘리지 않게 */
+.mg4-farmer .farmer-basket-card { flex: none; width: auto; min-width: 86px; padding-left: 8px; padding-right: 8px; }
+.mg4-farmer .farmer-basket-card .shape-name { white-space: nowrap; word-break: keep-all; }
+.mg4-farmer .farmer-ribbon-chip, .mg4-farmer .farmer-tag-chip { white-space: nowrap; flex: none; }
+
+/* 짧은 화면(667×320 등) — 농부 물길 퍼즐을 무대 대부분에 크게 */
+@media (max-height: 400px) {
+  /* 라운드12: 4×4·4×3 정사각형 보드가 짧은 화면의 무대 높이에 맞춰 보이도록 — 장면 프레임 비율을 따라가며 뻘쳐 나와 아랫줄이 잘리던 것 수정 */
+  .mg4-farmer .mg4-board-wrap { left: 58%; bottom: 2%; height: clamp(112px, 46vh, 200px); width: auto; aspect-ratio: 1; }
+  .mg4-farmer .mg4-board { width: 100%; height: 100%; }
+  .mg4-farmer .mg4-farm-stage > .mg4-tool-badge {
+    left: 3%; bottom: 3%; transform: none; max-width: 34%; font-size: 10px;
+    white-space: normal; line-height: 1.15; text-align: left;
+  }
+  .mg4-farmer .mg4-board { border-radius: 4%; gap: 2%; padding: 2.2%; }
+  .mg4-surprise-bar, .flo-surprise-bar { margin: 3px 6px 0; padding: 2px 8px; }
+  .mg4-surprise-bar b, .flo-surprise-bar b { font-size: 12px; }
+  .mg4-surprise-bar span, .flo-surprise-bar span { font-size: 10.5px; }
+  .mg4-kinds-tip { font-size: 11px; padding: 2px 6px; }
+  .mg4-farmer .farmer-basket-card { min-width: 72px; }
+}
+
+/* 꽃집: 잎가지 줄기(잎 뒤) · 도구판 그룹 이동 버튼 */
+.flo-stems.flo-leaf-stems { z-index: 1; }
+.flo-goto-chip {
+  display: inline-flex; align-items: center; gap: 3px; flex: none;
+  padding: 3px 9px; border-radius: 999px; border: 1.5px solid #e0a23c; background: #fff4d9;
+  color: #7a5a20; font-family: var(--font-body); font-weight: 700; font-size: 12.5px; cursor: pointer; white-space: nowrap;
+}
+.flo-goto-back {
+  display: inline-flex; align-items: center; gap: 2px; flex: none; margin-left: 4px;
+  padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); background: #fffdf8;
+  color: var(--ink-soft); font-family: var(--font-body); font-weight: 700; font-size: 11px; cursor: pointer;
+}
+@media (max-height: 480px) {
+  .florist-lab .activity-tools .activity-tool-scroll {
+    flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; align-items: flex-start; gap: 2px 10px;
+  }
+  .florist-lab .activity-tools .activity-tool-scroll > .tool-group { flex: 0 0 auto; }
+  .florist-lab .flo-tools .chip-row { flex-wrap: nowrap; }
+}
+
+/* 타이틀 구석 작은 버전·빌드 표기 (라운드12) */
+.title-build {
+  position: absolute;
+  right: 10px;
+  bottom: 5px;
+  z-index: 3;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  color: var(--ink-soft);
+  opacity: 0.6;
+  white-space: nowrap;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-height: 400px) {
+  .title-build { font-size: 9.5px; right: 6px; bottom: 3px; }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   라운드12 — 빵집·동물병원·부티크 작은 화면/손맛 마감
+   ══════════════════════════════════════════════════════════════ */
+/* 빵집 단계 이름: 짧은 화면에선 '쌓기·꾸미기·자르기' */
+.bstep-label-short { display: none; }
+.order-title-short { display: none; }
+@media (max-height: 480px) {
+  .bstep-label-full { display: none; }
+  .bstep-label-short { display: inline; }
+  .vet-order .order-title-full { display: none; }
+  .vet-order .order-title-short { display: inline; }
+  .baker-screen .order-panel .bstep { font-size: 12px; padding: 2px 4px; }
+  .baker-screen .order-panel .order-title { font-size: 14px; line-height: 1.15; }
+}
+
+/* 동물병원: 아직 안 본 부위는 반짝 강조, 이미 본 부위는 차분하게 / 단서 부위는 또렷하게 */
+.xray-zone:not(.scanned):not(:disabled):not(.scanning) {
+  animation: xrayRemaining 1.7s ease-in-out infinite;
+}
+@keyframes xrayRemaining {
+  0%, 100% { box-shadow: 0 2px 5px rgba(50, 70, 90, 0.22), 0 0 0 0 rgba(255, 210, 80, 0); }
+  50% { box-shadow: 0 2px 5px rgba(50, 70, 90, 0.22), 0 0 0 5px rgba(255, 210, 80, 0.6); }
+}
+.xray-zone.scanned:not(.has-clue) { opacity: 0.78; }
+.xray-zone.has-clue { opacity: 1; box-shadow: 0 2px 6px rgba(160, 110, 20, 0.28), 0 0 0 3px rgba(255, 210, 80, 0.55); }
+
+/* 부티크: 목표 색 방향 안내 한 줄 */
+.fa-color-guide {
+  flex: 1 1 100%; display: inline-flex; align-items: center; gap: 4px;
+  font-size: 11.5px; font-weight: 700; color: #9a5a1c; line-height: 1.2;
 }

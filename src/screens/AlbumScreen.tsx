@@ -82,6 +82,9 @@ export default function AlbumScreen() {
   const activeDraft = activeDraftKey ? activityDrafts[activeDraftKey] : undefined;
   const hasActiveDraft = !!activeDraft;
   const activeJob = data.jobProgress.find((p) => p.jobId === activeJobId);
+  // 만들던 화면으로 돌아가는 버튼 이름과 나가기 확인 문구를 같은 말로 맞춘다 — 초안이 있으면 앨범을 어디서 열었든 이 버튼은 만들던 화면으로 돌아간다
+  const canReturnToActivity = !!(bakerSession && hasActiveDraft);
+  const backToActivityLabel = canReturnToActivity ? '만들던 화면으로' : `${currentJobDef?.name ?? '가게'}로`;
   const shownWorks = filter === 'all' ? works : works.filter((w) => w.jobId === filter);
   const opened = openId ? works.find((w) => w.id === openId) ?? null : null;
   const openedPayload = opened ? workPayloadOf(opened) : null;
@@ -138,13 +141,13 @@ export default function AlbumScreen() {
               data-testid="album-interior-btn"
               onClick={() => {
                 sound.play('page');
-                // 만석 안내의 '앨범 정리하기'로 온 경우, 만들던 작업 화면으로 바로 돌아가 초안을 이어서 저장한다
-                if (albumReturnToActivity && bakerSession && hasActiveDraft) returnToActivityFromAlbum();
+                // 만들던 작업 화면으로 바로 돌아가 초안을 이어서 저장한다
+                if (canReturnToActivity) returnToActivityFromAlbum();
                 else enterInterior(currentJobId);
               }}
             >
               <Icon name={jobIcon(currentJobId)} size={15} />{' '}
-              <span>{albumReturnToActivity && bakerSession && hasActiveDraft ? '만들던 화면으로' : `${currentJobDef?.name ?? '가게'}로`}</span>
+              <span>{backToActivityLabel}</span>
             </button>
             <span className="hud-village">
               <Icon name="book" size={16} /> 내 작품 앨범
@@ -478,7 +481,7 @@ export default function AlbumScreen() {
           className="confirm-card"
           testId="album-exit-confirm"
         >
-          <p className="modal-text">마을로 나가면 지금 만들던 작품이 사라져요. 이어서 만들려면 '<b>가게로</b>'를 눌러 주세요.</p>
+          <p className="modal-text">마을로 나가면 지금 만들던 작품이 사라져요. 이어서 만들려면 '<b>{backToActivityLabel}</b>' 를 눌러 주세요.</p>
           <div className="modal-actions">
             <button className="btn btn-ghost" data-testid="album-exit-cancel" onClick={() => setExitConfirm(false)}>
               계속 만들기

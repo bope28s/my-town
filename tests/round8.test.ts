@@ -624,7 +624,8 @@ describe('라운드8 P2-9: 마을 이름표가 화면 배율과 같은 월드 �
     expect(sceneSrc).toContain('{ dx: -(tw / 2 + 22), dy: 4, cost: 4 }, // 발밑 왼쪽 옆');
     expect(sceneSrc).not.toContain('ty = Math.max(ty, r.y + 31);');
     expect(sceneSrc).not.toContain('ty = Math.max(ty, o.y + 12);');
-    expect(sceneSrc).toContain('a.tag.position.set(a.x + a.tagDx, a.y - bob + 2 + a.tagOffset);');
+    // 라운드12: 이름표는 걷는 동안 위아래로 튀지 않도록 발밑 높이에 고정한다
+    expect(sceneSrc).toContain('a.tag.position.set(a.x + a.tagDx, a.y + 2 + a.tagOffset);');
   });
 });
 

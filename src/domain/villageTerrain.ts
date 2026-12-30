@@ -84,8 +84,38 @@ export interface ObstacleRect {
   x1: number;
   y0: number;
   y1: number;
-  kind: 'shop' | 'plot' | 'scenery';
+  kind: 'shop' | 'plot' | 'scenery' | 'fence';
 }
+
+/**
+ * 배경 그림(village-bg.jpg)에 그려진 나무 울타리 구간 — 월드 좌표(px).
+ * (라운드12) 울타리를 장애물로 넣지 않아 주인공이 가로질러 걸어가던 문제를 막는다.
+ * 울타리는 입구(틈)가 열려 있으므로, 출입구 쪽은 비워 둔다.
+ */
+export const FENCE_RECTS: Array<{ x0: number; x1: number; y0: number; y1: number }> = [
+  // 1) 위쪽 꽃 울타리 정원 (p2 꽃집 자리) — 왼쪽 기둥·윗 호·오른쪽 기둥, 아래쪽 입구는 열려 있음
+  { x0: 715, x1: 815, y0: 150, y1: 345 },
+  { x0: 800, x1: 990, y0: 110, y1: 170 },
+  { x0: 960, x1: 1110, y0: 80, y1: 140 },
+  { x0: 1090, x1: 1300, y0: 70, y1: 165 },
+  { x0: 1240, x1: 1330, y0: 110, y1: 330 },
+  // 2) 왼쪽 중간 울타리 (p6 예술가 자리 아래 경계)
+  { x0: 70, x1: 200, y0: 730, y1: 815 },
+  { x0: 170, x1: 315, y0: 706, y1: 790 },
+  { x0: 295, x1: 340, y0: 660, y1: 760 },
+  { x0: 315, x1: 480, y0: 692, y1: 768 },
+  // 3) 동쪽 울타리 정원 (p3 동물병원 자리) — 서쪽 입구는 열려 있음
+  { x0: 2160, x1: 2260, y0: 470, y1: 570 },
+  { x0: 2240, x1: 2520, y0: 480, y1: 560 },
+  { x0: 2490, x1: 2600, y0: 520, y1: 660 },
+  { x0: 2570, x1: 2660, y0: 640, y1: 790 },
+  { x0: 2520, x1: 2630, y0: 760, y1: 870 },
+  // 4) 아래쪽 꽃밭 울타리 (비스듬한 한 줄)
+  { x0: 550, x1: 645, y0: 1320, y1: 1425 },
+  { x0: 600, x1: 700, y0: 1380, y1: 1490 },
+  { x0: 660, x1: 790, y0: 1420, y1: 1530 },
+  { x0: 730, x1: 920, y0: 1470, y1: 1600 },
+];
 
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 
@@ -107,6 +137,9 @@ export function buildObstacles(buildings: Building[], growthLevel = 1): Obstacle
   }
   for (const g of growthObstaclesFor(growthLevel)) {
     out.push({ x0: g.x0, x1: g.x1, y0: g.y0, y1: g.y1, kind: 'scenery' });
+  }
+  for (const f of FENCE_RECTS) {
+    out.push({ x0: f.x0, x1: f.x1, y0: f.y0, y1: f.y1, kind: 'fence' });
   }
   return out;
 }
@@ -251,7 +284,142 @@ function legWithDetour(a: TerrainPoint, b: TerrainPoint, obstacles: ObstacleRect
       if (rest) return [{ x: c.x, y: c.y }, ...rest];
     }
   }
+  // 모서리 우회로를 못 찾았을 때(울타리 여러 칸이 이어져 갈 곳을 막은 경우 등) — 작은 견직선 목록에서 A*로 돌아간다
+  if (depth === 0) {
+    const grid = gridRoute(a, b, obstacles);
+    if (grid) return grid;
+  }
   return null;
+}
+
+/**
+ * (라운드12) 견직선 목록 방식이 실패할 때를 위한 단계식 A* 우회로.
+ * a·b를 감싸는 영역만 22px 칸으로 나눠 걸을 수 있는 칸만 목8방향으로 이어 보고,
+ * 찾은 길은 시야(line-of-sight) 정리로 짧게 축약한다.
+ */
+function gridRoute(a: TerrainPoint, b: TerrainPoint, obstacles: ObstacleRect[]): TerrainPoint[] | null {
+  const STEP = 22;
+  const margin = 140;
+  const minX = Math.max(WALK_BOUNDS.minX, Math.min(a.x, b.x) - margin);
+  const maxX = Math.min(WALK_BOUNDS.maxX, Math.max(a.x, b.x) + margin);
+  const minY = Math.max(WALK_BOUNDS.minY, Math.min(a.y, b.y) - margin);
+  const maxY = Math.min(WALK_BOUNDS.maxY, Math.max(a.y, b.y) + margin);
+  const cols = Math.floor((maxX - minX) / STEP) + 1;
+  const rows = Math.floor((maxY - minY) / STEP) + 1;
+  if (cols < 2 || rows < 2 || cols * rows > 9000) return null;
+  const idx = (c: number, r: number) => r * cols + c;
+  const px = (c: number) => minX + c * STEP;
+  const py = (r: number) => minY + r * STEP;
+  const walk = new Uint8Array(cols * rows);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (isWalkablePoint(px(c), py(r), obstacles)) walk[idx(c, r)] = 1;
+    }
+  }
+  const nearestCell = (p: TerrainPoint): [number, number] | null => {
+    const c0 = clamp(Math.round((p.x - minX) / STEP), 0, cols - 1);
+    const r0 = clamp(Math.round((p.y - minY) / STEP), 0, rows - 1);
+    let best: [number, number] | null = null;
+    let bestD = Infinity;
+    for (let r = Math.max(0, r0 - 2); r <= Math.min(rows - 1, r0 + 2); r++) {
+      for (let c = Math.max(0, c0 - 2); c <= Math.min(cols - 1, c0 + 2); c++) {
+        if (!walk[idx(c, r)]) continue;
+        const d = Math.hypot(px(c) - p.x, py(r) - p.y);
+        if (d < bestD) {
+          bestD = d;
+          best = [c, r];
+        }
+      }
+    }
+    return best;
+  };
+  const start = nearestCell(a);
+  const goal = nearestCell(b);
+  if (!start || !goal) return null;
+  const gScore = new Float32Array(cols * rows).fill(Infinity);
+  const came = new Int32Array(cols * rows).fill(-1);
+  const closed = new Uint8Array(cols * rows);
+  const heap: Array<{ i: number; f: number }> = [];
+  const push = (i: number, f: number) => {
+    heap.push({ i, f });
+    let k = heap.length - 1;
+    while (k > 0) {
+      const p = (k - 1) >> 1;
+      if (heap[p].f <= heap[k].f) break;
+      [heap[p], heap[k]] = [heap[k], heap[p]];
+      k = p;
+    }
+  };
+  const pop = () => {
+    const top = heap[0];
+    const last = heap.pop()!;
+    if (heap.length) {
+      heap[0] = last;
+      let k = 0;
+      for (;;) {
+        const l = k * 2 + 1;
+        const r = l + 1;
+        let m = k;
+        if (l < heap.length && heap[l].f < heap[m].f) m = l;
+        if (r < heap.length && heap[r].f < heap[m].f) m = r;
+        if (m === k) break;
+        [heap[m], heap[k]] = [heap[k], heap[m]];
+        k = m;
+      }
+    }
+    return top;
+  };
+  const si = idx(start[0], start[1]);
+  const gi = idx(goal[0], goal[1]);
+  gScore[si] = 0;
+  push(si, 0);
+  const dirs = [
+    [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
+    [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2],
+  ] as const;
+  let found = false;
+  let guard = 0;
+  while (heap.length && guard++ < 12000) {
+    const cur = pop();
+    if (closed[cur.i]) continue;
+    closed[cur.i] = 1;
+    if (cur.i === gi) {
+      found = true;
+      break;
+    }
+    const cc = cur.i % cols;
+    const cr = Math.floor(cur.i / cols);
+    for (const [dc, dr, w] of dirs) {
+      const nc = cc + dc;
+      const nr = cr + dr;
+      if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
+      const ni = idx(nc, nr);
+      if (!walk[ni] || closed[ni]) continue;
+      // 대각선은 양冽 모통가 막혔으면 건너지 않는다
+      if (dc !== 0 && dr !== 0 && (!walk[idx(cc + dc, cr)] || !walk[idx(cc, cr + dr)])) continue;
+      const ng = gScore[cur.i] + w;
+      if (ng < gScore[ni]) {
+        gScore[ni] = ng;
+        came[ni] = cur.i;
+        push(ni, ng + Math.hypot(nc - goal[0], nr - goal[1]));
+      }
+    }
+  }
+  if (!found) return null;
+  const cells: TerrainPoint[] = [];
+  for (let i = gi; i !== -1; i = came[i]) cells.push({ x: px(i % cols), y: py(Math.floor(i / cols)) });
+  cells.reverse();
+  // a → (칸 목록) → b 로 이어 두고, 보이는 점까지만 남기는 시야 정리
+  const raw: TerrainPoint[] = [a, ...cells, b];
+  const out: TerrainPoint[] = [];
+  let i = 0;
+  while (i < raw.length - 1) {
+    let j = raw.length - 1;
+    while (j > i + 1 && !segmentClear(raw[i], raw[j], obstacles)) j--;
+    out.push(raw[j]);
+    i = j;
+  }
+  return out;
 }
 
 /** from → to 로 갈 수 있는 경로(웨이포인트). 직선이 막히면 나무다리·장애물 우회를 시도한다. 없으면 null */

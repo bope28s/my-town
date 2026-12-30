@@ -117,6 +117,9 @@ export default function TitleScreen() {
           <Icon name="download" size={14} /> 이 기기에 자동 저장돼요 · 슬롯 3개 · 백업 파일로 옮길 수 있어요
         </span>
         <span className="title-ver">7개 직업 체험 · 제빵사 · 플로리스트 · 수의사 · 패션디자이너 · 예술가 · 농부 · 작곡가</span>
+        <span className="title-build" data-testid="title-build" title="앱 버전과 빌드(짧은 커밋 해시) — 새로 배포되면 바뀌어요">
+          v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.1.0'} · {typeof __APP_BUILD__ !== 'undefined' ? __APP_BUILD__ : 'dev'}
+        </span>
       </footer>
 
       {dbError && (
