@@ -22,7 +22,7 @@ import { makeGuideResidents } from '../src/data/npc';
 
 const ROOT = process.cwd();
 const read = (p: string) => fs.readFileSync(path.resolve(ROOT, p)).toString('utf8');
-const GROWABLE = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer'] as const;
+const GROWABLE = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher'] as const;
 
 /** dist 기준 글롭 글목록을 public/assets 기준 상대 경로에 맞춰 검사 */
 function matchesPrecacheGlobs(assetPath: string): boolean {
@@ -55,7 +55,7 @@ describe('직업별 지연 로딩 — 핵심 프리캐시 vs 직업별 런타임
     }
   });
 
-  it('기본 크루 8명·안내 친구·주인공 기본 모습의 인형 조합은 핵심 프리캐시에 있다', () => {
+  it('기본 크루 9명·안내 친구·주인공 기본 모습의 인형 조합은 핵심 프리캐시에 있다', () => {
     const core = new Set(CORE_ASSET_PATHS);
     for (const job of GROWABLE) {
       expect(CREW_LOOKS[job], job).toBeTruthy();
@@ -90,7 +90,7 @@ describe('직업별 지연 로딩 — 핵심 프리캐시 vs 직업별 런타임
     expect(residentComboPaths({ hairStyle: 'nope', outfitStyle: 'nope' })[0]).toBe('char-v032/char-bob-dress.png');
   });
 
-  it('8개 직업 에셋이 미니게임 폴더 + 그 직업의 무대·방 배경으로 묶인다', () => {
+  it('9개 직업 에셋이 미니게임 폴더 + 그 직업의 무대·방 배경으로 묶인다', () => {
     for (const job of GROWABLE) expect(jobAssetPaths(job).length, job).toBeGreaterThan(0);
 
     expect(jobAssetPaths('baker')).toContain('baker/plate.png');
@@ -121,6 +121,26 @@ describe('직업별 지연 로딩 — 핵심 프리캐시 vs 직업별 런타임
     // 건물 외관(shop-stargazer.png)은 마을 핵심 표시 — img/*.png 프리캐시 글롭에 걸려 핵심이다
     expect(CORE_ASSET_PATHS).toContain('img/shop-stargazer.png');
     expect(jobAssetPaths('stargazer')).not.toContain('img/shop-stargazer.png');
+    // 신규 직업 ② 교사 — 주인공·장소·소품 스티커 폴더(assets/teacher/) + 무대·방 배경
+    expect(jobAssetPaths('teacher')).toEqual(
+      expect.arrayContaining([
+        'teacher/hero-dragon.png',
+        'teacher/hero-rabbit.png',
+        'teacher/hero-squirrel.png',
+        'teacher/hero-cat.png',
+        'teacher/place-cabin.png',
+        'teacher/place-cloud.png',
+        'teacher/place-train.png',
+        'teacher/place-hill.png',
+        'teacher/sticker-key.png',
+        'teacher/sticker-star.png',
+        'teacher/sticker-rainbow.png',
+        'img/stage-teacher.jpg',
+        'room/room-teacher.jpg',
+      ]),
+    );
+    expect(CORE_ASSET_PATHS).toContain('img/shop-teacher.png');
+    expect(jobAssetPaths('teacher')).not.toContain('img/shop-teacher.png');
 
     // 마을 앞마당 완치 동물은 마을 풍경용이라 핵심이다
     for (const a of ['cat', 'dog', 'rabbit']) expect(CORE_ASSET_PATHS).toContain(`vet/animal-${a}.png`);
@@ -133,7 +153,7 @@ describe('직업별 지연 로딩 — 핵심 프리캐시 vs 직업별 런타임
   });
 
   it('앞으로 추가될 직업 폴더·무대·방 파일도 규칙 수정 없이 런타임 캐시에 걸린다', () => {
-    for (const job of ['teacher', 'hotelier']) {
+    for (const job of ['hotelier']) {
       expect(isRuntimeAssetPath(`${job}/sample.png`), job).toBe(true);
       expect(jobIdOfAssetPath(`${job}/sample.png`), job).toBe(job);
       expect(jobIdOfAssetPath(`${job}2/sample.png`), job).toBe(job);
@@ -173,7 +193,7 @@ describe('직업별 지연 로딩 — 핵심 프리캐시 vs 직업별 런타임
     // App 게이트가 화면별로 필요한 에셋·청크를 기다리고, 직업 화면은 React.lazy 로 나뉜다
     const app = read('src/App.tsx');
     expect(app).toContain('ScreenAssetsGate');
-    for (const name of ['Baker', 'Florist', 'Vet', 'Fashion', 'Artist', 'Farmer', 'Composer', 'Stargazer']) {
+    for (const name of ['Baker', 'Florist', 'Vet', 'Fashion', 'Artist', 'Farmer', 'Composer', 'Stargazer', 'Teacher']) {
       expect(app).toContain(`lazy(() => import('./screens/${name}Screen'))`);
     }
     expect(app).toContain('data-testid="asset-loading"');

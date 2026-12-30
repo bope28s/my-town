@@ -66,7 +66,13 @@ export const JOB_GROWTH_REWARDS: Record<JobId, Record<number, JobGrowthReward>> 
     5: { level: 5, xpNeeded: 480, recipe: { name: '축제 별빛 천체도', thumb: 'stargazer/charm-comet.png' }, furniture: { name: '망원경', itemId: 'telescope' }, outfit: { name: '꽃 화관', accessory: 'flower_crown' } },
   },
   firefighter: {},
-  teacher: {},
+  // 신규 직업 ② 교사(무지개 학교)
+  teacher: {
+    2: { level: 2, xpNeeded: 60, recipe: { name: '반짝 3컷 동화책', thumb: 'teacher/place-cabin.png' }, furniture: { name: '동화 책꽂이', itemId: 'story_shelf' }, outfit: { name: '베레모', accessory: 'beret' } },
+    3: { level: 3, xpNeeded: 160, recipe: { name: '구름 위 섬 이야기', thumb: 'teacher/place-cloud.png' }, furniture: { name: '칠판', itemId: 'chalkboard' }, outfit: { name: '머리핀', accessory: 'hairpin' } },
+    4: { level: 4, xpNeeded: 300, recipe: { name: '밤하늘 열차 동화', thumb: 'teacher/place-train.png' }, furniture: { name: '인형극 무대', itemId: 'puppet_stage' }, outfit: { name: '작은 가방', accessory: 'bag' } },
+    5: { level: 5, xpNeeded: 480, recipe: { name: '무지개 언덕 축제 동화', thumb: 'teacher/place-hill.png' }, furniture: { name: '그림책 책상', itemId: 'story_desk' }, outfit: { name: '꽃 화관', accessory: 'flower_crown' } },
+  },
   hotelier: {},
 };
 

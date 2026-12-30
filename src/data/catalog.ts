@@ -124,6 +124,12 @@ const SEEDS: ItemSeed[] = [
   { id: 'star_shelf', name: '별빛 진열대', category: 'equipment', description: '반짝이는 별 유리병을 진열해요', w: 1, h: 1, layer: 'object', surfaces: ['floor'], blocks: true },
   { id: 'starchart_desk', name: '별지도 책상', category: 'equipment', description: '완성한 별자리 별지도를 펼쳐 놓고 보여 줘요', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
   { id: 'celestial_globe', name: '천구의', category: 'decor', description: '황금 고리가 돌아가는 천구의와 원목 받침', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 35, shop: true, blocks: true },
+  // ── 신규 직업 ② 전용: 교사 무지개 학교 ─────────────────────
+  // 아이소메트릭 시트(shop-iso-teacher)에서 왼쪽 위=칠판 · 오른쪽 위=동화 책꽂이 · 왼쪽 아래=그림책 책상 · 오른쪽 아래=인형극 무대
+  { id: 'chalkboard', name: '칠판', category: 'equipment', description: '초크로 그림을 그리는 초록 칠판', w: 1, h: 1, layer: 'object', surfaces: ['floor'], blocks: true },
+  { id: 'story_shelf', name: '동화 책꽂이', category: 'equipment', description: '알록달록 그림책을 꽂아 둔 책꽂이', w: 1, h: 1, layer: 'object', surfaces: ['floor'], blocks: true },
+  { id: 'story_desk', name: '그림책 책상', category: 'equipment', description: '완성한 3컷 동화책을 펼쳐 놓고 보여 줘요', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
+  { id: 'puppet_stage', name: '인형극 무대', category: 'decor', description: '빨간 막이 달린 작은 동화 인형극 무대', w: 2, h: 1, layer: 'object', surfaces: ['floor'], cost: 35, shop: true, blocks: true },
   { id: 'plant_monstera', name: '몬스테라 화분', category: 'plant', description: '싱그러운 초록 잎', w: 1, h: 1, layer: 'object', surfaces: ['floor'], blocks: true },
   { id: 'plant_tulip', name: '튤립 화분', category: 'plant', description: '봄 햇살 같은 튤립', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 25, shop: true, blocks: true, placement: ['floor', 'tabletop'], tabletopScale: 0.95 },
   { id: 'plant_cactus', name: '선인장', category: 'plant', description: '동글동글 가시 없는 선인장', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 20, shop: true, blocks: true, placement: ['floor', 'tabletop'], tabletopScale: 0.85 },
@@ -362,6 +368,25 @@ export const DEFAULT_STARGAZER_LAYOUT: DefaultPlacementSeed[] = [
   { itemId: 'plant_cactus', x: 0, y: 4, rotation: 0, surfaceId: 'floor' },
 ];
 
+/** 무지개 학교 기본 방 배치 (벽지 wp_cream · 바닥 fl_wood — room-teacher.jpg)
+ *  2026-12-31 신규 직업 ② 교사: 뒤쪽 벽면에 동화 책꽂이·칠판·그림책 책상·인형극 무대를 한 줄로 두고,
+ *  가운데 별무늬 러그 앞에 분홍·민트 의자 + 작은 동그란 탁자, 오른쪽 스탠드 조명의 동화 읽기 코너. */
+export const DEFAULT_TEACHER_LAYOUT: DefaultPlacementSeed[] = [
+  { itemId: 'clock', x: 1, y: 0, rotation: 0, surfaceId: 'wall' },
+  { itemId: 'bunting', x: 5, y: 0, rotation: 0, surfaceId: 'wall' },
+  { itemId: 'story_shelf', x: 0, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'chalkboard', x: 1, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'story_desk', x: 4, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'puppet_stage', x: 7, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'chair_pink', x: 3, y: 1, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'chair_mint', x: 6, y: 1, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'rug_star', x: 3, y: 2, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'table_round', x: 5, y: 2, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'lamp', x: 8, y: 2, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'plant_tulip', x: 8, y: 3, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'plant_monstera', x: 0, y: 4, rotation: 0, surfaceId: 'floor' },
+];
+
 export const DEFAULT_LAYOUTS: Record<string, DefaultPlacementSeed[]> = {
   baker: DEFAULT_BAKERY_LAYOUT,
   florist: DEFAULT_FLORIST_LAYOUT,
@@ -371,6 +396,7 @@ export const DEFAULT_LAYOUTS: Record<string, DefaultPlacementSeed[]> = {
   farmer: DEFAULT_FARMER_LAYOUT,
   composer: DEFAULT_COMPOSER_LAYOUT,
   stargazer: DEFAULT_STARGAZER_LAYOUT,
+  teacher: DEFAULT_TEACHER_LAYOUT,
 };
 
 export function defaultLayoutFor(jobId: string): DefaultPlacementSeed[] {
@@ -409,6 +435,7 @@ export const DEFAULT_THEME_BY_JOB: Record<string, { wallpaper: string; floor: st
   farmer: { wallpaper: 'wp_mint', floor: 'fl_wood' },
   composer: { wallpaper: 'wp_cream', floor: 'fl_wood' },
   stargazer: { wallpaper: 'wp_cream', floor: 'fl_wood' },
+  teacher: { wallpaper: 'wp_cream', floor: 'fl_wood' },
 };
 
 /** 직업별 가게 내부 빈 방 셸 배경 — 모두 room-shell.jpg 와 같은 1005×655 좌표계/원근 */
@@ -421,6 +448,7 @@ export const ROOM_SHELL_BY_JOB: Record<string, string> = {
   farmer: 'room/room-farmer.jpg',
   composer: 'room/room-composer.jpg',
   stargazer: 'room/room-stargazer.jpg',
+  teacher: 'room/room-teacher.jpg',
 };
 export function roomShellPath(jobId: string): string {
   return ROOM_SHELL_BY_JOB[jobId] ?? ROOM_SHELL_BY_JOB.baker;
@@ -436,6 +464,7 @@ export const JOB_DISPLAY_ITEM: Record<string, string> = {
   farmer: 'harvest_table',
   composer: 'composing_desk',
   stargazer: 'starchart_desk',
+  teacher: 'story_desk',
 };
 
 /** 직업별 '설비' 탭 전용 설비 (가게 내부 설비 탭의 기본 필터) */
@@ -448,4 +477,5 @@ export const JOB_EQUIPMENT_IDS: Record<string, string[]> = {
   farmer: ['seed_shelf', 'sprout_stand', 'harvest_table'],
   composer: ['piano', 'music_shelf', 'composing_desk'],
   stargazer: ['telescope', 'star_shelf', 'starchart_desk'],
+  teacher: ['chalkboard', 'story_shelf', 'story_desk'],
 };

@@ -23,6 +23,7 @@ import type {
   FarmerWorkPayload,
   ComposerWorkPayload,
   StargazerWorkPayload,
+  TeacherWorkPayload,
 } from './types';
 import { JOB_BY_ID } from '../data/jobs';
 import { guestDefOf } from '../data/guests';
@@ -30,6 +31,7 @@ import { FRAME_BY_ID, POTTERY_FORM_BY_ID, potteryFiredOf, stencilColorId } from 
 import { BASKET_BY_ID, CROP_BY_ID as FARMER_CROP_BY_ID, dominantFarmerCrop, sanitizeFarmerPayload } from '../data/farmer';
 import { COVER_BY_ID as COMPOSER_COVER_BY_ID, INSTRUMENT_BY_ID as COMPOSER_INSTRUMENT_BY_ID, MOOD_BY_ID as COMPOSER_MOOD_BY_ID, composerNoteCount, composerTopPitchIds, sanitizeComposerPayload } from '../data/composer';
 import { STARGAZER_BEAD_BY_ID, STARGAZER_CONSTELLATION_BY_ID, STARGAZER_VESSEL_BY_ID, sanitizeStargazerPayload, stargazerColors } from '../data/stargazer';
+import { TEACHER_COVER_BY_ID, TEACHER_EVENT_BY_ID, TEACHER_HERO_BY_ID, sanitizeTeacherPayload, teacherColors } from '../data/teacher';
 import { FABRIC_BY_ID as FASHION_FABRIC_BY_ID, mixDyeHex, nearestTargetColor } from '../data/fashion';
 import { josa } from './josa';
 import { crewOfShop, greeterOfShop, protagonistOf } from './firstJob';
@@ -46,7 +48,7 @@ export const MEMORY_RESIDENTS_MAX = 4;
 export const MEMORY_STICKERS = ['⭐', '💖', '🌈', '🌸', '🎀', '✨'] as const;
 
 const MEMORY_KINDS: MemoryKind[] = ['start', 'shop', 'event', 'growth', 'first-work', 'regular'];
-const WORK_KINDS: WorkKind[] = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer'];
+const WORK_KINDS: WorkKind[] = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher'];
 
 function cleanText(v: unknown, fallback: string, max: number): string {
   const t = typeof v === 'string' ? v.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim() : '';
@@ -385,6 +387,20 @@ export function workTokenOf(work: Pick<Work, 'jobId' | 'title' | 'payload'>): Me
       look: sp.constellation,
       colors: stargazerColors(sp).slice(0, MEMORY_COLORS_MAX),
       note: `${cName} · ${vName} · ${beadName} · 선 ${sp.edges.length}개`,
+    };
+  }
+  if (jobId === 'teacher') {
+    // 신규 직업 ② 교사 — 주인공·사건·표지와 대표 색을 작은 토큰으로 남긴다 (원본을 지워도 카드가 남음)
+    const tp = sanitizeTeacherPayload(p as Partial<TeacherWorkPayload>);
+    const hName = TEACHER_HERO_BY_ID[tp.hero]?.name ?? '주인공';
+    const eName = TEACHER_EVENT_BY_ID[tp.event]?.name ?? '사건';
+    const cName = TEACHER_COVER_BY_ID[tp.cover]?.noun ?? '양장본';
+    return {
+      jobId: 'teacher',
+      title,
+      look: tp.hero,
+      colors: teacherColors(tp).slice(0, MEMORY_COLORS_MAX),
+      note: `${hName} · ${eName} · ${cName} · 스티커 ${tp.stickers.length}개`,
     };
   }
   // fashion

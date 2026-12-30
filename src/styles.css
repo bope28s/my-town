@@ -12136,3 +12136,331 @@ body,
     white-space: nowrap;
   }
 }
+
+/* ══════════════════════════════════════════════════════════════
+   신규 직업 ② 교사 (무지개 학교) 3단계 미니게임
+   동화 카드 고르기 → 3컷 장면 꾸미기 → 그림책 표지 & 제본
+   ══════════════════════════════════════════════════════════════ */
+.teacher-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.teacher-canvas-wrap {
+  position: absolute;
+  inset: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  z-index: 1;
+}
+.teacher-canvas {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  display: block;
+  touch-action: manipulation;
+  cursor: pointer;
+  border-radius: 16px;
+  background: rgba(255, 253, 248, 0.2);
+  filter: drop-shadow(0 5px 8px rgba(80, 58, 30, 0.26));
+}
+.teacher-tool-badge { z-index: 2; }
+.teacher-summary { font-size: 13px; z-index: 2; }
+
+.teacher-tools .teacher-row-full {
+  flex: 1 1 100%;
+  width: 100%;
+}
+.teacher-tools .teacher-row-full > .h-scroll-wrap { width: 100%; }
+.teacher-chip-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px 5px;
+}
+.teacher-card-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 6px;
+}
+.teacher-chip-row .tool-chip {
+  min-height: 30px;
+  white-space: nowrap;
+}
+.teacher-pick-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: auto;
+  min-width: 66px;
+  min-height: 64px;
+  padding: 3px 6px 4px;
+  border-radius: 12px;
+  border: 2px solid transparent;
+  background: rgba(255, 253, 248, 0.72);
+  color: #6b5233;
+  font-family: inherit;
+  cursor: pointer;
+  flex: none;
+}
+.teacher-pick-card.on {
+  border-color: #e0a83c;
+  background: #fffdf8;
+  box-shadow: 0 2px 6px rgba(120, 86, 30, 0.22);
+}
+.teacher-pick-thumb {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+  flex: none;
+  pointer-events: none;
+}
+.teacher-place-thumb {
+  border-radius: 8px;
+  object-fit: cover;
+}
+.teacher-cover-card .work-img {
+  width: 46px !important;
+  height: 46px !important;
+  border-radius: 8px;
+}
+.teacher-pick-name {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.teacher-pick-card .thumb-check {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 16px;
+  height: 16px;
+}
+.teacher-event-emoji {
+  font-size: 15px;
+  line-height: 1;
+}
+.teacher-dice-btn {
+  min-height: 30px;
+  white-space: nowrap;
+  flex: none;
+}
+.teacher-sticker-thumb {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  flex: none;
+  pointer-events: none;
+}
+.teacher-sticker-none {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(226, 190, 120, 0.28);
+  color: #9a845f;
+  font-size: 11px;
+  font-weight: 700;
+  flex: none;
+}
+.teacher-ribbon-swatch {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  flex: none;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.55), 0 0 0 1px rgba(85, 75, 69, 0.28);
+}
+.teacher-tools .activity-tool-scroll { max-height: 100%; }
+.teacher-tools .tool-label { line-height: 1.35; }
+.teacher-order .baker-steps.step-tabs { flex-wrap: nowrap; gap: 2px; }
+.teacher-order .step-tabs .step-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-left: 3px;
+  padding-right: 3px;
+  letter-spacing: -0.5px;
+  white-space: nowrap;
+  justify-content: center;
+}
+@media (max-height: 480px) {
+  /* 낮은 화면: 칩 줄을 가로 스크롤 대신 줄바꿈으로 — 버튼·이름 잘림 0 */
+  .teacher-tools .activity-tool-scroll {
+    flex-wrap: wrap;
+    align-items: center;
+    align-content: flex-start;
+    gap: 2px 6px;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  .teacher-tools .teacher-row-full {
+    flex: 0 0 auto;
+    width: auto;
+    max-width: 100%;
+  }
+  .teacher-tools .teacher-row-full > .h-scroll-wrap { width: auto; max-width: 100%; }
+  .teacher-tools .h-scroll { flex-wrap: wrap; overflow-x: hidden; padding: 0; }
+  .teacher-tools .h-scroll-wrap { overflow: visible; }
+  .teacher-tools .h-scroll-arrow { display: none; }
+  .teacher-tools .teacher-chip-row,
+  .teacher-tools .teacher-card-row { flex-wrap: wrap; gap: 3px 4px; }
+  .teacher-tools .tool-label { font-size: 12px; line-height: 1.25; }
+  .teacher-tools .tool-label small { display: none; }
+  .teacher-tools .teacher-chip-row .tool-chip { min-height: 26px; height: 26px; padding: 0 6px; font-size: 12px; gap: 3px; }
+  .teacher-tools .teacher-dice-btn { min-height: 26px; padding: 0 6px; font-size: 12px; }
+  /* 인형·장소·표지 카드: 낮은 화면에서는 썸네일 + 이름의 낮은 알약형 */
+  .teacher-pick-card {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 4px;
+    width: auto;
+    min-width: 0;
+    min-height: 28px;
+    padding: 2px 8px 2px 3px;
+    border-radius: 999px;
+  }
+  .teacher-pick-thumb { width: 24px; height: 24px; }
+  .teacher-cover-card .work-img { width: 24px !important; height: 24px !important; }
+  .teacher-pick-card .thumb-check { position: static; margin-left: 1px; width: 14px; height: 14px; }
+  .teacher-pick-name { font-size: 12px; line-height: 1.3; }
+  .teacher-actions { flex-wrap: nowrap; gap: 3px; }
+  .teacher-actions .btn { min-height: 28px; padding: 2px 7px; font-size: 12.5px; white-space: nowrap; flex: none; }
+  .teacher-actions .btn-lg { padding-top: 2px; padding-bottom: 2px; font-size: 13px; }
+  .teacher-summary { font-size: 11.5px; padding: 0 6px; }
+}
+@media (max-height: 340px) {
+  .teacher-tools .teacher-chip-row .tool-chip { min-height: 24px; height: 24px; font-size: 11.5px; }
+  .teacher-tools .teacher-dice-btn { padding: 0 5px; }
+}
+/* ── 모바일 가로(667×320·844×390): 주문 패널을 무대 위 작은 카드로 띄워 무대·도구판에 화면 폭을 준다 (별지기·작곡가·농부와 같은 원칙) ── */
+@media (max-height: 480px) and (max-width: 900px) {
+  .teacher-screen .baker-body { position: relative; }
+  .teacher-screen .order-panel {
+    position: absolute;
+    top: 4px;
+    left: 6px;
+    z-index: 14;
+    width: min(150px, 23vw);
+    max-height: none;
+    overflow: hidden;
+    padding: 3px 5px;
+    gap: 2px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: rgba(255, 253, 248, 0.94);
+    box-shadow: 0 2px 8px rgba(85, 75, 69, 0.18);
+  }
+  .teacher-screen .order-panel .order-label,
+  .teacher-screen .order-panel .cond-list,
+  .teacher-screen .order-panel .free-ribbon,
+  .teacher-screen .order-panel .works-limit-pill { display: none; }
+  .teacher-screen .order-panel .order-head { gap: 4px; }
+  .teacher-screen .order-panel .order-icon { width: 22px; height: 22px; padding: 3px; }
+  .teacher-screen .order-panel .order-from { font-size: 10px; line-height: 1.05; }
+  .teacher-screen .order-panel .order-title { font-size: 12px; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .teacher-screen .order-panel .baker-steps.step-tabs { flex-wrap: nowrap; gap: 2px; margin-top: 1px; }
+  .teacher-screen .order-panel .step-tabs .step-tab { flex: 1 1 0; min-width: 0; min-height: 22px; padding: 1px 2px; font-size: 10.5px; letter-spacing: -0.4px; }
+  .teacher-screen .order-cond-compact {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    width: 100%;
+    min-height: 22px;
+    margin-top: 1px;
+    padding: 2px 4px 2px 6px;
+    border-radius: 8px;
+    border: 1px solid #e6d9ba;
+    background: #fffaf0;
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 10.5px;
+    font-weight: 700;
+    line-height: 1.15;
+    text-align: left;
+    cursor: pointer;
+  }
+  .teacher-screen .order-cond-compact .occ-summary { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .teacher-screen .order-cond-compact .occ-progress { flex: none; padding: 0 4px; border-radius: 999px; background: #ffe9b8; color: #7a5a20; font-size: 10px; font-weight: 800; }
+  .teacher-screen .order-cond-compact .occ-progress.all { background: #dcf3cf; color: #2f6a3f; }
+  .teacher-screen .activity-stage { margin: 4px 6px 0; min-height: 120px; }
+  .teacher-screen .farmer-canvas-wrap { inset: 2px; }
+  .teacher-screen .activity-tools .tool-label { display: none; }
+  /* 도구판: 좁은 가로 화면에서는 칩 줄이 화면 전체 폭을 쓰고, 액션 버튼은 도구판 아래 오른쪽에 붙는다 — 4개 그룹이 두 줄 안에 다 보인다 */
+  .teacher-screen .baker-stage-wrap > .baker-tools.activity-tools {
+    position: relative;
+    left: auto;
+    right: auto;
+    top: auto;
+    bottom: auto;
+    flex-wrap: nowrap;
+    max-height: none;
+    overflow: visible;
+    margin: 3px 8px 4px;
+    padding: 3px 8px 34px;
+    gap: 3px 8px;
+  }
+  .teacher-screen .baker-tools.activity-tools > .activity-tool-scroll {
+    flex: 1 1 100%;
+    width: 100%;
+    overflow: visible;
+  }
+  .teacher-screen .baker-tools.activity-tools > .tool-actions {
+    position: absolute;
+    right: 8px;
+    bottom: 3px;
+    margin-left: 0;
+    flex-wrap: nowrap;
+  }
+  .teacher-screen .fashion-tool-badge {
+    left: 6px;
+    bottom: 3px;
+    transform: none;
+    max-width: min(150px, 23vw);
+    font-size: 10.5px;
+    padding: 1px 6px;
+    white-space: normal;
+    line-height: 1.15;
+    text-align: center;
+  }
+  .teacher-screen .fashion-summary {
+    top: 4px;
+    right: 4px;
+    font-size: 10.5px;
+    padding: 0 6px;
+    max-width: 44vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* 667×320처럼 아주 낮은 가로 화면: 도구판을 한 뼘 더 조여 무대(캔버스)에 높이를 준다 — 잘림 0 유지 */
+@media (max-height: 340px) and (max-width: 900px) {
+  .teacher-screen .activity-stage { margin: 3px 6px 0; }
+  .teacher-screen .baker-stage-wrap > .baker-tools.activity-tools { padding: 2px 6px 30px; gap: 2px 5px; }
+  .teacher-screen .baker-tools.activity-tools > .activity-tool-scroll { gap: 2px 4px; }
+  .teacher-screen .teacher-pick-card { min-height: 24px; padding: 1px 6px 1px 2px; }
+  .teacher-screen .teacher-pick-thumb { width: 20px; height: 20px; }
+  .teacher-screen .teacher-cover-card .work-img { width: 20px !important; height: 20px !important; }
+  .teacher-screen .teacher-pick-name { font-size: 11.5px; line-height: 1.3; }
+  .teacher-screen .teacher-chip-row .tool-chip { height: 24px; min-height: 24px; font-size: 11.5px; padding: 0 5px; }
+  .teacher-screen .teacher-sticker-thumb { width: 16px; height: 16px; }
+  .teacher-screen .teacher-sticker-none { width: 16px; height: 16px; font-size: 10px; }
+  .teacher-screen .teacher-ribbon-swatch { width: 14px; height: 14px; }
+  .teacher-screen .teacher-dice-btn { min-height: 24px; padding: 0 5px; font-size: 11.5px; }
+  .teacher-screen .teacher-actions { gap: 2px; }
+  .teacher-screen .teacher-actions .btn { min-height: 24px; padding: 1px 6px; font-size: 12px; }
+  .teacher-screen .teacher-actions .btn-lg { font-size: 12.5px; }
+  .teacher-screen .fashion-tool-badge { font-size: 10px; padding: 0 5px; max-width: min(140px, 22vw); }
+}

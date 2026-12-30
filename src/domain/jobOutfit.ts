@@ -106,11 +106,21 @@ export const CREW_LOOKS: Record<string, CrewLook> = {
     expression: 'eyeSmile',
     tagline: '별빛 천문대의 별지기 · 보랏빛 조끼에 머리핀, 별 도구 가방',
   },
+  // 교사 초롱 — 동그리 머리(고동색) · 노란 후드 · 동그란 안경 + 책 가방
+  teacher: {
+    hairStyle: 'bun',
+    hairColor: '#8A5E45',
+    outfitStyle: 'hoodie',
+    outfitColor: '#E3CB97',
+    accessories: { face: 'glasses', bag: 'bag' },
+    expression: 'bigSmile',
+    tagline: '무지개 학교의 선생님 · 동그란 안경과 노란 후드, 책 가방',
+  },
 };
 
 /**
  * 직업별 기본 의상 세팅 — 빈터에 가게를 고르면 그 가게 전담 크루의 전용 외형으로 꾸미기를 시작한다.
- *  8개 가게(제빵·꽃집·동물병원·부티크·화실·농장·음악실·천문대)는 헤어·복장·소품·색감이 모두 다르다.
+ *  v3 8단계 — 교사 포함 9개 가게(제빵·꽃집·동물병원·부티크·화실·농장·음악실·천문대·학교)는 헤어·복장·소품·색감 조합이 모두 다르다.
  *  꾸미기 화면에서 머리·옷·색상·소품은 언제든 자유롭게 바꿀 수 있다.
  */
 export function defaultAppearanceForJob(jobId: string): ResidentAppearance {

@@ -129,9 +129,10 @@ describe('라운드4: 가게 외관과 맞춘 직업별 방 배경 셸', () => {
     expect(roomShellPath('farmer')).toBe('room/room-farmer.jpg');
     expect(roomShellPath('composer')).toBe('room/room-composer.jpg');
     expect(roomShellPath('stargazer')).toBe('room/room-stargazer.jpg');
+    expect(roomShellPath('teacher')).toBe('room/room-teacher.jpg');
     expect(new Set(paths).size).toBe(4);
-    // 신규 직업 ① 별지기: 예술가 화실·농부 농장·작곡가 음악실·별지기 천문대 배경이 더해져 8개가 됐다
-    expect(Object.keys(ROOM_SHELL_BY_JOB).length).toBe(8);
+    // 신규 직업 ② 교사: 예술가 화실·농부 농장·작곡가 음악실·별지기 천문대·교사 학교 배경이 더해져 9개가 됐다
+    expect(Object.keys(ROOM_SHELL_BY_JOB).length).toBe(9);
     // 기본 벽지·바닥 테마는 직업별로 그대로 유지된다
     expect(DEFAULT_LAYOUTS.florist.length).toBeGreaterThan(0);
   });

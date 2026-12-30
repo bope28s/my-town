@@ -16,7 +16,7 @@ export const JOB_ACCENT: Record<string, string> = {
   composer: '#B5A8D6',
   stargazer: '#7E78C8',
   firefighter: '#D99A8A',
-  teacher: '#D6B99B',
+  teacher: '#E0B665',
   hotelier: '#8FB0A8',
 };
 
@@ -151,6 +151,12 @@ export const SHOP_SPRITES: Record<string, ShopSpriteDef> = {
     img: 'img/shop-stargazer.png',
     signQuad: [[163, 303], [204, 302], [204, 338], [163, 340]],
     defaultName: '별빛 천문대',
+  },
+  // 신규 직업 ② 교사 무지개 학교 — 문 왼쪽 벽에 브래킷으로 매단 빈 나무 간판을 실측(554×560 논리 좌표: png 542×560 을 x +6 으로 놓는다)
+  teacher: {
+    img: 'img/shop-teacher.png',
+    signQuad: [[25, 389], [75, 387], [75, 431], [25, 432]],
+    defaultName: '무지개 학교',
   },
 };
 

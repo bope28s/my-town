@@ -295,6 +295,12 @@ export function conditionIcon(key: string, value: unknown): IconName {
   if (key === 'vessel' || key.startsWith('vessel:')) return 'jar';
   if (key === 'bead' || key.startsWith('bead:')) return 'sparkle';
   if (key === 'charm' || key.startsWith('charm:')) return 'star';
+  // ── 신규 직업 ② 교사(무지개 학교) 조건 아이콘 ──
+  if (key === 'hero' || key.startsWith('hero:')) return 'user';
+  if (key === 'place' || key.startsWith('place:')) return 'home';
+  if (key === 'event' || key.startsWith('event:')) return 'sparkle';
+  if (key === 'coverSticker' || key.startsWith('coverSticker:')) return 'star';
+  if (key === 'bubble') return 'pencil';
   if (key === 'dough') {
     switch (value) {
       case 'cocoa': return 'chocochip';

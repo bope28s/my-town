@@ -167,18 +167,18 @@ export const JOBS: JobDefinition[] = [
   {
     id: 'teacher',
     name: '교사',
-    engine: 'C',
-    emoji: '📚',
+    engine: 'A',
+    emoji: '📖',
     color: '#f2b84b',
     colorSoft: '#fff1d2',
-    tagline: '이야기와 교실을 멋지게 만들어요!',
+    tagline: '주인공과 장소와 반짝 사건을 골라 3컷 동화책을 만들어요!',
     buildingName: '무지개 학교',
     firstJob: false,
-    playable: false,
+    playable: true,
+    // 신규 직업 ② 교사 자리 — 남동 텃밭 옆 초원 (p8 은 마지막 호텔리어 자리로 남긴다)
     plotId: 'p9',
-    futureNote: '3챕터에서 열려요',
-    unlockLabel: '3챕터',
-    unlockDetail: '3챕터가 열리면 만나요 · 다음 업데이트',
+    unlockLabel: '영업 중',
+    unlockDetail: '빈터를 눌러 교사 가게를 지어요!',
   },
   {
     id: 'hotelier',
@@ -191,7 +191,7 @@ export const JOBS: JobDefinition[] = [
     buildingName: '구름 호텔',
     firstJob: false,
     playable: false,
-    plotId: 'p10',
+    plotId: 'p8',
     futureNote: '4챕터에서 열려요',
     unlockLabel: '4챕터',
     unlockDetail: '4챕터가 열리면 만나요 · 다음 업데이트',
@@ -207,11 +207,11 @@ export const FIRST_JOBS = JOBS.filter((j) => j.firstJob);
 export const OPEN_JOB_IDS: JobId[] = ['baker', 'florist', 'vet', 'fashion'];
 export const OPEN_JOBS = JOBS.filter((j) => OPEN_JOB_IDS.includes(j.id));
 /**
- * 신규 직업 ① 별지기 추가 — 빈 마을 성장 해금으로 지을 수 있는 직업 8종 (기본 4종 + 예술가 + 농부 + 작곡가 + 별지기).
+ * 신규 직업 ① 별지기 · ② 교사 추가 — 빈 마을 성장 해금으로 지을 수 있는 직업 9종 (기본 4종 + 예술가 + 농부 + 작곡가 + 별지기 + 교사).
  *  새 마을·빈 마을(성장 해금) 세이브의 남은 가게 목록은 이 목록을 쓰고,
  *  예전 4개 가게 시작 세이브(OPEN_JOB_IDS)는 그대로 둔다.
  */
-export const GROWABLE_JOB_IDS: JobId[] = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer'];
+export const GROWABLE_JOB_IDS: JobId[] = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher'];
 export const GROWABLE_JOBS = JOBS.filter((j) => GROWABLE_JOB_IDS.includes(j.id));
 /** 화면 라우팅·가게 입장에 쓸 수 있는 플레이 가능 직업 (7종) */
 export function isOpenJob(jobId: string): boolean {
@@ -221,8 +221,8 @@ export function isOpenJob(jobId: string): boolean {
 export const LEGACY_OPEN_JOB_IDS: JobId[] = ['baker', 'florist', 'vet', 'fashion'];
 export const VILLAGE_PLOT_IDS = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10'] as const;
 
-/** 빈 마을 성장 해금: 가게를 지을 때 드는 코인 — 첫 가게는 무료, 2번째 100 → 3번째 150 → 4번째 200 → 5번째 250 → 6번째 300 → 7번째 350 → 8번째 400 */
-export const SHOP_BUILD_COSTS = [0, 100, 150, 200, 250, 300, 350, 400] as const;
+/** 빈 마을 성장 해금: 가게를 지을 때 드는 코인 — 첫 가게는 무료, 2번째 100 → 3번째 150 → 4번째 200 → 5번째 250 → 6번째 300 → 7번째 350 → 8번째 400 → 9번째 450 */
+export const SHOP_BUILD_COSTS = [0, 100, 150, 200, 250, 300, 350, 400, 450] as const;
 /** 빈 마을 시작 코인 — 첫 주문 1~2판을 하면 두 번째 가게를 지을 수 있는 정도의 가벼운 시작 */
 export const EMPTY_START_COINS = 40;
 /** 빈 마을에서 아직 지을 가게가 남아 있을 때 주문을 완성하면 주는 ‘가게 성장 응원 보너스’ 코인 — 1~2판이면 다음 가게를 지을 수 있다 */
@@ -243,3 +243,5 @@ export const VILLAGE_NAME_SUGGESTIONS = ['초록빛 마을', '몽글몽글 마�
 export const RESIDENT_NAME_SUGGESTIONS = ['하늘이', '별이', '콩이', '루루', '보리', '단비'];
 /** 별지기 전담 크루 추천 이름 (다른 직업 추천 이름과 겹치지 않는 따뜻한 이름) */
 export const STARGAZER_CREW_NAME = '루나';
+/** 교사 전담 크루 추천 이름 (다른 직업 추천 이름·주인공 기본 이름과 겹치지 않는 따뜻한 이름) */
+export const TEACHER_CREW_NAME = '초롱';

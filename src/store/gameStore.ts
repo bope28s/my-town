@@ -67,6 +67,7 @@ import { ARTIST_ORDER_POOL, FIRST_ARTIST_ORDER, isArtistOrderFulfillable } from 
 import { FARMER_ORDER_POOL, FIRST_FARMER_ORDER } from '../data/farmer';
 import { COMPOSER_ORDER_POOL, FIRST_COMPOSER_ORDER } from '../data/composer';
 import { STARGAZER_ORDER_POOL, FIRST_STARGAZER_ORDER } from '../data/stargazer';
+import { TEACHER_ORDER_POOL, FIRST_TEACHER_ORDER } from '../data/teacher';
 import { isOpenJob } from '../data/jobs';
 import { josa } from '../domain/josa';
 import { defaultAppearanceForJob, defaultAppearanceForProtagonist } from '../domain/jobOutfit';
@@ -89,7 +90,7 @@ import {
   type EventCompletion,
 } from '../domain/villageEvents';
 
-export type Screen = 'title' | 'create-village' | 'create-resident' | 'village' | 'interior' | 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer' | 'composer' | 'stargazer' | 'album';
+export type Screen = 'title' | 'create-village' | 'create-resident' | 'village' | 'interior' | 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer' | 'composer' | 'stargazer' | 'teacher' | 'album';
 export type ModalId = 'settings' | 'shop' | 'today' | 'help' | 'build' | 'news' | null;
 
 export interface ToastMsg {
@@ -309,6 +310,7 @@ const MUSIC_FOR: Record<Screen, MusicTheme> = {
   farmer: 'farmer',
   composer: 'composer',
   stargazer: 'stargazer',
+  teacher: 'teacher',
   album: 'interior',
 };
 
@@ -321,6 +323,7 @@ const ORDER_POOLS: Record<string, { first: typeof FIRST_BAKER_ORDER; pool: typeo
   farmer: { first: FIRST_FARMER_ORDER, pool: FARMER_ORDER_POOL },
   composer: { first: FIRST_COMPOSER_ORDER, pool: COMPOSER_ORDER_POOL },
   stargazer: { first: FIRST_STARGAZER_ORDER, pool: STARGAZER_ORDER_POOL },
+  teacher: { first: FIRST_TEACHER_ORDER, pool: TEACHER_ORDER_POOL },
 };
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1057,7 +1060,7 @@ export const useGame = create<GameStore>()((set, get) => {
       const sess = get().baker;
       const drafts = { ...get().activityDrafts };
       if (sess) {
-        for (const job of ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer'] as JobId[]) {
+        for (const job of ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher'] as JobId[]) {
           const k = activityDraftKey(job, sess);
           if (k) delete drafts[k];
         }
@@ -1078,7 +1081,7 @@ export const useGame = create<GameStore>()((set, get) => {
       const cur = get().data;
       const sess = get().baker;
       const job = get().activeJobId;
-      if (!cur || !sess || !['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer'].includes(job)) {
+      if (!cur || !sess || !['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher'].includes(job)) {
         get().enterInterior();
         return;
       }

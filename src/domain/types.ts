@@ -459,7 +459,7 @@ export interface BakerWorkPayload {
 export type BakeLevel = 'soft' | 'perfect' | 'toasty' | 'burnt';
 
 // ── 2단계 직업 3종 작품 데이터 (플로리스트·수의사·패션디자이너) ──────
-export type WorkKind = 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer' | 'composer' | 'stargazer';
+export type WorkKind = 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer' | 'composer' | 'stargazer' | 'teacher';
 
 export type FloristStyleId = 'bouquet' | 'pot';
 export type FloristFlowerId = 'rose' | 'tulip' | 'sunflower' | 'daisy';
@@ -1008,7 +1008,56 @@ export interface StargazerWorkPayload {
   charm: StargazerCharmId;
 }
 
-export type AnyWorkPayload = BakerWorkPayload | FloristWorkPayload | VetWorkPayload | FashionWorkPayload | ArtistWorkPayload | FarmerWorkPayload | ComposerWorkPayload | StargazerWorkPayload;
+// ── 신규 직업 ② 교사(무지개 학교) 작품 데이터 ────────────────────
+/** 1단계 주인공 인형 4종 — 아기 용 · 달 토끼 · 모험 다람쥐 · 별 고양이 */
+export type TeacherHeroId = 'dragon' | 'rabbit' | 'squirrel' | 'cat';
+/** 1단계 장소 4종 — 숲속 오두막 · 구름 위 섬 · 밤하늘 열차 · 무지개 언덕 */
+export type TeacherPlaceId = 'cabin' | 'cloud' | 'train' | 'hill';
+/** 1단계 반짝 사건 4종 — 잃어버린 열쇠 · 수상한 발자국 · 노래하는 꽃 · 바람에 날린 편지 */
+export type TeacherEventId = 'lostkey' | 'footprint' | 'singingflower' | 'windletter';
+/** 3단계 표지 스타일 3종 — 린넨 양장 · 파스텔 노트 · 금박 동화책 */
+export type TeacherCoverId = 'linen' | 'pastel' | 'gold';
+/** 3단계 책등 리본 4종 — 빨강 · 금빛 · 민트 · 라벤더 */
+export type TeacherRibbonId = 'red' | 'gold' | 'mint' | 'lavender';
+/** 2단계 소품 스티커 9종 — 열쇠 · 별 · 우산 · 하트 · 편지 · 음표 · 랜턴 · 꽃 · 무지개 */
+export type TeacherStickerId = 'key' | 'star' | 'umbrella' | 'heart' | 'letter' | 'note' | 'lantern' | 'flower' | 'rainbow';
+/** 2단계 말풍선 문구 9종 (컷마다 3개씩) */
+export type TeacherBubbleId = 'hello' | 'excited' | 'curious' | 'wow' | 'aha' | 'wonder' | 'happy' | 'thanks' | 'bye';
+/** 3컷 인덱스 — 0: 시작 · 1: 사건 · 2: 결말 */
+export type TeacherCutIndex = 0 | 1 | 2;
+
+export interface TeacherStickerPlacement {
+  cut: TeacherCutIndex;
+  /** 컷 안 6개 자리(0~5) 중 하나 */
+  slot: number;
+  id: TeacherStickerId;
+}
+
+export interface TeacherWorkPayload {
+  kind: 'teacher';
+  /** 1단계 주인공 인형 */
+  hero: TeacherHeroId;
+  /** 1단계 장소 */
+  place: TeacherPlaceId;
+  /** 1단계 반짝 사건 */
+  event: TeacherEventId;
+  /** 2단계 3컷 소품 스티커 배치 */
+  stickers: TeacherStickerPlacement[];
+  /** 2단계 컷별 말풍선 문구 (없으면 null) */
+  bubbles: [TeacherBubbleId | null, TeacherBubbleId | null, TeacherBubbleId | null];
+  /** 2단계 컷별 말풍선 자리 — 왼쪽/오른쪽 */
+  bubbleSide: ['left' | 'right', 'left' | 'right', 'left' | 'right'];
+  /** 3단계 표지 스타일 */
+  cover: TeacherCoverId;
+  /** 3단계 책등 리본 */
+  ribbon: TeacherRibbonId;
+  /** 3단계 표지 장식 스티커 (없으면 none) */
+  coverSticker: TeacherStickerId | 'none';
+  /** 3단계 제목 카드 (자동 조합 4안 중 고른 것, 0~3) */
+  titleIdx: number;
+}
+
+export type AnyWorkPayload = BakerWorkPayload | FloristWorkPayload | VetWorkPayload | FashionWorkPayload | ArtistWorkPayload | FarmerWorkPayload | ComposerWorkPayload | StargazerWorkPayload | TeacherWorkPayload;
 
 export interface Work {
   id: string;

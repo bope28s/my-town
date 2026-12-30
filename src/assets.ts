@@ -29,6 +29,8 @@ export const FURNITURE_IDS = [
   'piano', 'music_shelf', 'composing_desk', 'gramophone',
   // 신규 직업 ① 별지기 별빛 천문대 전용 가구
   'telescope', 'star_shelf', 'starchart_desk', 'celestial_globe',
+  // 신규 직업 ② 교사 무지개 학교 전용 가구
+  'chalkboard', 'story_shelf', 'story_desk', 'puppet_stage',
 ] as const;
 
 // ── 2단계 직업 3종 에셋 (플로리스트·수의사·패션디자이너) ───────
@@ -76,6 +78,15 @@ export const STARGAZER_ASSET_PATHS: string[] = [
   ...STARGAZER_VESSEL_ASSET_IDS.map((id) => `stargazer/vessel-${id}.png`),
   ...STARGAZER_CHARM_ASSET_IDS.map((id) => `stargazer/charm-${id}.png`),
 ];
+// 신규 직업 ② 교사(무지개 학교) — 1단계 주인공 인형 4종·장소 배경 4종 · 2단계 소품 스티커 9종 (assets/teacher/ 폴더 — 런타임 캐시)
+export const TEACHER_HERO_ASSET_IDS = ['dragon', 'rabbit', 'squirrel', 'cat'] as const;
+export const TEACHER_PLACE_ASSET_IDS = ['cabin', 'cloud', 'train', 'hill'] as const;
+export const TEACHER_STICKER_ASSET_IDS = ['key', 'star', 'umbrella', 'heart', 'letter', 'note', 'lantern', 'flower', 'rainbow'] as const;
+export const TEACHER_ASSET_PATHS: string[] = [
+  ...TEACHER_HERO_ASSET_IDS.map((id) => `teacher/hero-${id}.png`),
+  ...TEACHER_PLACE_ASSET_IDS.map((id) => `teacher/place-${id}.png`),
+  ...TEACHER_STICKER_ASSET_IDS.map((id) => `teacher/sticker-${id}.png`),
+];
 // 라운드10 — 마을 성장 풍경 3D 클레이 에셋 8종(분수·꽃화단 2종·노점·가로등·무대·축제 배너 2종)
 export const GROWTH_SCENERY_ASSET_IDS = ['fountain', 'flowerbed-1', 'flowerbed-2', 'stall', 'lamp', 'stage', 'banner-1', 'banner-2'] as const;
 // 2차 개편 보정 — 동물병원 3D 클레이 조제 소품(절구 · 영양제 4형태 · 빈 플라스크)
@@ -121,6 +132,7 @@ export const ASSET_PATHS: string[] = [
   'img/shop-farmer.png',
   'img/shop-composer.png',
   'img/shop-stargazer.png',
+  'img/shop-teacher.png',
   'img/plot.png',
   'img/stage-florist.jpg',
   'img/stage-vet.jpg',
@@ -129,6 +141,7 @@ export const ASSET_PATHS: string[] = [
   'img/stage-farmer.jpg',
   'img/stage-composer.jpg',
   'img/stage-stargazer.jpg',
+  'img/stage-teacher.jpg',
   'room/room-shell.jpg',
   'room/room-florist.jpg',
   'room/room-vet.jpg',
@@ -137,8 +150,11 @@ export const ASSET_PATHS: string[] = [
   'room/room-farmer.jpg',
   'room/room-composer.jpg',
   'room/room-stargazer.jpg',
+  'room/room-teacher.jpg',
   // 신규 직업 ① 별지기(별빛 천문대) 3단계 그릇·장식 참 3D 클레이 에셋
   ...STARGAZER_ASSET_PATHS,
+  // 신규 직업 ② 교사(무지개 학교) 1단계 주인공·장소 · 2단계 소품 스티커 3D 클레이 에셋
+  ...TEACHER_ASSET_PATHS,
   'baker/bench-bg.jpg',
   'baker/plate.png',
   'baker/cream.png',

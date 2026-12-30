@@ -32,7 +32,7 @@ export type SfxName =
   | 'brush'
   | 'stamp';
 
-export type MusicTheme = 'village' | 'interior' | 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer' | 'composer' | 'stargazer' | 'title';
+export type MusicTheme = 'village' | 'interior' | 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer' | 'composer' | 'stargazer' | 'teacher' | 'title';
 
 /** v3 8단계 작곡가 — Web Audio 로 합성하는 악기 5종 (라운드10-2차 바이올린 추가) */
 export type MelodyInstrument = 'piano' | 'xylophone' | 'musicbox' | 'guitar' | 'violin';
@@ -217,6 +217,19 @@ const MUSIC: Record<MusicTheme, MusicDef> = {
       [N.A3, N.C4, N.E4],
     ],
     bass: [N.D3, N.Bb4 - 36, N.G2, N.A2],
+  },
+  // 신규 직업 ② 교사(무지개 학교) — 3컷 동화처럼 통통 튀는 따뜻한 오르골 왈츠
+  teacher: {
+    bpm: 108,
+    voice: 'musicbox',
+    steps: [N.C5, N.D5, N.E5, N.G5, N.E5, N.D5, N.C5, 0, N.D5, N.E5, N.G5, N.A5, N.G5, N.E5, N.D5, 0],
+    chords: [
+      [N.C4, N.E4, N.G4],
+      [N.F3, N.A3, N.C4],
+      [N.C4, N.E4, N.G4],
+      [N.G3, N.B3, N.D4],
+    ],
+    bass: [N.C3, N.F2, N.C3, N.G2],
   },
 };
 

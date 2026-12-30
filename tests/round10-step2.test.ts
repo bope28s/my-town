@@ -200,8 +200,8 @@ describe('라운드10-2차 ②: 액세서리 부위별 1개씩 동시 착용', (
 });
 
 describe('라운드10-2차 ③: 7개 가게 전담 크루 개성화', () => {
-  it('8개 직업 크루가 헤어·복장·소품 조합이 모두 다르고 한 줄 소개가 있다', () => {
-    expect(GROWABLE_JOB_IDS).toEqual(['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer']);
+  it('9개 직업 크루가 헤어·복장·소품 조합이 모두 다르고 한 줄 소개가 있다', () => {
+    expect(GROWABLE_JOB_IDS).toEqual(['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher']);
     const looks = GROWABLE_JOB_IDS.map((j) => CREW_LOOKS[j]);
     for (const j of GROWABLE_JOB_IDS) {
       const look = CREW_LOOKS[j];
@@ -219,21 +219,25 @@ describe('라운드10-2차 ③: 7개 가게 전담 크루 개성화', () => {
       // 의상 색은 팔레트 값(7색) 중 하나
       expect(OUTFIT_STYLE_OPTIONS, j).toBeTruthy();
     }
-    // 헤어·복장·소품 조합이 8명 모두 겹치지 않는다 (옷 색 팔레트는 7색이라 별지기 루나는 부티크와 같은 보랏빛 옷을 입는다)
+    // 복장·소품 조합이 9명 모두 겹치지 않는다 (헤어 8종·옷 색 7색이라 교사 초롱은 제빵사 콩이와 같은 동그리 머리, 별지기 루나는 부티크와 같은 보랏빛 옷을 입는다)
     expect(new Set(looks.map((l) => l.hairStyle)).size).toBe(8);
-    expect(new Set(looks.map((l) => l.outfitStyle)).size).toBe(8);
+    expect(new Set(looks.map((l) => l.outfitStyle)).size).toBe(9);
     expect(new Set(looks.map((l) => l.outfitColor)).size).toBe(7);
-    expect(new Set(looks.map((l) => JSON.stringify(l.accessories))).size).toBe(8);
+    expect(new Set(looks.map((l) => JSON.stringify(l.accessories))).size).toBe(9);
     // 별지기 크루 루나 — 스포츠머리(별빛 보라) · 보랏빛 조끼 · 머리핀 + 별 도구 가방
     expect(CREW_LOOKS.stargazer).toMatchObject({ hairStyle: 'buzz', hairColor: '#7C6BB3', outfitStyle: 'vest', outfitColor: '#C2B1DA' });
     expect(CREW_LOOKS.stargazer.accessories).toEqual({ head: 'hairpin', bag: 'bag' });
-    // 여러 부위를 함께 쓰는 크루가 있다 (부티크: 머리핀+리본 브로치 / 작곡가: 머리핀+안경 / 별지기: 머리핀+가방)
+    // 교사 크루 초롱 — 동그리 머리(고동색) · 노란 후드 · 동그란 안경 + 책 가방
+    expect(CREW_LOOKS.teacher).toMatchObject({ hairStyle: 'bun', hairColor: '#8A5E45', outfitStyle: 'hoodie', outfitColor: '#E3CB97' });
+    expect(CREW_LOOKS.teacher.accessories).toEqual({ face: 'glasses', bag: 'bag' });
+    // 여러 부위를 함께 쓰는 크루가 있다 (부티크: 머리핀+리본 브로치 / 작곡가: 머리핀+안경 / 별지기: 머리핀+가방 / 교사: 안경+가방)
     expect(Object.keys(CREW_LOOKS.fashion.accessories)).toHaveLength(2);
     expect(Object.keys(CREW_LOOKS.composer.accessories)).toHaveLength(2);
     expect(CREW_LOOKS.composer.accessories).toEqual({ head: 'hairpin', face: 'glasses' });
     expect(Object.keys(CREW_LOOKS.stargazer.accessories)).toHaveLength(2);
+    expect(Object.keys(CREW_LOOKS.teacher.accessories)).toHaveLength(2);
     // 프리셋 이름도 그대로 유지된다
-    expect(GROWABLE_JOB_IDS.map((j) => crewPresetFor(j).name)).toEqual(['콩이', '루루', '보리', '별이', '그림이', '단비', '도레미', '루나']);
+    expect(GROWABLE_JOB_IDS.map((j) => crewPresetFor(j).name)).toEqual(['콩이', '루루', '보리', '별이', '그림이', '단비', '도레미', '루나', '초롱']);
     for (const j of GROWABLE_JOB_IDS) expect(crewPresetFor(j).tagline, j).toBe(CREW_LOOKS[j].tagline);
   });
 

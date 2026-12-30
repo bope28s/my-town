@@ -161,7 +161,7 @@ afterEach(() => {
 // ══════════════════════════════════════════════════════════════
 describe('신규 직업 ① 별지기 — 직업·크루·가게·가구 등록', () => {
   it('별지기 직업이 8번째로 등록되고 별빛 천문대·전담 크루 루나가 붙는다', () => {
-    expect(GROWABLE_JOB_IDS).toEqual(['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer']);
+    expect(GROWABLE_JOB_IDS).toEqual(['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher']);
     const job = JOB_BY_ID.stargazer;
     expect(job.name).toBe('별지기');
     expect(job.buildingName).toBe('별빛 천문대');
@@ -170,18 +170,19 @@ describe('신규 직업 ① 별지기 — 직업·크루·가게·가구 등록'
     expect(isOpenJob('stargazer')).toBe(true);
     expect(job.plotId).toBe('p10');
     expect(job.unlockLabel).toBe('영업 중');
-    // 잠긴 직업 3종(소방관·교사·호텔리어)은 여전히 지을 수 없다
+    // 잠긴 직업 2종(소방관·호텔리어)은 여전히 지을 수 없다
     expect(job.futureNote).toBeUndefined();
-    const locked = ['firefighter', 'teacher', 'hotelier'];
+    const locked = ['firefighter', 'hotelier'];
     for (const id of locked) expect(JOB_BY_ID[id as JobId].playable, id).toBe(false);
-    // 8개 가게는 8개의 서로 다른 부지
+    // 9개 가게는 9개의 서로 다른 부지
     const plots = GROWABLE_JOB_IDS.map((j) => JOB_BY_ID[j].plotId);
-    expect(new Set(plots).size).toBe(8);
-    // 비용 8단계
-    expect(SHOP_BUILD_COSTS).toHaveLength(8);
+    expect(new Set(plots).size).toBe(9);
+    // 비용 9단계
+    expect(SHOP_BUILD_COSTS).toHaveLength(9);
     expect(nextShopCost(7)).toBe(400);
-    expect(nextShopCost(8)).toBeNull();
-    expect(remainingShopJobs(['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer'])).toEqual(['stargazer']);
+    expect(nextShopCost(8)).toBe(450);
+    expect(nextShopCost(9)).toBeNull();
+    expect(remainingShopJobs(['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'teacher'])).toEqual(['stargazer']);
     // 전담 크루 '루나' — 헤어·복장·소품 조합이 다른 크루와 다르다
     expect(crewPresetFor('stargazer').name).toBe('루나');
     expect(crewPresetFor('stargazer').tagline).toBe(CREW_LOOKS.stargazer.tagline);
@@ -563,31 +564,31 @@ describe('별지기 마을·퀘스트·앨범·추억첩·성장 통합', () => 
     }
     expect(seenTemplates.size).toBe(7);
 
-    // 여덟 가게 별빛 축제
-    expect(STAR_FESTIVAL_MIN_SHOPS).toBe(8);
+    // 아홉 가게 별빛 축제 (별지기 단계가 들어간다)
+    expect(STAR_FESTIVAL_MIN_SHOPS).toBe(9);
     let g = freeVillage();
-    const plots: Record<string, string> = { baker: 'p1', florist: 'p2', vet: 'p3', fashion: 'p4', farmer: 'p5', artist: 'p6', composer: 'p7', stargazer: 'p10' };
-    for (const j of ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer'] as JobId[]) g = addShop(g, plots[j], j, `${j} 크루`);
+    const plots: Record<string, string> = { baker: 'p1', florist: 'p2', vet: 'p3', fashion: 'p4', farmer: 'p5', artist: 'p6', composer: 'p7', stargazer: 'p10', teacher: 'p9' };
+    for (const j of ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher'] as JobId[]) g = addShop(g, plots[j], j, `${j} 크루`);
     g = ensureVillageEvents(g, 8000).data;
     const main = activeEventsOf(g).find((e) => e.scope === 'main')!;
     expect(isStarFestivalEvent(main)).toBe(true);
     expect(main.title).toBe(STAR_FESTIVAL.title);
-    expect(main.steps).toHaveLength(9);
+    expect(main.steps).toHaveLength(10);
     const sgStep = main.steps.find((s) => s.jobId === 'stargazer')!;
     expect(sgStep.acceptKind).toBe('stargazer');
     expect(sgStep.instruction).toContain('천문대');
     expect(sgStep.instruction).toContain('별자리');
-    expect(main.steps[8].jobId).toBeNull();
+    expect(main.steps[9].jobId).toBeNull();
   });
 
   it('취향 손님 — 별자리를 좋아하는 손님 2명(달빛이→별송이)이 소개로 풀리고 별지기 소식·단골 도장·작품 기억이 이어진다', () => {
-    expect(GUEST_POOL).toHaveLength(18);
+    expect(GUEST_POOL).toHaveLength(20);
     expect(STARTER_GUEST_IDS).toHaveLength(4);
     const fans = GUEST_POOL.filter((g) => g.likesKind === 'stargazer');
     expect(fans.map((g) => g.id)).toEqual(['g_dalbit', 'g_byeolsong']);
     expect(fans.every((g) => !g.starter)).toBe(true);
     expect(guestDefOf('g_dalbit')?.introduces).toBe('g_byeolsong');
-    // 앞 취향 손님(작곡가 멜로디)이 별지기 손님을 소개한다 — 소개 사슬이 끊기지 않는다
+    // 앞 취향 손님(작곡가 멜로디)이 별지기 손님을 소개하고, 별송이가 다음 교사 손님을 소개한다 — 소개 사슬이 끊기지 않는다
     expect(guestDefOf('g_melody')?.introduces).toBe('g_dalbit');
     expect(guestDefOf('g_dalbit')?.likesLabel).toContain('별자리');
 
