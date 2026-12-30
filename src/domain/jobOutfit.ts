@@ -116,11 +116,21 @@ export const CREW_LOOKS: Record<string, CrewLook> = {
     expression: 'bigSmile',
     tagline: '무지개 학교의 선생님 · 동그란 안경과 노란 후드, 책 가방',
   },
+  // 호텔리어 하늬 — 긴 웨이브(밤색) · 하늘빛 앞치마 · 리본 브로치 + 객실 열쇠 가방
+  hotelier: {
+    hairStyle: 'long',
+    hairColor: '#5A463C',
+    outfitStyle: 'baker_apron',
+    outfitColor: '#9DBBD1',
+    accessories: { neck: 'ribbon_brooch', bag: 'bag' },
+    expression: 'eyeSmile',
+    tagline: '구름 호텔의 호텔리어 · 하늘빛 앞치마에 리본 브로치, 객실 열쇠 가방',
+  },
 };
 
 /**
  * 직업별 기본 의상 세팅 — 빈터에 가게를 고르면 그 가게 전담 크루의 전용 외형으로 꾸미기를 시작한다.
- *  v3 8단계 — 교사 포함 9개 가게(제빵·꽃집·동물병원·부티크·화실·농장·음악실·천문대·학교)는 헤어·복장·소품·색감 조합이 모두 다르다.
+ *  v3 8단계 — 호텔리어까지 10개 가게(제빵·꽃집·동물병원·부티크·화실·농장·음악실·천문대·학교·호텔)는 헤어·복장·소품·색감 조합이 모두 다르다.
  *  꾸미기 화면에서 머리·옷·색상·소품은 언제든 자유롭게 바꿀 수 있다.
  */
 export function defaultAppearanceForJob(jobId: string): ResidentAppearance {

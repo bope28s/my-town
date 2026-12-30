@@ -30,7 +30,7 @@ const PRESET_NAMES: Record<string, string> = {
   stargazer: '루나',
   firefighter: '보리',
   teacher: '초롱',
-  hotelier: '루루',
+  hotelier: '하늬',
 };
 
 /**

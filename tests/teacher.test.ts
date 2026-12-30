@@ -162,7 +162,7 @@ afterEach(() => {
 // ══════════════════════════════════════════════════════════════
 describe('신규 직업 ② 교사 — 직업·크루·가게·가구 등록', () => {
   it('교사 직업이 9번째로 등록되고 무지개 학교·전담 크루 초롱이 붙는다', () => {
-    expect(GROWABLE_JOB_IDS).toEqual(['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher']);
+    expect(GROWABLE_JOB_IDS).toEqual(['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher', 'hotelier']);
     const job = JOB_BY_ID.teacher;
     expect(job.name).toBe('교사');
     expect(job.buildingName).toBe('무지개 학교');
@@ -173,19 +173,22 @@ describe('신규 직업 ② 교사 — 직업·크루·가게·가구 등록', (
     expect(job.plotId).toBe('p9');
     expect(job.unlockLabel).toBe('영업 중');
     expect(job.futureNote).toBeUndefined();
-    // 잠긴 직업 2종(소방관·호텔리어)은 여전히 지을 수 없다 — 마지막 남은 빈터 p8 은 호텔리어 자리로 남긴다
-    const locked = ['firefighter', 'hotelier'];
+    // 잠긴 직업 1종(소방관)만 남았다 — 마지막 남은 빈터 p8 은 호텔리어 자리였고 이제 영업 중이다
+    const locked = ['firefighter'];
     for (const id of locked) expect(JOB_BY_ID[id as JobId].playable, id).toBe(false);
+    expect(JOB_BY_ID.hotelier.playable).toBe(true);
     expect(JOB_BY_ID.hotelier.plotId).toBe('p8');
-    // 9개 가게는 9개의 서로 다른 부지
+    // 10개 가게는 10개의 서로 다른 부지
     const plots = GROWABLE_JOB_IDS.map((j) => JOB_BY_ID[j].plotId);
-    expect(new Set(plots).size).toBe(9);
+    expect(new Set(plots).size).toBe(10);
     expect(plots).toContain('p9');
-    // 비용 9단계
-    expect(SHOP_BUILD_COSTS).toHaveLength(9);
+    expect(plots).toContain('p8');
+    // 비용 10단계
+    expect(SHOP_BUILD_COSTS).toHaveLength(10);
     expect(nextShopCost(8)).toBe(450);
-    expect(nextShopCost(9)).toBeNull();
-    expect(remainingShopJobs(['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer'])).toEqual(['teacher']);
+    expect(nextShopCost(9)).toBe(500);
+    expect(nextShopCost(10)).toBeNull();
+    expect(remainingShopJobs(['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer'])).toEqual(['teacher', 'hotelier']);
     // 전담 크루 '초롱' — 다른 8크루 이름·외형 조합과 겹치지 않는다
     expect(TEACHER_CREW_NAME).toBe('초롱');
     expect(crewPresetFor('teacher').name).toBe('초롱');
@@ -592,26 +595,26 @@ describe('교사 마을·퀘스트·앨범·추억첩·성장 통합', () => {
     }
     expect(seenTemplates.size).toBe(8);
 
-    // 아홉 가게 별빛 축제
-    expect(STAR_FESTIVAL_MIN_SHOPS).toBe(9);
+    // 열 가게 별빛 축제 (교사 단계가 들어간다)
+    expect(STAR_FESTIVAL_MIN_SHOPS).toBe(10);
     let g = freeVillage();
-    const plots: Record<string, string> = { baker: 'p1', florist: 'p2', vet: 'p3', fashion: 'p4', farmer: 'p5', artist: 'p6', composer: 'p7', stargazer: 'p10', teacher: 'p9' };
-    for (const j of ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher'] as JobId[]) g = addShop(g, plots[j], j, `${j} 크루`);
+    const plots: Record<string, string> = { baker: 'p1', florist: 'p2', vet: 'p3', fashion: 'p4', farmer: 'p5', artist: 'p6', composer: 'p7', stargazer: 'p10', teacher: 'p9', hotelier: 'p8' };
+    for (const j of ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher', 'hotelier'] as JobId[]) g = addShop(g, plots[j], j, `${j} 크루`);
     g = ensureVillageEvents(g, 8000).data;
     const main = activeEventsOf(g).find((e) => e.scope === 'main')!;
     expect(isStarFestivalEvent(main)).toBe(true);
     expect(main.title).toBe(STAR_FESTIVAL.title);
-    expect(main.steps).toHaveLength(10);
+    expect(main.steps).toHaveLength(11);
     const tStep = main.steps.find((s) => s.jobId === 'teacher')!;
     expect(tStep.acceptKind).toBe('teacher');
     expect(tStep.instruction).toContain('학교');
     expect(tStep.instruction).toContain('동화');
-    expect(main.steps[9].jobId).toBeNull();
-    expect(main.summary).toContain('아홉 가게');
+    expect(main.steps[10].jobId).toBeNull();
+    expect(main.summary).toContain('열 가게');
   });
 
   it('취향 손님 — 3컷 동화를 좋아하는 손님 2명(이야기→동화)이 소개로 풀리고 교사 소식·단골 도장·작품 기억이 이어진다', () => {
-    expect(GUEST_POOL).toHaveLength(20);
+    expect(GUEST_POOL).toHaveLength(22);
     expect(STARTER_GUEST_IDS).toHaveLength(4);
     const fans = GUEST_POOL.filter((g) => g.likesKind === 'teacher');
     expect(fans.map((g) => g.id)).toEqual(['g_story', 'g_donghwa']);

@@ -646,7 +646,7 @@ async function runViewport(cfg) {
       await sleep(450);
       const filters = await page.locator('[data-testid^=album-filter-]').count();
       const tcFilter = await page.locator('[data-testid=album-filter-teacher]').count();
-      ok('⑧ 앨범 직업 필터에 「교사」가 생겼다 (전체 + 9직업)', filters === 10 && tcFilter === 1, JSON.stringify({ filters, tcFilter }));
+      ok('⑧ 앨범 직업 필터에 「교사」가 생겼다 (전체 + 10직업)', filters === 11 && tcFilter === 1, JSON.stringify({ filters, tcFilter }));
       await tap(page, '[data-testid=album-filter-teacher]');
       await sleep(350);
       const cards = await page.locator('.work-card').count();

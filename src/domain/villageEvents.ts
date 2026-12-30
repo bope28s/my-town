@@ -36,11 +36,11 @@ export const MAX_SURPRISE_EVENTS = 2;
 export const REGULAR_STAMP_GOAL = 3;
 const HISTORY_KEEP = 40;
 
-/** 릴레이 이벤트에서 먼저 쓰는 가게 순서 — 빵집 → 꽃집 → 부티크 → 농장(농부) → 화실(예술가) → 음악실(작곡가) → 동물병원 → 천문대(별지기) → 학교(교사) (9종) */
-const RELAY_ORDER: JobId[] = ['baker', 'florist', 'fashion', 'farmer', 'artist', 'composer', 'vet', 'stargazer', 'teacher'];
+/** 릴레이 이벤트에서 먼저 쓰는 가게 순서 — 빵집 → 꽃집 → 부티크 → 농장(농부) → 화실(예술가) → 음악실(작곡가) → 동물병원 → 천문대(별지기) → 학교(교사) → 호텔(호텔리어) (10종) */
+const RELAY_ORDER: JobId[] = ['baker', 'florist', 'fashion', 'farmer', 'artist', 'composer', 'vet', 'stargazer', 'teacher', 'hotelier'];
 
-/** 신규 직업 ② 교사 추가 — 가게가 이만큼(9곳) 모이면 대형 릴레이 '마을 별빛 축제'가 열린다 */
-export const STAR_FESTIVAL_MIN_SHOPS = 9;
+/** 신규 직업 ③ 호텔리어 추가 — 열 가게가 모두 모이면 대형 릴레이 '마을 별빛 축제'가 열린다 */
+export const STAR_FESTIVAL_MIN_SHOPS = 10;
 export const STAR_FESTIVAL_TEMPLATE_PREFIX = 'festival-starlight';
 
 export function isStarFestivalEvent(event: { templateId?: string | null } | null | undefined): boolean {
@@ -71,6 +71,7 @@ const KIND_ICON: Record<WorkKind, string> = {
   composer: 'music',
   stargazer: 'telescope',
   teacher: 'book',
+  hotelier: 'hotel',
 };
 
 const KIND_ACTION: Record<string, string> = {
@@ -83,11 +84,12 @@ const KIND_ACTION: Record<string, string> = {
   composer: '컬러 음표로 멋진 멜로디를 만들어요',
   stargazer: '망원경으로 별자리를 찾아 별빛 그릇에 담아요',
   teacher: '동화 카드로 3컷 이야기를 만들고 그림책 표지를 꾸며요',
+  hotelier: '구름 호텔 객실을 테마·내 작품·웰컴 카드로 꾸며요',
 };
 
-/** 작품 종류와 직업이 같은 9개 직업(제빵·꽃·동물·옷·그림·농장·음악·천문대·학교)인지 */
+/** 작품 종류와 직업이 같은 10개 직업(제빵·꽃·동물·옷·그림·농장·음악·천문대·학교·호텔)인지 */
 export function isWorkKindJob(jobId: string | null | undefined): jobId is WorkKind {
-  return jobId === 'baker' || jobId === 'florist' || jobId === 'vet' || jobId === 'fashion' || jobId === 'artist' || jobId === 'farmer' || jobId === 'composer' || jobId === 'stargazer' || jobId === 'teacher';
+  return jobId === 'baker' || jobId === 'florist' || jobId === 'vet' || jobId === 'fashion' || jobId === 'artist' || jobId === 'farmer' || jobId === 'composer' || jobId === 'stargazer' || jobId === 'teacher' || jobId === 'hotelier';
 }
 
 function touchVillage(data: GameData, village: Village, now = Date.now()): GameData {
@@ -347,6 +349,12 @@ const SOLO_GUEST_TEMPLATES: Record<WorkKind, { templateId: string; title: string
     summary: '반짝이는 3컷 동화를 읽고 싶다는 손님이 무지개 학교에 왔어요.',
     instruction: '가게에서 3컷 동화책을 만들거나, 이미 만든 동화 작품을 보여 주세요!',
   },
+  hotelier: {
+    templateId: 'solo-guest-hotelier',
+    title: '포근한 객실을 찾는 손님',
+    summary: '구름처럼 포근한 호텔 객실에서 쉬고 싶다는 손님이 구름 호텔에 왔어요.',
+    instruction: '가게에서 호텔 객실 작품을 만들거나, 이미 만든 객실 작품을 보여 주세요!',
+  },
 };
 
 const SOLO_VISIT_TEMPLATES: Record<WorkKind, { templateId: string; title: string; summary: string; instruction: string }> = {
@@ -404,6 +412,12 @@ const SOLO_VISIT_TEMPLATES: Record<WorkKind, { templateId: string; title: string
     summary: '토토가 재미있는 3컷 동화를 읽으러 무지개 학교에 놀러 왔어요.',
     instruction: '가게에서 3컷 동화책을 만들어 친구에게 보여 주세요!',
   },
+  hotelier: {
+    templateId: 'solo-visit-hotelier',
+    title: '친구가 호텔 구경하러 왔어요',
+    summary: '미나가 포근한 객실을 구경하러 구름 호텔에 놀러 왔어요.',
+    instruction: '가게에서 호텔 객실 작품을 만들어 친구에게 보여 주세요!',
+  },
 };
 
 const DUO_TEMPLATES: Record<string, { templateId: string; title: string; summary: string }> = {
@@ -448,6 +462,16 @@ const DUO_TEMPLATES: Record<string, { templateId: string; title: string; summary
   'florist|teacher': { templateId: 'duo-florist-teacher', title: '꽃 이야기가 피어난 그림책', summary: '예쁜 꽃다발과 3컷 동화로 꽃 향기 나는 이야기책을 만들어요!' },
   'stargazer|teacher': { templateId: 'duo-stargazer-teacher', title: '별자리와 동화의 밤하늘 그림책', summary: '천문대의 별자리와 학교의 3컷 동화로 밤하늘 그림책을 만들어요!' },
   'teacher|vet': { templateId: 'duo-teacher-vet', title: '동물 친구의 동화 그림책', summary: '건강 카드와 3컷 동화로 동물 친구 이야기책을 만들어요!' },
+  // 신규 직업 ③ 호텔리어(구름 호텔)가 낀 두 가게 합동 소식 — pairKey 는 알파벳 순 정렬 (9쌍)
+  'artist|hotelier': { templateId: 'duo-artist-hotelier', title: '그림이 걸린 호텔 갤러리 객실', summary: '화실의 그림과 구름 호텔 객실로 작은 갤러리 객실을 꾸며요!' },
+  'baker|hotelier': { templateId: 'duo-baker-hotelier', title: '갓 구운 빵 냄새 나는 호텔 조식', summary: '따뜻한 빵과 구름 호텔 객실로 손님을 반기는 조식 시간을 만들어요!' },
+  'composer|hotelier': { templateId: 'duo-composer-hotelier', title: '멜로디가 흐르는 호텔 라운지', summary: '반짝이는 멜로디와 구름 호텔 객실로 포근한 라운지를 꾸며요!' },
+  'farmer|hotelier': { templateId: 'duo-farmer-hotelier', title: '텃밭 채소가 놓인 호텔 웰컴 바구니', summary: '싱싱한 수확 바구니와 구름 호텔 객실로 손님 웰컴 바구니를 준비해요!' },
+  'fashion|hotelier': { templateId: 'duo-fashion-hotelier', title: '호텔 직원의 단정한 유니폼', summary: '멋진 옷과 구름 호텔 객실로 단정한 유니폼을 준비해요!' },
+  'florist|hotelier': { templateId: 'duo-florist-hotelier', title: '꽃으로 맞이하는 호텔 로비', summary: '예쁜 꽃다발과 구름 호텔 객실로 꽃 향기 가득한 로비를 꾸며요!' },
+  'hotelier|stargazer': { templateId: 'duo-stargazer-hotelier', title: '별빛이 쏟아지는 호텔 룸', summary: '천문대의 별자리와 구름 호텔 객실로 별빛 가득한 객실을 꾸며요!' },
+  'hotelier|teacher': { templateId: 'duo-teacher-hotelier', title: '동화가 흐르는 호텔 손님방', summary: '3컷 동화책과 구름 호텔 객실로 동화 손님방을 꾸며요!' },
+  'hotelier|vet': { templateId: 'duo-vet-hotelier', title: '아기 동물도 쉬는 호텔 객실', summary: '건강 카드와 구름 호텔 객실로 아기 동물도 쉴 수 있는 객실을 만들어요!' },
 };
 
 const RELAY_THEMES = [
@@ -457,7 +481,7 @@ const RELAY_THEMES = [
     title: '미나의 생일 파티',
     summary: '가게마다 하나씩 선물을 모아 광장에서 생일 파티를 열어요!',
     finale: '광장에 모여 다 함께 생일 파티를 열어요!',
-    actions: { baker: '생일 케이크를 만들어요', florist: '축하 꽃다발을 만들어요', fashion: '파티 의상을 만들어요', vet: '파티에 올 아기 동물을 돌봐요', artist: '파티 초대 그림을 그려요', farmer: '파티에 올 싱싱한 과일 바구니를 수확해요', composer: '생일 축하 노래를 작곡해요', stargazer: '생일 별자리 별빛 등불을 만들어요', teacher: '생일 축하 3컷 동화책을 만들어요' } as Record<string, string>,
+    actions: { baker: '생일 케이크를 만들어요', florist: '축하 꽃다발을 만들어요', fashion: '파티 의상을 만들어요', vet: '파티에 올 아기 동물을 돌봐요', artist: '파티 초대 그림을 그려요', farmer: '파티에 올 싱싱한 과일 바구니를 수확해요', composer: '생일 축하 노래를 작곡해요', stargazer: '생일 별자리 별빛 등불을 만들어요', teacher: '생일 축하 3컷 동화책을 만들어요', hotelier: '생일 손님을 위한 객실을 꾸며요' } as Record<string, string>,
     doneLine: '광장에 풍선이 둥실둥실! 다 같이 생일 축하 노래를 불러요!',
   },
   {
@@ -466,7 +490,7 @@ const RELAY_THEMES = [
     title: '마을 알록 전시회',
     summary: '가게의 멋진 작품을 모아 광장에서 전시회를 열어요!',
     finale: '광장에 작품을 모아 알록 전시회를 열어요!',
-    actions: { baker: '전시회에 놓을 과자 작품을 만들어요', florist: '전시회 꽃 장식을 만들어요', fashion: '전시회 패션쇼 옷을 만들어요', vet: '동물 친구 케어 카드를 만들어요', artist: '전시회에 걸 그림을 그려요', farmer: '전시회에 놓을 수확 바구니를 만들어요', composer: '전시회 축하 멜로디를 작곡해요', stargazer: '전시회 별자리 천체도를 만들어요', teacher: '전시회 반짝 3컷 그림책을 만들어요' } as Record<string, string>,
+    actions: { baker: '전시회에 놓을 과자 작품을 만들어요', florist: '전시회 꽃 장식을 만들어요', fashion: '전시회 패션쇼 옷을 만들어요', vet: '동물 친구 케어 카드를 만들어요', artist: '전시회에 걸 그림을 그려요', farmer: '전시회에 놓을 수확 바구니를 만들어요', composer: '전시회 축하 멜로디를 작곡해요', stargazer: '전시회 별자리 천체도를 만들어요', teacher: '전시회 반짝 3컷 그림책을 만들어요', hotelier: '전시회 손님이 쉬어 가는 객실을 꾸며요' } as Record<string, string>,
     doneLine: '광장이 알록달록 작품으로 가득해요! 다 같이 구경하고 박수쳐요!',
   },
 ] as const;
@@ -475,7 +499,7 @@ function pairKey(a: JobId, b: JobId): string {
   return [a, b].sort().join('|');
 }
 
-/** 별빛 축제 — 아홉 가게마다 하나씩 작품·멜로디·별자리·동화를 모아 광장 별빛 무대에서 축제를 연다 */
+/** 별빛 축제 — 열 가게마다 하나씩 작품·멜로디·별자리·동화·호텔 객실을 모아 광장 별빛 무대에서 축제를 연다 */
 const STAR_FESTIVAL_ACTIONS: Record<string, string> = {
   baker: '축제 간식을 만들어요',
   florist: '축제 꽃 장식을 만들어요',
@@ -486,13 +510,14 @@ const STAR_FESTIVAL_ACTIONS: Record<string, string> = {
   composer: '축제 피날레 멜로디를 작곡해요',
   stargazer: '축제 별빛 별자리를 찾아요',
   teacher: '축제 3컷 동화책을 만들어요',
+  hotelier: '축제 손님을 위한 별빛 객실을 꾸며요',
 };
 
 export const STAR_FESTIVAL = {
   title: '마을 별빛 축제',
-  templateId: 'festival-starlight-9',
+  templateId: 'festival-starlight-10',
   icon: 'stars',
-  summary: '아홉 가게의 멋진 작품과 멜로디, 별자리, 동화를 모아 광장 별빛 무대에서 축제를 열어요!',
+  summary: '열 가게의 멋진 작품과 멜로디, 별자리, 동화, 호텔 객실을 모아 광장 별빛 무대에서 축제를 열어요!',
   finale: '광장 별빛 무대에 모여 다 함께 마을 별빛 축제를 축하해요!',
   doneLine: '광장 별빛 무대에 별이 쏟아져요! 노래와 웃음이 가득한 별빛 축제를 다 같이 즐겨요!',
   reward: { coins: 160, xp: 100 },

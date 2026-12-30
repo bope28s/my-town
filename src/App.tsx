@@ -30,6 +30,7 @@ const FarmerScreen = lazy(() => import('./screens/FarmerScreen'));
 const ComposerScreen = lazy(() => import('./screens/ComposerScreen'));
 const StargazerScreen = lazy(() => import('./screens/StargazerScreen'));
 const TeacherScreen = lazy(() => import('./screens/TeacherScreen'));
+const HotelierScreen = lazy(() => import('./screens/HotelierScreen'));
 
 function Splash() {
   return (
@@ -135,7 +136,7 @@ export default function App() {
   const activeJobId = useGame((s) => s.activeJobId);
   const data = useGame((s) => s.data);
 
-  const needsData = screen === 'village' || screen === 'interior' || screen === 'baker' || screen === 'florist' || screen === 'vet' || screen === 'fashion' || screen === 'artist' || screen === 'farmer' || screen === 'composer' || screen === 'stargazer' || screen === 'teacher' || screen === 'album';
+  const needsData = screen === 'village' || screen === 'interior' || screen === 'baker' || screen === 'florist' || screen === 'vet' || screen === 'fashion' || screen === 'artist' || screen === 'farmer' || screen === 'composer' || screen === 'stargazer' || screen === 'teacher' || screen === 'hotelier' || screen === 'album';
   const effectiveScreen = needsData && !data ? 'title' : screen;
 
   // 지연 로딩 게이트가 기다릴 경로들 — 주민(주인공·크루·안내 친구) 조합 + 화면에 필요한 직업 에셋
@@ -273,6 +274,17 @@ export default function App() {
             >
               <Suspense fallback={<AssetPrepSplash />}>
                 <TeacherScreen key={`${baker.mode}-${baker.missionId ?? 'free'}-${baker.seedWorkId ?? ''}`} />
+              </Suspense>
+            </ScreenAssetsGate>
+          )}
+          {effectiveScreen === 'hotelier' && baker && (
+            <ScreenAssetsGate
+              planKey={`hotelier|${lookKey}`}
+              paths={[...jobAssetPaths('hotelier'), ...residentPaths]}
+              chunk={() => import('./screens/HotelierScreen')}
+            >
+              <Suspense fallback={<AssetPrepSplash />}>
+                <HotelierScreen key={`${baker.mode}-${baker.missionId ?? 'free'}-${baker.seedWorkId ?? ''}`} />
               </Suspense>
             </ScreenAssetsGate>
           )}

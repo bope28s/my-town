@@ -345,10 +345,11 @@ describe('v0.3.2 통짜 v2 인형 선택지 & 성장 목표', () => {
     expect(GROWTH_REWARDS[2].xpNeeded).toBe(60);
   });
 
-  it('아직 잠긴 빈 부지 2곳 모두 작은 해금 조건 표시 정보를 가진다 (교사까지 9개 직업은 영업 중)', () => {
-    const open = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher'];
+  it('아직 잠긴 빈 부지 1곳 모두 작은 해금 조건 표시 정보를 가진다 (호텔리어까지 10개 직업은 영업 중)', () => {
+    const open = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher', 'hotelier'];
     const plots = JOBS.filter((j) => !open.includes(j.id));
-    expect(plots).toHaveLength(2);
+    expect(plots).toHaveLength(1);
+    expect(plots.map((p) => p.id)).toEqual(['firefighter']);
     for (const p of plots) {
       expect(p.unlockLabel.length).toBeGreaterThan(0);
       expect(p.unlockDetail.length).toBeGreaterThan(3);

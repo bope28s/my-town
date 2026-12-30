@@ -11,6 +11,7 @@ import { CROP_BY_ID as FARMER_CROP_BY_ID } from '../data/farmer';
 import { INSTRUMENT_BY_ID as COMPOSER_INSTRUMENT_BY_ID, PITCH_BY_INDEX as COMPOSER_PITCH_BY_INDEX } from '../data/composer';
 import { STARGAZER_CONSTELLATION_BY_ID as STARGAZER_CONSTELLATION_MAP } from '../data/stargazer';
 import { TEACHER_HERO_BY_ID as TEACHER_HERO_MAP } from '../data/teacher';
+import { HOTELIER_THEME_BY_ID as HOTELIER_THEME_MAP } from '../data/hotelier';
 
 const FLORIST_TOKEN_HEX: Record<string, string> = {
   cream: '#F4EBDD',
@@ -54,6 +55,7 @@ export function memoryWorkView(token: MemoryWorkToken): MemoryWorkView {
       if (token.jobId === 'composer') return COMPOSER_PITCH_BY_INDEX[Number(c)]?.hex ?? c;
       if (token.jobId === 'stargazer') return c;
       if (token.jobId === 'teacher') return c;
+      if (token.jobId === 'hotelier') return c;
       return COLOR_BY_ID[c]?.hex ?? DYE_BY_ID[c]?.hex;
     })
     .filter((c): c is string => !!c)
@@ -73,6 +75,7 @@ export function memoryWorkView(token: MemoryWorkToken): MemoryWorkView {
   else if (token.jobId === 'composer') lookLabel = COMPOSER_INSTRUMENT_BY_ID[token.look]?.name ?? '피아노';
   else if (token.jobId === 'stargazer') lookLabel = STARGAZER_CONSTELLATION_MAP[token.look]?.noun ?? '별자리';
   else if (token.jobId === 'teacher') lookLabel = TEACHER_HERO_MAP[token.look]?.name ?? '주인공';
+  else if (token.jobId === 'hotelier') lookLabel = HOTELIER_THEME_MAP[token.look]?.name ?? '호텔 객실';
 
   return { swatches, lookLabel };
 }

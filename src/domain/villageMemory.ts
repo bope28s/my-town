@@ -24,6 +24,7 @@ import type {
   ComposerWorkPayload,
   StargazerWorkPayload,
   TeacherWorkPayload,
+  HotelierWorkPayload,
 } from './types';
 import { JOB_BY_ID } from '../data/jobs';
 import { guestDefOf } from '../data/guests';
@@ -32,6 +33,7 @@ import { BASKET_BY_ID, CROP_BY_ID as FARMER_CROP_BY_ID, dominantFarmerCrop, sani
 import { COVER_BY_ID as COMPOSER_COVER_BY_ID, INSTRUMENT_BY_ID as COMPOSER_INSTRUMENT_BY_ID, MOOD_BY_ID as COMPOSER_MOOD_BY_ID, composerNoteCount, composerTopPitchIds, sanitizeComposerPayload } from '../data/composer';
 import { STARGAZER_BEAD_BY_ID, STARGAZER_CONSTELLATION_BY_ID, STARGAZER_VESSEL_BY_ID, sanitizeStargazerPayload, stargazerColors } from '../data/stargazer';
 import { TEACHER_COVER_BY_ID, TEACHER_EVENT_BY_ID, TEACHER_HERO_BY_ID, sanitizeTeacherPayload, teacherColors } from '../data/teacher';
+import { HOTELIER_BEDDING_BY_ID, HOTELIER_GIFT_BY_ID, HOTELIER_LIGHT_BY_ID, HOTELIER_THEME_BY_ID, hotelierColors, hotelierWorkCount, sanitizeHotelierPayload } from '../data/hotelier';
 import { FABRIC_BY_ID as FASHION_FABRIC_BY_ID, mixDyeHex, nearestTargetColor } from '../data/fashion';
 import { josa } from './josa';
 import { crewOfShop, greeterOfShop, protagonistOf } from './firstJob';
@@ -48,7 +50,7 @@ export const MEMORY_RESIDENTS_MAX = 4;
 export const MEMORY_STICKERS = ['⭐', '💖', '🌈', '🌸', '🎀', '✨'] as const;
 
 const MEMORY_KINDS: MemoryKind[] = ['start', 'shop', 'event', 'growth', 'first-work', 'regular'];
-const WORK_KINDS: WorkKind[] = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher'];
+const WORK_KINDS: WorkKind[] = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher', 'hotelier'];
 
 function cleanText(v: unknown, fallback: string, max: number): string {
   const t = typeof v === 'string' ? v.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim() : '';
@@ -401,6 +403,21 @@ export function workTokenOf(work: Pick<Work, 'jobId' | 'title' | 'payload'>): Me
       look: tp.hero,
       colors: teacherColors(tp).slice(0, MEMORY_COLORS_MAX),
       note: `${hName} · ${eName} · ${cName} · 스티커 ${tp.stickers.length}개`,
+    };
+  }
+  if (jobId === 'hotelier') {
+    // 신규 직업 ③ 호텔리어 — 객실 테마·침구·조명과 진열한 내 작품 수를 작은 토큰으로 남긴다 (원본을 지워도 카드가 남음)
+    const hp = sanitizeHotelierPayload(p as Partial<HotelierWorkPayload>);
+    const tName = HOTELIER_THEME_BY_ID[hp.theme]?.name ?? '객실';
+    const bName = HOTELIER_BEDDING_BY_ID[hp.bedding]?.name ?? '침구';
+    const lName = HOTELIER_LIGHT_BY_ID[hp.light]?.name ?? '조명';
+    const gName = HOTELIER_GIFT_BY_ID[hp.gift]?.name ?? '웰컴 기프트';
+    return {
+      jobId: 'hotelier',
+      title,
+      look: hp.theme,
+      colors: hotelierColors(hp).slice(0, MEMORY_COLORS_MAX),
+      note: `${tName} · ${bName} · ${lName} · 진열 ${hp.placements.length}곳 · 내 작품 ${hotelierWorkCount(hp)}개 · ${gName}`.slice(0, 80),
     };
   }
   // fashion

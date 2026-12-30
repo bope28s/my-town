@@ -41,6 +41,7 @@ export const SHOP_NAME_SUGGESTIONS: Record<string, string[]> = {
   composer: ['별빛 음악실', '도레미 음악실', '반짝 멜로디하우스', '달빛 작곡실'],
   stargazer: ['별빛 천문대', '달빛 천문대', '반짝 별자리관', '별송이 천문대'],
   teacher: ['무지개 학교', '반짝 동화 학교', '무지개 교실', '꿈나무 학교'],
+  hotelier: ['구름 호텔', '몽글 호텔', '별빛 호텔', '하늘 정원 호텔'],
 };
 
 /** 직업별 주문 버튼 이름 */
@@ -54,6 +55,7 @@ export const JOB_ORDER_CTA: Record<string, string> = {
   composer: '작곡 주문 받기',
   stargazer: '별지기 주문 받기',
   teacher: '교사 주문 받기',
+  hotelier: '호텔리어 주문 받기',
 };
 
 const REASON_TEXT: Record<string, string> = {

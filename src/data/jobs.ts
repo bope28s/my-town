@@ -187,14 +187,14 @@ export const JOBS: JobDefinition[] = [
     emoji: '🏨',
     color: '#5fbfb3',
     colorSoft: '#daf5f1',
-    tagline: '손님을 위한 멋진 공간을 꾸며요!',
+    tagline: '테마·내 작품·웰컴 카드로 손님을 위한 구름 호텔 객실을 꾸며요!',
     buildingName: '구름 호텔',
     firstJob: false,
-    playable: false,
+    playable: true,
+    // 신규 직업 ③ 호텔리어(마지막 10번째) 자리 — 동남쪽 끝 클로버 초원 (마지막 남은 빈터 p8)
     plotId: 'p8',
-    futureNote: '4챕터에서 열려요',
-    unlockLabel: '4챕터',
-    unlockDetail: '4챕터가 열리면 만나요 · 다음 업데이트',
+    unlockLabel: '영업 중',
+    unlockDetail: '빈터를 눌러 호텔리어 가게를 지어요!',
   },
 ];
 
@@ -207,11 +207,11 @@ export const FIRST_JOBS = JOBS.filter((j) => j.firstJob);
 export const OPEN_JOB_IDS: JobId[] = ['baker', 'florist', 'vet', 'fashion'];
 export const OPEN_JOBS = JOBS.filter((j) => OPEN_JOB_IDS.includes(j.id));
 /**
- * 신규 직업 ① 별지기 · ② 교사 추가 — 빈 마을 성장 해금으로 지을 수 있는 직업 9종 (기본 4종 + 예술가 + 농부 + 작곡가 + 별지기 + 교사).
+ * 신규 직업 ① 별지기 · ② 교사 · ③ 호텔리어 추가 — 빈 마을 성장 해금으로 지을 수 있는 직업 10종 (기본 4종 + 예술가 + 농부 + 작곡가 + 별지기 + 교사 + 호텔리어).
  *  새 마을·빈 마을(성장 해금) 세이브의 남은 가게 목록은 이 목록을 쓰고,
  *  예전 4개 가게 시작 세이브(OPEN_JOB_IDS)는 그대로 둔다.
  */
-export const GROWABLE_JOB_IDS: JobId[] = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher'];
+export const GROWABLE_JOB_IDS: JobId[] = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher', 'hotelier'];
 export const GROWABLE_JOBS = JOBS.filter((j) => GROWABLE_JOB_IDS.includes(j.id));
 /** 화면 라우팅·가게 입장에 쓸 수 있는 플레이 가능 직업 (7종) */
 export function isOpenJob(jobId: string): boolean {
@@ -221,8 +221,8 @@ export function isOpenJob(jobId: string): boolean {
 export const LEGACY_OPEN_JOB_IDS: JobId[] = ['baker', 'florist', 'vet', 'fashion'];
 export const VILLAGE_PLOT_IDS = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10'] as const;
 
-/** 빈 마을 성장 해금: 가게를 지을 때 드는 코인 — 첫 가게는 무료, 2번째 100 → 3번째 150 → 4번째 200 → 5번째 250 → 6번째 300 → 7번째 350 → 8번째 400 → 9번째 450 */
-export const SHOP_BUILD_COSTS = [0, 100, 150, 200, 250, 300, 350, 400, 450] as const;
+/** 빈 마을 성장 해금: 가게를 지을 때 드는 코인 — 첫 가게는 무료, 2번째 100 → 3번째 150 → 4번째 200 → 5번째 250 → 6번째 300 → 7번째 350 → 8번째 400 → 9번째 450 → 10번째 500 */
+export const SHOP_BUILD_COSTS = [0, 100, 150, 200, 250, 300, 350, 400, 450, 500] as const;
 /** 빈 마을 시작 코인 — 첫 주문 1~2판을 하면 두 번째 가게를 지을 수 있는 정도의 가벼운 시작 */
 export const EMPTY_START_COINS = 40;
 /** 빈 마을에서 아직 지을 가게가 남아 있을 때 주문을 완성하면 주는 ‘가게 성장 응원 보너스’ 코인 — 1~2판이면 다음 가게를 지을 수 있다 */
@@ -245,3 +245,5 @@ export const RESIDENT_NAME_SUGGESTIONS = ['하늘이', '별이', '콩이', '루�
 export const STARGAZER_CREW_NAME = '루나';
 /** 교사 전담 크루 추천 이름 (다른 직업 추천 이름·주인공 기본 이름과 겹치지 않는 따뜻한 이름) */
 export const TEACHER_CREW_NAME = '초롱';
+/** 호텔리어 전담 크루 추천 이름 — 구름 호텔의 호텔리어 (다른 크루·손님 이름과 겹치지 않는 하늘빛 이름) */
+export const HOTELIER_CREW_NAME = '하늬';

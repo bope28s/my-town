@@ -12464,3 +12464,414 @@ body,
   .teacher-screen .teacher-actions .btn-lg { font-size: 12.5px; }
   .teacher-screen .fashion-tool-badge { font-size: 10px; padding: 0 5px; max-width: min(140px, 22vw); }
 }
+
+
+/* ══════════════════════════════════════════════════════════════
+   신규 직업 ③ 호텔리어 (구름 호텔) 3단계 미니게임
+   객실 테마·침구·조명 → 진열 자리 꾸미기 → 웰컴 카드 & 룸서비스 키
+   ══════════════════════════════════════════════════════════════ */
+.hotelier-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.hotelier-canvas-wrap {
+  position: absolute;
+  inset: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  z-index: 1;
+}
+.hotelier-canvas {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  display: block;
+  touch-action: manipulation;
+  cursor: pointer;
+  border-radius: 16px;
+  background: rgba(255, 253, 248, 0.2);
+  filter: drop-shadow(0 5px 8px rgba(80, 58, 30, 0.26));
+}
+.hotelier-tool-badge { z-index: 2; }
+.hotelier-summary { font-size: 13px; z-index: 2; }
+
+.hotelier-tools .hotelier-row-full {
+  flex: 1 1 100%;
+  width: 100%;
+}
+.hotelier-tools .hotelier-row-full > .h-scroll-wrap { width: 100%; }
+.hotelier-chip-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px 5px;
+}
+.hotelier-card-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 6px;
+}
+.hotelier-chip-row .tool-chip {
+  min-height: 30px;
+  white-space: nowrap;
+}
+.hotelier-pick-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: auto;
+  min-width: 66px;
+  min-height: 64px;
+  padding: 3px 6px 4px;
+  border-radius: 12px;
+  border: 2px solid transparent;
+  background: rgba(255, 253, 248, 0.72);
+  color: #6b5233;
+  font-family: inherit;
+  cursor: pointer;
+  flex: none;
+}
+.hotelier-pick-card.on {
+  border-color: #e0a83c;
+  background: #fffdf8;
+  box-shadow: 0 2px 6px rgba(120, 86, 30, 0.22);
+}
+.hotelier-pick-thumb {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+  flex: none;
+  pointer-events: none;
+}
+.hotelier-theme-thumb {
+  border-radius: 8px;
+  object-fit: cover;
+}
+.hotelier-work-card .work-img {
+  width: 46px !important;
+  height: 46px !important;
+  border-radius: 8px;
+}
+.hotelier-pick-name {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.hotelier-pick-card .thumb-check {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 16px;
+  height: 16px;
+}
+.teacher-event-emoji {
+  font-size: 15px;
+  line-height: 1;
+}
+.hotelier-dice-btn {
+  min-height: 30px;
+  white-space: nowrap;
+  flex: none;
+}
+.hotelier-prop-thumb {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  flex: none;
+  pointer-events: none;
+}
+.teacher-sticker-none {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(226, 190, 120, 0.28);
+  color: #9a845f;
+  font-size: 11px;
+  font-weight: 700;
+  flex: none;
+}
+.hotelier-swatch {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  flex: none;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.55), 0 0 0 1px rgba(85, 75, 69, 0.28);
+}
+.hotelier-tools .activity-tool-scroll { max-height: 100%; }
+.hotelier-tools .tool-label { line-height: 1.35; }
+.hotelier-order .baker-steps.step-tabs { flex-wrap: nowrap; gap: 2px; }
+.hotelier-order .step-tabs .step-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-left: 3px;
+  padding-right: 3px;
+  letter-spacing: -0.5px;
+  white-space: nowrap;
+  justify-content: center;
+}
+@media (max-height: 480px) {
+  /* 낮은 화면: 칩 줄을 가로 스크롤 대신 줄바꿈으로 — 버튼·이름 잘림 0 */
+  .hotelier-tools .activity-tool-scroll {
+    flex-wrap: wrap;
+    align-items: center;
+    align-content: flex-start;
+    gap: 2px 6px;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  .hotelier-tools .hotelier-row-full {
+    flex: 0 0 auto;
+    width: auto;
+    max-width: 100%;
+  }
+  .hotelier-tools .hotelier-row-full > .h-scroll-wrap { width: auto; max-width: 100%; }
+  .hotelier-tools .h-scroll { flex-wrap: wrap; overflow-x: hidden; padding: 0; }
+  .hotelier-tools .h-scroll-wrap { overflow: visible; }
+  .hotelier-tools .h-scroll-arrow { display: none; }
+  .hotelier-tools .hotelier-chip-row,
+  .hotelier-tools .hotelier-card-row { flex-wrap: wrap; gap: 3px 4px; }
+  .hotelier-tools .tool-label { font-size: 12px; line-height: 1.25; }
+  .hotelier-tools .tool-label small { display: none; }
+  .hotelier-tools .hotelier-chip-row .tool-chip { min-height: 26px; height: 26px; padding: 0 6px; font-size: 12px; gap: 3px; }
+  .hotelier-tools .hotelier-dice-btn { min-height: 26px; padding: 0 6px; font-size: 12px; }
+  /* 인형·장소·표지 카드: 낮은 화면에서는 썸네일 + 이름의 낮은 알약형 */
+  .hotelier-pick-card {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 4px;
+    width: auto;
+    min-width: 0;
+    min-height: 28px;
+    padding: 2px 8px 2px 3px;
+    border-radius: 999px;
+  }
+  .hotelier-pick-thumb { width: 24px; height: 24px; }
+  .hotelier-work-card .work-img { width: 24px !important; height: 24px !important; }
+  .hotelier-pick-card .thumb-check { position: static; margin-left: 1px; width: 14px; height: 14px; }
+  .hotelier-pick-name { font-size: 12px; line-height: 1.3; }
+  .hotelier-actions { flex-wrap: nowrap; gap: 3px; }
+  .hotelier-actions .btn { min-height: 28px; padding: 2px 7px; font-size: 12.5px; white-space: nowrap; flex: none; }
+  .hotelier-actions .btn-lg { padding-top: 2px; padding-bottom: 2px; font-size: 13px; }
+  .hotelier-summary { font-size: 11.5px; padding: 0 6px; }
+}
+@media (max-height: 340px) {
+  .hotelier-tools .hotelier-chip-row .tool-chip { min-height: 24px; height: 24px; font-size: 11.5px; }
+  .hotelier-tools .hotelier-dice-btn { padding: 0 5px; }
+}
+/* ── 모바일 가로(667×320·844×390): 주문 패널을 무대 위 작은 카드로 띄워 무대·도구판에 화면 폭을 준다 (별지기·작곡가·농부·교사와 같은 원칙) ── */
+@media (max-height: 480px) and (max-width: 900px) {
+  .hotelier-screen .baker-body { position: relative; }
+  .hotelier-screen .order-panel {
+    position: absolute;
+    top: 4px;
+    left: 6px;
+    z-index: 14;
+    width: min(150px, 23vw);
+    max-height: none;
+    overflow: hidden;
+    padding: 3px 5px;
+    gap: 2px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: rgba(255, 253, 248, 0.94);
+    box-shadow: 0 2px 8px rgba(85, 75, 69, 0.18);
+  }
+  .hotelier-screen .order-panel .order-label,
+  .hotelier-screen .order-panel .cond-list,
+  .hotelier-screen .order-panel .free-ribbon,
+  .hotelier-screen .order-panel .works-limit-pill { display: none; }
+  .hotelier-screen .order-panel .order-head { gap: 4px; }
+  .hotelier-screen .order-panel .order-icon { width: 22px; height: 22px; padding: 3px; }
+  .hotelier-screen .order-panel .order-from { font-size: 10px; line-height: 1.05; }
+  .hotelier-screen .order-panel .order-title { font-size: 12px; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .hotelier-screen .order-panel .baker-steps.step-tabs { flex-wrap: nowrap; gap: 2px; margin-top: 1px; }
+  .hotelier-screen .order-panel .step-tabs .step-tab { flex: 1 1 0; min-width: 0; min-height: 22px; padding: 1px 2px; font-size: 10.5px; letter-spacing: -0.4px; }
+  .hotelier-screen .order-cond-compact {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    width: 100%;
+    min-height: 22px;
+    margin-top: 1px;
+    padding: 2px 4px 2px 6px;
+    border-radius: 8px;
+    border: 1px solid #e6d9ba;
+    background: #fffaf0;
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 10.5px;
+    font-weight: 700;
+    line-height: 1.15;
+    text-align: left;
+    cursor: pointer;
+  }
+  .hotelier-screen .order-cond-compact .occ-summary { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hotelier-screen .order-cond-compact .occ-progress { flex: none; padding: 0 4px; border-radius: 999px; background: #ffe9b8; color: #7a5a20; font-size: 10px; font-weight: 800; }
+  .hotelier-screen .order-cond-compact .occ-progress.all { background: #dcf3cf; color: #2f6a3f; }
+  .hotelier-screen .activity-stage { margin: 4px 6px 0; min-height: 120px; }
+  .hotelier-screen .farmer-canvas-wrap { inset: 2px; }
+  .hotelier-screen .activity-tools .tool-label { display: none; }
+  /* 도구판: 좁은 가로 화면에서는 칩 줄이 화면 전체 폭을 쓰고, 액션 버튼은 도구판 아래 오른쪽에 붙는다 — 4개 그룹이 두 줄 안에 다 보인다 */
+  .hotelier-screen .baker-stage-wrap > .baker-tools.activity-tools {
+    position: relative;
+    left: auto;
+    right: auto;
+    top: auto;
+    bottom: auto;
+    flex-wrap: nowrap;
+    max-height: none;
+    overflow: visible;
+    margin: 3px 8px 4px;
+    padding: 3px 8px 34px;
+    gap: 3px 8px;
+  }
+  .hotelier-screen .baker-tools.activity-tools > .activity-tool-scroll {
+    flex: 1 1 100%;
+    width: 100%;
+    overflow: visible;
+  }
+  .hotelier-screen .baker-tools.activity-tools > .tool-actions {
+    position: absolute;
+    right: 8px;
+    bottom: 3px;
+    margin-left: 0;
+    flex-wrap: nowrap;
+  }
+  .hotelier-screen .fashion-tool-badge {
+    left: 6px;
+    bottom: 3px;
+    transform: none;
+    max-width: min(150px, 23vw);
+    font-size: 10.5px;
+    padding: 1px 6px;
+    white-space: normal;
+    line-height: 1.35;
+    text-align: center;
+  }
+  .hotelier-screen .fashion-summary {
+    top: 4px;
+    right: 4px;
+    font-size: 10.5px;
+    padding: 0 6px;
+    max-width: 44vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* 667×320처럼 아주 낮은 가로 화면: 도구판을 한 뼘 더 조여 무대(캔버스)에 높이를 준다 — 잘림 0 유지 */
+@media (max-height: 340px) and (max-width: 900px) {
+  .hotelier-screen .activity-stage { margin: 3px 6px 0; }
+  .hotelier-screen .baker-stage-wrap > .baker-tools.activity-tools { padding: 2px 6px 30px; gap: 2px 5px; }
+  .hotelier-screen .baker-tools.activity-tools > .activity-tool-scroll { gap: 2px 4px; }
+  .hotelier-screen .hotelier-pick-card { min-height: 24px; padding: 1px 6px 1px 2px; }
+  .hotelier-screen .hotelier-pick-thumb { width: 20px; height: 20px; }
+  .hotelier-screen .hotelier-work-card .work-img { width: 20px !important; height: 20px !important; }
+  .hotelier-screen .hotelier-pick-name { font-size: 11.5px; line-height: 1.3; }
+  .hotelier-screen .hotelier-chip-row .tool-chip { height: 24px; min-height: 24px; font-size: 11.5px; padding: 0 5px; }
+  .hotelier-screen .hotelier-prop-thumb { width: 16px; height: 16px; }
+  .hotelier-screen .teacher-sticker-none { width: 16px; height: 16px; font-size: 10px; }
+  .hotelier-screen .hotelier-swatch { width: 14px; height: 14px; }
+  .hotelier-screen .hotelier-dice-btn { min-height: 24px; padding: 0 5px; font-size: 11.5px; }
+  .hotelier-screen .hotelier-actions { gap: 2px; }
+  .hotelier-screen .hotelier-actions .btn { min-height: 24px; padding: 1px 6px; font-size: 12px; }
+  .hotelier-screen .hotelier-actions .btn-lg { font-size: 12.5px; }
+  .hotelier-screen .fashion-tool-badge { font-size: 10px; padding: 0 5px; max-width: min(140px, 22vw); }
+}
+
+
+/* ── 호텔리어 전용 추가 스타일 ── */
+.hotelier-theme-thumb {
+  border-radius: 10px;
+  object-fit: cover;
+}
+.hotelier-gift-thumb { object-fit: contain; }
+.hotelier-work-card { min-width: 72px; }
+.hotelier-work-card .work-img {
+  width: 40px !important;
+  height: 40px !important;
+  border-radius: 9px;
+  object-fit: contain;
+}
+.hotelier-work-card.elsewhere { opacity: 0.78; }
+.hotelier-elsewhere-dot {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #5fbfb3;
+  box-shadow: 0 0 0 1.5px #fffdf8;
+}
+.hotelier-swatch {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  flex: none;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.55), 0 0 0 1px rgba(85, 75, 69, 0.28);
+}
+.hotelier-light-dot {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  flex: none;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.6), 0 0 0 1px rgba(85, 75, 69, 0.25);
+}
+.hotelier-prop-thumb {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  flex: none;
+  pointer-events: none;
+}
+.hotelier-empty-note {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(255, 253, 248, 0.75);
+  border: 1px dashed rgba(95, 191, 179, 0.6);
+  color: #4b6b66;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.hotelier-spot-chip.filled { background: #f0faf8; }
+.hotelier-spot-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #5fbfb3;
+  flex: none;
+}
+@media (max-height: 480px) {
+  .hotelier-work-card .work-img { width: 24px !important; height: 24px !important; }
+  .hotelier-empty-note { min-height: 26px; font-size: 11.5px; padding: 1px 8px; }
+  .hotelier-swatch, .hotelier-light-dot { width: 14px; height: 14px; }
+  .hotelier-prop-thumb { width: 18px; height: 18px; }
+}
+@media (max-height: 340px) {
+  .hotelier-work-card .work-img { width: 20px !important; height: 20px !important; }
+  .hotelier-prop-thumb { width: 16px; height: 16px; }
+  .hotelier-swatch, .hotelier-light-dot { width: 12px; height: 12px; }
+}

@@ -8,12 +8,13 @@ import { renderFarmerCanvas, renderFarmerDataUrl, renderFarmerTransparentCanvas 
 import { renderComposerCanvas, renderComposerDataUrl, renderComposerTransparentCanvas } from './composer';
 import { renderStargazerCanvas, renderStargazerDataUrl, renderStargazerTransparentCanvas } from './stargazer';
 import { renderTeacherCanvas, renderTeacherDataUrl, renderTeacherTransparentCanvas } from './teacher';
+import { renderHotelierCanvas, renderHotelierDataUrl, renderHotelierTransparentCanvas } from './hotelier';
 
 /** 모든 직업 작품을 한 곳에서 렌더링한다 (앨범·결과·진열장·선물 미리보기 공통) */
 export function isWorkPayload(p: unknown): p is AnyWorkPayload {
   if (!p || typeof p !== 'object') return false;
   const k = (p as { kind?: unknown }).kind;
-  return k === 'baker' || k === 'florist' || k === 'vet' || k === 'fashion' || k === 'artist' || k === 'farmer' || k === 'composer' || k === 'stargazer' || k === 'teacher';
+  return k === 'baker' || k === 'florist' || k === 'vet' || k === 'fashion' || k === 'artist' || k === 'farmer' || k === 'composer' || k === 'stargazer' || k === 'teacher' || k === 'hotelier';
 }
 
 export function renderWorkCanvas(payload: AnyWorkPayload, size: number): HTMLCanvasElement {
@@ -36,6 +37,8 @@ export function renderWorkCanvas(payload: AnyWorkPayload, size: number): HTMLCan
       return renderStargazerCanvas(payload, size);
     case 'teacher':
       return renderTeacherCanvas(payload, size);
+    case 'hotelier':
+      return renderHotelierCanvas(payload, size);
   }
 }
 
@@ -59,6 +62,8 @@ export function renderWorkTransparentCanvas(payload: AnyWorkPayload, size: numbe
       return renderStargazerTransparentCanvas(payload, size);
     case 'teacher':
       return renderTeacherTransparentCanvas(payload, size);
+    case 'hotelier':
+      return renderHotelierTransparentCanvas(payload, size);
   }
 }
 
@@ -82,6 +87,8 @@ export function renderWorkDataUrl(payload: AnyWorkPayload, size: number): string
       return renderStargazerDataUrl(payload, size);
     case 'teacher':
       return renderTeacherDataUrl(payload, size);
+    case 'hotelier':
+      return renderHotelierDataUrl(payload, size);
   }
 }
 

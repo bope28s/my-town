@@ -301,6 +301,12 @@ export function conditionIcon(key: string, value: unknown): IconName {
   if (key === 'event' || key.startsWith('event:')) return 'sparkle';
   if (key === 'coverSticker' || key.startsWith('coverSticker:')) return 'star';
   if (key === 'bubble') return 'pencil';
+  // ── 신규 직업 ③ 호텔리어(구름 호텔) 조건 아이콘 ──
+  if (key === 'theme' || key.startsWith('theme:')) return 'hotel';
+  if (key === 'bedding' || key.startsWith('bedding:')) return 'theme';
+  if (key === 'light' || key.startsWith('light:')) return 'sun';
+  if (key === 'prop' || key.startsWith('prop:')) return 'gift';
+  if (key === 'work' || key.startsWith('work:')) return 'palette';
   if (key === 'dough') {
     switch (value) {
       case 'cocoa': return 'chocochip';

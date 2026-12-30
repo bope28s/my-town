@@ -32,7 +32,7 @@ export type SfxName =
   | 'brush'
   | 'stamp';
 
-export type MusicTheme = 'village' | 'interior' | 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer' | 'composer' | 'stargazer' | 'teacher' | 'title';
+export type MusicTheme = 'village' | 'interior' | 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer' | 'composer' | 'stargazer' | 'teacher' | 'hotelier' | 'title';
 
 /** v3 8단계 작곡가 — Web Audio 로 합성하는 악기 5종 (라운드10-2차 바이올린 추가) */
 export type MelodyInstrument = 'piano' | 'xylophone' | 'musicbox' | 'guitar' | 'violin';
@@ -230,6 +230,19 @@ const MUSIC: Record<MusicTheme, MusicDef> = {
       [N.G3, N.B3, N.D4],
     ],
     bass: [N.C3, N.F2, N.C3, N.G2],
+  },
+  // 신규 직업 ③ 호텔리어(구름 호텔) — 포근한 객실처럼 잔잔한 오르골 자장가
+  hotelier: {
+    bpm: 92,
+    voice: 'musicbox',
+    steps: [N.G5, N.E5, N.C5, 0, N.D5, N.E5, N.G5, N.A5, N.G5, N.E5, N.D5, 0, N.C5, N.D5, N.E5, 0],
+    chords: [
+      [N.C4, N.E4, N.G4],
+      [N.A3, N.C4, N.E4],
+      [N.F3, N.A3, N.C4],
+      [N.G3, N.B3, N.D4],
+    ],
+    bass: [N.C3, N.F2, N.A2, N.G2],
   },
 };
 

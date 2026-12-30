@@ -315,7 +315,7 @@ describe('v3 3단계 ②: 작품 마을/가게 전시(광장·진열대) · 삭�
 describe('v3 4단계 ①: 방문 손님 풀 · 취향 손님 · 단골 도장(작품 기억)', () => {
   it('방문 손님 풀은 8~12명이고, 모두 기존 주민 파츠로 만든 유효한 모습이며 기본 손님 4명으로 시작한다', () => {
     expect(GUEST_POOL.length).toBeGreaterThanOrEqual(8);
-    expect(GUEST_POOL.length).toBeLessThanOrEqual(20);
+    expect(GUEST_POOL.length).toBeLessThanOrEqual(22);
     expect(new Set(GUEST_POOL.map((g) => g.id)).size).toBe(GUEST_POOL.length);
     expect(new Set(GUEST_POOL.map((g) => g.name)).size).toBe(GUEST_POOL.length);
     expect(STARTER_GUEST_IDS).toHaveLength(4);
@@ -325,8 +325,8 @@ describe('v3 4단계 ①: 방문 손님 풀 · 취향 손님 · 단골 도장(�
     for (const g of GUEST_POOL) {
       expect(hair.has(g.appearance.hairStyle), g.id).toBe(true);
       expect(outfit.has(g.appearance.outfitStyle), g.id).toBe(true);
-      // 아홉 가지 취향(빵·꽃·동물·옷·그림·농장·음악·천문대·학교)이 모두 손님 풀에 있다 (신규 직업 ② 교사 취향 추가)
-      expect(['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher']).toContain(g.likesKind);
+      // 열 가지 취향(빵·꽃·동물·옷·그림·농장·음악·천문대·학교·호텔)이 모두 손님 풀에 있다 (신규 직업 ③ 호텔리어 취향 추가)
+      expect(['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher', 'hotelier']).toContain(g.likesKind);
     }
     for (const kind of ['baker', 'florist', 'vet', 'fashion'] as const) {
       expect(GUEST_POOL.some((g) => g.likesKind === kind)).toBe(true);
@@ -347,6 +347,9 @@ describe('v3 4단계 ①: 방문 손님 풀 · 취향 손님 · 단골 도장(�
     // 교사(3컷 동화) 취향 손님도 단골 소개로 만난다 (2명)
     expect(GUEST_POOL.filter((g) => g.likesKind === 'teacher').length).toBe(2);
     expect(GUEST_POOL.filter((g) => g.likesKind === 'teacher' && g.starter).length).toBe(0);
+    // 호텔리어(구름 호텔 객실) 취향 손님도 단골 소개로 만난다 (2명)
+    expect(GUEST_POOL.filter((g) => g.likesKind === 'hotelier').length).toBe(2);
+    expect(GUEST_POOL.filter((g) => g.likesKind === 'hotelier' && g.starter).length).toBe(0);
     // 소개 체인이 실제 손님을 가리킨다
     for (const g of GUEST_POOL) if (g.introduces) expect(guestDefOf(g.introduces)).toBeTruthy();
   });

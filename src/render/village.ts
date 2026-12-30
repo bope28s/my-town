@@ -17,7 +17,7 @@ export const JOB_ACCENT: Record<string, string> = {
   stargazer: '#7E78C8',
   firefighter: '#D99A8A',
   teacher: '#E0B665',
-  hotelier: '#8FB0A8',
+  hotelier: '#4FB3A8',
 };
 
 export function jobAccent(jobId: string): string {
@@ -157,6 +157,12 @@ export const SHOP_SPRITES: Record<string, ShopSpriteDef> = {
     img: 'img/shop-teacher.png',
     signQuad: [[25, 389], [75, 387], [75, 431], [25, 432]],
     defaultName: '무지개 학교',
+  },
+  // 신규 직업 ③ 호텔리어 구름 호텔 — 문 왼쪽 벽에 황금 브래킷으로 매단 빈 나무 간판을 실측(554×560 논리 좌표: png 418×560 을 x +68 로 놓는다)
+  hotelier: {
+    img: 'img/shop-hotelier.png',
+    signQuad: [[87, 409], [112, 407], [113, 437], [86, 436]],
+    defaultName: '구름 호텔',
   },
 };
 

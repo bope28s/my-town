@@ -73,7 +73,13 @@ export const JOB_GROWTH_REWARDS: Record<JobId, Record<number, JobGrowthReward>> 
     4: { level: 4, xpNeeded: 300, recipe: { name: '밤하늘 열차 동화', thumb: 'teacher/place-train.png' }, furniture: { name: '인형극 무대', itemId: 'puppet_stage' }, outfit: { name: '작은 가방', accessory: 'bag' } },
     5: { level: 5, xpNeeded: 480, recipe: { name: '무지개 언덕 축제 동화', thumb: 'teacher/place-hill.png' }, furniture: { name: '그림책 책상', itemId: 'story_desk' }, outfit: { name: '꽃 화관', accessory: 'flower_crown' } },
   },
-  hotelier: {},
+  // 신규 직업 ③ 호텔리어(구름 호텔)
+  hotelier: {
+    2: { level: 2, xpNeeded: 60, recipe: { name: '포근 햇살 객실 카드', thumb: 'hotelier/theme-sunny.png' }, furniture: { name: '객실 열쇠 진열대', itemId: 'key_rack' }, outfit: { name: '베레모', accessory: 'beret' } },
+    3: { level: 3, xpNeeded: 160, recipe: { name: '별빛 구름 객실 카드', thumb: 'hotelier/theme-cloud.png' }, furniture: { name: '수화물 카트', itemId: 'luggage_cart' }, outfit: { name: '머리핀', accessory: 'hairpin' } },
+    4: { level: 4, xpNeeded: 300, recipe: { name: '숲속 티룸 객실 카드', thumb: 'hotelier/theme-forest.png' }, furniture: { name: '로비 소파', itemId: 'lobby_sofa' }, outfit: { name: '작은 가방', accessory: 'bag' } },
+    5: { level: 5, xpNeeded: 480, recipe: { name: '노을 바다 스위트 카드', thumb: 'hotelier/theme-sunset.png' }, furniture: { name: '리셉션 데스크', itemId: 'reception_desk' }, outfit: { name: '꽃 화관', accessory: 'flower_crown' } },
+  },
 };
 
 const XP_THRESHOLDS = [0, 60, 160, 300, 480];

@@ -25,6 +25,7 @@ import {
   type ComposerWorkPayload,
   type StargazerWorkPayload,
   type TeacherWorkPayload,
+  type HotelierWorkPayload,
   type Building,
   type GameData,
   type GuestStamp,
@@ -58,6 +59,7 @@ import { FIRST_FARMER_ORDER, validateFarmerConditions, evaluateFarmerOrder, sani
 import { FIRST_COMPOSER_ORDER, validateComposerConditions, evaluateComposerOrder, sanitizeComposerPayload } from '../data/composer';
 import { FIRST_STARGAZER_ORDER, validateStargazerConditions, evaluateStargazerOrder, sanitizeStargazerPayload } from '../data/stargazer';
 import { FIRST_TEACHER_ORDER, validateTeacherConditions, evaluateTeacherOrder, sanitizeTeacherPayload } from '../data/teacher';
+import { FIRST_HOTELIER_ORDER, validateHotelierConditions, evaluateHotelierOrder, sanitizeHotelierPayload, HOTELIER_SPOT_BY_ID } from '../data/hotelier';
 import { canMeasureFashionPixels, measureFashionEvidence } from '../render/fashionCoverage';
 import { canMeasureArtistPixels, measureArtistEvidence } from '../render/artistCoverage';
 import { makeGuideResidents } from '../data/npc';
@@ -204,6 +206,7 @@ export function defaultJobProgress(slotId: SlotId, villageId: string, jobId: Job
   if (jobId === 'composer') return { ...base, unlockedRecipes: ['bright', 'cozy', 'sparkly', 'piano', 'xylophone', 'musicbox', 'guitar'], unlockedTools: ['note', 'listen', 'cover', 'seal'] };
   if (jobId === 'stargazer') return { ...base, unlockedRecipes: ['indigo', 'violet', 'teal', 'rose', 'midnight', 'rabbit', 'bear', 'swan', 'crown', 'whale', 'fox'], unlockedTools: ['focus', 'connect', 'vessel', 'charm'] };
   if (jobId === 'teacher') return { ...base, unlockedRecipes: ['dragon', 'rabbit', 'squirrel', 'cat', 'cabin', 'cloud', 'train', 'hill', 'lostkey', 'footprint', 'singingflower', 'windletter'], unlockedTools: ['hero', 'place', 'event', 'book'] };
+  if (jobId === 'hotelier') return { ...base, unlockedRecipes: ['sunny', 'cloud', 'forest', 'sunset', 'macaron', 'herbtea', 'starcookie', 'flowerletter'], unlockedTools: ['theme', 'bedding', 'light', 'spot', 'card'] };
   return { ...base, unlockedRecipes: [], unlockedTools: [] };
 }
 
@@ -211,8 +214,8 @@ function makeBuildingFor(slotId: SlotId, villageId: string, jobId: JobId, shopNa
   const jobDef = JOB_BY_ID[jobId];
   const shopName = cleanName(shopNameRaw ?? '', jobDef.buildingName, 16);
   const theme = DEFAULT_THEME_BY_JOB[jobId] ?? { wallpaper: 'wp_cream', floor: 'fl_wood' };
-  const roofColor = jobId === 'baker' ? '#ff9a76' : jobId === 'florist' ? '#9fbf95' : jobId === 'vet' ? '#8fb8d8' : jobId === 'artist' ? '#e0a36b' : jobId === 'farmer' ? '#c77b52' : jobId === 'composer' ? '#9d8fd6' : jobId === 'stargazer' ? '#5a5fb0' : jobId === 'teacher' ? '#f2a07a' : '#d8a7c4';
-  const awning = jobId === 'baker' ? '#ffb4a2' : jobId === 'florist' ? '#f2b8c6' : jobId === 'vet' ? '#c2dcf0' : jobId === 'artist' ? '#f3d9a4' : jobId === 'farmer' ? '#b9d3a8' : jobId === 'composer' ? '#d6c8f0' : jobId === 'stargazer' ? '#b9bef0' : jobId === 'teacher' ? '#f7dd9a' : '#efc0cf';
+  const roofColor = jobId === 'baker' ? '#ff9a76' : jobId === 'florist' ? '#9fbf95' : jobId === 'vet' ? '#8fb8d8' : jobId === 'artist' ? '#e0a36b' : jobId === 'farmer' ? '#c77b52' : jobId === 'composer' ? '#9d8fd6' : jobId === 'stargazer' ? '#5a5fb0' : jobId === 'teacher' ? '#f2a07a' : jobId === 'hotelier' ? '#5fbfb3' : '#d8a7c4';
+  const awning = jobId === 'baker' ? '#ffb4a2' : jobId === 'florist' ? '#f2b8c6' : jobId === 'vet' ? '#c2dcf0' : jobId === 'artist' ? '#f3d9a4' : jobId === 'farmer' ? '#b9d3a8' : jobId === 'composer' ? '#d6c8f0' : jobId === 'stargazer' ? '#b9bef0' : jobId === 'teacher' ? '#f7dd9a' : jobId === 'hotelier' ? '#bfe9e2' : '#efc0cf';
   return {
     id: `b-s${slotId}-${jobId}`,
     villageId,
@@ -691,6 +694,7 @@ export function makeFirstMissionForJob(villageId: string, slotId: SlotId, jobId:
   if (jobId === 'composer') return makeJobMissionFromTemplate(villageId, slotId, 'composer', FIRST_COMPOSER_ORDER, 1, now);
   if (jobId === 'stargazer') return makeJobMissionFromTemplate(villageId, slotId, 'stargazer', FIRST_STARGAZER_ORDER, 1, now);
   if (jobId === 'teacher') return makeJobMissionFromTemplate(villageId, slotId, 'teacher', FIRST_TEACHER_ORDER, 1, now);
+  if (jobId === 'hotelier') return makeJobMissionFromTemplate(villageId, slotId, 'hotelier', FIRST_HOTELIER_ORDER, 1, now);
   return makeFirstBakerMission(villageId, slotId);
 }
 
@@ -792,6 +796,8 @@ export function validateConditionsForJob(jobId: JobId, conditions: MissionCondit
       return validateStargazerConditions(conditions);
     case 'teacher':
       return validateTeacherConditions(conditions);
+    case 'hotelier':
+      return validateHotelierConditions(conditions);
     default:
       return false;
   }
@@ -828,6 +834,8 @@ export function evaluateConditionsForJob(jobId: JobId, conditions: MissionCondit
       return evaluateStargazerOrder(conditions, payload as StargazerWorkPayload);
     case 'teacher':
       return evaluateTeacherOrder(conditions, payload as TeacherWorkPayload);
+    case 'hotelier':
+      return evaluateHotelierOrder(conditions, payload as HotelierWorkPayload);
     default:
       return conditions.map((c) => ({ key: c.key, label: c.label, icon: c.icon, hint: c.hint, met: false }));
   }
@@ -842,6 +850,7 @@ export function sanitizeWorkPayload(p: AnyWorkPayload): AnyWorkPayload {
   if (p.kind === 'composer') return sanitizeComposerPayload(p);
   if (p.kind === 'stargazer') return sanitizeStargazerPayload(p);
   if (p.kind === 'teacher') return sanitizeTeacherPayload(p);
+  if (p.kind === 'hotelier') return sanitizeHotelierPayload(p);
   return sanitizeFashionPayload(p);
 }
 
@@ -1383,6 +1392,11 @@ const GIFT_LINES_BY_KIND: Record<string, Record<string, string[]>> = {
     toto: ['최고야! 다음 컷이 궁금해!', '와아, 이 그림책 꼭 간직할래! 고마워!'],
     player: ['내가 만든 3컷 동화책! 뿌듯해!', '다음엔 어떤 이야기를 만들까?'],
   },
+  hotelier: {
+    mina: ['우와, 구름 호텔 객실이야? 정말 포근해 보여!', '나도 이 객실에서 자고 싶어! 고마워 ♥'],
+    toto: ['최고야! 웰컴 카드도 반짝반짝해!', '와아, 이 객실과 열쇠 꼭 간직할래! 고마워!'],
+    player: ['내가 꾸민 구름 호텔 객실! 뿌듯해!', '다음엔 어떤 손님을 모셔 볼까?'],
+  },
 };
 
 export function giftWorkToResident(
@@ -1752,6 +1766,16 @@ export function renameWork(data: GameData, workId: string, titleRaw: string, now
 
 export function deleteWork(data: GameData, workId: string, now = Date.now()): GameData {
   const remainingWorks = data.works.filter((w) => w.id !== workId);
+  // 호텔리어 객실 작품에 진열해 둔 작품을 지우면 그 진열 자리를 함께 비운다 (유령 참조 방지)
+  const cleanedWorks = remainingWorks.map((w) => {
+    if (w.jobId !== 'hotelier' || !w.payload) return w;
+    const hp = w.payload as unknown as Partial<HotelierWorkPayload>;
+    if (!Array.isArray(hp.placements) || !hp.placements.some((p) => p.workId === workId)) return w;
+    return {
+      ...w,
+      payload: { ...hp, placements: hp.placements.filter((p) => p.workId !== workId) } as unknown as Record<string, unknown>,
+    };
+  });
   // 작품을 참조하던 배치는 안전하게 함께 정리 (유령 참조 방지)
   const remainingPlacements = data.placements.filter((p) => p.workId !== workId);
   const buildings = (data.buildings ?? []).map((b) =>
@@ -1786,7 +1810,7 @@ export function deleteWork(data: GameData, workId: string, now = Date.now()): Ga
         return { ...v, ...(plaza !== undefined ? { plazaDisplay: plaza } : {}), ...(stamps !== undefined ? { guestStamps: stamps } : {}), ...(villageEvents !== undefined ? { villageEvents } : {}) };
       })()
     : data.village;
-  return touch({ ...data, works: remainingWorks, placements: remainingPlacements, buildings, residents, village }, now);
+  return touch({ ...data, works: cleanedWorks, placements: remainingPlacements, buildings, residents, village }, now);
 }
 
 export function displayWorkPreviewTitle(work: Work): string {
@@ -1839,6 +1863,8 @@ export const COMPACT_BACKUP_COMPOSER = { notes: 12 } as const;
 export const COMPACT_BACKUP_STARGAZER = { edges: 8 } as const;
 /** 가벼운 백업(소품 스티커 축소)에서 남기는 교사 작업 상한 */
 export const COMPACT_BACKUP_TEACHER = { stickers: 6 } as const;
+/** 가벼운 백업(진열 자리 축소)에서 남기는 호텔리어 작업 상한 */
+export const COMPACT_BACKUP_HOTELIER = { placements: 6 } as const;
 
 export function buildCompactBackup(data: GameData, now = Date.now()): BackupFile {
   const works = data.works.map((w) => {
@@ -1851,6 +1877,11 @@ export function buildCompactBackup(data: GameData, now = Date.now()): BackupFile
       const tp = w.payload as unknown as Partial<TeacherWorkPayload>;
       const stickers = (Array.isArray(tp.stickers) ? tp.stickers : []).slice(0, COMPACT_BACKUP_TEACHER.stickers);
       return { ...w, payload: { ...tp, stickers } as unknown as Record<string, unknown> };
+    }
+    if (w.jobId === 'hotelier' && w.payload) {
+      const hp = w.payload as unknown as Partial<HotelierWorkPayload>;
+      const placements = (Array.isArray(hp.placements) ? hp.placements : []).slice(0, COMPACT_BACKUP_HOTELIER.placements);
+      return { ...w, payload: { ...hp, placements } as unknown as Record<string, unknown> };
     }
     if (w.jobId === 'composer' && w.payload) {
       const cp = w.payload as unknown as Partial<ComposerWorkPayload>;
@@ -2194,6 +2225,31 @@ export function validateBackupObject(raw: unknown, opts?: { targetSlotId?: SlotI
           break;
         }
       }
+      if (w.jobId === 'hotelier') {
+        const p = w.payload as Record<string, unknown>;
+        const placementsOk =
+          Array.isArray(p.placements) &&
+          p.placements.every((it) => {
+            if (!it || typeof it !== 'object') return false;
+            const o = it as Record<string, unknown>;
+            if (typeof o.spot !== 'string' || !(o.spot in HOTELIER_SPOT_BY_ID)) return false;
+            if (o.kind === 'work') return typeof o.workId === 'string' && typeof o.workJob === 'string';
+            if (o.kind === 'prop') return typeof o.prop === 'string';
+            return false;
+          });
+        if (
+          typeof p.theme !== 'string' ||
+          typeof p.bedding !== 'string' ||
+          typeof p.light !== 'string' ||
+          !placementsOk ||
+          typeof p.card !== 'string' ||
+          typeof p.seal !== 'string' ||
+          typeof p.gift !== 'string'
+        ) {
+          errors.push('호텔 객실 작품 내용이 잘못됐어요.');
+          break;
+        }
+      }
       if (w.jobId === 'composer') {
         const p = w.payload as Record<string, unknown>;
         if (
@@ -2401,7 +2457,7 @@ export function validateBackupObject(raw: unknown, opts?: { targetSlotId?: SlotI
           break;
         }
       }
-      if (['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher'].includes(m.jobId) && !validateConditionsForJob(m.jobId as JobId, m.concreteConditions as MissionCondition[])) {
+      if (['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher', 'hotelier'].includes(m.jobId) && !validateConditionsForJob(m.jobId as JobId, m.concreteConditions as MissionCondition[])) {
         errors.push('주문 조건이 레시피와 맞지 않아요.');
         break;
       }
@@ -2718,7 +2774,7 @@ export function checkInvariants(data: GameData): string[] {
   for (const w of data.works) {
     if (w.giftedTo && !data.residents.some((r) => r.id === w.giftedTo)) issues.push('선물한 주민이 없어요');
     const kind = (w.payload as { kind?: string }).kind;
-    if (['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher'].includes(w.jobId) && kind !== w.jobId) issues.push('작품 종류가 직업과 맞지 않아요');
+    if (['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher', 'hotelier'].includes(w.jobId) && kind !== w.jobId) issues.push('작품 종류가 직업과 맞지 않아요');
   }
   // v3 3+4단계 선택 필드 — 있을 때만 검사해 기존 세이브를 막지 않는다
   const plaza = data.village.plazaDisplay;

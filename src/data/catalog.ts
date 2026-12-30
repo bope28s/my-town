@@ -130,6 +130,12 @@ const SEEDS: ItemSeed[] = [
   { id: 'story_shelf', name: '동화 책꽂이', category: 'equipment', description: '알록달록 그림책을 꽂아 둔 책꽂이', w: 1, h: 1, layer: 'object', surfaces: ['floor'], blocks: true },
   { id: 'story_desk', name: '그림책 책상', category: 'equipment', description: '완성한 3컷 동화책을 펼쳐 놓고 보여 줘요', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
   { id: 'puppet_stage', name: '인형극 무대', category: 'decor', description: '빨간 막이 달린 작은 동화 인형극 무대', w: 2, h: 1, layer: 'object', surfaces: ['floor'], cost: 35, shop: true, blocks: true },
+  // ── 신규 직업 ③ 전용: 호텔리어 구름 호텔 ────────────────────
+  // 아이소메트릭 시트(shop-iso-hotelier)에서 왼쪽 위=리셉션 데스크 · 오른쪽 위=수화물 카트 · 왼쪽 아래=로비 소파 · 오른쪽 아래=객실 열쇠 진열대
+  { id: 'reception_desk', name: '리셉션 데스크', category: 'equipment', description: '초인종과 손님을 반기는 접수대', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
+  { id: 'luggage_cart', name: '수화물 카트', category: 'equipment', description: '손님 짐가방을 실어 나르는 황금 손수레', w: 1, h: 1, layer: 'object', surfaces: ['floor'], blocks: true },
+  { id: 'key_rack', name: '객실 열쇠 진열대', category: 'equipment', description: '구름 열쇠고리가 걸린 나무 열쇠함', w: 1, h: 1, layer: 'object', surfaces: ['floor'], blocks: true },
+  { id: 'lobby_sofa', name: '로비 소파', category: 'decor', description: '분홍 쿠션이 포근한 로비 소파', w: 2, h: 1, layer: 'object', surfaces: ['floor'], cost: 35, shop: true, blocks: true, rotatable: true },
   { id: 'plant_monstera', name: '몬스테라 화분', category: 'plant', description: '싱그러운 초록 잎', w: 1, h: 1, layer: 'object', surfaces: ['floor'], blocks: true },
   { id: 'plant_tulip', name: '튤립 화분', category: 'plant', description: '봄 햇살 같은 튤립', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 25, shop: true, blocks: true, placement: ['floor', 'tabletop'], tabletopScale: 0.95 },
   { id: 'plant_cactus', name: '선인장', category: 'plant', description: '동글동글 가시 없는 선인장', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 20, shop: true, blocks: true, placement: ['floor', 'tabletop'], tabletopScale: 0.85 },
@@ -387,6 +393,22 @@ export const DEFAULT_TEACHER_LAYOUT: DefaultPlacementSeed[] = [
   { itemId: 'plant_monstera', x: 0, y: 4, rotation: 0, surfaceId: 'floor' },
 ];
 
+export const DEFAULT_HOTELIER_LAYOUT: DefaultPlacementSeed[] = [
+  { itemId: 'clock', x: 1, y: 0, rotation: 0, surfaceId: 'wall' },
+  { itemId: 'bunting', x: 5, y: 0, rotation: 0, surfaceId: 'wall' },
+  { itemId: 'reception_desk', x: 0, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'key_rack', x: 2, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'luggage_cart', x: 5, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'lobby_sofa', x: 7, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'shelf', x: 0, y: 1, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'chair_mint', x: 3, y: 1, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'chair_pink', x: 6, y: 1, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'rug_star', x: 3, y: 2, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'table_round', x: 5, y: 2, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'plant_tulip', x: 8, y: 3, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'plant_monstera', x: 0, y: 4, rotation: 0, surfaceId: 'floor' },
+];
+
 export const DEFAULT_LAYOUTS: Record<string, DefaultPlacementSeed[]> = {
   baker: DEFAULT_BAKERY_LAYOUT,
   florist: DEFAULT_FLORIST_LAYOUT,
@@ -397,6 +419,7 @@ export const DEFAULT_LAYOUTS: Record<string, DefaultPlacementSeed[]> = {
   composer: DEFAULT_COMPOSER_LAYOUT,
   stargazer: DEFAULT_STARGAZER_LAYOUT,
   teacher: DEFAULT_TEACHER_LAYOUT,
+  hotelier: DEFAULT_HOTELIER_LAYOUT,
 };
 
 export function defaultLayoutFor(jobId: string): DefaultPlacementSeed[] {
@@ -436,6 +459,7 @@ export const DEFAULT_THEME_BY_JOB: Record<string, { wallpaper: string; floor: st
   composer: { wallpaper: 'wp_cream', floor: 'fl_wood' },
   stargazer: { wallpaper: 'wp_cream', floor: 'fl_wood' },
   teacher: { wallpaper: 'wp_cream', floor: 'fl_wood' },
+  hotelier: { wallpaper: 'wp_cream', floor: 'fl_wood' },
 };
 
 /** 직업별 가게 내부 빈 방 셸 배경 — 모두 room-shell.jpg 와 같은 1005×655 좌표계/원근 */
@@ -449,6 +473,7 @@ export const ROOM_SHELL_BY_JOB: Record<string, string> = {
   composer: 'room/room-composer.jpg',
   stargazer: 'room/room-stargazer.jpg',
   teacher: 'room/room-teacher.jpg',
+  hotelier: 'room/room-hotelier.jpg',
 };
 export function roomShellPath(jobId: string): string {
   return ROOM_SHELL_BY_JOB[jobId] ?? ROOM_SHELL_BY_JOB.baker;
@@ -465,6 +490,7 @@ export const JOB_DISPLAY_ITEM: Record<string, string> = {
   composer: 'composing_desk',
   stargazer: 'starchart_desk',
   teacher: 'story_desk',
+  hotelier: 'reception_desk',
 };
 
 /** 직업별 '설비' 탭 전용 설비 (가게 내부 설비 탭의 기본 필터) */
@@ -478,4 +504,5 @@ export const JOB_EQUIPMENT_IDS: Record<string, string[]> = {
   composer: ['piano', 'music_shelf', 'composing_desk'],
   stargazer: ['telescope', 'star_shelf', 'starchart_desk'],
   teacher: ['chalkboard', 'story_shelf', 'story_desk'],
+  hotelier: ['reception_desk', 'luggage_cart', 'key_rack'],
 };

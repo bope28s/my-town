@@ -68,6 +68,7 @@ import { FARMER_ORDER_POOL, FIRST_FARMER_ORDER } from '../data/farmer';
 import { COMPOSER_ORDER_POOL, FIRST_COMPOSER_ORDER } from '../data/composer';
 import { STARGAZER_ORDER_POOL, FIRST_STARGAZER_ORDER } from '../data/stargazer';
 import { TEACHER_ORDER_POOL, FIRST_TEACHER_ORDER } from '../data/teacher';
+import { HOTELIER_ORDER_POOL, FIRST_HOTELIER_ORDER, isHotelierOrderFulfillable } from '../data/hotelier';
 import { isOpenJob } from '../data/jobs';
 import { josa } from '../domain/josa';
 import { defaultAppearanceForJob, defaultAppearanceForProtagonist } from '../domain/jobOutfit';
@@ -90,7 +91,7 @@ import {
   type EventCompletion,
 } from '../domain/villageEvents';
 
-export type Screen = 'title' | 'create-village' | 'create-resident' | 'village' | 'interior' | 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer' | 'composer' | 'stargazer' | 'teacher' | 'album';
+export type Screen = 'title' | 'create-village' | 'create-resident' | 'village' | 'interior' | 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer' | 'composer' | 'stargazer' | 'teacher' | 'hotelier' | 'album';
 export type ModalId = 'settings' | 'shop' | 'today' | 'help' | 'build' | 'news' | null;
 
 export interface ToastMsg {
@@ -311,6 +312,7 @@ const MUSIC_FOR: Record<Screen, MusicTheme> = {
   composer: 'composer',
   stargazer: 'stargazer',
   teacher: 'teacher',
+  hotelier: 'hotelier',
   album: 'interior',
 };
 
@@ -324,6 +326,7 @@ const ORDER_POOLS: Record<string, { first: typeof FIRST_BAKER_ORDER; pool: typeo
   composer: { first: FIRST_COMPOSER_ORDER, pool: COMPOSER_ORDER_POOL },
   stargazer: { first: FIRST_STARGAZER_ORDER, pool: STARGAZER_ORDER_POOL },
   teacher: { first: FIRST_TEACHER_ORDER, pool: TEACHER_ORDER_POOL },
+  hotelier: { first: FIRST_HOTELIER_ORDER, pool: HOTELIER_ORDER_POOL },
 };
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1060,7 +1063,7 @@ export const useGame = create<GameStore>()((set, get) => {
       const sess = get().baker;
       const drafts = { ...get().activityDrafts };
       if (sess) {
-        for (const job of ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher'] as JobId[]) {
+        for (const job of ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher', 'hotelier'] as JobId[]) {
           const k = activityDraftKey(job, sess);
           if (k) delete drafts[k];
         }
@@ -1081,7 +1084,7 @@ export const useGame = create<GameStore>()((set, get) => {
       const cur = get().data;
       const sess = get().baker;
       const job = get().activeJobId;
-      if (!cur || !sess || !['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher'].includes(job)) {
+      if (!cur || !sess || !['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher', 'hotelier'].includes(job)) {
         get().enterInterior();
         return;
       }
@@ -1189,12 +1192,50 @@ export const useGame = create<GameStore>()((set, get) => {
           get().setToast('예전에 받은 화실 주문을 지금 도구에 맞는 새 주문으로 바꿨어요!', 'palette', 'info');
           return replacement;
         }
+        // 호텔리어 주문이 요구하는 ‘작품 진열’ 조건의 작품이 앨범에 없으면(예: 그 작품을 지웠거나 아직 안 만듦) 풀 수 있는 다음 주문으로 바꾼다
+        if (jobId === 'hotelier' && !isHotelierOrderFulfillable(existing.concreteConditions, cur.works)) {
+          const poolSet = ORDER_POOLS.hotelier;
+          const doneCount = completedOrderCount(cur, jobId);
+          let cand = existing;
+          for (let k = 0; k < poolSet.pool.length; k++) {
+            const tpl = poolSet.pool[(doneCount - 1 + k + poolSet.pool.length) % poolSet.pool.length];
+            if (!isHotelierOrderFulfillable(tpl.conditions, cur.works)) continue;
+            cand = makeJobMissionFromTemplate(
+              cur.village.id,
+              cur.slot.slotId,
+              jobId,
+              { templateId: tpl.templateId, title: tpl.title, icon: tpl.icon, fromName: tpl.fromName, type: tpl.type, conditions: tpl.conditions, reward: tpl.reward },
+              cur.village.day,
+            );
+            break;
+          }
+          if (cand.id !== existing.id) {
+            const next: GameData = {
+              ...cur,
+              missions: [...cur.missions.map((m) => (m.id === existing.id ? { ...m, status: 'expired' as const } : m)), cand],
+            };
+            set({ data: next, baker: { mode: 'order', missionId: cand.id, seedWorkId: null, villageInstanceId: currentInstanceIdOf(next) } });
+            queuePersist(next);
+            get().setToast('지금 앨범에 있는 작품으로 할 수 있는 호텔리어 주문으로 바꿨어요!', 'hotel', 'info');
+            return cand;
+          }
+        }
         set({ baker: { mode: 'order', missionId: existing.id, seedWorkId: null, villageInstanceId: currentInstanceIdOf(cur) } });
         return existing;
       }
       const poolSet = ORDER_POOLS[jobId] ?? ORDER_POOLS.baker;
       const completedCount = completedOrderCount(cur, jobId);
-      const tpl = completedCount === 0 ? poolSet.first : poolSet.pool[(completedCount - 1) % poolSet.pool.length];
+      let tpl = completedCount === 0 ? poolSet.first : poolSet.pool[(completedCount - 1) % poolSet.pool.length];
+      // 호텔리어 — 작품 진열 조건의 작품이 아직 앨범에 없으면 그 주문을 건너뛰고 지금 풀 수 있는 주문을 고른다
+      if (jobId === 'hotelier' && completedCount > 0 && !isHotelierOrderFulfillable(tpl.conditions, cur.works)) {
+        for (let k = 1; k < poolSet.pool.length; k++) {
+          const cand = poolSet.pool[(completedCount - 1 + k) % poolSet.pool.length];
+          if (isHotelierOrderFulfillable(cand.conditions, cur.works)) {
+            tpl = cand;
+            break;
+          }
+        }
+      }
       const mission = makeJobMissionFromTemplate(cur.village.id, cur.slot.slotId, jobId, {
         templateId: tpl.templateId,
         title: tpl.title,

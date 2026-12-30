@@ -459,7 +459,7 @@ export interface BakerWorkPayload {
 export type BakeLevel = 'soft' | 'perfect' | 'toasty' | 'burnt';
 
 // ── 2단계 직업 3종 작품 데이터 (플로리스트·수의사·패션디자이너) ──────
-export type WorkKind = 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer' | 'composer' | 'stargazer' | 'teacher';
+export type WorkKind = 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer' | 'composer' | 'stargazer' | 'teacher' | 'hotelier';
 
 export type FloristStyleId = 'bouquet' | 'pot';
 export type FloristFlowerId = 'rose' | 'tulip' | 'sunflower' | 'daisy';
@@ -1057,7 +1057,57 @@ export interface TeacherWorkPayload {
   titleIdx: number;
 }
 
-export type AnyWorkPayload = BakerWorkPayload | FloristWorkPayload | VetWorkPayload | FashionWorkPayload | ArtistWorkPayload | FarmerWorkPayload | ComposerWorkPayload | StargazerWorkPayload | TeacherWorkPayload;
+// ── 신규 직업 ③ 호텔리어(구름 호텔) 작품 데이터 ────────────────────
+/** 1단계 객실 테마 4종 — 포근 햇살 스위트 · 별빛 구름 룸 · 숲속 티룸 · 노을 바다 룸 */
+export type HotelierThemeId = 'sunny' | 'cloud' | 'forest' | 'sunset';
+/** 1단계 침구 색 4종 — 구름 크림 · 장미 홍차 · 민트 새싹 · 라벤더 꿈 */
+export type HotelierBeddingId = 'cream' | 'rose' | 'mint' | 'lavender';
+/** 1단계 조명 분위기 3종 — 아침 햇살 · 노을 무드 · 별빛 램프 */
+export type HotelierLightId = 'morning' | 'sunset' | 'starlamp';
+/** 2단계 기본 호텔 소품 6종 — 미니 케이크 · 웰컴 꽃병 · 찻잔 세트 · 쿠션 · 스탠드 · 웰컴 곰 */
+export type HotelierPropId = 'cake' | 'vase' | 'teacup' | 'cushion' | 'lamp' | 'teddy';
+/** 2단계 객실 진열 자리 6곳 — 협탁 · 벽 선반 · 창가 · 티 테이블 · 침대 발치 · 코너 */
+export type HotelierSpotId = 'nightstand' | 'wall' | 'window' | 'table' | 'bedfoot' | 'corner';
+/** 3단계 웰컴 카드 문구 4안 */
+export type HotelierCardId = 'welcome' | 'cozy' | 'dream' | 'thanks';
+/** 3단계 리본·실링 스탬프 색 4종 — 장미 · 금빛 · 민트 · 라벤더 */
+export type HotelierSealId = 'rose' | 'gold' | 'mint' | 'lavender';
+/** 3단계 웰컴 기프트 4종 — 마카롱 · 허브티 · 별쿠키 · 꽃잎 엽서 */
+export type HotelierGiftId = 'macaron' | 'herbtea' | 'starcookie' | 'flowerletter';
+
+/** 2단계 진열 자리 하나 — 내가 만든 다른 9개 직업의 작품(kind 'work') 또는 기본 호텔 소품(kind 'prop') */
+export interface HotelierPlacement {
+  spot: HotelierSpotId;
+  kind: 'work' | 'prop';
+  /** 기본 호텔 소품 id (kind 'prop') */
+  prop?: HotelierPropId;
+  /** 앨범의 내 작품 id (kind 'work') */
+  workId?: string;
+  /** 그 작품의 직업 종류 — 어떤 작품인지 조건 판정·그림에 쓴다 (kind 'work') */
+  workJob?: WorkKind;
+  /** 표시용 짧은 작품 제목 (kind 'work', 선택) */
+  workTitle?: string;
+}
+
+export interface HotelierWorkPayload {
+  kind: 'hotelier';
+  /** 1단계 객실 테마 */
+  theme: HotelierThemeId;
+  /** 1단계 침구 색 */
+  bedding: HotelierBeddingId;
+  /** 1단계 조명 분위기 */
+  light: HotelierLightId;
+  /** 2단계 진열 자리 6곳 배치 (자리마다 0~1개) */
+  placements: HotelierPlacement[];
+  /** 3단계 웰컴 카드 문구 */
+  card: HotelierCardId;
+  /** 3단계 리본·실링 스탬프 색 */
+  seal: HotelierSealId;
+  /** 3단계 웰컴 기프트 */
+  gift: HotelierGiftId;
+}
+
+export type AnyWorkPayload = BakerWorkPayload | FloristWorkPayload | VetWorkPayload | FashionWorkPayload | ArtistWorkPayload | FarmerWorkPayload | ComposerWorkPayload | StargazerWorkPayload | TeacherWorkPayload | HotelierWorkPayload;
 
 export interface Work {
   id: string;
