@@ -5,7 +5,7 @@
  - shop-iso-teacher : 2×2 아이소메트릭 시트(gray #8E8E8E) remove_bg_flat → furniture/{chalkboard,story_shelf,story_desk,puppet_stage}.png (300)
  - room-teacher     : room-shell.jpg 구도 유지본(1005×655) → room/room-teacher.jpg
  - stage-teacher    : stage-teacher.png → img/stage-teacher.jpg
- - hero-sheet       : 2×2 시트 → teacher/hero-{dragon,rabbit,squirrel,cat}.png (정사각 320 · 아래 정렬)
+ - hero-sheet       : 2×2 시트 → cut_flat_strict(외곽 플러드필만·턱밑/목 그늘 보호·별빛 글로우 제거) → teacher/hero-{dragon,rabbit,squirrel,cat}.png (정사각 320 · 아래 정렬)
  - place-sheet      : 2×2 시트 → teacher/place-{cabin,cloud,train,hill}.png (정사각 360)
  - sticker-sheet    : 3×3 시트 → teacher/sticker-{key,star,umbrella,heart,letter,note,lantern,flower,rainbow}.png (정사각 128)
 
@@ -19,7 +19,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from process_assets import save_png, save_jpg, src, OUT, RAW  # noqa: E402
-from process_assets_stage2 import remove_bg_flat, grid_cells  # noqa: E402
+from process_assets_stage2 import remove_bg_flat, grid_cells, cut_flat_strict, premult_resize  # noqa: E402
 from process_assets_redesign import cut_gray_studio  # noqa: E402
 
 
@@ -35,7 +35,7 @@ def alpha_bbox(im):
     return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
 
 
-def save_square_png(im, rel_path, size, pad=0.05, align="center"):
+def save_square_png(im, rel_path, size, pad=0.05, align="center", premult=False):
     """알파 경계로 잘라 정사각 캔버스에 가운데(또는 아래) 정렬해 저장 — 캔버스에서 위치를 예측하기 쉽게."""
     im = im.convert("RGBA")
     im = im.crop(alpha_bbox(im))
@@ -43,7 +43,7 @@ def save_square_png(im, rel_path, size, pad=0.05, align="center"):
     k = min(inner / im.width, inner / im.height)
     w = max(1, int(round(im.width * k)))
     h = max(1, int(round(im.height * k)))
-    sm = im.resize((w, h), Image.LANCZOS)
+    sm = premult_resize(im, (w, h)) if premult else im.resize((w, h), Image.LANCZOS)
     canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     x = (size - w) // 2
     if align == "bottom":
@@ -95,10 +95,11 @@ def build_heroes():
     if not raw_exists("hero-sheet"):
         print("skip missing hero-sheet")
         return
-    im = remove_bg_flat(src("hero-sheet"), t_main=24)
+    sheet = src("hero-sheet")
     ids = ["dragon", "rabbit", "squirrel", "cat"]
-    for cell, hid in zip(grid_cells(im, 2, 2), ids):
-        save_square_png(cell, f"teacher/hero-{hid}.png", 320, pad=0.04, align="bottom")
+    for cell, hid in zip(grid_cells(sheet, 2, 2), ids):
+        cut = cut_flat_strict(cell, d_main=24.0, glow_r=20.0)
+        save_square_png(cut, f"teacher/hero-{hid}.png", 320, pad=0.04, align="bottom", premult=True)
 
 
 def build_places():

@@ -1,4 +1,10 @@
-import type { StargazerRibbonDef, StargazerConstellationDef, StargazerVesselDef } from '../data/stargazer';
+import type {
+  StargazerRibbonDef,
+  StargazerConstellationDef,
+  StargazerVesselDef,
+  StargazerToneDef,
+  StargazerBeadDef,
+} from '../data/stargazer';
 import type { StargazerWorkPayload } from '../domain/types';
 import {
   STARGAZER_BEAD_BY_ID,
@@ -278,6 +284,136 @@ function vesselLayout(v: StargazerVesselDef, imgW: number, imgH: number, x: numb
 }
 
 /**
+ * 'inside' 그릇(유리병·별 등불) 유리 안쪽에 담기는 별하늘 한 겹.
+ *  - 유리 창 모양(타원 rx·ry) 크기의 오프스크린 캔버스에 밤하늘 · 작은 별 · 가장자리 그늘 ·
+ *    별가루 안개 · 별자리 · 유리 표면 광택을 차례로 그린 뒤,
+ *    가장자리를 방사형 그라디언트(destination-in)로 부드럽게 녹여(페더) 본 캔버스에 얹는다.
+ *  - 딱딱한 원 클립이 스티커처럼 도드라지지 않고, 별빛이 유리 안쪽 굴곡을 따라 은은히 스며들며
+ *    들며, 가운데는 살짝 투명(0.9)해 유리 결이 비쳐 보인다.
+ */
+function drawStargazerInsideSky(
+  ctx: CanvasRenderingContext2D,
+  cdef: StargazerConstellationDef | undefined,
+  edges: number[],
+  tone: StargazerToneDef,
+  bead: StargazerBeadDef,
+  sky: { cx: number; cy: number; side: number },
+  rx: number,
+  ry: number,
+  S: number,
+  background: boolean,
+  seed: number,
+): void {
+  const oc = document.createElement('canvas');
+  const res = 2; // 오프스크린 해상도 배율
+  const cw = Math.max(2, Math.ceil(rx * 2 * res));
+  const ch = Math.max(2, Math.ceil(ry * 2 * res));
+  oc.width = cw;
+  oc.height = ch;
+  const octx = oc.getContext('2d') as CanvasRenderingContext2D | null;
+  if (!octx) return;
+  octx.scale(cw / (rx * 2), ch / (ry * 2));
+  octx.translate(-(sky.cx - rx), -(sky.cy - ry));
+  octx.lineJoin = 'round';
+  octx.lineCap = 'round';
+
+  // 1) 유리 안쪽 밤하늘 — 아주 살짝 비치는 깊은 색(유리 결·밝기가 10%쯤 비쳐 보이게)
+  const skyG = octx.createLinearGradient(sky.cx, sky.cy - ry, sky.cx, sky.cy + ry);
+  skyG.addColorStop(0, hexA(tone.deep, 0.9));
+  skyG.addColorStop(1, hexA(tone.light, 0.88));
+  octx.fillStyle = skyG;
+  octx.beginPath();
+  octx.ellipse(sky.cx, sky.cy, rx, ry, 0, 0, Math.PI * 2);
+  octx.fill();
+
+  // 2) 창 안 작은 배경 별
+  const sRnd = mulberry32(seed);
+  for (let i = 0; i < 18; i++) {
+    const a = sRnd() * Math.PI * 2;
+    const d = Math.sqrt(sRnd()) * 0.94;
+    octx.beginPath();
+    octx.arc(sky.cx + Math.cos(a) * rx * d, sky.cy + Math.sin(a) * ry * d, S * (0.003 + sRnd() * 0.005), 0, Math.PI * 2);
+    octx.fillStyle = hexA('#FFFDF4', 0.4 + sRnd() * 0.45);
+    octx.fill();
+  }
+
+  // 3) 창 가장자리 비네트 — 유리 안쪽의 둥근 그늘
+  octx.save();
+  octx.translate(sky.cx, sky.cy);
+  octx.scale(rx, ry);
+  const wVg = octx.createRadialGradient(0, 0, 0.62, 0, 0, 1.02);
+  wVg.addColorStop(0, 'rgba(10, 8, 28, 0)');
+  wVg.addColorStop(1, 'rgba(10, 8, 28, 0.42)');
+  octx.fillStyle = wVg;
+  octx.beginPath();
+  octx.arc(0, 0, 1.02, 0, Math.PI * 2);
+  octx.fill();
+  octx.restore();
+
+  // 4) 별가루(구슬 색) 안개 — 밤하늘 안을 구슬 색으로 물들인다
+  if (background) {
+    octx.save();
+    octx.translate(sky.cx, sky.cy);
+    octx.scale(rx, ry);
+    const mist = octx.createRadialGradient(0, 0, 0, 0, 0, 0.95);
+    mist.addColorStop(0, hexA(bead.hex, 0.5));
+    mist.addColorStop(0.6, hexA(bead.light, 0.2));
+    mist.addColorStop(1, hexA(bead.hex, 0));
+    octx.fillStyle = mist;
+    octx.beginPath();
+    octx.arc(0, 0, 0.95, 0, Math.PI * 2);
+    octx.fill();
+    octx.restore();
+  }
+
+  // 5) 별자리
+  if (cdef) {
+    drawStargazerConstellation(octx, cdef, edges, sky.cx, sky.cy, sky.side, {
+      glowColor: bead.hex,
+      lineColor: bead.light,
+      starColor: '#FFFDF4',
+      intensity: background ? 1 : 0.95,
+      sparkle: true,
+    });
+  }
+
+  // 6) 유리 표면 반짝 하이라이트 — 윗쪽 왼편 곡면을 따라 흐르는 은은한 광택
+  octx.save();
+  octx.translate(sky.cx - rx * 0.46, sky.cy - ry * 0.52);
+  octx.rotate(-0.6);
+  const sheen = octx.createRadialGradient(0, 0, 0, 0, 0, rx * 0.34);
+  sheen.addColorStop(0, 'rgba(255,255,255,0.34)');
+  sheen.addColorStop(0.55, 'rgba(255,255,255,0.16)');
+  sheen.addColorStop(1, 'rgba(255,255,255,0)');
+  octx.fillStyle = sheen;
+  octx.beginPath();
+  octx.ellipse(0, 0, rx * 0.34, ry * 0.16, 0, 0, Math.PI * 2);
+  octx.fill();
+  octx.restore();
+
+  // 7) 가장자리 페더 — 중앙은 꽉 차고 테두리로 갈수록 투명해져 유리 벽으로 스며든다
+  octx.setTransform(1, 0, 0, 1, 0, 0);
+  octx.globalCompositeOperation = 'destination-in';
+  octx.save();
+  octx.translate(cw / 2, ch / 2);
+  octx.scale(cw / 2, ch / 2);
+  const fade = octx.createRadialGradient(0, 0, 0, 0, 0, 1);
+  fade.addColorStop(0, 'rgba(0,0,0,1)');
+  fade.addColorStop(0.72, 'rgba(0,0,0,1)');
+  fade.addColorStop(0.86, 'rgba(0,0,0,0.62)');
+  fade.addColorStop(0.95, 'rgba(0,0,0,0.22)');
+  fade.addColorStop(1, 'rgba(0,0,0,0)');
+  octx.fillStyle = fade;
+  octx.beginPath();
+  octx.arc(0, 0, 1, 0, Math.PI * 2);
+  octx.fill();
+  octx.restore();
+  octx.globalCompositeOperation = 'source-over';
+
+  ctx.drawImage(oc, sky.cx - rx, sky.cy - ry, rx * 2, ry * 2);
+}
+
+/**
  * 별지기 작품 하나를 정사각 상자 (x, y, S) 안에 그린다.
  *  - background true 면 밤하늘 둥근 카드 배경 위에, false 면 투명 배경 위에 그린다.
  */
@@ -368,68 +504,38 @@ export function drawStargazerArt(
     ctx.restore();
   }
 
-  // 별자리 그리기 — 'inside' 는 그릇 창 안에 클립
-  ctx.save();
+  // 별자리 그리기 — 'inside' 는 그릇 유리 안쪽에 담는다 (가장자리를 부드럽게 녹인 별하늘 + 유리 앞면 레이어)
   if (v.mode === 'inside') {
-    ctx.beginPath();
-    ctx.arc(sky.cx, sky.cy, S * v.window.r * 0.98, 0, Math.PI * 2);
-    ctx.clip();
-    // 창 안 깊은 밤하늘 — 유리병·등불의 밝은 유리 위에서도 별자리가 또렷하게 보이도록
-    const wr = S * v.window.r;
-    const skyG = ctx.createLinearGradient(sky.cx, sky.cy - wr, sky.cx, sky.cy + wr);
-    skyG.addColorStop(0, hexA(tone.deep, 0.95));
-    skyG.addColorStop(1, hexA(tone.light, 0.95));
-    ctx.fillStyle = skyG;
-    ctx.beginPath();
-    ctx.arc(sky.cx, sky.cy, wr * 1.02, 0, Math.PI * 2);
-    ctx.fill();
-    // 창 안 작은 배경 별
-    const sRnd = mulberry32(tone.id.length * 53 + payload.constellation.charCodeAt(0) * 11 + payload.vessel.charCodeAt(0) * 7 + 3);
-    for (let i = 0; i < 18; i++) {
-      const a = sRnd() * Math.PI * 2;
-      const d = Math.sqrt(sRnd()) * wr * 0.94;
+    const rx = S * (v.window.rx ?? v.window.r);
+    const ry = S * (v.window.ry ?? v.window.r);
+    const seed = tone.id.length * 53 + payload.constellation.charCodeAt(0) * 11 + payload.vessel.charCodeAt(0) * 7 + 3;
+    drawStargazerInsideSky(ctx, cdef, payload.edges, tone, bead, sky, rx, ry, S, background, seed);
+    // 유리 앞면 레이어 — 별하늘 위에 유리 광택·명줄·금빛 별 장식(asset에 있는 것)을 덮어 그려
+    // '병 속에 담긴 별빛'처럼 보이게 한다
+    if (v.front) {
+      const fimg = getImage(v.front);
+      ctx.drawImage(fimg, box.x, box.y, box.w, box.h);
+    }
+  } else {
+    // 'hanging' — 초승달 아래에 매다는 별자리: 클립 없이 안개·별자리를 그대로 그린다
+    if (background) {
+      const mist = ctx.createRadialGradient(sky.cx, sky.cy, 0, sky.cx, sky.cy, sky.side * 0.62);
+      mist.addColorStop(0, hexA(bead.hex, 0.55));
+      mist.addColorStop(0.6, hexA(bead.light, 0.22));
+      mist.addColorStop(1, hexA(bead.hex, 0));
+      ctx.fillStyle = mist;
       ctx.beginPath();
-      ctx.arc(sky.cx + Math.cos(a) * d, sky.cy + Math.sin(a) * d, S * (0.003 + sRnd() * 0.005), 0, Math.PI * 2);
-      ctx.fillStyle = hexA('#FFFDF4', 0.4 + sRnd() * 0.45);
+      ctx.arc(sky.cx, sky.cy, sky.side * 0.62, 0, Math.PI * 2);
       ctx.fill();
     }
-    // 창 가장자리 비네트 — 유리 안쪽의 둥근 그늘
-    const wVg = ctx.createRadialGradient(sky.cx, sky.cy, wr * 0.62, sky.cx, sky.cy, wr * 1.02);
-    wVg.addColorStop(0, 'rgba(10, 8, 28, 0)');
-    wVg.addColorStop(1, 'rgba(10, 8, 28, 0.4)');
-    ctx.fillStyle = wVg;
-    ctx.beginPath();
-    ctx.arc(sky.cx, sky.cy, wr * 1.02, 0, Math.PI * 2);
-    ctx.fill();
+    drawStargazerConstellation(ctx, cdef, payload.edges, sky.cx, sky.cy, sky.side, {
+      glowColor: bead.hex,
+      lineColor: bead.light,
+      starColor: '#FFFDF4',
+      intensity: background ? 1 : 0.95,
+      sparkle: true,
+    });
   }
-  // 별가루(구슬 색) 안개 — 밤하늘 안을 구슬 색으로 물들인다
-  if (background) {
-    const mist = ctx.createRadialGradient(sky.cx, sky.cy, 0, sky.cx, sky.cy, sky.side * 0.62);
-    mist.addColorStop(0, hexA(bead.hex, 0.55));
-    mist.addColorStop(0.6, hexA(bead.light, 0.22));
-    mist.addColorStop(1, hexA(bead.hex, 0));
-    ctx.fillStyle = mist;
-    ctx.beginPath();
-    ctx.arc(sky.cx, sky.cy, sky.side * 0.62, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  drawStargazerConstellation(ctx, cdef, payload.edges, sky.cx, sky.cy, sky.side, {
-    glowColor: bead.hex,
-    lineColor: bead.light,
-    starColor: '#FFFDF4',
-    intensity: background ? 1 : 0.95,
-    sparkle: true,
-  });
-  // 유리 표면 반짝 하이라이트
-  if (v.mode === 'inside') {
-    ctx.save();
-    ctx.beginPath();
-    ctx.ellipse(sky.cx - sky.side * 0.24, sky.cy - sky.side * 0.27, sky.side * 0.16, sky.side * 0.07, -0.6, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255,255,255,0.28)';
-    ctx.fill();
-    ctx.restore();
-  }
-  ctx.restore();
 
   // 리본
   drawStargazerRibbon(ctx, x + S * v.ribbon.cx, y + S * v.ribbon.cy, S * v.ribbon.w, ribbon);

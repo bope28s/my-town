@@ -78,6 +78,8 @@ export const STARGAZER_VESSEL_ASSET_IDS = ['jar', 'mobile', 'lantern'] as const;
 export const STARGAZER_CHARM_ASSET_IDS = ['moon', 'star', 'cloud', 'comet'] as const;
 export const STARGAZER_ASSET_PATHS: string[] = [
   ...STARGAZER_VESSEL_ASSET_IDS.map((id) => `stargazer/vessel-${id}.png`),
+  // 유리병 앞면 레이어 — 별하늘 위에 덮어 그리는 유리 윤기·명줄·금빛 별 장식
+  'stargazer/vessel-jar-front.png',
   ...STARGAZER_CHARM_ASSET_IDS.map((id) => `stargazer/charm-${id}.png`),
 ];
 // 신규 직업 ② 교사(무지개 학교) — 1단계 주인공 인형 4종·장소 배경 4종 · 2단계 소품 스티커 9종 (assets/teacher/ 폴더 — 런타임 캐시)

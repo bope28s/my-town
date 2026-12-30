@@ -824,6 +824,7 @@ describe('별지기 화면 · 에셋 · 지연 로딩 연결', () => {
       'public/assets/furniture/starchart_desk.png',
       'public/assets/furniture/celestial_globe.png',
       'public/assets/stargazer/vessel-jar.png',
+      'public/assets/stargazer/vessel-jar-front.png',
       'public/assets/stargazer/vessel-mobile.png',
       'public/assets/stargazer/vessel-lantern.png',
       'public/assets/stargazer/charm-moon.png',
@@ -838,6 +839,7 @@ describe('별지기 화면 · 에셋 · 지연 로딩 연결', () => {
     expect(paths).toEqual(
       [
         'stargazer/vessel-jar.png',
+        'stargazer/vessel-jar-front.png',
         'stargazer/vessel-mobile.png',
         'stargazer/vessel-lantern.png',
         'stargazer/charm-moon.png',
@@ -850,6 +852,7 @@ describe('별지기 화면 · 에셋 · 지연 로딩 연결', () => {
     );
     // 방·무대 배경은 배열·바인딩 목록과도 맞다
     expect(Object.values(STARGAZER_VESSEL_BY_ID).every((v) => paths.includes(v.asset))).toBe(true);
+    expect(Object.values(STARGAZER_VESSEL_BY_ID).every((v) => !v.front || paths.includes(v.front))).toBe(true);
     expect(Object.values(STARGAZER_CHARM_BY_ID).every((c) => !c.asset || paths.includes(c.asset))).toBe(true);
   });
 });

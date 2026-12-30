@@ -321,8 +321,12 @@ export interface StargazerVesselDef {
   asset: string;
   /** 별자리를 담는 방식 — 'inside' = 그릇 안 창에 담기 · 'hanging' = 초승달 아래에 매달기 */
   mode: 'inside' | 'hanging';
-  /** 별자리 자리 — 정사각 그림 상자 기준 정규화 (cx·cy = 0~1 중심, r = 상자 한 변 대비 반지름) */
-  window: { cx: number; cy: number; r: number };
+  /** 별자리 자리 — 정사각 그림 상자 기준 정규화 (cx·cy = 0~1 중심, r = 별자리 상자 기준 반지름)
+   *  rx·ry 를 주면 별하늘을 담는 유리 창 모양(타원, 상자 한 변 대비 반지름)을 따로 정한다.
+   *  유리병은 가운데가 부푼 둥근 배(배 중심 0.5·0.622 · 유리 안쪽 반지름 0.352)에 맞춘다. */
+  window: { cx: number; cy: number; r: number; rx?: number; ry?: number };
+  /** 유리 앞면 레이어 — 별하늘 위에 덮어 그리는 유리 광택·명줄·금빛 별 장식 (그림 상자와 같은 비율의 PNG) */
+  front?: string;
   /** 리본을 두는 자리 (그림 상자 기준 정규화) */
   ribbon: { cx: number; cy: number; w: number };
   /** 장식 참 — 단 자리(cx·cy)와 줄이 시작하는 곳(fx·fy), 크기(상자 한 변 대비) */
@@ -337,7 +341,8 @@ export const STARGAZER_VESSELS: StargazerVesselDef[] = [
     hint: '동그란 유리병 안에 별자리를 담아요',
     asset: 'stargazer/vessel-jar.png',
     mode: 'inside',
-    window: { cx: 0.5, cy: 0.6, r: 0.3 },
+    window: { cx: 0.5, cy: 0.622, r: 0.3, rx: 0.352, ry: 0.352 },
+    front: 'stargazer/vessel-jar-front.png',
     ribbon: { cx: 0.5, cy: 0.315, w: 0.17 },
     charm: { cx: 0.315, cy: 0.43, fx: 0.4, fy: 0.31, scale: 0.17 },
   },

@@ -6,8 +6,8 @@
  - room-hotelier     : room-shell.jpg 구도 유지본(1005×655) → room/room-hotelier.jpg
  - stage-hotelier    : stage-hotelier.png → img/stage-hotelier.jpg
  - theme-sheet       : 2×2 시트 → hotelier/theme-{sunny,cloud,forest,sunset}.png (정사각 400 · 알파 경계 크롭)
- - prop-sheet        : 3×2 시트 → hotelier/prop-{cake,vase,teacup,cushion,lamp,teddy}.png (정사각 160)
- - gift-sheet        : 2×2 시트 → hotelier/gift-{macaron,herbtea,starcookie,flowerletter}.png (정사각 160)
+ - prop-sheet        : 3×2 시트 → hotelier/prop-{cake,vase,teacup,cushion,lamp,teddy}.png (정사각 160 · cushion은 cut_flat_strict로 따로 누끼)
+ - gift-sheet        : 2×2 시트 → hotelier/gift-{macaron,herbtea,starcookie,flowerletter}.png (정사각 160 · macaron은 cut_flat_strict로 따로 누끼)
 
 실행: python3 scripts/process_assets_hotelier.py [building|furniture|room|stage|themes|props|gifts]
 """
@@ -20,7 +20,7 @@ from scipy import ndimage
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from process_assets import save_png, save_jpg, src, OUT, RAW  # noqa: E402
-from process_assets_stage2 import remove_bg_flat, grid_cells  # noqa: E402
+from process_assets_stage2 import remove_bg_flat, grid_cells, cut_flat_strict, premult_resize  # noqa: E402
 from process_assets_redesign import cut_gray_studio  # noqa: E402
 
 
@@ -36,7 +36,7 @@ def alpha_bbox(im):
     return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
 
 
-def save_square_png(im, rel_path, size, pad=0.05, align="center"):
+def save_square_png(im, rel_path, size, pad=0.05, align="center", premult=False):
     """알파 경계로 잘라 정사각 캔버스에 가운데(또는 아래) 정렬해 저장 — 캔버스에서 위치를 예측하기 쉽게."""
     im = im.convert("RGBA")
     im = im.crop(alpha_bbox(im))
@@ -44,7 +44,7 @@ def save_square_png(im, rel_path, size, pad=0.05, align="center"):
     k = min(inner / im.width, inner / im.height)
     w = max(1, int(round(im.width * k)))
     h = max(1, int(round(im.height * k)))
-    sm = im.resize((w, h), Image.LANCZOS)
+    sm = premult_resize(im, (w, h)) if premult else im.resize((w, h), Image.LANCZOS)
     canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     x = (size - w) // 2
     if align == "bottom":
@@ -160,8 +160,16 @@ def build_themes():
         print("saved", os.path.relpath(path, os.path.dirname(OUT)), sq.size, f"{os.path.getsize(path)//1024}KB")
 
 
-def punch_enclosed_bg(im, tol=30):
-    """손잡이 안처럼 물체에 둘러싸여 플러드필이 못 닿은 배경 회색을 투명으로 뚫는다."""
+def punch_enclosed_bg(im, tol=30, d_core=5.0, core_frac=0.5, d_mean=6.5, min_area=40):
+    """손잡이 고리 안처럼 물체에 둘러싸여 플러드필이 못 닿은 '진짜 배경 회색'만 투명으로 뚫는다.
+
+    예전에는 배경과의 거리(tol)만 보고 셀 전체에서 배경색에 가까운 픽셀을 전부 뚫었다.
+    그래서 쿠션 우측 하단 그늘·마카롱 아래쪽 그늘·유리 주전자 몸통·꽃병 그늘처럼
+    배경색과 비슷한 회색빛 어두운 면까지 파먹혀 잔 구멍이 생겼다.
+    이제는 tol 안의 '연결된 면'마다 통계를 내어, 거의 정확한 배경색(dist<d_core)이 절반 이상이고
+    평균이 배경에 아주 가깝고(d_mean), 면적이 충분한(min_area) 진짜 고리 구멍만 뚫는다.
+    주전자 손잡이 고리(teacup 744px · herbtea 2309px)는 통과하고, 그늘 덩어리들은 모두 탈락한다.
+    """
     arr = np.asarray(im.convert("RGBA")).astype(np.float32).copy()
     h, w = arr.shape[:2]
     ring = np.zeros((h, w), bool)
@@ -172,9 +180,26 @@ def punch_enclosed_bg(im, tol=30):
     bg = np.median(arr[ring][:, :3], axis=0)
     dist = np.sqrt(((arr[..., :3] - bg) ** 2).sum(2))
     hole = (dist < tol) & (arr[..., 3] > 0)
-    arr[..., 3][hole] = 0
+    lab, n = ndimage.label(hole)
+    punched = np.zeros_like(hole)
+    for i in range(1, n + 1):
+        m = lab == i
+        if int(m.sum()) < min_area:
+            continue
+        if float(dist[m].mean()) > d_mean:
+            continue
+        if float((dist[m] < d_core).mean()) < core_frac:
+            continue
+        punched |= m
+    arr[..., 3][punched] = 0
     out = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGBA")
     return out
+
+
+# 내부·실루엣 그늘을 배경으로 파먹지 않도록 엄격한 테두리 플러드필로 따로 누끼 내는 2종
+# (쿠션 밑단 그늘, 파란 마카롱 옆 그늘 → 예전 t_main=26 누끼가 베어 먹었다)
+STRICT_PROP_IDS = {"cushion"}
+STRICT_GIFT_IDS = {"macaron"}
 
 
 def build_props():
@@ -183,7 +208,12 @@ def build_props():
         return
     im = remove_bg_flat(src("prop-sheet"), t_main=26)
     ids = ["cake", "vase", "teacup", "cushion", "lamp", "teddy"]
-    for cell, pid in zip(grid_cells(im, 3, 2), ids):
+    raw_cells = grid_cells(src("prop-sheet"), 3, 2)
+    for cell, rcell, pid in zip(grid_cells(im, 3, 2), raw_cells, ids):
+        if pid in STRICT_PROP_IDS:
+            cut = cut_flat_strict(rcell, d_main=26.0)
+            save_square_png(cut, f"hotelier/prop-{pid}.png", 160, pad=0.05, align="center", premult=True)
+            continue
         cell = punch_enclosed_bg(cell)
         save_square_png(cell, f"hotelier/prop-{pid}.png", 160, pad=0.05, align="center")
 
@@ -194,7 +224,12 @@ def build_gifts():
         return
     im = remove_bg_flat(src("gift-sheet"), t_main=26)
     ids = ["macaron", "herbtea", "starcookie", "flowerletter"]
-    for cell, gid in zip(grid_cells(im, 2, 2), ids):
+    raw_cells = grid_cells(src("gift-sheet"), 2, 2)
+    for cell, rcell, gid in zip(grid_cells(im, 2, 2), raw_cells, ids):
+        if gid in STRICT_GIFT_IDS:
+            cut = cut_flat_strict(rcell, d_main=26.0)
+            save_square_png(cut, f"hotelier/gift-{gid}.png", 160, pad=0.05, align="center", premult=True)
+            continue
         cell = punch_enclosed_bg(cell)
         save_square_png(cell, f"hotelier/gift-{gid}.png", 160, pad=0.05, align="center")
 

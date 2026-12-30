@@ -95,6 +95,73 @@ def remove_bg_tight(im, t=8):
     return out
 
 
+def flood_from_border(cand):
+    """테두리(가장자리)에서 이어진 후보 영역만 True — 물체 안쪽에 갇힌 영역은 건드리지 않는다."""
+    lab, _n = ndimage.label(cand)
+    border = set(np.unique(np.r_[lab[0, :], lab[-1, :], lab[:, 0], lab[:, -1]]))
+    border.discard(0)
+    return np.isin(lab, list(border))
+
+
+def cut_flat_strict(im, d_main=26.0, chroma_max=5.0, d_core=5.0, min_speck=40, erode=1, sigma=0.8, glow_r=0.0):
+    """평평한 중성 회색 스튜디오 배경 위 3D 클레이 에셋 전용 누끼 — 테두리 플러드필만 쓴다.
+
+    remove_bg_flat(t_main≈24~26)은 배경색과의 단순 거리만 보기 때문에, 실루엣·안쪽의 회색빛
+    어두운 그늘이 배경으로 새어 파먹힌다(별냥이 턱밑·목 그림자, 쿠션 밑단 그늘, 파란 마카롱 옆 그늘).
+    여기서는 플러드필 후보를 '중성에 가까운 픽셀(채도 < chroma_max)' 또는 '거의 배경색(d_core)'으로
+    제한해 색기가 도는 그늘(라벤더·청록 등)은 배경으로 뚫리지 않게 막는다.
+    glow_r > 0 이면 밝은 따뜻한 발광 참 주변 glow_r px 안의 빛무리는 배경 후보로 허용한다(글로우 헤일로 제거).
+    테두리는 코어를 erode px 깎은 뒤 가우시안 소프트 알파 + 경계 디프린지(안쪽 불투명 색으로 바꿔치기).
+    """
+    rgb = im.convert("RGB")
+    arr = np.asarray(rgb).astype(np.float32)
+    ring = np.concatenate(
+        [arr[:8].reshape(-1, 3), arr[-8:].reshape(-1, 3), arr[:, :8].reshape(-1, 3), arr[:, -8:].reshape(-1, 3)]
+    )
+    bg = np.median(ring, axis=0)
+    dist = np.sqrt(((arr - bg) ** 2).sum(axis=2))
+    chroma = arr.max(axis=2) - arr.min(axis=2)
+    near_glow = np.zeros(dist.shape, bool)
+    if glow_r > 0:
+        R, G, B = arr[..., 0], arr[..., 1], arr[..., 2]
+        glow = (R > 225) & (G > 140) & (B < 150) & ((R - B) > 70)
+        glab, gn = ndimage.label(glow)
+        if gn:
+            gs = ndimage.sum(glow, glab, range(1, gn + 1))
+            big = [i + 1 for i, s in enumerate(gs) if s >= 300]
+            if big:
+                near_glow = ndimage.distance_transform_edt(~np.isin(glab, big)) <= glow_r
+    cand = ((dist < d_main) & ((chroma < chroma_max) | near_glow)) | (dist < d_core)
+    fg = ~flood_from_border(cand)
+    # 배경 잡음 잔점 제거
+    lab, n = ndimage.label(fg)
+    if n > 1:
+        sizes = ndimage.sum(fg, lab, range(1, n + 1))
+        keep = {i + 1 for i, s in enumerate(sizes) if s >= max(min_speck, sizes.max() * 0.002)}
+        fg = np.isin(lab, list(keep))
+    core = ndimage.binary_erosion(fg, iterations=erode) if erode > 0 else fg
+    soft = ndimage.gaussian_filter(core.astype(np.float32), sigma)
+    alpha = np.clip((soft - 0.35) / 0.5, 0, 1)
+    alpha[alpha < 0.03] = 0
+    _d, (iy, ix) = ndimage.distance_transform_edt(~core, return_indices=True)
+    out_rgb = arr.copy()
+    edge = (alpha > 0) & (~core)
+    out_rgb[edge] = arr[iy[edge], ix[edge]]
+    out_rgb[alpha == 0] = 0
+    out = np.dstack([np.clip(out_rgb, 0, 255), alpha * 255]).astype(np.uint8)
+    return Image.fromarray(out, "RGBA")
+
+
+def premult_resize(im, size):
+    """알파 프리멀티플라이 리샘플 — 투명 픽셀의 RGB가 가장자리로 새지 않게."""
+    a = np.asarray(im.convert("RGBA")).astype(np.float32) / 255.0
+    a[..., :3] *= a[..., 3:4]
+    pre = Image.fromarray(np.clip(a * 255.0, 0, 255).astype(np.uint8), "RGBA").resize(size, Image.LANCZOS)
+    out = np.asarray(pre).astype(np.float32) / 255.0
+    out[..., :3] = np.where(out[..., 3:4] > 1e-4, out[..., :3] / np.maximum(out[..., 3:4], 1e-4), 0)
+    return Image.fromarray(np.clip(out * 255.0, 0, 255).astype(np.uint8), "RGBA")
+
+
 def grid_cells(im, cols, rows):
     w, h = im.size
     cw, ch = w // cols, h // rows
