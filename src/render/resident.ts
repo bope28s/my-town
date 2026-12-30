@@ -1175,6 +1175,18 @@ const THUMB_CROP: Record<ResidentThumbPart, { sx: number; sy: number; sw: number
 };
 
 /**
+ * 드레싱 룸 썸네일용 — patch 를 합친 최종 외형(미리보기 조합이 무엇인지 알 때도 같은 계산을 쓴다).
+ * 예전 단일 소품 patch({ accessory })만 준 미리보기는 부위 맵보다 그 값을 우선한다.
+ */
+export function mergeThumbAppearance(app: ResidentAppearance, patch?: Partial<ResidentAppearance>): ResidentAppearance {
+  const merged = { ...normalizeAppearance(app), ...patch } as ResidentAppearance;
+  if (patch && 'accessory' in patch && !('accessories' in patch)) {
+    merged.accessories = normalizeAccessories({ ...merged, accessories: undefined, accessory: patch.accessory } as ResidentAppearance);
+  }
+  return merged;
+}
+
+/**
  * 파츠 하나를 바꿔 본 모습을 동그란 크림 배경 위에 잘라 넣은 그림 썸네일.
  *  - hair / expression: 머리(얼굴) 부분 확대
  *  - outfit: 몸통~신발 부분 확대
@@ -1186,11 +1198,7 @@ export function residentThumbUrl(
   size = 120,
   patch?: Partial<ResidentAppearance>,
 ): string {
-  const merged = { ...normalizeAppearance(app), ...patch } as ResidentAppearance;
-  // 예전 단일 소품 patch({ accessory })만 준 미리보기는 부위 맵보다 그 값을 우선한다 (성장 목표 썸네일 등)
-  if (patch && 'accessory' in patch && !('accessories' in patch)) {
-    merged.accessories = normalizeAccessories({ ...merged, accessories: undefined, accessory: patch.accessory } as ResidentAppearance);
-  }
+  const merged = mergeThumbAppearance(app, patch);
   const key = `${part}|${appearanceKey(merged)}|${size}`;
   const hit = thumbCache.get(key);
   if (hit) return hit;

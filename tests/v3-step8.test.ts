@@ -1055,7 +1055,7 @@ describe('v3 8단계 ⑤: 화면 · 에셋 연결 확인', () => {
 
   it('작곡가 화면·라우팅·주문 풀·앨범 재생·광장 탭·오늘의 마을·자동 새로고침 보호에 작곡가가 연결돼 있다', () => {
     const app = read('src/App.tsx');
-    expect(app).toContain("import ComposerScreen from './screens/ComposerScreen'");
+    expect(app).toContain("lazy(() => import('./screens/ComposerScreen'))");
     expect(app).toContain("effectiveScreen === 'composer'");
     const store = read('src/store/gameStore.ts');
     expect(store).toContain("| 'composer'");

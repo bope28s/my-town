@@ -896,7 +896,7 @@ describe('v3 7단계 ⑤: 화면 · 에셋 연결 확인', () => {
 
   it('농부 화면·라우팅·주문 풀·앨범 필터·오늘의 마을·자동 새로고침 보호에 농부가 연결돼 있다', () => {
     const app = read('src/App.tsx');
-    expect(app).toContain("import FarmerScreen from './screens/FarmerScreen'");
+    expect(app).toContain("lazy(() => import('./screens/FarmerScreen'))");
     expect(app).toContain("effectiveScreen === 'farmer'");
     const store = read('src/store/gameStore.ts');
     expect(store).toContain("| 'farmer'");

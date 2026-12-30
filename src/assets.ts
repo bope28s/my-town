@@ -1,8 +1,11 @@
 /**
  * 소프트 3D 미니어처 에셋 로더
- * - public/assets/ 아래에 생성·최적화된 이미지를 앱 시작 시 미리 불러온다.
+ * - public/assets/ 아래에 생성·최적화된 이미지를 쓴다.
+ * - 앱 시작 시에는 **핵심(core) 에셋만** 미리 불러오고, 직업별 미니게임·실내 에셋과
+ *   기본 조합이 아닌 통짜 인형 조합은 그 화면에 들어갈 때 지연 로딩한다(런타임 캐시).
  * - 모든 화면·PixiJS 텍스처·Canvas 합성은 여기서 준비된 HTMLImageElement를 동기적으로 사용한다.
  */
+import { isRuntimeAssetPath, jobIdOfAssetPath } from './pwa/assetPolicy';
 
 export const CHAR_HAIRS = ['bob', 'short', 'ponytail', 'bun', 'long', 'buzz', 'side', 'curly'] as const;
 export const CHAR_OUTFITS = ['dress', 'overalls', 'tee', 'hoodie', 'baker_apron', 'baker_chef', 'vet_coat', 'shirt', 'vest', 'sweater'] as const;
@@ -167,7 +170,38 @@ export const ASSET_PATHS: string[] = [
   BIG_SMILE_ASSET,
 ];
 
+// ── 지연 로딩(Lazy Load) 분류 — 핵심 프리캐시 vs 직업별 런타임 캐시 ─────────────
+// 규칙은 src/pwa/assetPolicy.ts 한 곳에 있고, vite.config.ts(Workbox)도 같은 규칙을 쓴다.
+
+/** 설치 직후 바로 쓸 수 있어야 하는 핵심 에셋(앱 셸·타이틀/마을·가구·기본 크루·공용 소품) */
+export const CORE_ASSET_PATHS: string[] = ASSET_PATHS.filter((p) => !isRuntimeAssetPath(p));
+/** 각 직업 미니게임·실내 전용 — 그 직업에 들어갈 때 처음 받아 런타임 캐시에 둔다 */
+export const RUNTIME_ASSET_PATHS: string[] = ASSET_PATHS.filter((p) => isRuntimeAssetPath(p));
+
+/** 한 직업의 런타임 에셋 목록(미니게임 폴더 + 그 직업의 무대·방 배경). 모르는 직업이면 빈 배열 */
+export function jobAssetPaths(jobId: string): string[] {
+  return RUNTIME_ASSET_PATHS.filter((p) => jobIdOfAssetPath(p) === jobId);
+}
+
+/** 주민 한 명을 그리는 데 필요한 통짜 인형 조합 4장(본체·마스크·눈패치·입패치) */
+export function residentComboPaths(app: { hairStyle?: string; outfitStyle?: string }): string[] {
+  // 옛 저장의 'cap' 헤어는 normalizeAppearance 와 같게 'short' 로 본다
+  const rawHair = app.hairStyle === 'cap' ? 'short' : app.hairStyle;
+  const hair = (CHAR_HAIRS as readonly string[]).includes(rawHair ?? '') ? (rawHair as string) : 'bob';
+  const outfit = (CHAR_OUTFITS as readonly string[]).includes(app.outfitStyle ?? '') ? (app.outfitStyle as string) : 'dress';
+  const base = `char-v032/char-${hair}-${outfit}`;
+  return [`${base}.png`, `${base}.mask.png`, `${base}.pe.png`, `${base}.pm.png`];
+}
+
+/** 여러 주민 외형에 필요한 조합 경로를 중복 없이 모은다 */
+export function residentComboPathsFor(appearances: ReadonlyArray<{ hairStyle?: string; outfitStyle?: string }>): string[] {
+  const set = new Set<string>();
+  for (const a of appearances) for (const p of residentComboPaths(a)) set.add(p);
+  return [...set];
+}
+
 const images = new Map<string, HTMLImageElement>();
+const loading = new Map<string, Promise<void>>();
 let preloadPromise: Promise<void> | null = null;
 
 export function assetUrl(path: string): string {
@@ -175,34 +209,83 @@ export function assetUrl(path: string): string {
 }
 
 function loadOne(path: string): Promise<void> {
-  return new Promise((resolve) => {
+  if (images.has(path)) return Promise.resolve();
+  const inFlight = loading.get(path);
+  if (inFlight) return inFlight;
+  const p = new Promise<void>((resolve) => {
     const img = new Image();
     img.decoding = 'async';
     img.onload = () => {
       images.set(path, img);
+      loading.delete(path);
       resolve();
     };
     img.onerror = () => {
       console.warn('[assets] failed to load', path);
+      loading.delete(path);
       resolve();
     };
     img.src = assetUrl(path);
   });
+  loading.set(path, p);
+  return p;
 }
 
-/** 앱 시작 시 모든 에셋을 한 번에 6개씩 나눠 미리 불러온다 (브라우저 요청 한도 보호). */
+/** 목록을 6개씩 나눠 불러온다 (브라우저 요청 한도 보호) */
+async function loadLimited(paths: ReadonlyArray<string>, concurrency = 6): Promise<void> {
+  const queue = paths.filter((p) => !images.has(p));
+  if (queue.length === 0) return;
+  const workers = Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
+    while (queue.length > 0) {
+      const next = queue.shift();
+      if (next) await loadOne(next);
+    }
+  });
+  await Promise.all(workers);
+}
+
+/** 앱 시작 시 핵심 에셋만 6개씩 나눠 미리 불러온다. 직업 에셋·나머지 인형 조합은 쓰는 순간 불러온다. */
 export function preloadAssets(): Promise<void> {
-  if (!preloadPromise) {
-    const queue = [...ASSET_PATHS];
-    const worker = async (): Promise<void> => {
-      while (queue.length > 0) {
-        const next = queue.shift();
-        if (next) await loadOne(next);
-      }
-    };
-    preloadPromise = Promise.all(Array.from({ length: 6 }, () => worker())).then(() => undefined);
-  }
+  if (!preloadPromise) preloadPromise = loadLimited(CORE_ASSET_PATHS);
   return preloadPromise;
+}
+
+/** 경로들이 모두 메모리에 준비됐는지 */
+export function hasAllAssets(paths: ReadonlyArray<string>): boolean {
+  return paths.every((p) => images.has(p));
+}
+
+/** 에셋을 (이미 있으면 건너뛰고, 진행 중이면 같은 요청을 함께 기다리며) 불러온다 */
+export function ensureAssets(paths: ReadonlyArray<string>): Promise<void> {
+  return loadLimited(paths);
+}
+
+const jobEnsure = new Map<string, Promise<void>>();
+
+/** 한 직업의 미니게임·실내 전용 에셋을 모두 불러온다 — 첫 호출은 같은 약속을 함께 기다리고, 실패분은 다음 기회에 다시 시도한다 */
+export function ensureJobAssets(jobId: string): Promise<void> {
+  const paths = jobAssetPaths(jobId);
+  if (paths.length === 0) return Promise.resolve();
+  let p = jobEnsure.get(jobId);
+  if (!p) {
+    p = loadLimited(paths).then(() => {
+      if (!hasAllAssets(paths)) jobEnsure.delete(jobId);
+    });
+    jobEnsure.set(jobId, p);
+  }
+  return p;
+}
+
+/** 화면 전환을 막지 않고 해당 직업 에셋을 뒤에서 미리 받아 둔다 */
+export function prefetchJobAssets(jobId: string): void {
+  void ensureJobAssets(jobId);
+}
+
+/** 주민 외형들의 통짜 인형 조합을 불러온다 */
+export function ensureResidentAssets(
+  appearances: ReadonlyArray<{ hairStyle?: string; outfitStyle?: string }>,
+): Promise<void> {
+  return loadLimited(residentComboPathsFor(appearances));
 }
 
 /** 미리 불러온 이미지 (없으면 빈 1x1 캔버스를 돌려줘 화면이 깨지지 않게 한다) */
@@ -217,6 +300,11 @@ export function getImage(path: string): HTMLImageElement | HTMLCanvasElement {
 
 export function hasImage(path: string): boolean {
   return images.has(path);
+}
+
+/** 화면 판정용 — 메모리에 없는 경로만 골라 둔다 */
+export function missingAssets(paths: ReadonlyArray<string>): string[] {
+  return paths.filter((p) => !images.has(p));
 }
 
 /** 이미지를 캔버스로 복사 (색 바꾸기·합성용) */

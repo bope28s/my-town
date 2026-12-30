@@ -13,11 +13,10 @@ import {
   ACCESSORY_SLOTS,
   applyAccessories,
   toggleAccessoryForSlot,
-  residentThumbUrl,
   normalizeAppearance,
 } from '../render/resident';
 import { RESIDENT_NAME_SUGGESTIONS, JOB_BY_ID } from '../data/jobs';
-import { AvatarImg } from '../components/common';
+import { AvatarImg, ResidentThumb } from '../components/common';
 import { Icon, jobIcon, type IconName } from '../components/Icon';
 import { StepDots } from './CreateVillageScreen';
 import type { AccessoryId, AccessorySlot, OutfitStyleId, ResidentAppearance } from '../domain/types';
@@ -133,9 +132,6 @@ export default function CreateResidentScreen() {
     const ok = isNewShop ? await confirmBuildShop() : await createGame();
     if (!ok) setToast(isNewShop ? '가게를 짓지 못했어요. 다시 한 번 눌러 주세요.' : '마을을 만들지 못했어요. 다시 한 번 눌러 주세요.', 'info', 'soft');
   };
-
-  const thumb = (part: 'hair' | 'outfit' | 'accessory' | 'expression', patch: Partial<ResidentAppearance>) =>
-    residentThumbUrl(app, part, 112, patch);
 
   return (
     <div
@@ -331,7 +327,7 @@ export default function CreateResidentScreen() {
                         onClick={() => { sound.play('select'); setApp({ expression: o.id }); }}
                       >
                         <span className="thumb-img">
-                          <img src={thumb('expression', { expression: o.id })} alt="" draggable={false} />
+                          <ResidentThumb appearance={app} part="expression" patch={{ expression: o.id }} size={112} />
                         </span>
                         <span className="thumb-label">{o.name}</span>
                         {norm.expression === o.id && (
@@ -359,7 +355,7 @@ export default function CreateResidentScreen() {
                       onClick={() => { sound.play('select'); setApp({ hairStyle: o.id }); }}
                     >
                       <span className="thumb-img">
-                        <img src={thumb('hair', { hairStyle: o.id })} alt="" draggable={false} />
+                        <ResidentThumb appearance={app} part="hair" patch={{ hairStyle: o.id }} size={112} />
                       </span>
                       <span className="thumb-label">{o.name}</span>
                       {norm.hairStyle === o.id && (
@@ -392,7 +388,7 @@ export default function CreateResidentScreen() {
                         onClick={() => { sound.play('select'); pickOutfit(o.id); }}
                       >
                         <span className="thumb-img">
-                          <img src={thumb('outfit', preview)} alt="" draggable={false} />
+                          <ResidentThumb appearance={app} part="outfit" patch={preview} size={112} />
                         </span>
                         <span className="thumb-label">{o.name}</span>
                         {norm.outfitStyle === o.id && (
@@ -461,7 +457,7 @@ export default function CreateResidentScreen() {
                             }}
                           >
                             <span className="thumb-img">
-                              <img src={thumb('accessory', previewFor(o.id))} alt="" draggable={false} />
+                              <ResidentThumb appearance={app} part="accessory" patch={previewFor(o.id)} size={112} />
                             </span>
                             <span className="thumb-label">{o.name}</span>
                             {current === o.id && (

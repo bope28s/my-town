@@ -897,7 +897,7 @@ describe('v3 6단계 ⑤: 화면 · 에셋 연결 확인', () => {
 
   it('예술가 화면·라우팅·주문 풀·앨범 필터·오늘의 마을·자동 새로고침 보호에 예술가가 연결돼 있다', () => {
     const app = read('src/App.tsx');
-    expect(app).toContain("import ArtistScreen from './screens/ArtistScreen'");
+    expect(app).toContain("lazy(() => import('./screens/ArtistScreen'))");
     expect(app).toContain("effectiveScreen === 'artist'");
     const store = read('src/store/gameStore.ts');
     expect(store).toContain("| 'artist'");

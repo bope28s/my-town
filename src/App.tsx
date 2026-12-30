@@ -1,16 +1,10 @@
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useGame } from './store/gameStore';
 import TitleScreen from './screens/TitleScreen';
 import CreateVillageScreen from './screens/CreateVillageScreen';
 import CreateResidentScreen from './screens/CreateResidentScreen';
 import VillageScreen from './screens/VillageScreen';
 import InteriorScreen from './screens/InteriorScreen';
-import BakerScreen from './screens/BakerScreen';
-import FloristScreen from './screens/FloristScreen';
-import VetScreen from './screens/VetScreen';
-import FashionScreen from './screens/FashionScreen';
-import ArtistScreen from './screens/ArtistScreen';
-import FarmerScreen from './screens/FarmerScreen';
-import ComposerScreen from './screens/ComposerScreen';
 import AlbumScreen from './screens/AlbumScreen';
 import ShopModal from './components/ShopModal';
 import BuildShopModal from './components/BuildShopModal';
@@ -20,6 +14,20 @@ import { NewsBoardModal, EventCelebration, GrowthCelebration } from './component
 import UpdateBanner from './components/UpdateBanner';
 import SaveStatus from './components/SaveStatus';
 import { Icon } from './components/Icon';
+import { ensureAssets, hasAllAssets, jobAssetPaths, residentComboPathsFor } from './assets';
+import { roomShellPath } from './data/catalog';
+import { plazaDisplayWorksOf, wornWorkOf } from './domain/villageEvents';
+import type { GameData, JobId } from './domain/types';
+
+// 직업 미니게임 화면 7종은 별도 청크로 나눠(React.lazy) 필요한 직업에 들어갈 때 받는다.
+// (각 청크는 핵심 프리캐시에 들어가 오프라인에서도 바로 열린다)
+const BakerScreen = lazy(() => import('./screens/BakerScreen'));
+const FloristScreen = lazy(() => import('./screens/FloristScreen'));
+const VetScreen = lazy(() => import('./screens/VetScreen'));
+const FashionScreen = lazy(() => import('./screens/FashionScreen'));
+const ArtistScreen = lazy(() => import('./screens/ArtistScreen'));
+const FarmerScreen = lazy(() => import('./screens/FarmerScreen'));
+const ComposerScreen = lazy(() => import('./screens/ComposerScreen'));
 
 function Splash() {
   return (
@@ -35,15 +43,107 @@ function Splash() {
   );
 }
 
+/** 직업 에셋·청크를 준비하는 동안 잠깐 보여 주는 화면 (빈 화면 방지) */
+function AssetPrepSplash() {
+  return (
+    <div className="screen splash-screen" data-testid="asset-loading" role="status" aria-live="polite">
+      <div className="splash-mark" aria-hidden="true">
+        <Icon name="home" size={40} strokeWidth={1.3} />
+      </div>
+      <div className="splash-logo">나만의 마을</div>
+      <p className="splash-text">
+        <Icon name="sprout" size={16} /> 준비하는 중이에요...
+      </p>
+    </div>
+  );
+}
+
+/**
+ * 화면에 들어가기 전에 그 화면이 그릴 에셋(지연 로딩분)과 청크가 준비되도록 기다린다.
+ *  - 이미 메모리에 다 있으면(핵심 프리캐시·기존 로드분) 기다리지 않고 바로 그린다.
+ *  - 한 번 시도가 끝나면 실패한 파일이 있더라도 화면은 막지 않는다(예전처럼 그린다).
+ */
+function ScreenAssetsGate({
+  planKey,
+  paths,
+  chunk,
+  children,
+}: {
+  planKey: string;
+  paths: string[];
+  chunk?: () => Promise<unknown>;
+  children: ReactNode;
+}) {
+  const [settledKey, setSettledKey] = useState<string | null>(null);
+  const askedRef = useRef<string | null>(null);
+  const ready = hasAllAssets(paths) || settledKey === planKey;
+  useEffect(() => {
+    if (ready || askedRef.current === planKey) return;
+    askedRef.current = planKey;
+    let alive = true;
+    const work: Array<Promise<unknown>> = [ensureAssets(paths)];
+    if (chunk) work.push(chunk());
+    void Promise.allSettled(work).then(() => {
+      if (alive) setSettledKey(planKey);
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [planKey, ready]);
+  if (!ready) return <AssetPrepSplash />;
+  return <>{children}</>;
+}
+
+/** 주민 외형 조합 키 — 주민이 늘거나 꾸미기가 바뀌면 게이트가 다시 준비한다 */
+function lookKeyOf(data: GameData | null): string {
+  if (!data) return '';
+  return data.residents.map((r) => `${r.appearance.hairStyle}-${r.appearance.outfitStyle}`).join(',');
+}
+
+/**
+ * 주민이 입고 있는 부티크 옷 작품 — 입은 옷을 그리려면 패션 에셋이 필요하다.
+ */
+function wornJobIds(data: GameData | null): JobId[] {
+  if (!data) return [];
+  const ids = new Set<JobId>();
+  for (const r of data.residents) {
+    const w = wornWorkOf(data, r);
+    if (w) ids.add(w.jobId);
+  }
+  return [...ids].sort();
+}
+
+/**
+ * 마을 화면이 그리는 직업 에셋 — 광장에 전시한 내 작품(최대 3개)과 주민이 입고 있는 부티크 옷 작품.
+ * 이 작품들을 그리려면 그 직업의 에셋이 필요하다.
+ */
+function villageExtraJobIds(data: GameData | null): JobId[] {
+  if (!data) return [];
+  const ids = new Set<JobId>(wornJobIds(data));
+  for (const w of plazaDisplayWorksOf(data)) ids.add(w.jobId);
+  return [...ids].sort();
+}
+
 export default function App() {
   const booted = useGame((s) => s.booted);
   const screen = useGame((s) => s.screen);
   const modal = useGame((s) => s.modal);
   const baker = useGame((s) => s.baker);
+  const activeJobId = useGame((s) => s.activeJobId);
   const data = useGame((s) => s.data);
 
   const needsData = screen === 'village' || screen === 'interior' || screen === 'baker' || screen === 'florist' || screen === 'vet' || screen === 'fashion' || screen === 'artist' || screen === 'farmer' || screen === 'composer' || screen === 'album';
   const effectiveScreen = needsData && !data ? 'title' : screen;
+
+  // 지연 로딩 게이트가 기다릴 경로들 — 주민(주인공·크루·안내 친구) 조합 + 화면에 필요한 직업 에셋
+  const lookKey = lookKeyOf(data);
+  const residentPaths = data ? residentComboPathsFor(data.residents.map((r) => r.appearance)) : [];
+  const villageJobIds = effectiveScreen === 'village' ? villageExtraJobIds(data) : [];
+  const villageJobKey = villageJobIds.join(',');
+  // 실내도 입고 있는 부티크 옷 작품(주민 스프라이트에 합성)의 에셋이 필요하다
+  const interiorWornJobIds = effectiveScreen === 'interior' ? wornJobIds(data) : [];
+  const interiorWornKey = interiorWornJobIds.join(',');
 
   return (
     <div className="app-root">
@@ -54,28 +154,103 @@ export default function App() {
           {effectiveScreen === 'title' && <TitleScreen />}
           {effectiveScreen === 'create-village' && <CreateVillageScreen />}
           {effectiveScreen === 'create-resident' && <CreateResidentScreen />}
-          {effectiveScreen === 'village' && <VillageScreen />}
-          {effectiveScreen === 'interior' && <InteriorScreen />}
+          {effectiveScreen === 'village' && (
+            <ScreenAssetsGate
+              planKey={`village|${lookKey}|${villageJobKey}`}
+              paths={[...residentPaths, ...villageJobIds.flatMap((j) => jobAssetPaths(j))]}
+            >
+              <VillageScreen />
+            </ScreenAssetsGate>
+          )}
+          {effectiveScreen === 'interior' && (
+            <ScreenAssetsGate
+              planKey={`interior|${activeJobId}|${lookKey}|${interiorWornKey}`}
+              paths={[
+                roomShellPath(activeJobId),
+                ...jobAssetPaths(activeJobId),
+                ...interiorWornJobIds.flatMap((j) => jobAssetPaths(j)),
+                ...residentPaths,
+              ]}
+            >
+              <InteriorScreen />
+            </ScreenAssetsGate>
+          )}
           {effectiveScreen === 'baker' && baker && (
-            <BakerScreen key={`${baker.mode}-${baker.missionId ?? 'free'}-${baker.seedWorkId ?? ''}`} />
+            <ScreenAssetsGate
+              planKey={`baker|${lookKey}`}
+              paths={[...jobAssetPaths('baker'), ...residentPaths]}
+              chunk={() => import('./screens/BakerScreen')}
+            >
+              <Suspense fallback={<AssetPrepSplash />}>
+                <BakerScreen key={`${baker.mode}-${baker.missionId ?? 'free'}-${baker.seedWorkId ?? ''}`} />
+              </Suspense>
+            </ScreenAssetsGate>
           )}
           {effectiveScreen === 'florist' && baker && (
-            <FloristScreen key={`${baker.mode}-${baker.missionId ?? 'free'}-${baker.seedWorkId ?? ''}`} />
+            <ScreenAssetsGate
+              planKey={`florist|${lookKey}`}
+              paths={[...jobAssetPaths('florist'), ...residentPaths]}
+              chunk={() => import('./screens/FloristScreen')}
+            >
+              <Suspense fallback={<AssetPrepSplash />}>
+                <FloristScreen key={`${baker.mode}-${baker.missionId ?? 'free'}-${baker.seedWorkId ?? ''}`} />
+              </Suspense>
+            </ScreenAssetsGate>
           )}
           {effectiveScreen === 'vet' && baker && (
-            <VetScreen key={`${baker.mode}-${baker.missionId ?? 'free'}-${baker.seedWorkId ?? ''}`} />
+            <ScreenAssetsGate
+              planKey={`vet|${lookKey}`}
+              paths={[...jobAssetPaths('vet'), ...residentPaths]}
+              chunk={() => import('./screens/VetScreen')}
+            >
+              <Suspense fallback={<AssetPrepSplash />}>
+                <VetScreen key={`${baker.mode}-${baker.missionId ?? 'free'}-${baker.seedWorkId ?? ''}`} />
+              </Suspense>
+            </ScreenAssetsGate>
           )}
           {effectiveScreen === 'fashion' && baker && (
-            <FashionScreen key={`${baker.mode}-${baker.missionId ?? 'free'}-${baker.seedWorkId ?? ''}`} />
+            <ScreenAssetsGate
+              planKey={`fashion|${lookKey}`}
+              paths={[...jobAssetPaths('fashion'), ...residentPaths]}
+              chunk={() => import('./screens/FashionScreen')}
+            >
+              <Suspense fallback={<AssetPrepSplash />}>
+                <FashionScreen key={`${baker.mode}-${baker.missionId ?? 'free'}-${baker.seedWorkId ?? ''}`} />
+              </Suspense>
+            </ScreenAssetsGate>
           )}
           {effectiveScreen === 'artist' && baker && (
-            <ArtistScreen key={`${baker.mode}-${baker.missionId ?? 'free'}-${baker.seedWorkId ?? ''}`} />
+            <ScreenAssetsGate
+              planKey={`artist|${lookKey}`}
+              paths={[...jobAssetPaths('artist'), ...residentPaths]}
+              chunk={() => import('./screens/ArtistScreen')}
+            >
+              <Suspense fallback={<AssetPrepSplash />}>
+                <ArtistScreen key={`${baker.mode}-${baker.missionId ?? 'free'}-${baker.seedWorkId ?? ''}`} />
+              </Suspense>
+            </ScreenAssetsGate>
           )}
           {effectiveScreen === 'farmer' && baker && (
-            <FarmerScreen key={`${baker.mode}-${baker.missionId ?? 'free'}-${baker.seedWorkId ?? ''}`} />
+            <ScreenAssetsGate
+              planKey={`farmer|${lookKey}`}
+              paths={[...jobAssetPaths('farmer'), ...residentPaths]}
+              chunk={() => import('./screens/FarmerScreen')}
+            >
+              <Suspense fallback={<AssetPrepSplash />}>
+                <FarmerScreen key={`${baker.mode}-${baker.missionId ?? 'free'}-${baker.seedWorkId ?? ''}`} />
+              </Suspense>
+            </ScreenAssetsGate>
           )}
           {effectiveScreen === 'composer' && baker && (
-            <ComposerScreen key={`${baker.mode}-${baker.missionId ?? 'free'}-${baker.seedWorkId ?? ''}`} />
+            <ScreenAssetsGate
+              planKey={`composer|${lookKey}`}
+              paths={[...jobAssetPaths('composer'), ...residentPaths]}
+              chunk={() => import('./screens/ComposerScreen')}
+            >
+              <Suspense fallback={<AssetPrepSplash />}>
+                <ComposerScreen key={`${baker.mode}-${baker.missionId ?? 'free'}-${baker.seedWorkId ?? ''}`} />
+              </Suspense>
+            </ScreenAssetsGate>
           )}
           {effectiveScreen === 'album' && <AlbumScreen />}
         </>

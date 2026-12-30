@@ -1,7 +1,17 @@
 import { useEffect, useMemo, type ReactNode } from 'react';
 import type { AnyWorkPayload, JobProgress, ResidentAppearance } from '../domain/types';
-import { getResidentSprite, type WornLook } from '../render/resident';
+import {
+  RESIDENT_H,
+  RESIDENT_W,
+  getResidentSprite,
+  mergeThumbAppearance,
+  residentThumbUrl,
+  type ResidentThumbPart,
+  type WornLook,
+} from '../render/resident';
 import { renderWorkDataUrl } from '../render/works';
+import { jobAssetPaths } from '../assets';
+import { useAssetPathsReady, useResidentAssetsReady } from '../hooks/useAssetReady';
 import { xpInfo } from '../domain/logic';
 import { sound } from '../audio/sound';
 import { Icon, type IconName } from './Icon';
@@ -20,10 +30,26 @@ export function AvatarImg({
   /** v3 3단계: 입고 있는 부티크 옷 작품 — 미리보기에도 그대로 보여 준다 */
   worn?: WornLook | null;
 }) {
-  const sprite = useMemo(() => getResidentSprite(appearance, happy, worn), [appearance, happy, worn]);
-  const url = useMemo(() => sprite.canvas.toDataURL('image/png'), [sprite]);
-  const ratio = sprite.h / Math.max(1, sprite.w);
+  // 통짜 인형 조합(char-v032/char-<hair>-<outfit>)을 지연 로딩 — 준비되면 다시 그린다
+  const ready = useResidentAssetsReady([appearance]);
+  // 입고 있는 부티크 옷 작품을 합성할 때는 패션 에셋도 함께 준비돼야 한다
+  const wornPaths = useMemo(() => (worn && worn.payload ? jobAssetPaths('fashion') : []), [worn]);
+  const wornReady = useAssetPathsReady(wornPaths);
+  const canDraw = ready && wornReady;
+  const sprite = useMemo(() => (canDraw ? getResidentSprite(appearance, happy, worn) : null), [appearance, happy, worn, canDraw]);
+  const url = useMemo(() => (sprite ? sprite.canvas.toDataURL('image/png') : ''), [sprite]);
+  const ratio = RESIDENT_H / RESIDENT_W;
   const width = Math.min(size, size / ratio);
+  if (!sprite) {
+    return (
+      <span
+        className={`avatar-img avatar-loading ${className}`}
+        style={{ width, height: width * ratio }}
+        aria-hidden="true"
+        data-avatar-loading="true"
+      />
+    );
+  }
   return (
     <img
       src={url}
@@ -36,8 +62,30 @@ export function AvatarImg({
 }
 
 export function WorkImg({ payload, size = 140, className = '' }: { payload: AnyWorkPayload; size?: number; className?: string }) {
-  const url = useMemo(() => renderWorkDataUrl(payload, 240), [payload]);
+  // 작품 렌더는 그 직업의 에셋을 그리므로, 아직 안 받은 직업이면 지연 로딩을 걸어 두고 준비되면 그린다
+  const paths = useMemo(() => jobAssetPaths(payload.kind), [payload.kind]);
+  const ready = useAssetPathsReady(paths);
+  const url = useMemo(() => (ready ? renderWorkDataUrl(payload, 240) : ''), [payload, ready]);
+  if (!ready) return <span className={`work-img work-loading ${className}`} style={{ width: size, height: size }} aria-hidden="true" />;
   return <img src={url} alt="만든 작품" draggable={false} className={`work-img ${className}`} style={{ width: size, height: size }} />;
+}
+
+/** 드레싱 룸 썸네일 — patch 를 합친 외형의 인형 조합이 준비될 때까지 자리만 잡아 둔다 */
+export function ResidentThumb({
+  appearance,
+  part,
+  size = 112,
+  patch,
+}: {
+  appearance: ResidentAppearance;
+  part: ResidentThumbPart;
+  size?: number;
+  patch?: Partial<ResidentAppearance>;
+}) {
+  const merged = mergeThumbAppearance(appearance, patch);
+  const ready = useResidentAssetsReady([merged]);
+  if (!ready) return <span className="thumb-loading" aria-hidden="true" />;
+  return <img src={residentThumbUrl(appearance, part, size, patch)} alt="" draggable={false} />;
 }
 
 export function CoinPill({ coins, bump }: { coins: number; bump?: boolean }) {

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { jobGrowthGoal } from '../data/growth';
 import { JOB_BY_ID } from '../data/jobs';
 import { assetUrl } from '../assets';
+import { useAssetPathsReady } from '../hooks/useAssetReady';
 import { itemThumbUrl } from '../render/items';
 import { residentThumbUrl } from '../render/resident';
 import type { AccessoryId, JobId, ResidentAppearance } from '../domain/types';
@@ -45,6 +46,9 @@ export default function GrowthGoal({
     const acc = (goal.next?.outfit.accessory ?? 'baker_hat') as AccessoryId;
     return residentThumbUrl(BASE_PREVIEW_APP, 'accessory', 72, { accessory: acc });
   }, [goal.next?.outfit.accessory]);
+  // 레시피 미리보기 그림은 그 직업 폴더(런타임 에셋)에 있다 — 없으면 지연 로딩하고 준비되면 보여 준다
+  const recipeThumbPath = goal.next?.recipe.thumb ?? '';
+  const recipeThumbReady = useAssetPathsReady(useMemo(() => (recipeThumbPath ? [recipeThumbPath] : []), [recipeThumbPath]));
 
   if (!goal.next) {
     return (
@@ -128,7 +132,7 @@ export default function GrowthGoal({
       <div className="growth-rewards">
         <span className="growth-reward" data-testid="growth-reward-recipe">
           <span className="growth-thumb recipe">
-            <img src={assetUrl(next.recipe.thumb)} alt="" draggable={false} />
+            {recipeThumbReady && <img src={assetUrl(next.recipe.thumb)} alt="" draggable={false} />}
           </span>
           <span className="growth-rw-text">
             <small>새 레시피</small>

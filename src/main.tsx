@@ -56,7 +56,8 @@ async function start(): Promise<void> {
     }
   }
 
-  // 소프트 3D 에셋(마을·방·가구·주민·제빵)을 먼저 모두 불러온다
+  // 핵심 에셋(타이틀·마을·가구·공용 소품·기본 크루)만 먼저 불러온다 —
+  // 직업 미니게임·실내 전용 에셋과 나머지 인형 조합은 그 화면에 들어갈 때 지연 로딩한다.
   await Promise.all([preloadAssets(), waitFonts()]);
   installAudioUnlock();
   installDebugHandle();
