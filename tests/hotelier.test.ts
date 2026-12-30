@@ -82,7 +82,7 @@ import { saveGame } from '../src/db/repository';
 import { useGame } from '../src/store/gameStore';
 import type { GameData, HotelierBeddingId, HotelierWorkPayload, JobId, MissionCondition, ResidentAppearance, SlotId, Work } from '../src/domain/types';
 import { PLAYER_HOME, PLOT_LAYOUT } from '../src/data/npc';
-import { buildObstacles, isWalkablePoint, planWalk } from '../src/domain/villageTerrain';
+import { BRIDGE_RECT, buildObstacles, isWalkablePoint, planWalk } from '../src/domain/villageTerrain';
 
 const ROOT = path.resolve(process.cwd());
 const OTHER_APP: ResidentAppearance = { skin: '#F1CCA9', hairStyle: 'ponytail', hairColor: '#5A463C', outfitStyle: 'overalls', outfitColor: '#9DBBD1', expression: 'bigSmile' };
@@ -255,7 +255,7 @@ describe('신규 직업 ③ 호텔리어 — 직업·크루·가게·가구 등�
     for (const id of ['reception_desk', 'luggage_cart', 'lobby_sofa', 'key_rack']) expect(DEFAULT_HOTELIER_LAYOUT.some((p) => p.itemId === id), id).toBe(true);
   });
 
-  it('구름 호텔 문 앞까지 주인공이 걸어갈 수 있다 (동남쪽 끝 클로버 초원 p8)', () => {
+  it('구름 호텔 문 앞까지 주인공이 걸어갈 수 있다 (동쪽 아래 마당 p8 · 나무다리 건너)', () => {
     let g = freeVillage();
     g = addShop(g, 'p1', 'baker', '콩이');
     g = addShop(g, 'p3', 'vet', '보리');
@@ -263,21 +263,19 @@ describe('신규 직업 ③ 호텔리어 — 직업·크루·가게·가구 등�
     g = addShop(g, 'p9', 'teacher', '초롱');
     g = addShop(g, 'p8', 'hotelier', '하늬');
     const obs = buildObstacles(g.buildings, 1);
-    // 게임의 문 앞 좌표(doorFrontOf)와 같은 후보 순서 — p8 은 지도 남쪽 가장자리 초원이라 후보가 모두 막히면 기본값(x, y+42)으로 걸어가고,
-    // 걷기 계획은 가장 가까운 걸을 수 있는 땅(지도 아래쪽 끝 문 앞)에 닿는다
+    // 라운드13 2단계 최종 배치 — p8 은 다리 건너 동쪽 아래 마당(2600,1140), 문 앞은 현관 디딤돌 위 (2600,1182)
     const d = PLOT_LAYOUT.p8;
-    expect(d).toEqual({ id: 'p8', x: 2720, y: 1540, heading: 'down' });
+    expect(d).toEqual({ id: 'p8', x: 2600, y: 1140, heading: 'down' });
     const cands: Array<[number, number]> = [[d.x, d.y + 42], [d.x - 26, d.y + 46], [d.x + 26, d.y + 46], [d.x, d.y + 60], [d.x - 56, d.y + 46], [d.x + 56, d.y + 46]];
     const hit = cands.find(([cx, cy]) => isWalkablePoint(cx, cy, obs));
     const door = hit ?? ([d.x, d.y + 42] as [number, number]);
+    expect(door).toEqual([2600, 1182]);
     const plan = planWalk(PLAYER_HOME, { x: door[0], y: door[1] }, obs);
     expect(plan.path.length).toBeGreaterThan(1);
     const end = plan.path[plan.path.length - 1];
-    // 문 바로 아래(호텔 정문 앞)까지 걸어간다 — 도착 지점이 건물 중앙 x 와 8px 이내, y 는 문 앞 스트립(1564~1580)
-    expect(Math.abs(end.x - d.x)).toBeLessThanOrEqual(8);
-    expect(end.y).toBeGreaterThanOrEqual(1560);
-    expect(end.y).toBeLessThanOrEqual(1580);
-    expect(Math.hypot(end.x - door[0], end.y - door[1])).toBeLessThan(12);
+    expect(Math.hypot(end.x - door[0], end.y - door[1])).toBeLessThan(4);
+    // 나무다리(1985~2325 · 505~695)를 건너 간다
+    expect(plan.path.some((p) => p.x >= BRIDGE_RECT.x0 && p.x <= BRIDGE_RECT.x1 && p.y >= BRIDGE_RECT.y0 && p.y <= BRIDGE_RECT.y1)).toBe(true);
     expect(checkInvariants(g)).toEqual([]);
   });
 });

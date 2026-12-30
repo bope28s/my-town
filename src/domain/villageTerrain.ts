@@ -21,55 +21,52 @@ export interface TerrainPoint {
 
 /** 월드 좌표(px)로 적은 시냇물 중심선 — 위(개울 시작)에서 아래로 흐른다. r = 물 반지름 */
 export const STREAM_POINTS: Array<TerrainPoint & { r: number }> = [
-  { x: 2170, y: -300, r: 28 },
-  { x: 2286, y: -220, r: 44 },
-  { x: 2352, y: -180, r: 48 },
-  { x: 2415, y: -140, r: 52 },
-  { x: 2443, y: -100, r: 56 },
-  { x: 2473, y: -60, r: 58 },
-  { x: 2495, y: -10, r: 64 },
-  { x: 2480, y: 50, r: 60 },
-  { x: 2441, y: 100, r: 56 },
-  { x: 2413, y: 140, r: 52 },
-  { x: 2352, y: 180, r: 48 },
-  { x: 2286, y: 220, r: 46 },
-  { x: 2193, y: 260, r: 42 },
-  { x: 2143, y: 300, r: 40 },
-  { x: 2125, y: 350, r: 42 },
-  { x: 2115, y: 400, r: 50 },
-  { x: 2120, y: 460, r: 54 },
-  { x: 2110, y: 500, r: 54 },
-  { x: 2080, y: 545, r: 56 },
-  { x: 2010, y: 580, r: 62 },
-  { x: 1920, y: 610, r: 70 },
-  { x: 1840, y: 650, r: 68 },
-  { x: 1790, y: 700, r: 60 },
-  { x: 1750, y: 760, r: 54 },
-  { x: 1710, y: 820, r: 56 },
-  { x: 1700, y: 870, r: 56 },
-  { x: 1710, y: 920, r: 52 },
-  { x: 1720, y: 980, r: 46 },
-  { x: 1750, y: 1030, r: 46 },
-  { x: 1790, y: 1065, r: 48 },
-  { x: 1860, y: 1105, r: 46 },
-  { x: 1950, y: 1145, r: 44 },
-  { x: 2040, y: 1180, r: 60 },
-  { x: 2140, y: 1220, r: 58 },
-  { x: 2195, y: 1260, r: 60 },
-  { x: 2250, y: 1300, r: 46 },
-  { x: 2280, y: 1340, r: 42 },
-  { x: 2300, y: 1380, r: 46 },
-  { x: 2315, y: 1420, r: 56 },
-  { x: 2345, y: 1460, r: 44 },
-  { x: 2370, y: 1500, r: 44 },
-  { x: 2415, y: 1540, r: 64 },
-  { x: 2450, y: 1580, r: 54 },
-  { x: 2495, y: 1620, r: 52 },
-  // 오른쪽 확장 띠(2720~3040)는 2026-12-28 좌우 대칭 제거 후 마른 초원이다(시냇물 없음).
+  // 라운드13 2단계(안 B) — 새 배경(3040×1900)의 푸른 물줄기 실측 중심선 (위 y=-300 → 아래 y=1600)
+  // 다리 밑(505~695) 구간은 나무다리에 가려 물이 안 보이므로 다리 서쪽 입구(~2135,500)와 동쪽 출구(~2085,650)를 잇는다
+  { x: 2453, y: -300, r: 24 },
+  { x: 2473, y: -250, r: 36 },
+  { x: 2387, y: -200, r: 32 },
+  { x: 2325, y: -150, r: 50 },
+  { x: 2396, y: -100, r: 34 },
+  { x: 2493, y: -50, r: 42 },
+  { x: 2524, y: 0, r: 54 },
+  { x: 2468, y: 50, r: 48 },
+  { x: 2434, y: 100, r: 53 },
+  { x: 2395, y: 150, r: 45 },
+  { x: 2314, y: 200, r: 58 },
+  { x: 2217, y: 250, r: 57 },
+  { x: 2138, y: 300, r: 56 },
+  { x: 2106, y: 350, r: 45 },
+  { x: 2114, y: 400, r: 41 },
+  { x: 2153, y: 450, r: 53 },
+  { x: 2135, y: 500, r: 48 },
+  { x: 2115, y: 550, r: 42 },
+  { x: 2095, y: 600, r: 36 },
+  { x: 2085, y: 650, r: 34 },
+  { x: 2096, y: 700, r: 57 },
+  { x: 2112, y: 750, r: 40 },
+  { x: 2152, y: 800, r: 44 },
+  { x: 2190, y: 850, r: 41 },
+  { x: 2233, y: 900, r: 45 },
+  { x: 2242, y: 950, r: 40 },
+  { x: 2212, y: 1000, r: 55 },
+  { x: 2144, y: 1050, r: 43 },
+  { x: 2129, y: 1100, r: 52 },
+  { x: 2140, y: 1150, r: 39 },
+  { x: 2145, y: 1200, r: 65 },
+  { x: 2195, y: 1250, r: 69 },
+  { x: 2245, y: 1300, r: 60 },
+  { x: 2277, y: 1350, r: 66 },
+  { x: 2304, y: 1400, r: 65 },
+  { x: 2339, y: 1450, r: 46 },
+  { x: 2373, y: 1500, r: 75 },
+  { x: 2427, y: 1550, r: 84 },
+  { x: 2480, y: 1600, r: 96 },
 ];
 
-/** 나무다리 상자 — 이 안에서는 시냇물 위를 걸을 수 있고, 강 건너편은 이 다리를 경유한다 */
-export const BRIDGE_RECT = { x0: 1530, x1: 1885, y0: 688, y1: 868 } as const;
+/** 나무다리 상자 — 새 배경의 아치형 나무다리(월드 x 1985~2325 · y 505~695) 안은 걸을 수 있고,
+ *  강 건너편(동쪽 마당 p4·p8·p10)은 이 다리를 경유한다 */
+export const BRIDGE_RECT = { x0: 1985, x1: 2325, y0: 505, y1: 695 } as const;
 
 /** 걸을 수 있는 지도 범위(지도 배경 밖·하늘 너머로는 걷지 않는다) */
 export const WALK_BOUNDS = { minX: 24, maxX: VILLAGE_W - 24, minY: 24, maxY: VILLAGE_H - 24 } as const;
@@ -88,34 +85,11 @@ export interface ObstacleRect {
 }
 
 /**
- * 배경 그림(village-bg.jpg)에 그려진 나무 울타리 구간 — 월드 좌표(px).
- * (라운드12) 울타리를 장애물로 넣지 않아 주인공이 가로질러 걸어가던 문제를 막는다.
- * 울타리는 입구(틈)가 열려 있으므로, 출입구 쪽은 비워 둔다.
+ * 배경 그림에 그려진 나무 울타리 구간 — 월드 좌표(px).
+ * 라운드13 2단계(안 B): 새 배경은 들쑥날쑥한 울타리를 모두 없애고 10개 부지 모두 같은 둥근 잔디 마당 +
+ * 돌길/디딤돌로 통일했으므로 막을 울타리가 없다(빈 목록). kind 'fence' 타입은 호환용으로 남겨 둔다.
  */
-export const FENCE_RECTS: Array<{ x0: number; x1: number; y0: number; y1: number }> = [
-  // 1) 위쪽 꽃 울타리 정원 (p2 꽃집 자리) — 왼쪽 기둥·윗 호·오른쪽 기둥, 아래쪽 입구는 열려 있음
-  { x0: 715, x1: 815, y0: 150, y1: 345 },
-  { x0: 800, x1: 990, y0: 110, y1: 170 },
-  { x0: 960, x1: 1110, y0: 80, y1: 140 },
-  { x0: 1090, x1: 1300, y0: 70, y1: 165 },
-  { x0: 1240, x1: 1330, y0: 110, y1: 330 },
-  // 2) 왼쪽 중간 울타리 (p6 예술가 자리 아래 경계)
-  { x0: 70, x1: 200, y0: 730, y1: 815 },
-  { x0: 170, x1: 315, y0: 706, y1: 790 },
-  { x0: 295, x1: 340, y0: 660, y1: 760 },
-  { x0: 315, x1: 480, y0: 692, y1: 768 },
-  // 3) 동쪽 울타리 정원 (p3 동물병원 자리) — 서쪽 입구는 열려 있음
-  { x0: 2160, x1: 2260, y0: 470, y1: 570 },
-  { x0: 2240, x1: 2520, y0: 480, y1: 560 },
-  { x0: 2490, x1: 2600, y0: 520, y1: 660 },
-  { x0: 2570, x1: 2660, y0: 640, y1: 790 },
-  { x0: 2520, x1: 2630, y0: 760, y1: 870 },
-  // 4) 아래쪽 꽃밭 울타리 (비스듬한 한 줄)
-  { x0: 550, x1: 645, y0: 1320, y1: 1425 },
-  { x0: 600, x1: 700, y0: 1380, y1: 1490 },
-  { x0: 660, x1: 790, y0: 1420, y1: 1530 },
-  { x0: 730, x1: 920, y0: 1470, y1: 1600 },
-];
+export const FENCE_RECTS: Array<{ x0: number; x1: number; y0: number; y1: number }> = [];
 
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 
@@ -438,15 +412,23 @@ export function routeBetween(from: TerrainPoint, to: TerrainPoint, obstacles: Ob
     if (leg) return leg;
   }
   // 2) 나무다리 경유 — 서쪽 끝/동쪽 끝을 차례로 지난다
+  //    (라운드13 2단계: 다리 입구까지 가는 길이 가게·풍경에 막히면 모서리·격자 우회로로 다리 입구까지 간다)
   if (!isWalkablePoint(to.x, to.y, obstacles)) return null;
   for (const [entry, exit] of [
     [BRIDGE_WEST, BRIDGE_EAST],
     [BRIDGE_EAST, BRIDGE_WEST],
   ] as Array<[TerrainPoint, TerrainPoint]>) {
-    if (!segmentClear(from, entry, obstacles)) continue;
     if (!segmentClear(entry, exit, obstacles)) continue;
+    let toEntry: TerrainPoint[] | null;
+    if (segmentClear(from, entry, obstacles)) {
+      toEntry = [{ x: entry.x, y: entry.y }];
+    } else {
+      // 다리 입구까지 직선이 막혔다 — 같은 쪽 땅에서 장애물을 돌아 입구로 간다
+      toEntry = legWithDetour(from, entry, obstacles);
+    }
+    if (!toEntry) continue;
     const leg = legWithDetour(exit, to, obstacles);
-    if (leg) return [{ x: entry.x, y: entry.y }, { x: exit.x, y: exit.y }, ...leg];
+    if (leg) return [...toEntry, { x: exit.x, y: exit.y }, ...leg];
   }
   return null;
 }
@@ -460,7 +442,8 @@ function walkableCandidatesNear(tx: number, ty: number, obstacles: ObstacleRect[
       const ang = (k / count) * Math.PI * 2;
       const x = clamp(tx + Math.cos(ang) * r, WALK_BOUNDS.minX, WALK_BOUNDS.maxX);
       const y = clamp(ty + Math.sin(ang) * r, WALK_BOUNDS.minY, WALK_BOUNDS.maxY);
-      if (isWalkablePoint(x, y, obstacles)) out.push({ x, y });
+      // 라운드13 2단계: 물가에 멈출 때 두 발(WATER_FOOT_MARGIN)이 모두 물 밖인 자리만 고른다
+      if (isWalkablePoint(x, y, obstacles) && feetDryAt(x, y)) out.push({ x, y });
     }
     if (out.length >= 24) break;
   }

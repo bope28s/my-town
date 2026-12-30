@@ -18,6 +18,7 @@ import {
   segmentClear,
   WALK_BOUNDS,
 } from '../src/domain/villageTerrain';
+import { PLOT_LAYOUT } from '../src/data/npc';
 import { defaultAppearanceForJob as outfit } from '../src/domain/jobOutfit';
 import {
   FARMER_ORDER_POOL,
@@ -441,7 +442,7 @@ describe('라운드12 ⑤ 캐릭터 — 금발 곱슬머리 마스크 보정', (
 
 // ══════════════════════════════════════════════════════════════
 describe('라운드12 ⑥ 마을 — 울타리 장애물 · 빈 땅 탭 · 이름표/말풍선 · 버전 표기', () => {
-  it('울타리 구간이 장애물로 들어가고, 가게를 다 지은 마을에서도 광장에서 각 가게 앞으로 가는 경로가 울타리를 가로지르지 않는다', () => {
+  it('라운드13 2단계: 울타리 없이 10개 부지 모두 같은 마당 — 가게 앞 경로가 물·건물·울타리를 가로지르지 않는다', () => {
     // 가게 7곳이 실제로 서 있는 마을(실제 플레이 조건)
     const buildings: GameData['buildings'] = [
       ['p1', 'baker'], ['p2', 'florist'], ['p3', 'vet'], ['p4', 'fashion'], ['p5', 'farmer'], ['p6', 'artist'], ['p7', 'composer'],
@@ -455,33 +456,30 @@ describe('라운드12 ⑥ 마을 — 울타리 장애물 · 빈 땅 탭 · 이�
       interiorLayout: { wallpaper: 'wp_cream', floor: 'fl_wood', roomW: 10, roomH: 10 },
       savedPresets: [],
     }));
-    const obstacles = buildObstacles(buildings, 1).filter((o) => o.kind === 'fence');
-    expect(obstacles.length).toBe(FENCE_RECTS.length);
-    expect(obstacles.length).toBeGreaterThanOrEqual(16);
+    const obsAll = buildObstacles(buildings, 1);
+    // 들쑥날쑥하던 나무 울타리를 모두 없앴다 — 울타리 장애물 0
+    const fences = obsAll.filter((o) => o.kind === 'fence');
+    expect(fences.length).toBe(FENCE_RECTS.length);
+    expect(fences.length).toBe(0);
 
-    const targets: Array<[number, number]> = [
-      [1120, 390], // p2 꽃집 문 앞
-      [2380, 860], // p3 동물병원 문 앞
-      [160, 692], // p6 예술가 문 앞 (왼쪽 울타리 너머)
-      [550, 760], // p1 빵집 앞 광장 쪽
-      [1200, 1440], // p5 농부 문 앞
-      [320, 220], // p7 작곡가 앞(위쪽 빈터)
-    ];
-    const from = { x: 920, y: 900 };
-    for (const [tx, ty] of targets) {
-      const obsAll = buildObstacles(buildings, 1);
-      expect(isWalkablePoint(tx, ty, obsAll), `target walkable ${tx},${ty}`).toBe(true);
+    const from = { x: 1005, y: 905 };
+    for (const pid of ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7']) {
+      const d = PLOT_LAYOUT[pid];
+      // 게임의 doorFrontOf 와 같은 후보 순서 — 문 바로 아래(y+42)가 걸을 수 있는 땅
+      const tx = d.x;
+      const ty = d.y + 42;
+      expect(isWalkablePoint(tx, ty, obsAll), `door walkable ${pid}`).toBe(true);
       const plan = planWalk(from, { x: tx, y: ty }, obsAll);
-      expect(plan.path.length, `${tx},${ty}`).toBeGreaterThan(0);
+      expect(plan.path.length, `${pid}`).toBeGreaterThan(0);
       let cur = from;
       for (const step of plan.path) {
-        // 각 구간이 울타리 상자를 뚫지 않는다(울타리는 걷기 불가 지점)
-        expect(segmentClear(cur, step, obsAll), `fence crossed → ${tx},${ty}`).toBe(true);
+        // 각 구간이 물·건물·표지판·풍경을 뚫지 않는다
+        expect(segmentClear(cur, step, obsAll), `blocked → ${pid}`).toBe(true);
         expect(isWalkablePoint(step.x, step.y, obsAll)).toBe(true);
         cur = step;
       }
       const end = plan.path[plan.path.length - 1];
-      expect(Math.hypot(end.x - tx, end.y - ty), `arrive ${tx},${ty}`).toBeLessThan(40);
+      expect(Math.hypot(end.x - tx, end.y - ty), `arrive ${pid}`).toBeLessThan(40);
     }
     // 걸을 수 있는 범위 상수 유지
     expect(WALK_BOUNDS.maxX).toBe(3016);

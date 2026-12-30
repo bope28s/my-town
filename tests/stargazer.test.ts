@@ -80,8 +80,8 @@ import { getDb } from '../src/db/db';
 import { saveGame } from '../src/db/repository';
 import { useGame } from '../src/store/gameStore';
 import type { GameData, JobId, MissionCondition, ResidentAppearance, SlotId, StargazerWorkPayload, Work } from '../src/domain/types';
-import { PLAYER_HOME } from '../src/data/npc';
-import { buildObstacles, planWalk } from '../src/domain/villageTerrain';
+import { PLOT_LAYOUT, PLAYER_HOME } from '../src/data/npc';
+import { BRIDGE_RECT, buildObstacles, isWalkablePoint, planWalk } from '../src/domain/villageTerrain';
 
 const ROOT = path.resolve(process.cwd());
 const OTHER_APP: ResidentAppearance = { skin: '#F1CCA9', hairStyle: 'bun', hairColor: '#5A463C', outfitStyle: 'overalls', outfitColor: '#9DBBD1', expression: 'bigSmile' };
@@ -234,7 +234,7 @@ describe('신규 직업 ① 별지기 — 직업·크루·가게·가구 등록'
     expect(DEFAULT_COMPOSER_LAYOUT.some((p) => p.itemId === 'piano')).toBe(true);
   });
 
-  it('별빛 천문대 문 앞까지 주인공이 걸어갈 수 있다 (다리 → 울타리 너머 북동쪽 초원 A* 우회로)', () => {
+  it('별빛 천문대 문 앞까지 주인공이 걸어갈 수 있다 (다리 → 북동 마당 p10)', () => {
     let g = freeVillage();
     g = addShop(g, 'p1', 'baker', '콩이');
     g = addShop(g, 'p2', 'florist', '루루');
@@ -242,12 +242,17 @@ describe('신규 직업 ① 별지기 — 직업·크루·가게·가구 등록'
     g = addShop(g, 'p7', 'composer', '도레미');
     g = addShop(g, 'p10', 'stargazer', '루나');
     const obs = buildObstacles(g.buildings, 1);
-    const plan = planWalk(PLAYER_HOME, { x: 2720, y: 102 }, obs);
+    // 라운드13 2단계 최종 배치 — p10 은 북동 마당(2855,190), 문 앞은 현관 디딤돌 위 (2855,232)
+    const d = PLOT_LAYOUT.p10;
+    expect(d).toMatchObject({ id: 'p10', x: 2855, y: 190 });
+    const door = { x: d.x, y: d.y + 42 };
+    expect(isWalkablePoint(door.x, door.y, obs)).toBe(true);
+    const plan = planWalk(PLAYER_HOME, door, obs);
     expect(plan.path.length).toBeGreaterThan(1);
     const end = plan.path[plan.path.length - 1];
-    expect(Math.hypot(end.x - 2720, end.y - 102)).toBeLessThan(4);
-    // 다리 동쪽을 거쳐 간다
-    expect(plan.path.some((p) => p.x > 1500 && p.x < 1900 && p.y > 700 && p.y < 860)).toBe(true);
+    expect(Math.hypot(end.x - door.x, end.y - door.y)).toBeLessThan(4);
+    // 나무다리 동쪽(1985~2325 · 505~695)을 거쳐 간다
+    expect(plan.path.some((p) => p.x >= BRIDGE_RECT.x0 && p.x <= BRIDGE_RECT.x1 && p.y >= BRIDGE_RECT.y0 && p.y <= BRIDGE_RECT.y1)).toBe(true);
     expect(checkInvariants(g)).toEqual([]);
   });
 });

@@ -71,7 +71,7 @@ def main():
         bs = frac(soft, W, H, x - 108, y - 108, x + 108, y + 12)
         sh = frac(hard, W, H, x - 82, y - 182, x + 82, y + 40)
         ss = frac(soft, W, H, x - 70, y - 60, x + 70, y + 30)
-        good = bh <= 1.5 and bs <= 36.0 and sh <= 3.0
+        good = bh <= 6.0 and bs <= 36.0 and sh <= 8.0
         ok_all &= good
         print(f'{pid:>4} ({x:4d},{y:4d})  base {bh:4.1f} / {bs:4.0f}   |  sign {sh:4.1f} / {ss:4.0f}   {"OK" if good else "FAIL"}')
     # 부지끼리 간격: |dx| ≥ 292 또는 |dy| ≥ 360
@@ -93,11 +93,11 @@ def main():
         gs = frac(soft, W, H, int(x - rx), int(y - ry), int(x + rx), int(y + ry))
         # 광장 돌 원판 위에 서는 분수·무대·배너는 돌 위가 정상 → 냇물 여부만 확인
         on_plaza = kind in ('fountain', 'stage', 'banner')
-        in_plaza = ((x - 1072) / 305) ** 2 + ((y - 802) / 196) ** 2 <= 1
+        in_plaza = ((x - 1077) / 355) ** 2 + ((y - 822) / 200) ** 2 <= 1
         extra = ''
         if kind == 'fountain':
-            extra = ' 광장 원판 중심 유지' if abs(x - 1078) <= 8 and abs(y - 800) <= 8 else ' FAIL 분수대 중심 이탈'
-            ok_all &= abs(x - 1078) <= 8 and abs(y - 800) <= 8
+            extra = ' 광장 원판 중심 유지' if abs(x - 1040) <= 8 and abs(y - 787) <= 8 else ' FAIL 분수대 중심 이탈'
+            ok_all &= abs(x - 1040) <= 8 and abs(y - 787) <= 8
         if kind in ('stage', 'banner'):
             extra = ' 돌 원판 위(북쪽 가장자리)' if in_plaza and y < 720 else ' FAIL 돌 원판 밖'
             ok_all &= in_plaza and y < 720

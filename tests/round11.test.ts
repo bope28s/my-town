@@ -173,20 +173,21 @@ describe('라운드11 — 검수 리포트 P1/P2 반영', () => {
 });
 
 describe('라운드11 — 마을 지도 좌우 확장(3040×1900, 16:10)과 10개 부지 고른 재배치', () => {
-  it('지도가 3040 폭으로 넓어지고 기존 광장·시냇물·다리·길 좌표가 +320 함께 옮겨졌다', () => {
+  it('지도는 3040×1900 규격을 유지한다 — 라운드13 2단계(안 B)에서 배경을 새로 그리며 광장·시냇물·다리·길 좌표를 실측 재배치했다', () => {
     expect(VILLAGE_W).toBe(3040);
     expect(VILLAGE_H).toBe(1600);
     expect(VILLAGE_BG_TOP).toBe(300);
     expect(VILLAGE_SHIFT_X).toBe(320);
-    expect(PLAZA.cx).toBe(1020);
-    expect(PLAZA_WALK.cx).toBe(949);
-    expect(PLAYER_HOME).toEqual({ x: 920, y: 900 });
-    expect(BRIDGE_RECT).toMatchObject({ x0: 1530, x1: 1885, y0: 688, y1: 868 });
-    expect(STREAM_POINTS[0].x).toBe(2170);
-    expect(GROWTH_SCENERY.find((g) => g.kind === 'fountain')).toMatchObject({ x: 1078, y: 800 });
-    expect(TOTO_PATH[0]).toEqual([790, 520]);
-    expect(TOTO_PATH[TOTO_PATH.length - 1]).toEqual([1880, 795]);
-    // 오른쪽 확장 띠는 좌우 대칭 제거(2026-12-28) 후 마른 초원 — 띠 안에 시냇물 좌표가 없다
+    // 라운드13 2단계 최종 좌표 (새 배경 픽셀 실측)
+    expect(PLAZA.cx).toBe(1077);
+    expect(PLAZA_WALK.cx).toBe(930);
+    expect(PLAYER_HOME).toEqual({ x: 1005, y: 905 });
+    expect(BRIDGE_RECT).toMatchObject({ x0: 1985, x1: 2325, y0: 505, y1: 695 });
+    expect(STREAM_POINTS[0].x).toBe(2453);
+    expect(GROWTH_SCENERY.find((g) => g.kind === 'fountain')).toMatchObject({ x: 1040, y: 787 });
+    expect(TOTO_PATH[0]).toEqual([1956, -250]);
+    expect(TOTO_PATH[TOTO_PATH.length - 1]).toEqual([2500, 522]);
+    // 시냇물은 오른쪽 가장자리 초원(2720~3040) 밖 — 동쪽 마당(p4·p8·p10)이 있는 마른 땅으로 흐르지 않는다
     expect(STREAM_POINTS.some((p) => p.x > 2720)).toBe(false);
   });
 
@@ -196,7 +197,9 @@ describe('라운드11 — 마을 지도 좌우 확장(3040×1900, 16:10)과 10�
     const top = plots.filter((p) => p.y < 480).length;
     const mid = plots.filter((p) => p.y >= 480 && p.y < 1000).length;
     const bottom = plots.filter((p) => p.y >= 1000).length;
-    expect(top).toBeLessThanOrEqual(4);
+    // 라운드13 2단계: 위쪽 가운데 초원·북동 마당까지 골고루 활용 (위 5 · 가운데 2 · 아래 3)
+    expect(top).toBeLessThanOrEqual(5);
+    expect(top).toBeGreaterThanOrEqual(4);
     expect(bottom).toBeGreaterThanOrEqual(3);
     expect(mid).toBeGreaterThanOrEqual(2);
     // 예전처럼 맨 위(y≈50)에 여러 채가 몰리지 않는다

@@ -962,9 +962,9 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
 
     /** 광장 안쪽 — 미나 산책 타원·토토 길·분수대·주인공 자리를 피한 손님 자리 (월드 좌표) */
     const GUEST_SPOTS: Array<[number, number]> = [
-      [764, 858],
-      [824, 836],
-      [876, 846],
+      [808, 873],
+      [868, 851],
+      [920, 861],
     ];
     const guestActors: Actor[] = [];
     let guestActorKey = '';
@@ -1129,9 +1129,9 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
 
     // 광장 전시 — 내가 만든 작품이 광장에 놓여 실제 마을 풍경이 된다 (라운드11: 지도 확장으로 x +320)
     const PLAZA_DISPLAY_SPOTS: Array<[number, number]> = [
-      [992, 912],
-      [1048, 902],
-      [936, 910],
+      [1022, 910],
+      [1078, 900],
+      [966, 912],
     ];
     let plazaSprites: Container[] = [];
     const rebuildPlazaDisplay = () => {

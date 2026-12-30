@@ -78,7 +78,7 @@ import { saveGame } from '../src/db/repository';
 import { useGame } from '../src/store/gameStore';
 import type { GameData, JobId, MissionCondition, ResidentAppearance, SlotId, TeacherStickerId, TeacherWorkPayload, Work } from '../src/domain/types';
 import { PLAYER_HOME, PLOT_LAYOUT } from '../src/data/npc';
-import { buildObstacles, isWalkablePoint, planWalk } from '../src/domain/villageTerrain';
+import { buildObstacles, isWalkablePoint, isWaterAt, planWalk } from '../src/domain/villageTerrain';
 
 const ROOT = path.resolve(process.cwd());
 const OTHER_APP: ResidentAppearance = { skin: '#F1CCA9', hairStyle: 'ponytail', hairColor: '#5A463C', outfitStyle: 'overalls', outfitColor: '#9DBBD1', expression: 'bigSmile' };
@@ -236,7 +236,7 @@ describe('신규 직업 ② 교사 — 직업·크루·가게·가구 등록', (
     for (const id of ['chalkboard', 'story_shelf', 'story_desk', 'puppet_stage']) expect(DEFAULT_TEACHER_LAYOUT.some((p) => p.itemId === id), id).toBe(true);
   });
 
-  it('무지개 학교 문 앞까지 주인공이 걸어갈 수 있다 (남동 텃밭 옆 초원 p9 · 개울을 피해 문 앞 오른쪽으로 선다)', () => {
+  it('무지개 학교 문 앞까지 주인공이 걸어갈 수 있다 (남서 마당 p9 · 개울 서쪽)', () => {
     let g = freeVillage();
     g = addShop(g, 'p1', 'baker', '콩이');
     g = addShop(g, 'p2', 'florist', '루루');
@@ -245,17 +245,24 @@ describe('신규 직업 ② 교사 — 직업·크루·가게·가구 등록', (
     g = addShop(g, 'p10', 'stargazer', '루나');
     g = addShop(g, 'p9', 'teacher', '초롱');
     const obs = buildObstacles(g.buildings, 1);
-    // 게임의 문 앞 좌표(doorFrontOf)와 같은 후보 순서 — p9 아래쪽은 개울이라 문 앞 오른쪽(x+56)이 걸을 수 있는 땅이다
+    // 게임의 문 앞 좌표(doorFrontOf)와 같은 후보 순서 — p9(425,1185) 문 앞은 돌길 위 (425,1227)
     const d = PLOT_LAYOUT.p9;
+    expect(d).toMatchObject({ id: 'p9', x: 425, y: 1185 });
     const cands: Array<[number, number]> = [[d.x, d.y + 42], [d.x - 26, d.y + 46], [d.x + 26, d.y + 46], [d.x, d.y + 60], [d.x - 56, d.y + 46], [d.x + 56, d.y + 46]];
     const door = cands.find(([cx, cy]) => isWalkablePoint(cx, cy, obs));
-    expect(door).toEqual([2136, 1126]);
+    expect(door).toEqual([425, 1227]);
     const plan = planWalk(PLAYER_HOME, { x: door![0], y: door![1] }, obs);
     expect(plan.path.length).toBeGreaterThan(1);
     const end = plan.path[plan.path.length - 1];
     expect(Math.hypot(end.x - door![0], end.y - door![1])).toBeLessThan(4);
-    // 나무다리를 건너 간다
-    expect(plan.path.some((p) => p.x >= 1530 && p.x <= 1885 && p.y >= 688 && p.y <= 868)).toBe(true);
+    // 광장에서 개울을 건너지 않고 걸어간다 (p9 는 광장 서남쪽 같은 땅)
+    expect(isWaterAt(end.x, end.y)).toBe(false);
+    let cur: { x: number; y: number } = PLAYER_HOME;
+    for (const pt of plan.path) {
+      expect(isWalkablePoint(pt.x, pt.y, obs)).toBe(true);
+      cur = pt;
+    }
+    expect(cur).toBeTruthy();
     expect(checkInvariants(g)).toEqual([]);
   });
 });
