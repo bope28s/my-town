@@ -228,6 +228,22 @@ describe('라운드12 ① 농부 — 빠른 완성 없이 세 품종 심기 → 
     // 1단계 이탈 확인
     expect(src).toContain('if (!saved && (hasWork || draftChanged))');
   });
+
+  it('농부 3단계 도구판: 낮은 화면에서 그룹이 줄어들며 잘리지 않고 두 줄로 줄바꿈한다', () => {
+    const css = SRC('src/styles.css');
+    // 그룹은 제 너비를 그대로 쓰고(안쪽 가로 스크롤·잘림 없음) 그룹 사이에서만 줄을 바꾼다
+    expect(css).toContain('.mg4-farmer[data-step="3"] .farmer-tools .activity-tool-scroll {');
+    expect(css).toContain('.mg4-farmer[data-step="3"] .farmer-tools .activity-tool-scroll > .tool-group {');
+    expect(css).toContain('.mg4-farmer[data-step="3"] .farmer-tools .activity-tool-scroll > .tool-group.scroll-x {');
+    // 바구니 버튼은 기본 버튼 테두리·회색 바탕이 아니라 다른 선택 칩과 같은 크림 카드·선택 초록
+    expect(css).toContain('.mg4-farmer .farmer-basket-card {\n  position: relative;');
+    expect(css).toContain('.mg4-farmer .farmer-basket-card.on {');
+    // 도구판 두 줄 높이에 맞춘 높이 배분
+    expect(css).toContain('.mg4-farmer[data-step="3"] .mg4-board-wrap { height: clamp(100px, calc(100vh - 200px), 200px); }');
+    // 화면 루트에 현재 단계가 data-step 으로 붙는다
+    const src = SRC('src/screens/FarmerScreen.tsx');
+    expect(src).toContain('data-step={step}');
+  });
 });
 
 // ══════════════════════════════════════════════════════════════
