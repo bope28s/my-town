@@ -28,6 +28,7 @@ const FashionScreen = lazy(() => import('./screens/FashionScreen'));
 const ArtistScreen = lazy(() => import('./screens/ArtistScreen'));
 const FarmerScreen = lazy(() => import('./screens/FarmerScreen'));
 const ComposerScreen = lazy(() => import('./screens/ComposerScreen'));
+const StargazerScreen = lazy(() => import('./screens/StargazerScreen'));
 
 function Splash() {
   return (
@@ -133,7 +134,7 @@ export default function App() {
   const activeJobId = useGame((s) => s.activeJobId);
   const data = useGame((s) => s.data);
 
-  const needsData = screen === 'village' || screen === 'interior' || screen === 'baker' || screen === 'florist' || screen === 'vet' || screen === 'fashion' || screen === 'artist' || screen === 'farmer' || screen === 'composer' || screen === 'album';
+  const needsData = screen === 'village' || screen === 'interior' || screen === 'baker' || screen === 'florist' || screen === 'vet' || screen === 'fashion' || screen === 'artist' || screen === 'farmer' || screen === 'composer' || screen === 'stargazer' || screen === 'album';
   const effectiveScreen = needsData && !data ? 'title' : screen;
 
   // 지연 로딩 게이트가 기다릴 경로들 — 주민(주인공·크루·안내 친구) 조합 + 화면에 필요한 직업 에셋
@@ -249,6 +250,17 @@ export default function App() {
             >
               <Suspense fallback={<AssetPrepSplash />}>
                 <ComposerScreen key={`${baker.mode}-${baker.missionId ?? 'free'}-${baker.seedWorkId ?? ''}`} />
+              </Suspense>
+            </ScreenAssetsGate>
+          )}
+          {effectiveScreen === 'stargazer' && baker && (
+            <ScreenAssetsGate
+              planKey={`stargazer|${lookKey}`}
+              paths={[...jobAssetPaths('stargazer'), ...residentPaths]}
+              chunk={() => import('./screens/StargazerScreen')}
+            >
+              <Suspense fallback={<AssetPrepSplash />}>
+                <StargazerScreen key={`${baker.mode}-${baker.missionId ?? 'free'}-${baker.seedWorkId ?? ''}`} />
               </Suspense>
             </ScreenAssetsGate>
           )}

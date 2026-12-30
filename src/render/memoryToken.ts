@@ -9,6 +9,7 @@ import { BASE_BY_ID, COLOR_BY_ID, DYE_BY_ID } from '../data/fashion';
 import { ARTIST_COLOR_BY_ID, FIRED_BY_ID as ARTIST_FIRED_BY_ID, POTTERY_FORM_BY_ID as ARTIST_POTTERY_FORM_BY_ID, STENCIL_BY_ID as ARTIST_STENCIL_BY_ID, TOPIC_BY_ID as ARTIST_TOPIC_BY_ID } from '../data/artist';
 import { CROP_BY_ID as FARMER_CROP_BY_ID } from '../data/farmer';
 import { INSTRUMENT_BY_ID as COMPOSER_INSTRUMENT_BY_ID, PITCH_BY_INDEX as COMPOSER_PITCH_BY_INDEX } from '../data/composer';
+import { STARGAZER_CONSTELLATION_BY_ID as STARGAZER_CONSTELLATION_MAP } from '../data/stargazer';
 
 const FLORIST_TOKEN_HEX: Record<string, string> = {
   cream: '#F4EBDD',
@@ -50,6 +51,7 @@ export function memoryWorkView(token: MemoryWorkToken): MemoryWorkView {
       if (token.jobId === 'artist') return ARTIST_COLOR_BY_ID[c]?.hex ?? ARTIST_FIRED_BY_ID[c]?.mid;
       if (token.jobId === 'farmer') return FARMER_CROP_BY_ID[c]?.hex;
       if (token.jobId === 'composer') return COMPOSER_PITCH_BY_INDEX[Number(c)]?.hex ?? c;
+      if (token.jobId === 'stargazer') return c;
       return COLOR_BY_ID[c]?.hex ?? DYE_BY_ID[c]?.hex;
     })
     .filter((c): c is string => !!c)
@@ -67,6 +69,7 @@ export function memoryWorkView(token: MemoryWorkToken): MemoryWorkView {
   }
   else if (token.jobId === 'farmer') lookLabel = FARMER_CROP_BY_ID[token.look]?.lookLabel ?? '작물';
   else if (token.jobId === 'composer') lookLabel = COMPOSER_INSTRUMENT_BY_ID[token.look]?.name ?? '피아노';
+  else if (token.jobId === 'stargazer') lookLabel = STARGAZER_CONSTELLATION_MAP[token.look]?.noun ?? '별자리';
 
   return { swatches, lookLabel };
 }

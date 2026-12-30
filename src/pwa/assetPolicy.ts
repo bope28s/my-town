@@ -6,7 +6,7 @@
  *    빵집 기본 방 셸·주인공/크루 기본 캐릭터(소품·표정 + 기본 조합)·마을 앞마당 동물.
  *    → 설치 직후 오프라인에서도 타이틀 → 마을 진입·이동과 실내(가구·기본 크루)가 바로 된다.
  *  - 직업별 런타임 캐시(runtime): 각 직업 미니게임·실내 전용 폴더(assets/baker*·florist*·vet*·
- *    fashion*·artist*·farmer*·composer* …), 직업별 무대(img/stage-*.jpg)·방(room/room-<job>.jpg),
+ *    fashion*·artist*·farmer*·composer*·stargazer* …), 직업별 무대(img/stage-*.jpg)·방(room/room-<job>.jpg),
  *    그리고 기본 조합을 뺀 나머지 통짜 인형 조합(char-v032/char-<hair>-<outfit>*).
  *    → 그 직업(가게 실내·미니게임)에 들어갈 때 처음 내려받아 캐시에 두고, 이후엔 오프라인에서도 바로 연다.
  *
@@ -35,6 +35,7 @@ export const CORE_CHAR_COMBOS = [
   'bob-overalls', // 예술가 크루 그림이
   'side-tee', // 농부 크루 단비
   'curly-sweater', // 작곡가 크루 도레미
+  'buzz-vest', // 별지기 크루 루나
   'short-overalls', // 안내 친구 토토
 ] as const;
 

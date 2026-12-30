@@ -58,6 +58,13 @@ export const JOB_GROWTH_REWARDS: Record<JobId, Record<number, JobGrowthReward>> 
     4: { level: 4, xpNeeded: 300, recipe: { name: '신나는 실로폰 행진곡', thumb: 'furniture/music_shelf.png' }, furniture: { name: '축음기 스탠드', itemId: 'gramophone' }, outfit: { name: '작은 가방', accessory: 'bag' } },
     5: { level: 5, xpNeeded: 480, recipe: { name: '별빛 축제 피날레 곡', thumb: 'furniture/composing_desk.png' }, furniture: { name: '피아노', itemId: 'piano' }, outfit: { name: '꽃 화관', accessory: 'flower_crown' } },
   },
+  // 신규 직업 ① 별지기(별빛 천문대)
+  stargazer: {
+    2: { level: 2, xpNeeded: 60, recipe: { name: '반짝이는 별빛 유리병', thumb: 'stargazer/vessel-jar.png' }, furniture: { name: '별빛 진열대', itemId: 'star_shelf' }, outfit: { name: '별 머리핀', accessory: 'hairpin' } },
+    3: { level: 3, xpNeeded: 160, recipe: { name: '초승달 별자리 모빌', thumb: 'stargazer/vessel-mobile.png' }, furniture: { name: '별지도 책상', itemId: 'starchart_desk' }, outfit: { name: '베레모', accessory: 'beret' } },
+    4: { level: 4, xpNeeded: 300, recipe: { name: '따뜻한 별 등불', thumb: 'stargazer/vessel-lantern.png' }, furniture: { name: '천구의', itemId: 'celestial_globe' }, outfit: { name: '작은 가방', accessory: 'bag' } },
+    5: { level: 5, xpNeeded: 480, recipe: { name: '축제 별빛 천체도', thumb: 'stargazer/charm-comet.png' }, furniture: { name: '망원경', itemId: 'telescope' }, outfit: { name: '꽃 화관', accessory: 'flower_crown' } },
+  },
   firefighter: {},
   teacher: {},
   hotelier: {},

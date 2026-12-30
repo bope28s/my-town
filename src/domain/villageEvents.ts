@@ -36,11 +36,11 @@ export const MAX_SURPRISE_EVENTS = 2;
 export const REGULAR_STAMP_GOAL = 3;
 const HISTORY_KEEP = 40;
 
-/** 릴레이 이벤트에서 먼저 쓰는 가게 순서 — 빵집 → 꽃집 → 부티크 → 농장(농부) → 화실(예술가) → 음악실(작곡가) → 동물병원 (7종) */
-const RELAY_ORDER: JobId[] = ['baker', 'florist', 'fashion', 'farmer', 'artist', 'composer', 'vet'];
+/** 릴레이 이벤트에서 먼저 쓰는 가게 순서 — 빵집 → 꽃집 → 부티크 → 농장(농부) → 화실(예술가) → 음악실(작곡가) → 동물병원 → 천문대(별지기) (8종) */
+const RELAY_ORDER: JobId[] = ['baker', 'florist', 'fashion', 'farmer', 'artist', 'composer', 'vet', 'stargazer'];
 
-/** v3 9단계 — 가게가 이만큼(7곳) 모이면 대형 릴레이 '마을 별빛 축제'가 열린다 */
-export const STAR_FESTIVAL_MIN_SHOPS = 7;
+/** 신규 직업 ① 별지기 추가 — 가게가 이만큼(8곳) 모이면 대형 릴레이 '마을 별빛 축제'가 열린다 */
+export const STAR_FESTIVAL_MIN_SHOPS = 8;
 export const STAR_FESTIVAL_TEMPLATE_PREFIX = 'festival-starlight';
 
 export function isStarFestivalEvent(event: { templateId?: string | null } | null | undefined): boolean {
@@ -55,6 +55,7 @@ export const SHOP_SHORT: Record<string, string> = {
   farmer: '텃밭',
   artist: '화실',
   composer: '음악실',
+  stargazer: '천문대',
   firefighter: '소방서',
   teacher: '학교',
   hotelier: '호텔',
@@ -68,6 +69,7 @@ const KIND_ICON: Record<WorkKind, string> = {
   artist: 'palette',
   farmer: 'sprout',
   composer: 'music',
+  stargazer: 'telescope',
 };
 
 const KIND_ACTION: Record<string, string> = {
@@ -78,11 +80,12 @@ const KIND_ACTION: Record<string, string> = {
   artist: '멋진 그림을 그려요',
   farmer: '텃밭을 가꾸어 수확 바구니를 만들어요',
   composer: '컬러 음표로 멋진 멜로디를 만들어요',
+  stargazer: '망원경으로 별자리를 찾아 별빛 그릇에 담아요',
 };
 
-/** 작품 종류와 직업이 같은 7개 직업(제빵·꽃·동물·옷·그림·농장·음악)인지 */
+/** 작품 종류와 직업이 같은 8개 직업(제빵·꽃·동물·옷·그림·농장·음악·천문대)인지 */
 export function isWorkKindJob(jobId: string | null | undefined): jobId is WorkKind {
-  return jobId === 'baker' || jobId === 'florist' || jobId === 'vet' || jobId === 'fashion' || jobId === 'artist' || jobId === 'farmer' || jobId === 'composer';
+  return jobId === 'baker' || jobId === 'florist' || jobId === 'vet' || jobId === 'fashion' || jobId === 'artist' || jobId === 'farmer' || jobId === 'composer' || jobId === 'stargazer';
 }
 
 function touchVillage(data: GameData, village: Village, now = Date.now()): GameData {
@@ -330,6 +333,12 @@ const SOLO_GUEST_TEMPLATES: Record<WorkKind, { templateId: string; title: string
     summary: '반짝이는 멜로디를 따라 손님이 별빛 음악실에 왔어요.',
     instruction: '가게에서 멜로디 앨범을 만들거나, 이미 만든 음악 작품을 들려주세요!',
   },
+  stargazer: {
+    templateId: 'solo-guest-stargazer',
+    title: '별빛을 보고 찾아온 손님',
+    summary: '반짝이는 별빛을 따라 손님이 별빛 천문대에 왔어요.',
+    instruction: '가게에서 별빛 그릇 작품을 만들거나, 이미 만든 별자리 작품을 보여 주세요!',
+  },
 };
 
 const SOLO_VISIT_TEMPLATES: Record<WorkKind, { templateId: string; title: string; summary: string; instruction: string }> = {
@@ -375,6 +384,12 @@ const SOLO_VISIT_TEMPLATES: Record<WorkKind, { templateId: string; title: string
     summary: '미나가 반짝이는 멜로디를 들으러 별빛 음악실에 놀러 왔어요.',
     instruction: '가게에서 멜로디 앨범을 만들어 친구에게 들려주세요!',
   },
+  stargazer: {
+    templateId: 'solo-visit-stargazer',
+    title: '친구가 별 구경에 왔어요',
+    summary: '미나가 반짝이는 별자리를 보러 별빛 천문대에 놀러 왔어요.',
+    instruction: '가게에서 별빛 그릇 작품을 만들어 친구에게 보여 주세요!',
+  },
 };
 
 const DUO_TEMPLATES: Record<string, { templateId: string; title: string; summary: string }> = {
@@ -402,6 +417,14 @@ const DUO_TEMPLATES: Record<string, { templateId: string; title: string; summary
   'composer|farmer': { templateId: 'duo-composer-farmer', title: '텃밭 수확 노래', summary: '싱싱한 채소 바구니와 흥겨운 멜로디로 수확 노래를 만들어요!' },
   'composer|florist': { templateId: 'duo-composer-florist', title: '꽃과 멜로디의 봄 음악회', summary: '예쁜 꽃다발과 포근한 멜로디로 봄 음악회를 열어요!' },
   'composer|vet': { templateId: 'duo-composer-vet', title: '동물 친구들의 포근한 자장가', summary: '건강 카드와 포근한 멜로디로 동물 친구에게 자장가를 들려줘요!' },
+  // 신규 직업 ① 별지기(천문대)가 낀 두 가게 합동 소식 — pairKey 는 알파벳 순 정렬
+  'artist|stargazer': { templateId: 'duo-artist-stargazer', title: '그림과 별자리의 밤하늘 전시회', summary: '화실의 그림과 천문대의 별자리로 밤하늘 전시회를 열어요!' },
+  'baker|stargazer': { templateId: 'duo-baker-stargazer', title: '별빛 달콤 간식 상자', summary: '따뜻한 빵과 반짝이는 별자리로 별빛 간식 상자를 만들어요!' },
+  'composer|stargazer': { templateId: 'duo-composer-stargazer', title: '별빛 음악회와 별자리 무대', summary: '반짝이는 멜로디와 별자리로 밤하늘 음악회를 열어요!' },
+  'farmer|stargazer': { templateId: 'duo-farmer-stargazer', title: '별 보는 텃밭 소풍', summary: '싱싱한 수확 바구니와 별자리로 밤하늘 소풍을 즐겨요!' },
+  'fashion|stargazer': { templateId: 'duo-fashion-stargazer', title: '별빛 패션쇼 무대', summary: '멋진 옷과 반짝이는 별자리로 별빛 패션쇼를 열어요!' },
+  'florist|stargazer': { templateId: 'duo-florist-stargazer', title: '꽃과 별자리의 밤 정원', summary: '예쁜 꽃다발과 별자리로 반짝이는 밤 정원을 꾸며요!' },
+  'stargazer|vet': { templateId: 'duo-stargazer-vet', title: '동물 친구의 별자리 자장가', summary: '건강 카드와 별자리 그릇으로 동물 친구에게 별빛 자장가를 들려줘요!' },
 };
 
 const RELAY_THEMES = [
@@ -411,7 +434,7 @@ const RELAY_THEMES = [
     title: '미나의 생일 파티',
     summary: '가게마다 하나씩 선물을 모아 광장에서 생일 파티를 열어요!',
     finale: '광장에 모여 다 함께 생일 파티를 열어요!',
-    actions: { baker: '생일 케이크를 만들어요', florist: '축하 꽃다발을 만들어요', fashion: '파티 의상을 만들어요', vet: '파티에 올 아기 동물을 돌봐요', artist: '파티 초대 그림을 그려요', farmer: '파티에 올 싱싱한 과일 바구니를 수확해요', composer: '생일 축하 노래를 작곡해요' } as Record<string, string>,
+    actions: { baker: '생일 케이크를 만들어요', florist: '축하 꽃다발을 만들어요', fashion: '파티 의상을 만들어요', vet: '파티에 올 아기 동물을 돌봐요', artist: '파티 초대 그림을 그려요', farmer: '파티에 올 싱싱한 과일 바구니를 수확해요', composer: '생일 축하 노래를 작곡해요', stargazer: '생일 별자리 별빛 등불을 만들어요' } as Record<string, string>,
     doneLine: '광장에 풍선이 둥실둥실! 다 같이 생일 축하 노래를 불러요!',
   },
   {
@@ -420,7 +443,7 @@ const RELAY_THEMES = [
     title: '마을 알록 전시회',
     summary: '가게의 멋진 작품을 모아 광장에서 전시회를 열어요!',
     finale: '광장에 작품을 모아 알록 전시회를 열어요!',
-    actions: { baker: '전시회에 놓을 과자 작품을 만들어요', florist: '전시회 꽃 장식을 만들어요', fashion: '전시회 패션쇼 옷을 만들어요', vet: '동물 친구 케어 카드를 만들어요', artist: '전시회에 걸 그림을 그려요', farmer: '전시회에 놓을 수확 바구니를 만들어요', composer: '전시회 축하 멜로디를 작곡해요' } as Record<string, string>,
+    actions: { baker: '전시회에 놓을 과자 작품을 만들어요', florist: '전시회 꽃 장식을 만들어요', fashion: '전시회 패션쇼 옷을 만들어요', vet: '동물 친구 케어 카드를 만들어요', artist: '전시회에 걸 그림을 그려요', farmer: '전시회에 놓을 수확 바구니를 만들어요', composer: '전시회 축하 멜로디를 작곡해요', stargazer: '전시회 별자리 천체도를 만들어요' } as Record<string, string>,
     doneLine: '광장이 알록달록 작품으로 가득해요! 다 같이 구경하고 박수쳐요!',
   },
 ] as const;
@@ -429,7 +452,7 @@ function pairKey(a: JobId, b: JobId): string {
   return [a, b].sort().join('|');
 }
 
-/** 별빛 축제 — 일곱 가게마다 하나씩 작품·멜로디를 모아 광장 별빛 무대에서 축제를 연다 */
+/** 별빛 축제 — 여덟 가게마다 하나씩 작품·멜로디·별자리를 모아 광장 별빛 무대에서 축제를 연다 */
 const STAR_FESTIVAL_ACTIONS: Record<string, string> = {
   baker: '축제 간식을 만들어요',
   florist: '축제 꽃 장식을 만들어요',
@@ -438,13 +461,14 @@ const STAR_FESTIVAL_ACTIONS: Record<string, string> = {
   farmer: '축제 수확 바구니를 만들어요',
   artist: '축제 배너 그림을 그려요',
   composer: '축제 피날레 멜로디를 작곡해요',
+  stargazer: '축제 별빛 별자리를 찾아요',
 };
 
 export const STAR_FESTIVAL = {
   title: '마을 별빛 축제',
-  templateId: 'festival-starlight-7',
+  templateId: 'festival-starlight-8',
   icon: 'stars',
-  summary: '일곱 가게의 멋진 작품과 멜로디를 모아 광장 별빛 무대에서 축제를 열어요!',
+  summary: '여덟 가게의 멋진 작품과 멜로디, 별자리를 모아 광장 별빛 무대에서 축제를 열어요!',
   finale: '광장 별빛 무대에 모여 다 함께 마을 별빛 축제를 축하해요!',
   doneLine: '광장 별빛 무대에 별이 쏟아져요! 노래와 웃음이 가득한 별빛 축제를 다 같이 즐겨요!',
   reward: { coins: 160, xp: 100 },
@@ -561,7 +585,7 @@ export function buildMainEvent(data: GameData, state: VillageEventsState, seq: n
     };
   }
 
-  // v3 9단계: 일곱 가게가 모두 모이면 — 대형 릴레이 '마을 별빛 축제' + 광장 별빛 무대 축하
+  // 신규 직업 ① 별지기: 여덟 가게가 모두 모이면 — 대형 릴레이 '마을 별빛 축제' + 광장 별빛 무대 축하
   if (open.length >= STAR_FESTIVAL_MIN_SHOPS) {
     return buildStarFestivalEvent(data, open, unlocked, seq, eventId);
   }
@@ -727,7 +751,7 @@ export function ensureVillageEvents(data: GameData, now = Date.now()): { data: G
   if (skippedDay !== day && (newDay || newShops)) {
     let working: VillageEventsState = { ...st, events, seq, unlockedGuestIds: st.unlockedGuestIds };
 
-    // v3 9단계: 일곱 가게가 모두 모이면, 아직 손대지 않은(fresh) 메인 소식은 「마을 별빛 축제」로 바뀐다
+    // 신규 직업 ① 별지기: 여덟 가게가 모두 모이면, 아직 손대지 않은(fresh) 메인 소식은 「마을 별빛 축제」로 바뀐다
     // (진행 중이던 메인 소식을 이미 시작했다면 그대로 두고, 다음 메인 소식이 별빛 축제가 된다)
     const openMain = events.find((e) => e.status === 'available' && e.scope === 'main');
     if (open.length >= STAR_FESTIVAL_MIN_SHOPS && openMain && !isStarFestivalEvent(openMain) && (openMain.step ?? 0) === 0) {
@@ -737,7 +761,7 @@ export function ensureVillageEvents(data: GameData, now = Date.now()): { data: G
     }
     const starFestivalPending = open.length >= STAR_FESTIVAL_MIN_SHOPS && !events.some((e) => isStarFestivalEvent(e) && e.status !== 'skipped');
 
-    // 1) 메인 이벤트 1건 — 오늘 이미 완료(mainDoneDay === day)했으면 만들지 않는다 (일곱 가게의 별빛 축제는 예외)
+    // 1) 메인 이벤트 1건 — 오늘 이미 완료(mainDoneDay === day)했으면 만들지 않는다 (여덟 가게의 별빛 축제는 예외)
     if (!events.some((e) => isOpenQuest(e) && e.scope === 'main') && (mainDoneDay !== day || starFestivalPending)) {
       const ev = buildMainEvent(data, working, seq, now);
       if (ev) {

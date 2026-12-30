@@ -32,7 +32,7 @@ export type SfxName =
   | 'brush'
   | 'stamp';
 
-export type MusicTheme = 'village' | 'interior' | 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer' | 'composer' | 'title';
+export type MusicTheme = 'village' | 'interior' | 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer' | 'composer' | 'stargazer' | 'title';
 
 /** v3 8단계 작곡가 — Web Audio 로 합성하는 악기 5종 (라운드10-2차 바이올린 추가) */
 export type MelodyInstrument = 'piano' | 'xylophone' | 'musicbox' | 'guitar' | 'violin';
@@ -204,6 +204,19 @@ const MUSIC: Record<MusicTheme, MusicDef> = {
       [N.G3, N.B3, N.D4],
     ],
     bass: [N.C3, N.A2, N.F2, N.G2],
+  },
+  // 신규 직업 ① 별지기(별빛 천문대) — 포근하고 신비로운 달빛 별자리 왈츠
+  stargazer: {
+    bpm: 92,
+    voice: 'musicbox',
+    steps: [N.D5, N.F5, N.A5, N.G5, N.F5, N.E5, N.D5, 0, N.E5, N.G5, N.B5, N.A5, N.G5, N.F5, N.E5, 0],
+    chords: [
+      [N.D3, N.F3, N.A3],
+      [N.Bb4 - 24, N.D4, N.F4],
+      [N.G3, N.B3, N.D4],
+      [N.A3, N.C4, N.E4],
+    ],
+    bass: [N.D3, N.Bb4 - 36, N.G2, N.A2],
   },
 };
 

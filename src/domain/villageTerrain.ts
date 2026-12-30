@@ -264,7 +264,15 @@ function firstBlockedObstacle(a: TerrainPoint, b: TerrainPoint, obstacles: Obsta
 function legWithDetour(a: TerrainPoint, b: TerrainPoint, obstacles: ObstacleRect[], depth = 0): TerrainPoint[] | null {
   if (isWalkablePoint(b.x, b.y, obstacles) && segmentClear(a, b, obstacles)) return [{ x: b.x, y: b.y }];
   const rect = firstBlockedObstacle(a, b, obstacles);
-  if (!rect) return null;
+  if (!rect) {
+    // 직선이 물·지도 밖에 막혔다 — 모서리 우회 대상이 없어도(신규 직업 ① 별지기: 다리 동쪽 → 울타리 너머 북동쪽 천문대 문 앞)
+    // 격자 A* 우회로가 있으면 그 길로 돌아간다
+    if (depth === 0) {
+      const grid = gridRoute(a, b, obstacles);
+      if (grid) return grid;
+    }
+    return null;
+  }
   const pad = 20;
   const corners: TerrainPoint[] = [
     { x: rect.x0 - pad, y: rect.y0 - pad },

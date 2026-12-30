@@ -39,6 +39,7 @@ export const SHOP_NAME_SUGGESTIONS: Record<string, string[]> = {
   artist: ['알록 화실', '무지개 아뜰리에', '몽글 그림공방', '별빛 화실'],
   farmer: ['햇살 농장', '싱싱 텃밭', '해님 농장', '초록 들판 농장'],
   composer: ['별빛 음악실', '도레미 음악실', '반짝 멜로디하우스', '달빛 작곡실'],
+  stargazer: ['별빛 천문대', '달빛 천문대', '반짝 별자리관', '별송이 천문대'],
 };
 
 /** 직업별 주문 버튼 이름 */
@@ -50,6 +51,7 @@ export const JOB_ORDER_CTA: Record<string, string> = {
   artist: '그림 주문 받기',
   farmer: '농사 주문 받기',
   composer: '작곡 주문 받기',
+  stargazer: '별지기 주문 받기',
 };
 
 const REASON_TEXT: Record<string, string> = {

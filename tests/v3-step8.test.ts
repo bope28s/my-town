@@ -211,9 +211,9 @@ afterEach(() => {
 
 // ══════════════════════════════════════════════════════════════
 describe('v3 8단계 ①: 직업·크루·가게 등록 (작곡가 / 별빛 음악실)', () => {
-  it('지을 수 있는 직업이 7종(제빵사·플로리스트·수의사·패션디자이너·예술가·농부·작곡가)이 됐다', () => {
-    expect(GROWABLE_JOB_IDS).toEqual(['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer']);
-    expect(GROWABLE_JOB_IDS).toHaveLength(7);
+  it('지을 수 있는 직업이 8종(제빵사·플로리스트·수의사·패션디자이너·예술가·농부·작곡가·별지기)이 됐다', () => {
+    expect(GROWABLE_JOB_IDS).toEqual(['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer']);
+    expect(GROWABLE_JOB_IDS).toHaveLength(8);
     for (const jid of GROWABLE_JOB_IDS) {
       expect(JOB_BY_ID[jid].playable, jid).toBe(true);
       expect(isOpenJob(jid), jid).toBe(true);
@@ -226,20 +226,25 @@ describe('v3 8단계 ①: 직업·크루·가게 등록 (작곡가 / 별빛 음�
     expect(composer.unlockLabel).toBe('영업 중');
     expect(composer.futureNote).toBeUndefined();
     expect(composer.tagline).toContain('음표');
-    // 비용 7단계 · 남은 직업 목록
-    expect(SHOP_BUILD_COSTS).toEqual([0, 100, 150, 200, 250, 300, 350]);
+    // 비용 8단계 · 남은 직업 목록
+    expect(SHOP_BUILD_COSTS).toEqual([0, 100, 150, 200, 250, 300, 350, 400]);
     expect(nextShopCost(5)).toBe(300);
     expect(nextShopCost(6)).toBe(350);
-    expect(nextShopCost(7)).toBeNull();
-    expect(remainingShopJobs(['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer'])).toEqual(['composer']);
-    expect(remainingShopJobs(['composer'])).toEqual(['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer']);
+    expect(nextShopCost(7)).toBe(400);
+    expect(nextShopCost(8)).toBeNull();
+    expect(remainingShopJobs(['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer'])).toEqual(['composer', 'stargazer']);
+    expect(remainingShopJobs(['composer'])).toEqual(['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'stargazer']);
     // 잠긴 직업(소방관·교사·호텔리어)은 여전히 지을 수 없다
     const locked = (JOBS as Array<{ id: string; playable: boolean }>).filter((j) => !GROWABLE_JOB_IDS.includes(j.id as JobId));
     expect(locked.map((j) => j.id)).toEqual(['firefighter', 'teacher', 'hotelier']);
     expect(locked.every((j) => !j.playable)).toBe(true);
-    // 일곱 직업이 모두 작품 종류 직업이다
+    // 여덟 직업이 모두 작품 종류 직업이고, 지을 수 있는 8개 가게는 8개의 서로 다른 부지를 쓴다
     expect(GROWABLE_JOB_IDS.every((j) => isWorkKindJob(j))).toBe(true);
-    expect(new Set(JOBS.map((j) => j.plotId)).size).toBe(JOBS.length);
+    const growablePlots = GROWABLE_JOB_IDS.map((j) => JOB_BY_ID[j].plotId);
+    expect(new Set(growablePlots).size).toBe(GROWABLE_JOB_IDS.length);
+    expect(JOB_BY_ID.stargazer.plotId).toBe('p10');
+    // 잠긴 호텔리어 자리 표시(p10)는 별지기와 같은 빈터를 가리키는 예전 자리표일 뿐, 지을 수는 없다
+    expect(JOB_BY_ID.hotelier.playable).toBe(false);
   });
 
   it('새 마을의 직업 성장 정보·주문 누적 표에 작곡가가 포함되고, 첫 주문은 작곡가 첫 주문 템플릿이다', () => {
@@ -704,7 +709,7 @@ describe('v3 8단계 ③: 앨범 · 광장 전시 · 삭제 보호 · 이벤트 
   });
 
   it('단골 손님 취향(composer) — 음악을 좋아하는 손님 2명이 소개로 풀리고, 음악 소식·단골 도장·작품 기억이 이어진다', () => {
-    expect(GUEST_POOL).toHaveLength(16);
+    expect(GUEST_POOL).toHaveLength(18);
     expect(STARTER_GUEST_IDS).toHaveLength(4);
     const composerGuests = GUEST_POOL.filter((g) => g.likesKind === 'composer');
     expect(composerGuests.map((g) => g.id)).toEqual(['g_rideum', 'g_melody']);
@@ -777,11 +782,11 @@ describe('v3 8단계 ③: 앨범 · 광장 전시 · 삭제 보호 · 이벤트 
     expect(checkInvariants(adv.data)).toEqual([]);
   });
 
-  it('v3 9단계 — 일곱 가게가 모두 모이면 「마을 별빛 축제」 대형 릴레이가 열리고, 일곱 단계 + 광장 별빛 무대 축하로 완료된다', () => {
-    expect(STAR_FESTIVAL_MIN_SHOPS).toBe(7);
-    const all: JobId[] = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer'];
+  it('신규 직업 ① 별지기 — 여덟 가게가 모두 모이면 「마을 별빛 축제」 대형 릴레이가 열리고, 여덟 단계 + 광장 별빛 무대 축하로 완료된다', () => {
+    expect(STAR_FESTIVAL_MIN_SHOPS).toBe(8);
+    const all: JobId[] = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer'];
     let g = gameWithShops(all);
-    expect(g.buildings).toHaveLength(7);
+    expect(g.buildings).toHaveLength(8);
     expect(checkInvariants(g)).toEqual([]);
 
     // ensureVillageEvents 로 자연스럽게 생성
@@ -793,18 +798,19 @@ describe('v3 8단계 ③: 앨범 · 광장 전시 · 삭제 보호 · 이벤트 
     expect(isStarFestivalEvent(main)).toBe(true);
     expect(main.kind).toBe('relay');
     expect(main.icon).toBe('stars');
-    expect(main.steps).toHaveLength(8);
-    expect(main.steps.slice(0, 7).map((s) => s.jobId)).toEqual(['baker', 'florist', 'fashion', 'farmer', 'artist', 'composer', 'vet']);
-    expect(main.steps.slice(0, 7).map((s) => s.acceptKind)).toEqual(['baker', 'florist', 'fashion', 'farmer', 'artist', 'composer', 'vet']);
+    expect(main.steps).toHaveLength(9);
+    expect(main.steps.slice(0, 8).map((s) => s.jobId)).toEqual(['baker', 'florist', 'fashion', 'farmer', 'artist', 'composer', 'vet', 'stargazer']);
+    expect(main.steps.slice(0, 8).map((s) => s.acceptKind)).toEqual(['baker', 'florist', 'fashion', 'farmer', 'artist', 'composer', 'vet', 'stargazer']);
     expect(main.steps[5].instruction).toContain('피날레 멜로디');
-    expect(main.steps[7].jobId).toBeNull();
-    expect(main.steps[7].instruction).toContain('별빛 무대');
+    expect(main.steps[7].instruction).toContain('별자리');
+    expect(main.steps[8].jobId).toBeNull();
+    expect(main.steps[8].instruction).toContain('별빛 무대');
     expect(main.reward).toEqual({ coins: 160, xp: 100 });
-    expect(main.summary).toContain('일곱 가게');
+    expect(main.summary).toContain('여덟 가게');
     expect(main.guestId).toBeTruthy();
 
-    // 일곱 가게를 하나씩 차례로 작품으로 채운다 — 마지막에 광장 별빛 무대(finale)가 기다린다
-    const festOrder: JobId[] = ['baker', 'florist', 'fashion', 'farmer', 'artist', 'composer', 'vet'];
+    // 여덟 가게를 하나씩 차례로 작품으로 채운다 — 마지막에 광장 별빛 무대(finale)가 기다린다
+    const festOrder: JobId[] = ['baker', 'florist', 'fashion', 'farmer', 'artist', 'composer', 'vet', 'stargazer'];
     const festWorks: Work[] = festOrder.map((j) => ({
       id: `w-fest-${j}`,
       villageId: g.village.id,
@@ -828,8 +834,8 @@ describe('v3 8단계 ③: 앨범 · 광장 전시 · 삭제 보호 · 이벤트 
     const cur = eventsStateOf(d.village).events.find((e) => e.eventId === main.eventId)!;
     // 모든 가게 단계를 해결하면 보고 대기(ready_to_report) — 광장 별빛 무대 축하로 마무리
     expect(cur.status).toBe('ready_to_report');
-    expect(cur.step).toBe(7);
-    expect(cur.steps.slice(0, 7).every((s) => s.done)).toBe(true);
+    expect(cur.step).toBe(8);
+    expect(cur.steps.slice(0, 8).every((s) => s.done)).toBe(true);
     expect(currentStepOf(cur)?.jobId).toBeNull();
     const fin = finaleEventOf(d);
     expect(fin?.eventId).toBe(main.eventId);
@@ -852,23 +858,24 @@ describe('v3 8단계 ③: 앨범 · 광장 전시 · 삭제 보호 · 이벤트 
     const memCard = memoryBookOf(after.village).find((e) => e.kind === 'event' && e.title === '마을 별빛 축제');
     expect(memCard).toBeTruthy();
     expect(memCard!.summary).toContain('별빛');
-    expect(growthPointsOf(after)).toBeGreaterThanOrEqual(7 * 2 + 1); // 가게 7곳(14점) + 완료한 축제
+    expect(growthPointsOf(after)).toBeGreaterThanOrEqual(8 * 2 + 1); // 가게 8곳(16점) + 완료한 축제
     expect(growthInfoOf(after).level).toBeGreaterThanOrEqual(4); // 작은 무대·축제 배너가 열린 성장 단계
     expect(checkInvariants(after)).toEqual([]);
     // 진행 화면용 뱃지 — 별빛 축제는 광장 뱃지(jobId null)로 잡힌다
     expect(eventsStateOf(after.village).events.filter((e) => e.status === 'active' && e.scope === 'main').length).toBe(0);
   });
 
-  it('일곱 가게가 모이면 이미 떠 있던 「아직 손대지 않은」 메인 소식은 별빛 축제로 바뀌고, 이미 시작한 메인 소식은 그대로 둔다', () => {
-    const all: JobId[] = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer'];
-    // 예전: 6가게 시절의 솔로 메인 소식이 아직 시작 전(step 0)으로 떠 있던 상태에서 7번째 가게를 지은 경우
+  it('여덟 가게가 모이면 이미 떠 있던 「아직 손대지 않은」 메인 소식은 별빛 축제로 바뀌고, 이미 시작한 메인 소식은 그대로 둔다', () => {
+    const all: JobId[] = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer'];
+    // 예전: 6가게 시절의 솔로 메인 소식이 아직 시작 전(step 0)으로 떠 있던 상태에서 7·8번째 가게를 지은 경우
     let six = gameWithShops(['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer']);
     six = ensureVillageEvents(six, 9000).data;
     const oldMain = activeEventsOf(six).find((e) => e.scope === 'main')!;
     expect(isStarFestivalEvent(oldMain)).toBe(false);
     expect(oldMain.step).toBe(0);
     const seven = addShop(six, 'p7', 'composer', '도레미');
-    const upgraded = ensureVillageEvents(seven, 9100).data;
+    const eight = addShop(seven, 'p10', 'stargazer', '루나');
+    const upgraded = ensureVillageEvents(eight, 9100).data;
     const evs = eventsStateOf(upgraded.village).events;
     const newMain = evs.find((e) => (e.status === 'available' || e.status === 'active') && e.scope === 'main')!;
     expect(newMain.title).toBe('마을 별빛 축제');
@@ -881,18 +888,19 @@ describe('v3 8단계 ③: 앨범 · 광장 전시 · 삭제 보호 · 이벤트 
     const mainStarted = eventsStateOf(started.village).events.map((e) => (e.scope === 'main' && (e.status === 'available' || e.status === 'active') ? { ...e, status: 'active' as const, acceptedAt: 9250, step: 1, steps: e.steps.map((st, i) => (i === 0 ? { ...st, done: true } : st)) } : e));
     const sixStarted: GameData = { ...started, village: { ...started.village, villageEvents: { ...eventsStateOf(started.village), events: mainStarted } } };
     const sevenStarted = addShop(sixStarted, 'p7', 'composer', '도레미');
-    const kept = ensureVillageEvents(sevenStarted, 9300).data;
+    const eightStarted = addShop(sevenStarted, 'p10', 'stargazer', '루나');
+    const kept = ensureVillageEvents(eightStarted, 9300).data;
     const keptMain = activeEventsOf(kept).find((e) => e.scope === 'main')!;
     expect(isStarFestivalEvent(keptMain)).toBe(false);
     expect(keptMain.eventId).toBe(oldMain.eventId);
     expect(keptMain.step).toBe(1);
     expect(checkInvariants(kept)).toEqual([]);
-    // 빈 배열 가드 — 일곱 직업이 모두 목록에 있다
-    expect(all.length).toBe(7);
+    // 빈 배열 가드 — 여덟 직업이 모두 목록에 있다
+    expect(all.length).toBe(8);
   });
 
-  it('7종 직업이 서로 충돌 없이 동작한다 — 7개 가게를 지은 마을에서 모든 직업의 첫 주문 형식·작품 종류·이벤트 진행이 유효하다', () => {
-    const all: JobId[] = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer'];
+  it('8종 직업이 서로 충돌 없이 동작한다 — 8개 가게를 지은 마을에서 모든 직업의 첫 주문 형식·작품 종류·이벤트 진행이 유효하다', () => {
+    const all: JobId[] = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer'];
     const g = gameWithShops(all);
     for (const jid of all) {
       expect(JOB_BY_ID[jid].playable, jid).toBe(true);
@@ -903,10 +911,10 @@ describe('v3 8단계 ③: 앨범 · 광장 전시 · 삭제 보호 · 이벤트 
       expect(crewOfShop(g, jid)?.id, jid).toBe(greeterOfShop(g, jid)?.id);
     }
     expect(checkInvariants(g)).toEqual([]);
-    // 일곱 가게가 모두 들어간 마을 소식이 7단계 + 광장 축제로 유지된다
+    // 여덟 가게가 모두 들어간 마을 소식이 8단계 + 광장 축제로 유지된다
     const main = buildMainEvent(g, eventsStateOf(g.village), 3, 5000)!;
-    expect(main.steps.filter((s) => s.jobId).length).toBe(7);
-    expect(new Set(main.steps.filter((s) => s.jobId).map((s) => s.jobId)).size).toBe(7);
+    expect(main.steps.filter((s) => s.jobId).length).toBe(8);
+    expect(new Set(main.steps.filter((s) => s.jobId).map((s) => s.jobId)).size).toBe(8);
     for (const s of main.steps) expect(s.instruction.length, String(s.jobId)).toBeGreaterThan(4);
   });
 
@@ -959,14 +967,22 @@ describe('v3 8단계 ③: 앨범 · 광장 전시 · 삭제 보호 · 이벤트 
     expect(checkInvariants(migrated)).toEqual([]);
     const info = shopGrowthInfo(migrated);
     expect(info.canGrow).toBe(true);
-    expect(info.remainingJobs).toEqual(['composer']);
+    expect(info.remainingJobs).toEqual(['composer', 'stargazer']);
     expect(info.cost).toBe(350);
     const res = buildShopOnPlot(rich(migrated, 350), 'p7', 'composer', '별빛 음악실', { name: '도레미', appearance: OTHER_APP }, 4000);
     expect(res.ok).toBe(true);
     expect(res.data.buildings).toHaveLength(7);
     expect(checkInvariants(res.data)).toEqual([]);
-    expect(shopGrowthInfo(res.data).canGrow).toBe(false);
-    six = res.data;
+    // 신규 직업 ① 별지기: 7개 가게 뒤에도 별지기(8번째, 400코인)가 남아 있다
+    expect(shopGrowthInfo(res.data).canGrow).toBe(true);
+    expect(shopGrowthInfo(res.data).remainingJobs).toEqual(['stargazer']);
+    expect(shopGrowthInfo(res.data).cost).toBe(400);
+    const res8 = buildShopOnPlot(rich(res.data, 400), 'p10', 'stargazer', '별빛 천문대', { name: '루나', appearance: OTHER_APP }, 4500);
+    expect(res8.ok).toBe(true);
+    expect(res8.data.buildings).toHaveLength(8);
+    expect(checkInvariants(res8.data)).toEqual([]);
+    expect(shopGrowthInfo(res8.data).canGrow).toBe(false);
+    six = res8.data;
     // 예전 4가게 세이브는 4개 그대로이고 작곡가를 몰래 지어 주지 않는다
     expect(buildShopOnPlot(legacy4, 'p7', 'composer', undefined, { name: '도레미', appearance: OTHER_APP }, 5000).ok).toBe(false);
     expect(checkInvariants(legacy4)).toEqual([]);

@@ -55,7 +55,7 @@ export const PLOT_LAYOUT: Record<string, PlotDef> = {
   p7: { id: 'p7', x: 320, y: 160, heading: 'down' }, // 북서 초원 · 확장 지도 왼쪽 위 (3챕터 작곡가 자리)
   p8: { id: 'p8', x: 2720, y: 1540, heading: 'down' }, // 동남쪽 끝 클로버 초원 · 시냇물 동쪽 (3챕터 소방관 자리)
   p9: { id: 'p9', x: 2080, y: 1080, heading: 'down' }, // 남동 텃밭 옆 초원 (3챕터 교사 자리)
-  p10: { id: 'p10', x: 2720, y: 60, heading: 'down' }, // 북동쪽 끝 시냇물 사이 초원 · 확장 지도 오른쪽 위 (4챕터 호텔리어 자리)
+  p10: { id: 'p10', x: 2720, y: 60, heading: 'down' }, // 북동쪽 끝 시냇물 사이 초원 · 확장 지도 오른쪽 위 (신규 직업 ① 별지기 자리)
 };
 
 /** 빵집 앞마당 — p1(광장 서쪽 초원) 발밑 바로 앞 */
@@ -229,7 +229,7 @@ export function buildGuideLines(data: GameData): Record<'mina' | 'toto', string[
 
   if (!firstDone && !hasAnyWork) {
     const placeName =
-      firstJobId === 'vet' ? '동물병원' : firstJobId === 'fashion' ? '부티크' : firstJobId === 'florist' ? '꽃집' : firstJobId === 'artist' ? '화실' : firstJobId === 'farmer' ? '농장' : firstJobId === 'composer' ? '음악실' : '빵집';
+      firstJobId === 'vet' ? '동물병원' : firstJobId === 'fashion' ? '부티크' : firstJobId === 'florist' ? '꽃집' : firstJobId === 'artist' ? '화실' : firstJobId === 'farmer' ? '농장' : firstJobId === 'composer' ? '음악실' : firstJobId === 'stargazer' ? '천문대' : '빵집';
     mina.push(
       firstJobId === 'fashion'
         ? `${homeShopName}${josa(homeShopName, '을/를')} 눌러 봐! 부티크에 들어가 볼까?`

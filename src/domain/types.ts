@@ -20,6 +20,7 @@ export type JobId =
   | 'farmer'
   | 'artist'
   | 'composer'
+  | 'stargazer'
   | 'firefighter'
   | 'teacher'
   | 'hotelier';
@@ -458,7 +459,7 @@ export interface BakerWorkPayload {
 export type BakeLevel = 'soft' | 'perfect' | 'toasty' | 'burnt';
 
 // ── 2단계 직업 3종 작품 데이터 (플로리스트·수의사·패션디자이너) ──────
-export type WorkKind = 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer' | 'composer';
+export type WorkKind = 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer' | 'composer' | 'stargazer';
 
 export type FloristStyleId = 'bouquet' | 'pot';
 export type FloristFlowerId = 'rose' | 'tulip' | 'sunflower' | 'daisy';
@@ -971,7 +972,43 @@ export interface ComposerWorkPayload {
   sealColor?: string;
 }
 
-export type AnyWorkPayload = BakerWorkPayload | FloristWorkPayload | VetWorkPayload | FashionWorkPayload | ArtistWorkPayload | FarmerWorkPayload | ComposerWorkPayload;
+// ── 신규 직업 ① 별지기(별빛 천문대) 작품 데이터 ────────────────────
+/** 1단계 밤하늘 색조 5종 — 쪽빛 · 보랏빛 · 청록빛 · 장밋빛 · 먹빛 */
+export type StargazerToneId = 'indigo' | 'violet' | 'teal' | 'rose' | 'midnight';
+/** 별자리 6종 — 토끼 · 곰 · 백조 · 왕관 · 고래 · 여우 */
+export type StargazerConstellationId = 'rabbit' | 'bear' | 'swan' | 'crown' | 'whale' | 'fox';
+/** 3단계 그릇 3종 — 별빛 유리병 · 초승달 모빌 · 별 등불 */
+export type StargazerVesselId = 'jar' | 'mobile' | 'lantern';
+/** 3단계 밤하늘 구슬 색 6종 — 금빛 · 분홍 · 보라 · 하늘 · 민트 · 복숭아 */
+export type StargazerBeadId = 'gold' | 'rose' | 'violet' | 'sky' | 'mint' | 'peach';
+/** 3단계 리본 4종 — 분홍 · 버터 · 세이지 · 하늘 */
+export type StargazerRibbonId = 'pink' | 'butter' | 'sage' | 'sky';
+/** 3단계 장식 참 — 없음 · 달 · 별 · 구름 · 혜성 */
+export type StargazerCharmId = 'none' | 'moon' | 'star' | 'cloud' | 'comet';
+
+export interface StargazerWorkPayload {
+  kind: 'stargazer';
+  /** 1단계 밤하늘 색조 */
+  tone: StargazerToneId;
+  /** 1단계 찾은 별자리 */
+  constellation: StargazerConstellationId;
+  /** 1단계 초점 다이얼 값 (0~1) */
+  focus: number;
+  /** 1단계 선명도 (0~1 — 목표 범위에 들면 1) */
+  clarity: number;
+  /** 2단계 이은 별자리 선 (별자리 edges 배열의 인덱스, 이은 순서) */
+  edges: number[];
+  /** 3단계 그릇 */
+  vessel: StargazerVesselId;
+  /** 3단계 밤하늘 구슬 색 */
+  bead: StargazerBeadId;
+  /** 3단계 리본 */
+  ribbon: StargazerRibbonId;
+  /** 3단계 장식 참 */
+  charm: StargazerCharmId;
+}
+
+export type AnyWorkPayload = BakerWorkPayload | FloristWorkPayload | VetWorkPayload | FashionWorkPayload | ArtistWorkPayload | FarmerWorkPayload | ComposerWorkPayload | StargazerWorkPayload;
 
 export interface Work {
   id: string;

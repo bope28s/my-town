@@ -14,6 +14,7 @@ export const JOB_ACCENT: Record<string, string> = {
   farmer: '#A8BCA1',
   artist: '#E3CB97',
   composer: '#B5A8D6',
+  stargazer: '#7E78C8',
   firefighter: '#D99A8A',
   teacher: '#D6B99B',
   hotelier: '#8FB0A8',
@@ -144,6 +145,12 @@ export const SHOP_SPRITES: Record<string, ShopSpriteDef> = {
     img: 'img/shop-composer.png',
     signQuad: [[197, 225], [264, 223], [264, 256], [197, 258]],
     defaultName: '별빛 음악실',
+  },
+  // 신규 직업 ① 별지기 별빛 천문대 — 문 왼쪽 기둥에 매달린 작은 나무 명판을 실측(554×560 논리 좌표: png 401×560 을 x +76.5 로 놓는다)
+  stargazer: {
+    img: 'img/shop-stargazer.png',
+    signQuad: [[163, 303], [204, 302], [204, 338], [163, 340]],
+    defaultName: '별빛 천문대',
   },
 };
 
@@ -751,6 +758,7 @@ const JOB_GLYPH: Record<string, string> = {
   artist:
     'M12 4a8 8 0 1 0 0 16c1.4 0 2-.9 2-1.9 0-1.5-1.2-1.8-1.2-2.8 0-.8.7-1.3 1.6-1.3H16a4.5 4.5 0 0 0 4-4.5C20 6.5 16.4 4 12 4z M8.5 10h.2 M11.5 7.5h.2 M15.5 8.5h.2',
   composer: 'M9 17.5V6.5l9-2v11 M7 17.5a2 2 0 1 0 0.01 0z M16 15.5a2 2 0 1 0 0.01 0z',
+  stargazer: 'M4.5 13.5l9.5-7.5 2.4 3.2-9.5 7.5z M14.5 9.2l3.5-2.6 1.6 2.2-3.4 2.7 M9.3 14.3l1.6 5.2 M12.5 11.8l3.2 3.6 M6.6 14.8a1.5 1.5 0 1 0 0.01 0z',
   firefighter:
     'M12 20c3.3 0 5.5-2.2 5.5-5.2 0-2.6-1.8-4-2.6-6.1-.4 1.2-1 2-2 2.6.2-2.4-.8-5.3-2.6-7.1-.4 3-2 4.4-3.1 6.3-.8 1.4-1.2 2.6-1.2 4.3C6.5 17.8 8.7 20 12 20z',
   teacher: 'M5 5.5c2.4-.8 4.7-.7 7 .6 2.3-1.3 4.6-1.4 7-.6v13c-2.4-.8-4.7-.7-7 .6-2.3-1.3-4.6-1.4-7-.6z M12 6.1v13',

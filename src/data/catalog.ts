@@ -118,6 +118,12 @@ const SEEDS: ItemSeed[] = [
   { id: 'music_shelf', name: '악보 진열대', category: 'equipment', description: '알록달록 악보와 음악 책을 정리해요', w: 1, h: 1, layer: 'object', surfaces: ['floor'], blocks: true },
   { id: 'composing_desk', name: '작곡 책상', category: 'equipment', description: '완성한 곡 악보를 펼쳐 놓고 보여 줘요', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
   { id: 'gramophone', name: '축음기 스탠드', category: 'decor', description: '황금 나팔 축음기와 작은 오르골 상자', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 35, shop: true, blocks: true },
+  // ── 신규 직업 ① 전용: 별지기 별빛 천문대 ─────────────────────
+  // 아이소메트릭 시트(shop-iso-stargazer)에서 왼쪽 위=망원경 · 오른쪽 위=별지도 책상 · 왼쪽 아래=별빛 진열대 · 오른쪽 아래=천구의
+  { id: 'telescope', name: '망원경', category: 'equipment', description: '별을 크게 보여 주는 황동 망원경', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
+  { id: 'star_shelf', name: '별빛 진열대', category: 'equipment', description: '반짝이는 별 유리병을 진열해요', w: 1, h: 1, layer: 'object', surfaces: ['floor'], blocks: true },
+  { id: 'starchart_desk', name: '별지도 책상', category: 'equipment', description: '완성한 별자리 별지도를 펼쳐 놓고 보여 줘요', w: 2, h: 1, layer: 'object', surfaces: ['floor'], blocks: true, rotatable: true },
+  { id: 'celestial_globe', name: '천구의', category: 'decor', description: '황금 고리가 돌아가는 천구의와 원목 받침', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 35, shop: true, blocks: true },
   { id: 'plant_monstera', name: '몬스테라 화분', category: 'plant', description: '싱그러운 초록 잎', w: 1, h: 1, layer: 'object', surfaces: ['floor'], blocks: true },
   { id: 'plant_tulip', name: '튤립 화분', category: 'plant', description: '봄 햇살 같은 튤립', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 25, shop: true, blocks: true, placement: ['floor', 'tabletop'], tabletopScale: 0.95 },
   { id: 'plant_cactus', name: '선인장', category: 'plant', description: '동글동글 가시 없는 선인장', w: 1, h: 1, layer: 'object', surfaces: ['floor'], cost: 20, shop: true, blocks: true, placement: ['floor', 'tabletop'], tabletopScale: 0.85 },
@@ -337,6 +343,25 @@ export const DEFAULT_COMPOSER_LAYOUT: DefaultPlacementSeed[] = [
   { itemId: 'plant_cactus', x: 0, y: 4, rotation: 0, surfaceId: 'floor' },
 ];
 
+/** 별빛 천문대 기본 방 배치 (벽지 wp_cream · 바닥 fl_wood — room-stargazer.jpg)
+ *  2026-12-31 신규 직업 ① 별지기: 뒤쪽 벽면에 망원경·별빛 진열대·별지도 책상·천구의를 한 줄로 두고,
+ *  가운데 별무늬 러그 앞에 분홍 의자 + 작은 동그란 탁자, 오른쪽 스탠드 조명의 별 관측 코너. */
+export const DEFAULT_STARGAZER_LAYOUT: DefaultPlacementSeed[] = [
+  { itemId: 'clock', x: 1, y: 0, rotation: 0, surfaceId: 'wall' },
+  { itemId: 'wall_shelf', x: 6, y: 0, rotation: 0, surfaceId: 'wall' },
+  { itemId: 'telescope', x: 0, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'star_shelf', x: 2, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'starchart_desk', x: 4, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'celestial_globe', x: 8, y: 0, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'chair_mint', x: 6, y: 1, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'chair_pink', x: 2, y: 2, rotation: 90, surfaceId: 'floor' },
+  { itemId: 'rug_star', x: 3, y: 2, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'table_round', x: 5, y: 2, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'lamp', x: 8, y: 2, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'plant_tulip', x: 8, y: 3, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'plant_cactus', x: 0, y: 4, rotation: 0, surfaceId: 'floor' },
+];
+
 export const DEFAULT_LAYOUTS: Record<string, DefaultPlacementSeed[]> = {
   baker: DEFAULT_BAKERY_LAYOUT,
   florist: DEFAULT_FLORIST_LAYOUT,
@@ -345,6 +370,7 @@ export const DEFAULT_LAYOUTS: Record<string, DefaultPlacementSeed[]> = {
   artist: DEFAULT_ARTIST_LAYOUT,
   farmer: DEFAULT_FARMER_LAYOUT,
   composer: DEFAULT_COMPOSER_LAYOUT,
+  stargazer: DEFAULT_STARGAZER_LAYOUT,
 };
 
 export function defaultLayoutFor(jobId: string): DefaultPlacementSeed[] {
@@ -382,6 +408,7 @@ export const DEFAULT_THEME_BY_JOB: Record<string, { wallpaper: string; floor: st
   artist: { wallpaper: 'wp_cream', floor: 'fl_wood' },
   farmer: { wallpaper: 'wp_mint', floor: 'fl_wood' },
   composer: { wallpaper: 'wp_cream', floor: 'fl_wood' },
+  stargazer: { wallpaper: 'wp_cream', floor: 'fl_wood' },
 };
 
 /** 직업별 가게 내부 빈 방 셸 배경 — 모두 room-shell.jpg 와 같은 1005×655 좌표계/원근 */
@@ -393,6 +420,7 @@ export const ROOM_SHELL_BY_JOB: Record<string, string> = {
   artist: 'room/room-artist.jpg',
   farmer: 'room/room-farmer.jpg',
   composer: 'room/room-composer.jpg',
+  stargazer: 'room/room-stargazer.jpg',
 };
 export function roomShellPath(jobId: string): string {
   return ROOM_SHELL_BY_JOB[jobId] ?? ROOM_SHELL_BY_JOB.baker;
@@ -407,6 +435,7 @@ export const JOB_DISPLAY_ITEM: Record<string, string> = {
   artist: 'easel',
   farmer: 'harvest_table',
   composer: 'composing_desk',
+  stargazer: 'starchart_desk',
 };
 
 /** 직업별 '설비' 탭 전용 설비 (가게 내부 설비 탭의 기본 필터) */
@@ -418,4 +447,5 @@ export const JOB_EQUIPMENT_IDS: Record<string, string[]> = {
   artist: ['easel', 'paint_shelf', 'art_table'],
   farmer: ['seed_shelf', 'sprout_stand', 'harvest_table'],
   composer: ['piano', 'music_shelf', 'composing_desk'],
+  stargazer: ['telescope', 'star_shelf', 'starchart_desk'],
 };

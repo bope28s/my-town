@@ -27,6 +27,8 @@ export const FURNITURE_IDS = [
   'seed_shelf', 'sprout_stand', 'harvest_table', 'watering_cart',
   // v3 8단계 작곡가 별빛 음악실 전용 가구
   'piano', 'music_shelf', 'composing_desk', 'gramophone',
+  // 신규 직업 ① 별지기 별빛 천문대 전용 가구
+  'telescope', 'star_shelf', 'starchart_desk', 'celestial_globe',
 ] as const;
 
 // ── 2단계 직업 3종 에셋 (플로리스트·수의사·패션디자이너) ───────
@@ -66,6 +68,13 @@ export const ARTIST2_ASSET_PATHS: string[] = [
   'artist2/kiln-open.png',
   'artist2/pedestal.png',
   'artist2/glaze-jar.png',
+];
+// 신규 직업 ① 별지기(별빛 천문대) — 3단계 그릇 3종·장식 참 4종 3D 클레이 에셋 (assets/stargazer/ 폴더 — 런타임 캐시)
+export const STARGAZER_VESSEL_ASSET_IDS = ['jar', 'mobile', 'lantern'] as const;
+export const STARGAZER_CHARM_ASSET_IDS = ['moon', 'star', 'cloud', 'comet'] as const;
+export const STARGAZER_ASSET_PATHS: string[] = [
+  ...STARGAZER_VESSEL_ASSET_IDS.map((id) => `stargazer/vessel-${id}.png`),
+  ...STARGAZER_CHARM_ASSET_IDS.map((id) => `stargazer/charm-${id}.png`),
 ];
 // 라운드10 — 마을 성장 풍경 3D 클레이 에셋 8종(분수·꽃화단 2종·노점·가로등·무대·축제 배너 2종)
 export const GROWTH_SCENERY_ASSET_IDS = ['fountain', 'flowerbed-1', 'flowerbed-2', 'stall', 'lamp', 'stage', 'banner-1', 'banner-2'] as const;
@@ -111,6 +120,7 @@ export const ASSET_PATHS: string[] = [
   'img/shop-artist.png',
   'img/shop-farmer.png',
   'img/shop-composer.png',
+  'img/shop-stargazer.png',
   'img/plot.png',
   'img/stage-florist.jpg',
   'img/stage-vet.jpg',
@@ -118,6 +128,7 @@ export const ASSET_PATHS: string[] = [
   'img/stage-artist.jpg',
   'img/stage-farmer.jpg',
   'img/stage-composer.jpg',
+  'img/stage-stargazer.jpg',
   'room/room-shell.jpg',
   'room/room-florist.jpg',
   'room/room-vet.jpg',
@@ -125,6 +136,9 @@ export const ASSET_PATHS: string[] = [
   'room/room-artist.jpg',
   'room/room-farmer.jpg',
   'room/room-composer.jpg',
+  'room/room-stargazer.jpg',
+  // 신규 직업 ① 별지기(별빛 천문대) 3단계 그릇·장식 참 3D 클레이 에셋
+  ...STARGAZER_ASSET_PATHS,
   'baker/bench-bg.jpg',
   'baker/plate.png',
   'baker/cream.png',

@@ -27,6 +27,7 @@ const PRESET_NAMES: Record<string, string> = {
   farmer: '단비',
   artist: '그림이',
   composer: '도레미',
+  stargazer: '루나',
   firefighter: '보리',
   teacher: '하늘이',
   hotelier: '루루',

@@ -12,7 +12,7 @@ export type IconName =
   | 'gift' | 'theme' | 'plus' | 'minus' | 'map' | 'tap' | 'info' | 'warn' | 'celebrate' | 'dice' | 'cake' | 'cookie'
   | 'user' | 'play' | 'eye' | 'sprout' | 'timer' | 'search' | 'flame' | 'paw' | 'hanger' | 'hotel' | 'drop'
   | 'strawberry' | 'blueberry' | 'candle' | 'chocochip' | 'toast' | 'pot' | 'stars' | 'chef' | 'move' | 'mirror'
-  | 'brush' | 'frame';
+  | 'brush' | 'frame' | 'telescope' | 'moon' | 'jar';
 
 const ICONS: Record<IconName, ReactNode> = {
   home: <><path d="M4 11.5L12 4.5l8 7" /><path d="M6 10v9.5h12V10" /><path d="M10 19.5v-5h4v5" /></>,
@@ -82,6 +82,9 @@ const ICONS: Record<IconName, ReactNode> = {
   mirror: <><ellipse cx="12" cy="9.5" rx="5.2" ry="6.2" /><path d="M9.5 7.5l4.5 4" /><path d="M12 15.7V20M9 20h6" /></>,
   brush: <><path d="M14.5 4.5l5 5-8.2 8.2-5-5z" /><path d="M6.3 12.7c-1.5.4-2.3 1.7-2.3 3.3 0 .8-.2 1.4-.8 1.9 1.9.6 4 .3 5.3-1 .9-.9 1-2 1-2.7z" /></>,
   frame: <><rect x="3.5" y="4.5" width="17" height="15" rx="1.8" /><rect x="7" y="8" width="10" height="8" rx="0.8" /><path d="M8.2 14.2l2.8-2.8 1.8 1.8 1.4-1.4 1.6 1.6" /></>,
+  telescope: <><path d="M4.5 13.5l9.5-7.5 2.4 3.2-9.5 7.5z" /><path d="M14.5 9.2l3.5-2.6 1.6 2.2-3.4 2.7" /><path d="M9.3 14.3l1.6 5.2M12.5 11.8l3.2 3.6" /><circle cx="6.6" cy="16.2" r="1.6" /></>,
+  moon: <path d="M19.5 14.8A8 8 0 0 1 9.2 4.5a8 8 0 1 0 10.3 10.3z" />,
+  jar: <><path d="M9 3.5h6v2.5H9z" /><path d="M7.5 6h9c1.4 1.6 2.3 3.7 2.3 6.5 0 4-2.6 7.5-6.8 7.5s-6.8-3.5-6.8-7.5C5.2 9.7 6.1 7.6 7.5 6z" /><path d="M9.5 13.5l1.4 1.4 3.2-3.2" /></>,
 };
 
 export function Icon({
@@ -130,6 +133,7 @@ export function jobIcon(jobId: string): IconName {
     case 'farmer': return 'sprout';
     case 'artist': return 'palette';
     case 'composer': return 'music';
+    case 'stargazer': return 'telescope';
     case 'firefighter': return 'flame';
     case 'teacher': return 'book';
     case 'hotelier': return 'hotel';
@@ -283,6 +287,14 @@ export function conditionIcon(key: string, value: unknown): IconName {
   if (key === 'chord') return 'music';
   if (key === 'cover' || key.startsWith('cover:')) return 'book';
   if (key === 'sticker' || key.startsWith('sticker:')) return 'star';
+  // ── 신규 직업 ① 별지기(별빛 천문대) 조건 아이콘 ──
+  if (key === 'tone' || key.startsWith('tone:')) return 'moon';
+  if (key === 'constellation' || key.startsWith('constellation:')) return 'stars';
+  if (key === 'clarity') return 'search';
+  if (key === 'edges') return 'stars';
+  if (key === 'vessel' || key.startsWith('vessel:')) return 'jar';
+  if (key === 'bead' || key.startsWith('bead:')) return 'sparkle';
+  if (key === 'charm' || key.startsWith('charm:')) return 'star';
   if (key === 'dough') {
     switch (value) {
       case 'cocoa': return 'chocochip';

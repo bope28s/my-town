@@ -133,6 +133,22 @@ export const JOBS: JobDefinition[] = [
     unlockDetail: '빈터를 눌러 작곡가 가게를 지어요!',
   },
   {
+    id: 'stargazer',
+    name: '별지기',
+    engine: 'C',
+    emoji: '🌟',
+    color: '#8E86D8',
+    colorSoft: '#E9E6FB',
+    tagline: '망원경으로 별자리를 찾아 별빛 그릇에 담아요!',
+    buildingName: '별빛 천문대',
+    firstJob: false,
+    playable: true,
+    // 신규 직업 ① 별지기 자리 — 북동쪽 끝 초원 (별을 보기 좋은 조용한 언덕)
+    plotId: 'p10',
+    unlockLabel: '영업 중',
+    unlockDetail: '빈터를 눌러 별지기 가게를 지어요!',
+  },
+  {
     id: 'firefighter',
     name: '소방관',
     engine: 'C',
@@ -191,11 +207,11 @@ export const FIRST_JOBS = JOBS.filter((j) => j.firstJob);
 export const OPEN_JOB_IDS: JobId[] = ['baker', 'florist', 'vet', 'fashion'];
 export const OPEN_JOBS = JOBS.filter((j) => OPEN_JOB_IDS.includes(j.id));
 /**
- * v3 8단계 — 빈 마을 성장 해금으로 지을 수 있는 직업 7종 (기본 4종 + 예술가 + 농부 + 작곡가).
+ * 신규 직업 ① 별지기 추가 — 빈 마을 성장 해금으로 지을 수 있는 직업 8종 (기본 4종 + 예술가 + 농부 + 작곡가 + 별지기).
  *  새 마을·빈 마을(성장 해금) 세이브의 남은 가게 목록은 이 목록을 쓰고,
  *  예전 4개 가게 시작 세이브(OPEN_JOB_IDS)는 그대로 둔다.
  */
-export const GROWABLE_JOB_IDS: JobId[] = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer'];
+export const GROWABLE_JOB_IDS: JobId[] = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer'];
 export const GROWABLE_JOBS = JOBS.filter((j) => GROWABLE_JOB_IDS.includes(j.id));
 /** 화면 라우팅·가게 입장에 쓸 수 있는 플레이 가능 직업 (7종) */
 export function isOpenJob(jobId: string): boolean {
@@ -205,8 +221,8 @@ export function isOpenJob(jobId: string): boolean {
 export const LEGACY_OPEN_JOB_IDS: JobId[] = ['baker', 'florist', 'vet', 'fashion'];
 export const VILLAGE_PLOT_IDS = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10'] as const;
 
-/** 빈 마을 성장 해금: 가게를 지을 때 드는 코인 — 첫 가게는 무료, 2번째 100 → 3번째 150 → 4번째 200 → 5번째 250 → 6번째 300 → 7번째 350 */
-export const SHOP_BUILD_COSTS = [0, 100, 150, 200, 250, 300, 350] as const;
+/** 빈 마을 성장 해금: 가게를 지을 때 드는 코인 — 첫 가게는 무료, 2번째 100 → 3번째 150 → 4번째 200 → 5번째 250 → 6번째 300 → 7번째 350 → 8번째 400 */
+export const SHOP_BUILD_COSTS = [0, 100, 150, 200, 250, 300, 350, 400] as const;
 /** 빈 마을 시작 코인 — 첫 주문 1~2판을 하면 두 번째 가게를 지을 수 있는 정도의 가벼운 시작 */
 export const EMPTY_START_COINS = 40;
 /** 빈 마을에서 아직 지을 가게가 남아 있을 때 주문을 완성하면 주는 ‘가게 성장 응원 보너스’ 코인 — 1~2판이면 다음 가게를 지을 수 있다 */
@@ -225,3 +241,5 @@ export function remainingShopJobs(builtJobIds: string[]): JobId[] {
 
 export const VILLAGE_NAME_SUGGESTIONS = ['초록빛 마을', '몽글몽글 마을', '별빛 마을', '꿈나무 마을', '해바라기 마을'];
 export const RESIDENT_NAME_SUGGESTIONS = ['하늘이', '별이', '콩이', '루루', '보리', '단비'];
+/** 별지기 전담 크루 추천 이름 (다른 직업 추천 이름과 겹치지 않는 따뜻한 이름) */
+export const STARGAZER_CREW_NAME = '루나';

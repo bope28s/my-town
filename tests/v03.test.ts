@@ -345,8 +345,8 @@ describe('v0.3.2 통짜 v2 인형 선택지 & 성장 목표', () => {
     expect(GROWTH_REWARDS[2].xpNeeded).toBe(60);
   });
 
-  it('아직 잠긴 빈 부지 3곳 모두 작은 해금 조건 표시 정보를 가진다 (기본 4종+예술가+농부+작곡가 7개 직업은 영업 중)', () => {
-    const open = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer'];
+  it('아직 잠긴 빈 부지 3곳 모두 작은 해금 조건 표시 정보를 가진다 (별지기까지 8개 직업은 영업 중)', () => {
+    const open = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer'];
     const plots = JOBS.filter((j) => !open.includes(j.id));
     expect(plots).toHaveLength(3);
     for (const p of plots) {

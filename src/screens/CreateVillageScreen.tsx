@@ -13,6 +13,7 @@ export const JOB_SOFT: Record<string, string> = {
   farmer: '#E8EEE3',
   artist: '#F5EEDD',
   composer: '#EEEAF5',
+  stargazer: '#E7E5F8',
   firefighter: '#F5E4DF',
   teacher: '#F0E7DA',
   hotelier: '#E4EEEC',
