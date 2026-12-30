@@ -683,7 +683,7 @@ async function runViewport(cfg) {
     await page.evaluate(async () => {
       const s = window.__MY_TOWN__.getState();
       const d = window.__MY_TOWN__.getData();
-      const pid = d.protagonistId ?? d.residents.find((r) => !r.isGuide)?.id;
+      const pid = d.village.protagonistId ?? d.residents.find((r) => r.name === '하늘이')?.id ?? d.residents.find((r) => !r.isGuide)?.id;
       const residents = d.residents.map((r) => (r.id === pid ? { ...r, appearance: { ...r.appearance, hairStyle: 'curly', hairColor: '#D9B577', outfitStyle: 'hoodie' } } : r));
       await s._saveNow({ ...d, residents });
     });
@@ -707,7 +707,7 @@ async function runViewport(cfg) {
       api.centerOn(g.x, g.y - 50, 1.65);
     });
     await sleep(1100);
-    const pApp = await page.evaluate(() => { const d = window.__MY_TOWN__.getData(); const r = d.residents.find((x) => x.id === (d.protagonistId ?? d.residents.find((y) => !y.isGuide)?.id)); return r ? r.appearance : null; });
+    const pApp = await page.evaluate(() => { const d = window.__MY_TOWN__.getData(); const pid = d.village.protagonistId ?? d.residents.find((r) => r.name === '하늘이')?.id; const r = d.residents.find((x) => x.id === pid); return r ? r.appearance : null; });
     ok('금발 곱슬 주인공 외모 적용 확인', !!pApp && pApp.hairStyle === 'curly' && pApp.hairColor === '#D9B577', JSON.stringify(pApp));
     const pc = await page.evaluate(() => window.__MT_VILLAGE__.getPlayerClientPoint());
     await shot('27-golden-curly-player-zoom', { x: Math.max(0, pc.x - 130), y: Math.max(0, pc.y - 110), width: 260, height: 240 });
