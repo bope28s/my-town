@@ -69,7 +69,7 @@ const STAGES: Array<{ id: Stage; label: string }> = [
 /** 무대 배경(stage-florist.jpg) 비율 — 배경을 cover 로 깔았을 때의 좌표계(장면 프레임)를 맞춘다 */
 const FLORIST_SCENE_ASPECT = 1344 / 756;
 
-function useCoverFrame(aspect: number) {
+function useCoverFrame(aspect: number, contain = false) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   useEffect(() => {
@@ -78,7 +78,8 @@ function useCoverFrame(aspect: number) {
     const update = () => {
       const r = el.getBoundingClientRect();
       if (r.width < 2 || r.height < 2) return;
-      const w = Math.max(r.width, r.height * aspect);
+      // 라운드13 — 개화(완성) 화면은 장면을 무대 안에 '맞춤(contain)'으로 넣어 화병 위아래가 잘리지 않게 한다
+      const w = contain ? Math.min(r.width, r.height * aspect) : Math.max(r.width, r.height * aspect);
       const h = w / aspect;
       setSize((p) => (Math.abs(p.w - w) < 0.5 && Math.abs(p.h - h) < 0.5 ? p : { w, h }));
     };
@@ -90,12 +91,12 @@ function useCoverFrame(aspect: number) {
       ro.disconnect();
       window.removeEventListener('resize', update);
     };
-  }, [aspect]);
+  }, [aspect, contain]);
   return { ref, size };
 }
 
-function FloristScene({ children, className }: { children: ReactNode; className?: string }) {
-  const { ref, size } = useCoverFrame(FLORIST_SCENE_ASPECT);
+function FloristScene({ children, className, fit = false }: { children: ReactNode; className?: string; fit?: boolean }) {
+  const { ref, size } = useCoverFrame(FLORIST_SCENE_ASPECT, fit);
   return (
     <div className="flo-stage-scene" ref={ref}>
       <div
@@ -735,7 +736,7 @@ export default function FloristScreen() {
             <div className="vet-speech" data-testid="flo-speech">
               {speech}
             </div>
-            <FloristScene>
+            <FloristScene fit={stage === 'bloom'}>
               {/* 잎가지 줄기 — 잎 뒤·그릇 앞, 입구 반달 안쪽까지만 보이게 클립 */}
               {leafStems.length > 0 && (
                 <svg

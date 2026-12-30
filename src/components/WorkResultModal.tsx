@@ -198,14 +198,23 @@ export default function WorkResultModal({
 
           {!saved ? (
             <>
-              <div className="reward-row" data-testid="reward-row">
-                <span className="reward-chip coin" data-testid="reward-coin">
-                  <Icon name="coin" size={14} /> +{previewCoins}
-                </span>
-                <span className="reward-chip xp" data-testid="reward-xp">
-                  <Icon name="star" size={13} /> +{isFree ? freeXp : mission?.reward.xp ?? 0} XP
-                </span>
-              </div>
+              {isFree && freeXp <= 0 ? (
+                // 라운드13 — 첫 자유 작품만 경험치 안내, 이후에는 앨범 저장 안내 문구만 보여 준다
+                <p className="result-free-note result-free-save-note" data-testid="result-free-save-note">
+                  앨범에 저장하면 언제든 다시 꺼내 꾸밀 수 있어요!
+                </p>
+              ) : (
+                <div className="reward-row" data-testid="reward-row">
+                  {!isFree && (
+                    <span className="reward-chip coin" data-testid="reward-coin">
+                      <Icon name="coin" size={14} /> +{previewCoins}
+                    </span>
+                  )}
+                  <span className="reward-chip xp" data-testid="reward-xp">
+                    <Icon name="star" size={13} /> +{isFree ? freeXp : mission?.reward.xp ?? 0} XP
+                  </span>
+                </div>
+              )}
               {previewBonusCoins > 0 && (
                 <div className="reward-breakdown" data-testid="reward-breakdown">
                   <Icon name="sprout" size={13} /> 기본 {previewBaseCoins} + 보너스 {previewBonusCoins} (가게 성장 응원)
@@ -232,7 +241,13 @@ export default function WorkResultModal({
               <div className="suggest-line">
                 추천 이름: <b>{suggested}</b> — 마음에 안 들면 직접 지어도 돼요!
               </div>
-              <p className="result-note">저장하면 코인과 경험치를 받고, 앨범에서 다시 꺼내 꾸밀 수 있어요!</p>
+              <p className="result-note">
+                {isFree
+                  ? freeXp > 0
+                    ? '처음 만든 자유 작품은 경험치를 받아요! 앨범에 저장하면 언제든 다시 꺼내 꾸밀 수 있어요!'
+                    : '앨범에 저장하면 언제든 다시 꺼내 꾸밀 수 있어요!'
+                  : '저장하면 코인과 경험치를 받고, 앨범에서 다시 꺼내 꾸밀 수 있어요!'}
+              </p>
             </>
           ) : (
             <div className="saved-box" data-testid="saved-box">
@@ -241,14 +256,20 @@ export default function WorkResultModal({
                   <Icon name="star" size={16} /> 레벨 업! Lv.{reward.newLevel}이 됐어요!
                 </div>
               )}
-              <div className="reward-row" data-testid="reward-row">
-                <span className="reward-chip coin" data-testid="reward-coin">
-                  <Icon name="coin" size={14} /> +{savedTotalCoins}
-                </span>
-                <span className="reward-chip xp" data-testid="reward-xp">
-                  <Icon name="star" size={13} /> +{reward?.xpGained ?? 0} XP
-                </span>
-              </div>
+              {isFree && savedTotalCoins === 0 && (reward?.xpGained ?? 0) === 0 ? (
+                <p className="result-free-note result-free-save-note" data-testid="result-free-save-note">
+                  앨범에 저장하면 언제든 다시 꺼내 꾸밀 수 있어요!
+                </p>
+              ) : (
+                <div className="reward-row" data-testid="reward-row">
+                  <span className="reward-chip coin" data-testid="reward-coin">
+                    <Icon name="coin" size={14} /> +{savedTotalCoins}
+                  </span>
+                  <span className="reward-chip xp" data-testid="reward-xp">
+                    <Icon name="star" size={13} /> +{reward?.xpGained ?? 0} XP
+                  </span>
+                </div>
+              )}
               {savedBonusCoins > 0 && (
                 <div className="reward-breakdown" data-testid="reward-breakdown">
                   <Icon name="sprout" size={13} /> 기본 {savedBaseCoins} + 보너스 {savedBonusCoins} (가게 성장 응원)

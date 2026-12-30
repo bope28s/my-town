@@ -975,7 +975,11 @@ export function drawHotelierWelcome(
 // ──────────────────────────────────────────────────────────
 // 앨범·결과·선물 미리보기 — 정사각 작품 카드 (객실 장면 + 작은 웰컴 카드 띠)
 // ──────────────────────────────────────────────────────────
-export function renderHotelierCanvas(payload: HotelierWorkPayload, size: number): HTMLCanvasElement {
+export function renderHotelierCanvas(
+  payload: HotelierWorkPayload,
+  size: number,
+  workImages?: Record<string, HTMLImageElement | HTMLCanvasElement | undefined>,
+): HTMLCanvasElement {
   const dpr = 2;
   const canvas = document.createElement('canvas');
   canvas.width = size * dpr;
@@ -1013,7 +1017,7 @@ export function renderHotelierCanvas(payload: HotelierWorkPayload, size: number)
   ctx.ellipse(size / 2, ry + S + size * 0.02, S * 0.55, size * 0.05, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
-  drawHotelierRoom(ctx, p, rx, ry, S, { hideMarkers: true, now: 0 });
+  drawHotelierRoom(ctx, p, rx, ry, S, { hideMarkers: true, now: 0, workImages });
   // 아래 띠 — 웰컴 기프트 · 실링 색 · 내 작품 수
   const by = size * 0.885;
   const seal = HOTELIER_SEAL_BY_ID[p.seal] ?? HOTELIER_SEAL_BY_ID.rose;
@@ -1080,8 +1084,12 @@ export function renderHotelierTransparentCanvas(raw: HotelierWorkPayload, size: 
   return canvas;
 }
 
-export function renderHotelierDataUrl(payload: HotelierWorkPayload, size: number): string {
-  return renderHotelierCanvas(payload, size).toDataURL('image/png');
+export function renderHotelierDataUrl(
+  payload: HotelierWorkPayload,
+  size: number,
+  workImages?: Record<string, HTMLImageElement | HTMLCanvasElement | undefined>,
+): string {
+  return renderHotelierCanvas(payload, size, workImages).toDataURL('image/png');
 }
 
 /** 작품 한 줄 요약 (미리보기 캡션·테스트용) */

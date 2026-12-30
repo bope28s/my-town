@@ -293,6 +293,17 @@ export function isConstellationComplete(constellation: StargazerConstellationDef
 
 export type StargazerConnectResult = 'added' | 'already' | 'invalid' | 'same';
 
+/** 같은 별에서 두 번 엇갈렸을 때 잠깐 테두리로 보여 줄 힌트 — 지금 별에서 이으면 되는(아직 안 이은) 별 하나 */
+export function stargazerHintNeighbor(constellation: StargazerConstellationDef, edges: number[], from: number): number | null {
+  for (const idx of remainingEdges(constellation, edges)) {
+    const pair = edgePairOf(constellation, idx);
+    if (!pair) continue;
+    if (pair[0] === from) return pair[1];
+    if (pair[1] === from) return pair[0];
+  }
+  return null;
+}
+
 /** 별 a 와 별 b 를 선으로 잇는다 — 별자리의 선이 아니면 'invalid'(부드러운 피드백용, edges 그대로) */
 export function connectStargazerStars(
   constellation: StargazerConstellationDef,
@@ -546,8 +557,14 @@ export function evaluateStargazerCondition(condition: MissionCondition, payload:
   const val = String(condition.value);
   if (key === 'tone') return payload.tone === val;
   if (key.startsWith('tone:')) return payload.tone === key.slice('tone:'.length);
-  if (key === 'constellation') return payload.constellation === val;
-  if (key.startsWith('constellation:')) return payload.constellation === key.slice('constellation:'.length);
+  // 라운드13 — '○○ 별자리 찾기'는 별자리 ID만 같은 게 아니라 실제로 초점을 맞춰 찾고(clarity 100%) 별자리 선을 모두 이어야 통과한다
+  if (key === 'constellation' || key.startsWith('constellation:')) {
+    const want = key === 'constellation' ? val : key.slice('constellation:'.length);
+    if (payload.constellation !== want) return false;
+    const def = STARGAZER_CONSTELLATION_BY_ID[payload.constellation];
+    if (!def) return false;
+    return payload.clarity >= 0.999 && isConstellationComplete(def, payload.edges);
+  }
   if (key === 'clarity') return val === 'false' ? payload.clarity < 1 : payload.clarity >= 0.999;
   if (key === 'edges') return val === 'false' ? !isStargazerEdgesComplete(payload) : isStargazerEdgesComplete(payload);
   if (key === 'vessel') return payload.vessel === val;

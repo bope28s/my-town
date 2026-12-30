@@ -273,10 +273,19 @@ export default function TeacherScreen() {
   const [clearConfirm, setClearConfirm] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  // 라운드13 — 낮은 가로 화면(667×320·844×390): 캔버스 안 설명판을 빼고 동화 장면·표지를 크게 보여 준다
+  const [compactStage, setCompactStage] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-height: 480px) and (max-width: 900px)');
+    const on = () => setCompactStage(mq.matches);
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
   const stateRef = useRef({
-    step, hero, place, event, stickers, bubbles, bubbleSide, cover, ribbon, coverSticker, titleIdx, cut,
+    step, hero, place, event, stickers, bubbles, bubbleSide, cover, ribbon, coverSticker, titleIdx, cut, compact: compactStage,
   });
-  stateRef.current = { step, hero, place, event, stickers, bubbles, bubbleSide, cover, ribbon, coverSticker, titleIdx, cut };
+  stateRef.current = { step, hero, place, event, stickers, bubbles, bubbleSide, cover, ribbon, coverSticker, titleIdx, cut, compact: compactStage };
   const paintRef = useRef<(now?: number) => void>(() => {});
 
   const payload: TeacherWorkPayload = {
@@ -384,8 +393,9 @@ export default function TeacherScreen() {
 
     if (s.step === 1) {
       // ── 1단계: 이야기 뼈대 미리보기 + 3줄 동화 ──
-      const B = TEACHER_STAGE_BOX;
+      const B = s.compact ? { x: 226, y: 6, s: 548 } : TEACHER_STAGE_BOX;
       drawTeacherCut(ctx, { ...p, stickers: [], bubbles: [null, null, null] }, 0, B.x, B.y, B.s, { label: false, frame: 'rgba(255, 253, 248, 0.95)' });
+      if (s.compact) return;
       // 위쪽 이름표
       ctx.save();
       const tag = `${heroDef.name} ${heroDef.call} · ${placeDef.name}`;
@@ -458,8 +468,9 @@ export default function TeacherScreen() {
 
     if (s.step === 2) {
       // ── 2단계: 현재 컷 크게 + 오른쪽 3컷 미니 + 이야기 ──
-      const B = TEACHER_CUT_BOX;
-      drawTeacherCut(ctx, p, s.cut, B.x, B.y, B.s, { label: true, frame: '#F2B84B' });
+      const B = s.compact ? { x: 280, y: 8, s: 544 } : TEACHER_CUT_BOX;
+      drawTeacherCut(ctx, p, s.cut, B.x, B.y, B.s, { label: !s.compact, frame: '#F2B84B' });
+      if (s.compact) return;
 
       drawPanel(ctx, 520, 30, 450, 500, 30);
       ctx.save();
@@ -531,9 +542,10 @@ export default function TeacherScreen() {
     }
 
     // ── 3단계: 그림책 표지 미리보기 + 요약 ──
-    const C = TEACHER_COVER_BOX;
+    const C = s.compact ? { x: 307, y: 30, h: 500 } : TEACHER_COVER_BOX;
     const bookW = C.h / 1.3;
     drawTeacherCover(ctx, p, C.x, C.y, bookW, C.h, { shadow: true });
+    if (s.compact) return;
 
     drawPanel(ctx, 448, 30, 522, 500, 30);
     ctx.save();
@@ -761,14 +773,14 @@ export default function TeacherScreen() {
     const rect = e.currentTarget.getBoundingClientRect();
     const lx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * FW;
     const ly = ((e.clientY - rect.top) / Math.max(1, rect.height)) * FH;
-    const B = TEACHER_CUT_BOX;
+    const B = st.compact ? { x: 280, y: 8, s: 544 } : TEACHER_CUT_BOX;
     if (lx < B.x || lx > B.x + B.s || ly < B.y || ly > B.y + B.s) return;
-    const hit = teacherStickerHit(lx, ly, st.stickers, st.cut);
+    const hit = teacherStickerHit(lx, ly, st.stickers, st.cut, B);
     if (hit >= 0) {
       removeStickerAt(hit);
       return;
     }
-    if (st.bubbles[st.cut] && teacherBubbleHit(lx, ly, st.bubbleSide[st.cut])) {
+    if (st.bubbles[st.cut] && teacherBubbleHit(lx, ly, st.bubbleSide[st.cut], B)) {
       toggleBubbleSide();
     }
   };
@@ -1124,6 +1136,11 @@ export default function TeacherScreen() {
             <div className="fashion-summary farmer-summary teacher-summary" data-testid="teacher-summary">
               {summaryText}
             </div>
+            {compactStage && (
+              <div className="small-goal" data-testid="teacher-small-goal">
+                {step === 1 ? `${TEACHER_HERO_BY_ID[hero].name} ${TEACHER_HERO_BY_ID[hero].call} · ${TEACHER_PLACE_BY_ID[place].name} · ${TEACHER_EVENT_BY_ID[event].name}` : toolBadge}
+              </div>
+            )}
           </div>
 
           <div className="baker-tools activity-tools fashion-tools farmer-tools teacher-tools" data-testid="teacher-tools">

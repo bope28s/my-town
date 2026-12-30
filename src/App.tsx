@@ -17,6 +17,7 @@ import { Icon } from './components/Icon';
 import { ensureAssets, hasAllAssets, jobAssetPaths, residentComboPathsFor } from './assets';
 import { roomShellPath } from './data/catalog';
 import { plazaDisplayWorksOf, wornWorkOf } from './domain/villageEvents';
+import { GUEST_POOL } from './data/guests';
 import type { GameData, JobId } from './domain/types';
 
 // 직업 미니게임 화면 7종은 별도 청크로 나눠(React.lazy) 필요한 직업에 들어갈 때 받는다.
@@ -98,6 +99,13 @@ function ScreenAssetsGate({
   return <>{children}</>;
 }
 
+/**
+ * 라운드13 — 마을에 놀러 오는 손님 20명의 통짜 인형 조합. 예전에는 손님이 마을에 나타났을 때
+ * 그 조합 이미지를 불러오지 않아 이름표만 떠 있고 몸통이 비었다(꽃님이·해피).
+ * 마을 게이트가 항상 이 조합까지 함께 준비해 두어, 손님이 새로 나타나도 몸이 바로 보이게 한다.
+ */
+const GUEST_COMBO_PATHS: string[] = residentComboPathsFor(GUEST_POOL.map((g) => g.appearance));
+
 /** 주민 외형 조합 키 — 주민이 늘거나 꾸미기가 바뀌면 게이트가 다시 준비한다 */
 function lookKeyOf(data: GameData | null): string {
   if (!data) return '';
@@ -159,8 +167,8 @@ export default function App() {
           {effectiveScreen === 'create-resident' && <CreateResidentScreen />}
           {effectiveScreen === 'village' && (
             <ScreenAssetsGate
-              planKey={`village|${lookKey}|${villageJobKey}`}
-              paths={[...residentPaths, ...villageJobIds.flatMap((j) => jobAssetPaths(j))]}
+              planKey={`village|${lookKey}|${villageJobKey}|guests`}
+              paths={[...residentPaths, ...GUEST_COMBO_PATHS, ...villageJobIds.flatMap((j) => jobAssetPaths(j))]}
             >
               <VillageScreen />
             </ScreenAssetsGate>

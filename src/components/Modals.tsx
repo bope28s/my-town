@@ -91,7 +91,7 @@ export function TodayModal() {
                 첫 가게 무료로 열기
               </div>
               <div className="today-order-conds">
-                빈터를 눌러 <b>7가지 직업</b> 중 첫 가게를 골라 지어 보세요 — 전담 크루가 함께 와서 주문을 도와줘요!
+                빈터를 눌러 <b>{GROWABLE_JOB_IDS.length}가지 직업</b> 중 첫 가게를 골라 지어 보세요 — 전담 크루가 함께 와서 주문을 도와줘요!
               </div>
               <button
                 type="button"
@@ -287,11 +287,15 @@ export function HelpModal() {
 
 export function ToastLayer() {
   const toast = useGame((s) => s.toast);
+  const screen = useGame((s) => s.screen);
   if (!toast) return null;
   const tone = toast.tone ?? 'info';
   const icon: IconName = tone === 'good' ? 'check' : tone === 'soft' ? 'info' : 'info';
+  // 라운드13 — 화면별로 토스트 자리를 옮겨 부탁 카드·성장 HUD·보드 가운데를 가리지 않게 한다
+  const placeCls =
+    screen === 'interior' ? 'toast-interior' : screen === 'farmer' || screen === 'artist' ? 'toast-bottom' : screen === 'village' ? 'toast-village' : '';
   return (
-    <div key={toast.id} className={`toast toast-${tone}`} role="status" data-testid="toast">
+    <div key={toast.id} className={`toast toast-${tone} ${placeCls}`} role="status" data-testid="toast">
       <span className="toast-ico">
         <Icon name={icon} size={16} />
       </span>

@@ -94,6 +94,8 @@ export const HOTELIER_ROOM_BOX = { x: 56, y: 76, s: 440 };
 export const HOTELIER_WELCOME_BOX = { x: 40, y: 40, W: 486, H: 484 };
 /** 2단계 자리 판정 반지름 (논리 px, 객실 상자 한 변 대비) */
 export const HOTELIER_SPOT_HIT_R = 0.09;
+/** 라운드13 — 낮은 가로 화면에서 캔버스 안 설명판을 빼고 객실 장면을 크게 놓는 상자 */
+export const HOTELIER_COMPACT_BOX = { x: 226, y: 6, s: 548 };
 
 /** 객실 상자 안 진열 자리 중심의 논리 좌표 */
 export function hotelierSpotPoint(spot: HotelierSpotId, box = HOTELIER_ROOM_BOX): { x: number; y: number } {
@@ -265,10 +267,19 @@ export default function HotelierScreen() {
   const [clearConfirm, setClearConfirm] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  // 라운드13 — 667×320·844×390처럼 낮은 가로 화면: 캔버스 안 설명판(작은 글씨)을 줄이고 작업면을 크게 보여 준다
+  const [compactStage, setCompactStage] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-height: 480px) and (max-width: 900px)');
+    const on = () => setCompactStage(mq.matches);
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
   const stateRef = useRef({
-    step, theme, bedding, light, placements, card, seal, gift, spot,
+    step, theme, bedding, light, placements, card, seal, gift, spot, compact: compactStage,
   });
-  stateRef.current = { step, theme, bedding, light, placements, card, seal, gift, spot };
+  stateRef.current = { step, theme, bedding, light, placements, card, seal, gift, spot, compact: compactStage };
   const paintRef = useRef<(now?: number) => void>(() => {});
 
   const payload: HotelierWorkPayload = {
@@ -406,15 +417,16 @@ export default function HotelierScreen() {
     const lightDef = HOTELIER_LIGHT_BY_ID[p.light];
 
     if (s.step === 1) {
-      const B = HOTELIER_STAGE_BOX;
+      const B = s.compact ? HOTELIER_COMPACT_BOX : HOTELIER_STAGE_BOX;
       drawHotelierRoom(ctx, p, B.x, B.y, B.s, { now, frame: 'rgba(255, 253, 248, 0.95)' });
+      if (s.compact) return;
       // 위쪽 이름표
       ctx.save();
       const tag = `${themeDef.name} · ${beddingDef.name} 침구 · ${lightDef.name}`;
       ctx.font = `700 19px ${HOTELIER_FONT}`;
       const tw = Math.min(430, ctx.measureText(tag).width);
       rrPath(ctx, B.x + 4, B.y - 42, tw + 32, 32, 16);
-      ctx.fillStyle = 'rgba(255, 251, 240, 0.95)';
+      ctx.fillStyle = 'rgba(255, 251, 240, 0.95)'; 
       ctx.fill();
       ctx.strokeStyle = 'rgba(95, 191, 179, 0.75)';
       ctx.lineWidth = 2;
@@ -481,15 +493,16 @@ export default function HotelierScreen() {
     }
 
     if (s.step === 2) {
-      const B = HOTELIER_ROOM_BOX;
+      const B = s.compact ? HOTELIER_COMPACT_BOX : HOTELIER_ROOM_BOX;
       drawHotelierRoom(ctx, p, B.x, B.y, B.s, {
         now,
         showEmptySpots: true,
         activeSpot: s.spot,
         workImages: workImgRef.current,
-        labels: true,
+        labels: !s.compact,
         frame: '#5FBFB3',
       });
+      if (s.compact) return;
 
       drawPanel(ctx, 520, 30, 450, 500, 30);
       ctx.save();
@@ -587,8 +600,9 @@ export default function HotelierScreen() {
     }
 
     // ── 3단계: 웰컴 카드 + 룸서비스 키 미리보기 ──
-    const C = HOTELIER_WELCOME_BOX;
+    const C = s.compact ? { x: 257, y: 38, W: 486, H: 484 } : HOTELIER_WELCOME_BOX;
     drawHotelierWelcome(ctx, p, C.x, C.y, C.W, C.H, { shadow: true });
+    if (s.compact) return;
 
     drawPanel(ctx, 548, 30, 422, 500, 30);
     ctx.save();
@@ -775,7 +789,7 @@ export default function HotelierScreen() {
     const rect = e.currentTarget.getBoundingClientRect();
     const lx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * FW;
     const ly = ((e.clientY - rect.top) / Math.max(1, rect.height)) * FH;
-    const B = HOTELIER_ROOM_BOX;
+    const B = st.compact ? HOTELIER_COMPACT_BOX : HOTELIER_ROOM_BOX;
     if (lx < B.x || lx > B.x + B.s || ly < B.y || ly > B.y + B.s) return;
     const hit = hotelierSpotHit(lx, ly, B);
     if (hit && hit !== st.spot) {
@@ -1128,6 +1142,11 @@ export default function HotelierScreen() {
             <div className="fashion-summary farmer-summary hotelier-summary" data-testid="hotelier-summary">
               {summaryText}
             </div>
+            {compactStage && (
+              <div className="small-goal" data-testid="hotelier-small-goal">
+                {toolBadge}
+              </div>
+            )}
           </div>
 
           <div className="baker-tools activity-tools fashion-tools farmer-tools hotelier-tools" data-testid="hotelier-tools">

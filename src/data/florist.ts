@@ -688,7 +688,8 @@ export const FIRST_FLORIST_ORDER: FloristOrderTemplate = {
   conditions: [
     { key: 'vessel', label: '도자기 꽃병에 꽂기', icon: '🏺', value: 'vase', hint: '1단계에서 그릇을 [높은 꽃병]으로 골라요' },
     { key: 'flower:tulip', label: '튤립 봉오리 2송이', icon: '🌷', value: 2, hint: '튤립 봉오리를 두 자리 이상 꽂아요' },
-    { key: 'tint:butter', label: '버터빛 튤립 2송이', icon: '💛', value: 2, hint: '꽃 색에서 [버터]를 골라 튤립을 꽂아요' },
+    // 라운드13 — '버터빛 튤립'은 같은 줄기가 튤립이면서 버터빛일 때만 통과한다
+    { key: 'tint:butter', label: '버터빛 튤립 2송이', icon: '💛', value: 2, matchFlower: 'tulip', hint: '꽃 색에서 [버터]를 골라 튤립을 꽂아요' },
   ],
   reward: { coins: 35, xp: 20 },
 };
@@ -832,6 +833,7 @@ export function validateFloristConditions(conditions: MissionCondition[]): boole
       const n = Number(c.value);
       if (!Number.isFinite(n) || n < 1 || n > 5) return false;
     }
+    if (c.matchFlower !== undefined && !(String(c.matchFlower) in FLOWER_BY_ID)) return false;
   }
   return true;
 }
@@ -896,6 +898,10 @@ export function evaluateFloristConditionV2(condition: MissionCondition, payload:
       }
       if (condition.key.startsWith('tint:')) {
         const id = condition.key.slice('tint:'.length);
+        // 같은 줄기 판정 — '버터빛 튤립'처럼 꽃종이 함께 적힌 색 조건은 꽃종과 색이 한 줄기에서 동시에 맞아야 한다
+        if (condition.matchFlower) {
+          return stems.filter((s) => s.tint === id && s.flower === condition.matchFlower).length >= Number(condition.value);
+        }
         return (counts.byTint[id] ?? 0) >= Number(condition.value);
       }
       return false;

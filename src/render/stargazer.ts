@@ -58,6 +58,8 @@ export interface ConstellationDrawOpts {
   selected?: number | null;
   /** 방금 잘못 이은 별 (흔들림 표시) */
   wrong?: number | null;
+  /** 두 번 엇갈렸을 때 잠깐 테두리로 알려 주는 힌트 별 (이으면 되는 별 하나) */
+  hint?: number | null;
   /** 별 위에 살짝 반짝이는 점 추가 */
   sparkle?: boolean;
 }
@@ -159,6 +161,26 @@ export function drawStargazerConstellation(
     ctx.arc(p.x, p.y, boxSide * 0.09, 0, Math.PI * 2);
     ctx.strokeStyle = 'rgba(232, 117, 127, 0.9)';
     ctx.lineWidth = Math.max(2, boxSide * 0.018);
+    ctx.stroke();
+    ctx.restore();
+  }
+  // 힌트 별 — 금빛 점선 링을 두 겹으로 둘러 '이 별을 눌러 봐' 하고 알려 준다
+  if (opts.hint !== null && opts.hint !== undefined) {
+    const p = constellationPoint(def, opts.hint, cx, cy, boxSide);
+    ctx.save();
+    const t = typeof performance !== 'undefined' ? performance.now() : 0;
+    const pulse = 0.82 + 0.18 * Math.sin(t / 130);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, boxSide * 0.105 * pulse, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255, 214, 92, 0.95)';
+    ctx.lineWidth = Math.max(2.4, boxSide * 0.022);
+    ctx.setLineDash([boxSide * 0.05, boxSide * 0.035]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, boxSide * 0.14 * pulse, 0, Math.PI * 2);
+    ctx.strokeStyle = hexA(glow, 0.55);
+    ctx.lineWidth = Math.max(1.5, boxSide * 0.012);
     ctx.stroke();
     ctx.restore();
   }

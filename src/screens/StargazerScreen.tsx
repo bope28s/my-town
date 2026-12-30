@@ -34,6 +34,7 @@ import {
   remainingEdges,
   rollStargazerSky,
   sanitizeStargazerPayload,
+  stargazerHintNeighbor,
   suggestStargazerTitle,
 } from '../data/stargazer';
 import { allConditionsMet } from '../data/baker';
@@ -91,12 +92,19 @@ function hexA(hex: string, a: number): string {
 }
 
 /** 캔버스 논리 좌표 → 2단계 별자리 별 (없으면 null) */
-export function stargazerStarAt(lx: number, ly: number, constellation: StargazerConstellationId, radius = STARGAZER_STAR_HIT): number | null {
+export function stargazerStarAt(
+  lx: number,
+  ly: number,
+  constellation: StargazerConstellationId,
+  radius = STARGAZER_STAR_HIT,
+  disc: { cx: number; cy: number; r: number } = STARGAZER_CONNECT_DISC,
+  box = STARGAZER_CONNECT_BOX,
+): number | null {
   const def = STARGAZER_CONSTELLATION_BY_ID[constellation];
   let best = -1;
   let bestD = radius;
   for (let i = 0; i < def.stars.length; i++) {
-    const p = constellationPoint(def, i, STARGAZER_CONNECT_DISC.cx, STARGAZER_CONNECT_DISC.cy, STARGAZER_CONNECT_BOX);
+    const p = constellationPoint(def, i, disc.cx, disc.cy, box);
     const d = Math.hypot(p.x - lx, p.y - ly);
     if (d <= bestD) {
       bestD = d;
@@ -277,7 +285,24 @@ export default function StargazerScreen() {
   const [history, setHistory] = useState<number[][]>(initialDraft?.history ?? []);
   const [selectedStar, setSelectedStar] = useState<number | null>(null);
   const [wrongStar, setWrongStar] = useState<number | null>(null);
+  // 같은 별에서 두 번 엇갈리면 이으면 되는 별 하나를 잠깐 금빛 테두리로 힌트한다
+  const [hintStar, setHintStar] = useState<number | null>(null);
+  const wrongStreakRef = useRef<{ from: number | null; count: number }>({ from: null, count: 0 });
+  const hintTimerRef = useRef<number | null>(null);
+  const hintAnimRef = useRef<number | null>(null);
   const [discSeed, setDiscSeed] = useState<number>(() => Math.floor(Math.random() * 99991) + 1);
+
+  const clearHintStar = () => {
+    if (hintTimerRef.current !== null) {
+      window.clearTimeout(hintTimerRef.current);
+      hintTimerRef.current = null;
+    }
+    if (hintAnimRef.current !== null) {
+      window.clearInterval(hintAnimRef.current);
+      hintAnimRef.current = null;
+    }
+    setHintStar(null);
+  };
 
   const [exitConfirm, setExitConfirm] = useState(false);
   const [missing, setMissing] = useState<OrderCheck[] | null>(null);
@@ -292,8 +317,17 @@ export default function StargazerScreen() {
   const [clearConfirm, setClearConfirm] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const stateRef = useRef({ step, tone, constellation, focus, edges, vessel, bead, ribbon, charm, selectedStar, wrongStar, discSeed });
-  stateRef.current = { step, tone, constellation, focus, edges, vessel, bead, ribbon, charm, selectedStar, wrongStar, discSeed };
+  // 라운드13 — 낮은 가로 화면(667×320·844×390): 캔버스 안 설명판을 빼고 밤하늘·그릇을 크게 보여 준다
+  const [compactStage, setCompactStage] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-height: 480px) and (max-width: 900px)');
+    const on = () => setCompactStage(mq.matches);
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  const stateRef = useRef({ step, tone, constellation, focus, edges, vessel, bead, ribbon, charm, selectedStar, wrongStar, hintStar, discSeed, compact: compactStage });
+  stateRef.current = { step, tone, constellation, focus, edges, vessel, bead, ribbon, charm, selectedStar, wrongStar, hintStar, discSeed, compact: compactStage };
   const animRef = useRef<number | null>(null);
   const paintRef = useRef<(now?: number) => void>(() => {});
   const sparksRef = useRef<Array<{ x: number; y: number; vx: number; vy: number; born: number; dur: number; color: string; size: number }>>([]);
@@ -406,7 +440,7 @@ export default function StargazerScreen() {
 
     if (s.step === 1) {
       // ── 1단계: 망원경 렌즈 뷰 ──
-      const D = STARGAZER_DISC;
+      const D = s.compact ? { cx: 500, cy: 256, r: 242 } : STARGAZER_DISC;
       ctx.save();
       // 렌즈 테두리(두툼한 황동 링)
       ctx.beginPath();
@@ -483,6 +517,7 @@ export default function StargazerScreen() {
       ctx.stroke();
       ctx.restore();
 
+      if (s.compact) return;
       // 초점 막대 (렌즈 아래)
       const bx = 84;
       const bw = 484;
@@ -588,7 +623,8 @@ export default function StargazerScreen() {
 
     if (s.step === 2) {
       // ── 2단계: 별자리 선 잇기 ──
-      const D = STARGAZER_CONNECT_DISC;
+      const D = s.compact ? { cx: 500, cy: 280, r: 262 } : STARGAZER_CONNECT_DISC;
+      const cruxBox = s.compact ? 430 : STARGAZER_CONNECT_BOX;
       // 흔들림(잘못 이었을 때) — 하늘 원만 살짝 흔든다
       let shake = 0;
       if (shakeRef.current) {
@@ -607,13 +643,14 @@ export default function StargazerScreen() {
       ctx.beginPath();
       ctx.arc(D.cx, D.cy, D.r - 2, 0, Math.PI * 2);
       ctx.clip();
-      drawStargazerConstellation(ctx, def, s.edges, D.cx, D.cy, STARGAZER_CONNECT_BOX, {
+      drawStargazerConstellation(ctx, def, s.edges, D.cx, D.cy, cruxBox, {
         glowColor: toneDef.glow,
         lineColor: '#FFF4CC',
         intensity: 1,
         sparkle: true,
         selected: s.selectedStar,
         wrong: s.wrongStar,
+        hint: s.hintStar,
       });
       // 별 연결 잔불
       for (const sp of sparksRef.current) {
@@ -629,6 +666,7 @@ export default function StargazerScreen() {
       ctx.restore();
       ctx.restore();
 
+      if (s.compact) return;
       // 오른쪽 안내 패널
       drawPanel(ctx, 760, 30, 220, 500, 30);
       const remain = remainingEdges(def, s.edges).length;
@@ -670,6 +708,10 @@ export default function StargazerScreen() {
     }
 
     // ── 3단계: 그릇에 담고 꾸미기 ──
+    if (s.compact) {
+      drawStargazerArt(ctx, payload, 226, 6, 548, { background: true });
+      return;
+    }
     drawPanel(ctx, 40, 30, 512, 508, 32);
     drawStargazerArt(ctx, payload, STARGAZER_ART_BOX.x, STARGAZER_ART_BOX.y, STARGAZER_ART_BOX.s, { background: true });
     // 제목
@@ -828,6 +870,8 @@ export default function StargazerScreen() {
     setHistory([]);
     setSelectedStar(null);
     setWrongStar(null);
+    clearHintStar();
+    wrongStreakRef.current = { from: null, count: 0 };
     setDiscSeed(Math.floor(Math.random() * 99991) + 1);
     sound.play('page');
     setToast(
@@ -852,19 +896,23 @@ export default function StargazerScreen() {
       return;
     }
     const res = connectStargazerStars(cdef, edges, selectedStar, i);
+    const cd = compactStage ? { cx: 500, cy: 280, r: 262 } : STARGAZER_CONNECT_DISC;
+    const cb = compactStage ? 430 : STARGAZER_CONNECT_BOX;
     if (res.result === 'added') {
       setHistory((h) => [...h.slice(-39), snapshot()]);
       setEdges(res.edges);
       setSelectedStar(null);
       setWrongStar(null);
-      const a = constellationPoint(cdef, selectedStar, STARGAZER_CONNECT_DISC.cx, STARGAZER_CONNECT_DISC.cy, STARGAZER_CONNECT_BOX);
-      const b = constellationPoint(cdef, i, STARGAZER_CONNECT_DISC.cx, STARGAZER_CONNECT_DISC.cy, STARGAZER_CONNECT_BOX);
+      clearHintStar();
+      wrongStreakRef.current = { from: null, count: 0 };
+      const a = constellationPoint(cdef, selectedStar, cd.cx, cd.cy, cb);
+      const b = constellationPoint(cdef, i, cd.cx, cd.cy, cb);
       spawnSparks((a.x + b.x) / 2, (a.y + b.y) / 2, '#FFF4CC', 8);
       sound.play('snap');
       if (isConstellationComplete(cdef, res.edges)) {
         sound.play('sparkle');
         for (let k = 0; k < cdef.stars.length; k++) {
-          const p = constellationPoint(cdef, k, STARGAZER_CONNECT_DISC.cx, STARGAZER_CONNECT_DISC.cy, STARGAZER_CONNECT_BOX);
+          const p = constellationPoint(cdef, k, cd.cx, cd.cy, cb);
           spawnSparks(p.x, p.y, '#FFE9A8', 6);
         }
         setToast(`${cdef.noun} 완성! 정말 멋져요!`, 'stars', 'good');
@@ -878,7 +926,31 @@ export default function StargazerScreen() {
       shakeRef.current = { t0: performance.now() };
       schedulePaint();
       window.setTimeout(() => setWrongStar((cur) => (cur === i ? null : cur)), 520);
-      setToast('그 두 별은 이어지지 않아요. 가까운 별을 찾아봐요!', 'info', 'soft');
+      // 같은 별에서 두 번 엇갈리면 이으면 되는 별 하나에 잠깐 금빛 테두리 힌트
+      const streak = wrongStreakRef.current;
+      streak.count = streak.from === selectedStar ? streak.count + 1 : 1;
+      streak.from = selectedStar;
+      let hinted = false;
+      if (streak.count >= 2) {
+        const nb = stargazerHintNeighbor(cdef, edges, selectedStar);
+        streak.count = 0;
+        if (nb !== null) {
+          hinted = true;
+          if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current);
+          if (hintAnimRef.current !== null) window.clearInterval(hintAnimRef.current);
+          setHintStar(nb);
+          hintAnimRef.current = window.setInterval(() => schedulePaint(), 70);
+          hintTimerRef.current = window.setTimeout(() => {
+            clearHintStar();
+            schedulePaint();
+          }, 1500);
+        }
+      }
+      setToast(
+        hinted ? '힌트! 반짝이는 별을 눌러 이어 봐요!' : '그 두 별은 이어지지 않아요. 가까운 별을 찾아봐요!',
+        hinted ? 'stars' : 'info',
+        hinted ? 'good' : 'soft',
+      );
     }
   };
 
@@ -889,7 +961,9 @@ export default function StargazerScreen() {
     const rect = e.currentTarget.getBoundingClientRect();
     const lx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * FW;
     const ly = ((e.clientY - rect.top) / Math.max(1, rect.height)) * FH;
-    const star = stargazerStarAt(lx, ly, st.constellation);
+    const star = st.compact
+      ? stargazerStarAt(lx, ly, st.constellation, STARGAZER_STAR_HIT, { cx: 500, cy: 280, r: 262 }, 430)
+      : stargazerStarAt(lx, ly, st.constellation);
     if (star !== null) onStarTap(star);
   };
 
@@ -899,6 +973,8 @@ export default function StargazerScreen() {
     setHistory(history.slice(0, -1));
     setEdges([...last]);
     setSelectedStar(null);
+    clearHintStar();
+    wrongStreakRef.current = { from: null, count: 0 };
     sound.play('remove');
   };
 
@@ -908,6 +984,8 @@ export default function StargazerScreen() {
     setHistory((h) => [...h.slice(-39), snapshot()]);
     setEdges([]);
     setSelectedStar(null);
+    clearHintStar();
+    wrongStreakRef.current = { from: null, count: 0 };
     setToast('이은 선을 모두 풀었어요! 다시 이어 봐요.', 'info', 'info');
   };
 
@@ -939,6 +1017,8 @@ export default function StargazerScreen() {
     sound.play('page');
     setSelectedStar(null);
     setWrongStar(null);
+    clearHintStar();
+    wrongStreakRef.current = { from: null, count: 0 };
     setStep(next);
   };
 
@@ -964,12 +1044,19 @@ export default function StargazerScreen() {
   };
 
   const quickComplete = () => {
+    // 2단계에서 빠른 완성은 3단계(그릇 꾸미기)로 이동한다 — 완료 창을 바로 띄우지 않는다
+    const gotoDecorStep = step < 3;
     if (isFree) {
       const next = sanitizeStargazerPayload({ ...payload, focus: focusTargetFor(constellation), edges: cdef.edges.map((_, i) => i) });
       setFocus(next.focus);
       setEdges(next.edges);
       setMissing(null);
-      setCheckOpen(true);
+      clearHintStar();
+      sound.play('page');
+      if (gotoDecorStep) {
+        setSelectedStar(null);
+        setStep(3);
+      } else setCheckOpen(true);
       return;
     }
     const out = completeStargazerConditions(payload, conditions);
@@ -982,8 +1069,12 @@ export default function StargazerScreen() {
     setRibbon(out.ribbon);
     setCharm(out.charm);
     setMissing(null);
+    clearHintStar();
     sound.play('page');
-    setCheckOpen(true);
+    if (gotoDecorStep) {
+      setSelectedStar(null);
+      setStep(3);
+    } else setCheckOpen(true);
   };
 
   const doSave = async () => {
@@ -1058,6 +1149,8 @@ export default function StargazerScreen() {
     setHistory([]);
     setSelectedStar(null);
     setWrongStar(null);
+    clearHintStar();
+    wrongStreakRef.current = { from: null, count: 0 };
     setVessel('jar');
     setBead('gold');
     setRibbon('pink');
@@ -1246,6 +1339,11 @@ export default function StargazerScreen() {
             <div className="fashion-summary farmer-summary stargazer-summary" data-testid="stargazer-summary">
               {summaryText}
             </div>
+            {compactStage && (
+              <div className="small-goal" data-testid="stargazer-small-goal">
+                {step === 1 ? `초점 ${focusPct}% · 선명도 ${Math.round(clarity * 100)}% — ${focused ? `${cdef.noun} 발견!` : `다이얼을 100%에 맞춰 ${cdef.noun} 찾기`}` : toolBadge}
+              </div>
+            )}
           </div>
 
           <div className="baker-tools activity-tools fashion-tools farmer-tools stargazer-tools" data-testid="stargazer-tools">

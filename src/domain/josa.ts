@@ -39,13 +39,14 @@ function finalKind(word: string): 'none' | 'rieul' | 'other' {
   return 'none';
 }
 
-export type JosaKind = '을/를' | '으로/로' | '이/가';
+export type JosaKind = '을/를' | '으로/로' | '이/가' | '은/는';
 
 /** 단어 끝에 붙일 알맞은 조사만 돌려준다. */
 export function josa(word: string, kind: JosaKind = '을/를'): string {
   const f = finalKind(word);
   if (kind === '을/를') return f === 'none' ? '를' : '을';
   if (kind === '이/가') return f === 'none' ? '가' : '이';
+  if (kind === '은/는') return f === 'none' ? '는' : '은';
   // 으로/로: 받침이 없거나 ㄹ 받침이면 '로'
   return f === 'none' || f === 'rieul' ? '로' : '으로';
 }

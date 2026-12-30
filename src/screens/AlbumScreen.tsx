@@ -435,7 +435,12 @@ export default function AlbumScreen() {
                     </div>
                     {wearingResidentsOf(data, opened.id).length > 0 && (
                       <div className="work-wear-note" data-testid="work-wear-note">
-                        <Icon name="check" size={12} /> 지금 {wearingResidentsOf(data, opened.id).map((r) => r.name).join(', ')}이(가) 입고 마을·가게를 걸어 다녀요!
+                        <Icon name="check" size={12} /> 지금{' '}
+                        {(() => {
+                          const names = wearingResidentsOf(data, opened.id).map((r) => r.name);
+                          return names.length > 1 ? `${names.join(', ')} 친구들이` : `${names[0] ?? ''}${josa(names[0] ?? '', '이/가')}`;
+                        })()}{' '}
+                        입고 마을·가게를 걸어 다녀요!
                       </div>
                     )}
                   </div>

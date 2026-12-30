@@ -272,7 +272,8 @@ export function suggestTeacherTitles(payload: Pick<TeacherWorkPayload, 'hero' | 
     `${hero.call}의 ${event.titleNoun}`,
     `${place.name}의 비밀`,
     `${hero.name} ${hero.call}의 모험`,
-    `반짝반짝 ${event.titleNoun} 이야기`,
+    // titleNoun 이 이미 '반짝 열쇠'처럼 반짝을 품고 있으면 겹쳐 쓰지 않는다
+    event.titleNoun.includes('반짝') ? `${event.titleNoun} 이야기` : `반짝반짝 ${event.titleNoun} 이야기`,
   ];
   const out: string[] = [];
   for (const t of raw) {

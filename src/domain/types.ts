@@ -1133,6 +1133,8 @@ export interface MissionCondition {
   value: string | number | boolean;
   /** 조건을 채우는 방법을 아이 눈높이로 알려 주는 한 줄 */
   hint: string;
+  /** 꽃집 — 색 조건(tint:*)이 특정 꽃종과 '같은 줄기'에서 맞아야 하는 주문(예: 버터빛 튤립)에 함께 적는 꽃종 id */
+  matchFlower?: string;
 }
 
 export interface Mission {

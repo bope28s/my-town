@@ -252,7 +252,12 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
   const curedSyncRef = useRef<(() => void) | null>(null);
   const growthSyncRef = useRef<(() => void) | null>(null);
   const wornSyncRef = useRef<(() => void) | null>(null);
+  const crewSyncRef = useRef<(() => void) | null>(null);
   const signKey = data.buildings.map((b) => `${b.id}:${b.customName ?? ''}:${b.facade.signText}`).join('|');
+  // 라운드13 — 가게 크루(주민)가 늘거나 이름·모습이 바뀌면 장면을 리마운트하지 않고 배우만 다시 만든다
+  const crewKey = data.residents
+    .map((r) => `${r.id}:${r.jobId ?? ''}:${r.name}:${r.appearance.hairStyle}-${r.appearance.outfitStyle}`)
+    .join('|');
   // 가게가 다른 부지로 옮겨지면(동적 plotAssignments) 월드 그림을 부지 배치대로 다시 만든다
   const plotsKey = data.buildings.map((b) => `${b.id}:${b.plotId}`).join('|');
   // v3 4단계: 이벤트 뱃지 · 방문 손님 · 광장 전시 · 옷 착용이 바뀌면 장면을 부분 동기화한다
@@ -276,6 +281,10 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
   useEffect(() => {
     signSyncRef.current?.();
   }, [signKey]);
+
+  useEffect(() => {
+    crewSyncRef.current?.();
+  }, [crewKey]);
 
   useEffect(() => {
     rebuildRef.current?.();
@@ -869,8 +878,9 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     ], {}, wornLookFor(d0, playerResident));
 
     // 빈 마을: 새로 지은 가게마다 그 가게를 지키는 주민이 가게 앞마당을 오가며 산다
-    const shopResidentActors: Actor[] = otherResidents.map((r: Resident, i: number) => {
-      const b = latest.current.data.buildings.find((x) => x.jobId === r.jobId);
+    // 라운드13 — 가게를 새로 지을 때 장면 전체를 다시 만들지 않고(lumpy 크림 화면 깜빡임 제거) 크루 배우만 갈아 끼운다
+    const makeShopResidentActor = (r: Resident, i: number, d: GameData): Actor => {
+      const b = d.buildings.find((x) => x.jobId === r.jobId);
       const def = b ? PLOT_LAYOUT[b.plotId] : undefined;
       const jobDef = r.jobId ? JOB_BY_ID[r.jobId] : undefined;
       const shopName = b ? getShopName(b) : jobDef?.buildingName ?? '가게';
@@ -892,12 +902,13 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           wander: { cx, cy, rx: 40, ry: 16, speed: 0.22 + (i % 3) * 0.05, startAngle: 0.7 + i * 1.9 },
           autoTalk: false,
         },
-        wornLookFor(d0, r),
+        wornLookFor(d, r),
       );
       a.x = cx + Math.cos(0.7 + i * 1.9) * 40;
       a.y = cy + Math.sin(0.7 + i * 1.9) * 16;
       return a;
-    });
+    };
+    let shopResidentActors: Actor[] = otherResidents.map((r: Resident, i: number) => makeShopResidentActor(r, i, d0));
 
     mina.x = PLAZA_WALK.cx + Math.cos(PLAZA_WALK.startAngle) * PLAZA_WALK.rx;
     mina.y = PLAZA_WALK.cy + Math.sin(PLAZA_WALK.startAngle) * PLAZA_WALK.ry;
@@ -923,6 +934,29 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     }
 
     const actors: Actor[] = [mina, toto, player, ...shopResidentActors];
+    /** 크루가 늘거나 바뀌면(새 가게 개업·이름/모습 변경) 가게 크루 배우만 다시 만든다 */
+    const syncShopResidents = () => {
+      const d = latest.current.data;
+      for (const a of shopResidentActors) {
+        if (activeBubble && activeBubble.actor === a) clearBubble();
+        const idx = actors.indexOf(a);
+        if (idx >= 0) actors.splice(idx, 1);
+        try {
+          a.tag.parent?.removeChild(a.tag);
+          a.tag.destroy();
+          a.container.parent?.removeChild(a.container);
+          a.container.destroy({ children: true });
+        } catch {
+          /* noop */
+        }
+      }
+      shopResidentActors = [];
+      const mainRes = protagonistOf(d) ?? d.residents[0];
+      const others = d.residents.filter((r) => !r.isGuide && r.id !== mainRes?.id);
+      shopResidentActors = others.map((r, i) => makeShopResidentActor(r, i, d));
+      actors.push(...shopResidentActors);
+    };
+    crewSyncRef.current = syncShopResidents;
 
     // ── v3 4단계: 외부 방문 손님(최대 3명) · 이벤트 뱃지 · 광장 전시 · 옷 착용 동기화 ──
 

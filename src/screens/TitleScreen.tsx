@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useGame } from '../store/gameStore';
 import type { SlotId, SlotSummary } from '../domain/types';
-import { JOB_BY_ID } from '../data/jobs';
+import { GROWABLE_JOBS, JOB_BY_ID } from '../data/jobs';
 import { AvatarImg, Modal } from '../components/common';
 import { Icon, jobIcon } from '../components/Icon';
 import { sound } from '../audio/sound';
@@ -50,6 +50,9 @@ export default function TitleScreen() {
   }, [titleSlotPick, consumeTitleSlotPick]);
 
   const savedCount = slots.filter((s) => s.exists).length;
+  // 라운드13 — 직업·가게 수는 실제 열린 직업 목록(GROWABLE_JOBS)에서 세어 10개 기준으로 보여 준다
+  const jobCount = GROWABLE_JOBS.length;
+  const jobNameList = GROWABLE_JOBS.map((j) => j.name).join(' · ');
 
   const openSlots = () => {
     sound.play('tap');
@@ -90,7 +93,7 @@ export default function TitleScreen() {
       <main className="title-hero">
         <div className="title-hero-card">
           <p className="title-hero-kicker">
-            <Icon name="sparkle" size={16} /> 빵집·꽃집·동물병원·부티크·화실·농장·음악실, 7개 가게에서 펼쳐지는 이야기
+            <Icon name="sparkle" size={16} /> 빵집·꽃집·동물병원·부티크·화실·농장·음악실·천문대·학교·호텔, {jobCount}개 가게에서 펼쳐지는 이야기
           </p>
           <h2 className="title-hero-title">
             쿠키를 굽고, 꽃다발을 만들고, 옷을 디자인하고,
@@ -116,7 +119,9 @@ export default function TitleScreen() {
         <span>
           <Icon name="download" size={14} /> 이 기기에 자동 저장돼요 · 슬롯 3개 · 백업 파일로 옮길 수 있어요
         </span>
-        <span className="title-ver">7개 직업 체험 · 제빵사 · 플로리스트 · 수의사 · 패션디자이너 · 예술가 · 농부 · 작곡가</span>
+        <span className="title-ver">
+          {jobCount}개 직업 체험<span className="title-jobs"> · {jobNameList}</span>
+        </span>
         <span className="title-build" data-testid="title-build" title="앱 버전과 빌드(짧은 커밋 해시) — 새로 배포되면 바뀌어요">
           v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.1.0'} · {typeof __APP_BUILD__ !== 'undefined' ? __APP_BUILD__ : 'dev'}
         </span>
@@ -287,12 +292,12 @@ export default function TitleScreen() {
                 if (latest?.exists) {
                   setDeleteTarget(latest);
                   setDeleteNotice(
-                    `다른 곳에서 슬롯 ${deleteTarget.slotId}이(가) 바뀌었어요. 지금은 「${latest.villageName}」 마을이에요. 내용을 확인한 뒤 다시 골라 주세요.`,
+                    `다른 곳에서 슬롯 ${deleteTarget.slotId}${josa(String(deleteTarget.slotId), '이/가')} 바뀌었어요. 지금은 「${latest.villageName}」 마을이에요. 내용을 확인한 뒤 다시 골라 주세요.`,
                   );
                 } else {
                   setDeleteTarget(null);
                   setDeleteNotice(null);
-                  useGame.getState().setToast(`슬롯 ${deleteTarget.slotId}은(는) 이미 비어 있어요.`, 'info', 'info');
+                  useGame.getState().setToast(`슬롯 ${deleteTarget.slotId}${josa(String(deleteTarget.slotId), '은/는')} 이미 비어 있어요.`, 'info', 'info');
                 }
               }}
             >

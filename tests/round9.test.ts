@@ -40,10 +40,14 @@ describe('라운드9 — 저장 안정성 · 첫 가게 판정 · 빈 마을 안
     expect(modals).toContain('today-open-first-shop');
   });
 
-  it('타이틀: 7개 가게·7개 직업 문구로 수정(구버전 4개 문구 없음)', () => {
+  it('타이틀: 10개 가게·10개 직업 문구를 GROWABLE_JOBS에서 세어 보여 준다(구버전 4개·7개 고정 문구 없음)', () => {
     const title = read('src/screens/TitleScreen.tsx');
-    expect(title).toContain('7개 가게');
-    expect(title).toContain('7개 직업 체험');
+    // 라운드13 — 고정 숫자 대신 실제 열린 직업 목록에서 세어 10개 기준으로 표시
+    expect(title).toContain('const jobCount = GROWABLE_JOBS.length');
+    expect(title).toContain('{jobCount}개 가게');
+    expect(title).toContain('{jobCount}개 직업 체험');
+    expect(title).not.toContain('7개 가게');
+    expect(title).not.toContain('7개 직업');
     expect(title).not.toContain('4개 가게');
     expect(title).not.toContain('4개 직업');
   });

@@ -9,6 +9,15 @@ export interface JobGrowthReward {
   outfit: { name: string; accessory: string };
 }
 
+/** 제빵사 보상 레시피 아이콘 → 실제로 있는 에셋 파일 (라운드13 — 없던 baker/cake.png 404 제거) */
+const BAKER_RECIPE_THUMB: Record<string, string> = {
+  cake: 'baker/dish-round.png',
+};
+
+export function bakerRecipeThumb(icon: string): string {
+  return BAKER_RECIPE_THUMB[icon] ?? `baker/${icon}.png`;
+}
+
 export const JOB_GROWTH_REWARDS: Record<JobId, Record<number, JobGrowthReward>> = {
   baker: Object.fromEntries(
     Object.entries(GROWTH_REWARDS).map(([lv, r]) => [
@@ -16,7 +25,7 @@ export const JOB_GROWTH_REWARDS: Record<JobId, Record<number, JobGrowthReward>> 
       {
         level: r.level,
         xpNeeded: r.xpNeeded,
-        recipe: { name: r.recipe.name, thumb: `baker/${r.recipe.icon}.png` },
+        recipe: { name: r.recipe.name, thumb: bakerRecipeThumb(r.recipe.icon) },
         furniture: r.furniture,
         outfit: r.outfit,
       },

@@ -9,8 +9,9 @@ import {
   type ResidentThumbPart,
   type WornLook,
 } from '../render/resident';
-import { renderWorkDataUrl } from '../render/works';
+import { renderWorkDataUrl, workImagesForPayload, workPlacedJobIds } from '../render/works';
 import { jobAssetPaths } from '../assets';
+import { useGame } from '../store/gameStore';
 import { useAssetPathsReady, useResidentAssetsReady } from '../hooks/useAssetReady';
 import { xpInfo } from '../domain/logic';
 import { sound } from '../audio/sound';
@@ -62,10 +63,21 @@ export function AvatarImg({
 }
 
 export function WorkImg({ payload, size = 140, className = '' }: { payload: AnyWorkPayload; size?: number; className?: string }) {
-  // 작품 렌더는 그 직업의 에셋을 그리므로, 아직 안 받은 직업이면 지연 로딩을 걸어 두고 준비되면 그린다
-  const paths = useMemo(() => jobAssetPaths(payload.kind), [payload.kind]);
+  const works = useGame((s) => s.data?.works);
+  // 호텔리어 객실처럼 다른 작품을 진열한 작품은 그 직업 에셋도 함께 준비해야 실제 작품이 보인다
+  const placedKey = workPlacedJobIds(payload).join(',');
+  const paths = useMemo(() => {
+    const ids = new Set<string>([payload.kind, ...workPlacedJobIds(payload)]);
+    return [...ids].flatMap((id) => jobAssetPaths(id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [payload.kind, placedKey]);
   const ready = useAssetPathsReady(paths);
-  const url = useMemo(() => (ready ? renderWorkDataUrl(payload, 240) : ''), [payload, ready]);
+  const placedImages = useMemo(
+    () => (ready ? workImagesForPayload(payload, works, 220) : undefined),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [payload, ready, works],
+  );
+  const url = useMemo(() => (ready ? renderWorkDataUrl(payload, 240, placedImages) : ''), [payload, ready, placedImages]);
   if (!ready) return <span className={`work-img work-loading ${className}`} style={{ width: size, height: size }} aria-hidden="true" />;
   return <img src={url} alt="만든 작품" draggable={false} className={`work-img ${className}`} style={{ width: size, height: size }} />;
 }

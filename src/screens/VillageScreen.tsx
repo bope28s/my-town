@@ -46,13 +46,6 @@ export default function VillageScreen() {
   const lastExitJobId = useGame((s) => s.lastExitJobId);
 
   const activeJobId = useGame((s) => s.activeJobId);
-  // v3 5단계: 가게를 지어 전담 크루가 늘거나 바뀌면 마을 장면을 새로 만들어 새 크루가 가게 앞을 산책하게 한다
-  const crewSignature = data
-    ? data.residents
-        .filter((r) => !r.isGuide && r.id !== data.village.protagonistId)
-        .map((r) => `${r.id}:${r.jobId ?? ''}`)
-        .join('|')
-    : '';
   const activeJob = data?.jobProgress.find((p) => p.jobId === activeJobId) ?? data?.jobProgress[0];
   const playerJobId = data ? playerJobIdOf(data) : ('baker' as const);
   const firstDone = useMemo(() => (data ? isFirstOrderDone(data, playerJobId) : false), [data, playerJobId]);
@@ -256,7 +249,6 @@ export default function VillageScreen() {
 
       <div className="village-stage">
         <VillageScene
-          key={crewSignature}
           data={data}
           reducedMotion={reduced}
           layoutMode={layoutMode}
@@ -496,7 +488,7 @@ export default function VillageScreen() {
             <Icon name="tap" size={16} />{' '}
             {playerWalking ? (
               <>
-                걷는 중… <b>{player.name}</b>이(가) 걸어가고 있어요!
+                걷는 중… <b>{player.name}</b>{josa(player.name, '이/가')} 걸어가고 있어요!
               </>
             ) : (
               <>
@@ -588,7 +580,7 @@ export default function VillageScreen() {
             지금 마을은 예전 방식(가게 4곳 고정)으로 만든 마을이라 <b>새 가게를 더 지을 수 없어요</b>. 마을과 작품은 <b>그대로 안전하게 남아 있어요!</b>
           </p>
           <p className="modal-text soft">
-            농부·예술가·작곡가까지 7가지 직업을 모두 지어 보려면 <b>빈 슬롯에서 새 마을을 시작</b>해 주세요. 슬롯이 3개라 지금 마을도 그대로 이어서 놀 수 있어요.
+            별지기·교사·호텔리어까지 10가지 직업을 모두 지어 보려면 <b>빈 슬롯에서 새 마을을 시작</b>해 주세요. 슬롯이 3개라 지금 마을도 그대로 이어서 놀 수 있어요.
           </p>
           <div className="modal-actions">
             <button className="btn btn-ghost" onClick={() => setLegacyNotice(false)} data-testid="legacy-village-close">

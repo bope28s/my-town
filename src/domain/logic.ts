@@ -2604,6 +2604,33 @@ export function importBackupToData(backup: BackupFile, targetSlotId: SlotId, now
     };
   });
 
+  // 라운드13 — 호텔리어 객실 작품 안에 진열한 내 작품(placements[].workId·workJob)도
+  // 전체 작품 새 ID 매칭(workMap)이 끝난 뒤 새 작품·직업으로 다시 이어 준다 (끊긴 진열 → 메달 아이콘 방지)
+  const workById = new Map(works.map((w) => [w.id, w]));
+  for (const w of works) {
+    const hp = w.payload as unknown as { kind?: string; placements?: unknown };
+    if (!hp || hp.kind !== 'hotelier' || !Array.isArray(hp.placements)) continue;
+    const remapped: Array<Record<string, unknown>> = [];
+    for (const raw of hp.placements as unknown[]) {
+      if (!raw || typeof raw !== 'object') continue;
+      const pl = raw as Record<string, unknown>;
+      if (pl.kind !== 'work') {
+        remapped.push(pl);
+        continue;
+      }
+      const oldId = typeof pl.workId === 'string' ? pl.workId : null;
+      const newId = oldId ? workMap.get(oldId) : null;
+      const target = newId ? workById.get(newId) : undefined;
+      // 매핑에 없는(원래 앨범에 없던) 작품을 가리키는 진열은 예전처럼 그대로 둔다
+      if (!newId || !target) {
+        remapped.push(pl);
+        continue;
+      }
+      remapped.push({ ...pl, workId: newId, workJob: target.jobId });
+    }
+    (hp as Record<string, unknown>).placements = remapped;
+  }
+
   // 진열장 목록의 작품 ID도 새 ID로 바꿔 준다
   for (const bd of buildings) {
     if (Array.isArray(bd.displayedWorkIds)) {
