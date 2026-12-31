@@ -402,21 +402,56 @@ export function drawHotelierWorkPlate(
   ctx.restore();
 }
 
-/** 기본 호텔 소품 하나를 그 자리에 그린다 (알파 스프라이트 + 접지 그림자) */
-export function drawHotelierProp(ctx: CanvasRenderingContext2D, propId: string | undefined, cx: number, cy: number, size: number): void {
+/**
+ * 진열 자리별 받침 표면 높이 (객실 그림 400×400 기준 0~1 세로 비율) — 라운드13 2단계 실측.
+ *   협탁 상판 0.632 · 벽 선반 윗면 0.345 · 창가 선반(창턱) 0.505 · 티 테이블 상판 0.668 · 침대 발치/코너 바닥 0.86/0.87
+ * 테마 4종(햇살·구름·숲·노을)은 같은 방 구조다.
+ */
+export const HOTELIER_SPOT_GROUND: Record<string, number> = {
+  nightstand: 0.632,
+  wall: 0.345,
+  window: 0.505,
+  table: 0.668,
+  bedfoot: 0.86,
+  corner: 0.87,
+};
+
+/**
+ * 소품별 접지 보정 (라운드13 2단계) — 스프라이트 160×160 안에서 그림이 차지하는 실제 세로 범위가 달라
+ * 기본 그리기(상자 중앙 정렬)로는 찻잔 세트·쿠션이 받침 표면 위로 떠 보였다.
+ *   bottom: 그림 알파의 실제 밑변 비율(0~1) — 이 밑변을 지정한 받침 표면(groundY)에 맞춘다
+ *   scale : 쿠션은 다른 소품보다 커 보여 살짝 줄인다
+ */
+const HOTELIER_PROP_FIT: Partial<Record<string, { scale: number; bottom: number }>> = {
+  teacup: { scale: 1.0, bottom: 127 / 160 },
+  cushion: { scale: 0.86, bottom: 129 / 160 },
+};
+
+/**
+ * 기본 호텔 소품 하나를 그 자리에 그린다 (알파 스프라이트 + 접지 그림자).
+ *  groundY 를 주면(찻잔 세트·쿠션) 그림의 시각적 밑변을 그 받침 표면에 정확히 닿게 하고,
+ *  없으면 예전처럼 상자 기준 접지선(cy + 0.44·size)을 쓴다.
+ */
+export function drawHotelierProp(ctx: CanvasRenderingContext2D, propId: string | undefined, cx: number, cy: number, size: number, groundY?: number): void {
   const def = propId ? HOTELIER_PROP_BY_ID[propId] : undefined;
   if (!def) return;
   const img = getImage(def.asset);
+  const fit = HOTELIER_PROP_FIT[def.id];
+  const s = size * (fit?.scale ?? 1);
+  const baseY = fit && groundY !== undefined ? groundY : cy + size * 0.44; // 접지 기준선 — 그림의 시각적 밑변이 여기에 닿는다
   // 접지 그림자
-  const sh = ctx.createRadialGradient(cx, cy + size * 0.36, 0, cx, cy + size * 0.36, size * 0.44);
+  const shY = baseY - size * 0.04;
+  const shR = size * 0.42 * (fit?.scale ?? 1);
+  const sh = ctx.createRadialGradient(cx, shY, 0, cx, shY, shR);
   sh.addColorStop(0, 'rgba(60, 40, 24, 0.32)');
   sh.addColorStop(1, 'rgba(60, 40, 24, 0)');
   ctx.fillStyle = sh;
   ctx.beginPath();
-  ctx.ellipse(cx, cy + size * 0.36, size * 0.42, size * 0.11, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx, shY, shR, size * 0.11, 0, 0, Math.PI * 2);
   ctx.fill();
   if (isDrawable(img)) {
-    ctx.drawImage(img, cx - size / 2, cy - size / 2, size, size);
+    if (fit) ctx.drawImage(img, cx - s / 2, baseY - s * fit.bottom, s, s);
+    else ctx.drawImage(img, cx - s / 2, cy - s / 2, s, s);
   } else {
     ctx.beginPath();
     ctx.arc(cx, cy, size * 0.26, 0, Math.PI * 2);
@@ -579,7 +614,7 @@ export function drawHotelierRoom(
         const img = placed.workId ? opts.workImages?.[placed.workId] : undefined;
         drawHotelierWorkPlate(ctx, placed.workJob, cx, cy, size, img ?? null, { shadow: true });
       } else {
-        drawHotelierProp(ctx, placed.prop, cx, cy, size);
+        drawHotelierProp(ctx, placed.prop, cx, cy, size, y + (HOTELIER_SPOT_GROUND[spot.id] ?? spot.y) * S);
       }
     } else if (opts.showEmptySpots && !opts.hideMarkers) {
       ensureHotelierMarker(ctx);

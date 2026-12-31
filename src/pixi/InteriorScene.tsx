@@ -1593,6 +1593,8 @@ export default function InteriorScene({
       });
 
       const built: Array<{ cont: Container; z: number; px: number }> = [];
+      // 라운드13 2단계: 바닥 가구 그림 상자 — 크루가 의자·책상 그림 뒤에 숨어 발 그림자만 보이는 자리를 피하는 데 쓴다
+      const furnBoxes: Array<{ x0: number; x1: number; y0: number; y1: number }> = [];
       const placementById = new Map(list.map((pl) => [pl.placementId, pl]));
       for (const p of list) {
         if (!p.itemId) continue;
@@ -1733,6 +1735,7 @@ export default function InteriorScene({
         }
 
         if (draggingId === p.placementId) cont.alpha = 0.25;
+        furnBoxes.push({ x0: m.cx - m.w / 2, x1: m.cx + m.w / 2, y0: m.bottom - m.h, y1: m.bottom });
         built.push({ cont, z: m.rr.bottom, px: p.x });
       }
       // 라운드9: 담당 크루 자리 — 가구가 없고 주인공 자리와 겹치지 않는 곳을 고른다
@@ -1741,9 +1744,20 @@ export default function InteriorScene({
       let crewCell: [number, number] | null = null;
       if (crewResident) {
         const occ0 = occupancy().floor;
-        const free = CREW_SPOT_PREF.find(
-          ([c, r]) => !occ0.has(`${c},${r}`) && !(savedPlayerPos && savedPlayerPos.col === c && savedPlayerPos.row === r),
-        );
+        // 라운드13 2단계: 이웃 칸 가구의 그림(의자 등)에 몸·발 그림자가 가리지 않는 자리를 먼저 고른다
+        const crewBoxAt = (c: number, r: number) => {
+          const pt = isoPoint(c + 0.5, r + 0.5);
+          return { x0: pt.x - 32, x1: pt.x + 32, y0: pt.y - 122, y1: pt.y + 8 };
+        };
+        const crewBoxHits = (c: number, r: number) => {
+          const b = crewBoxAt(c, r);
+          return furnBoxes.some((f) => !(b.x1 <= f.x0 || b.x0 >= f.x1 || b.y1 <= f.y0 || b.y0 >= f.y1));
+        };
+        const available = ([c, r]: readonly [number, number]) =>
+          !occ0.has(`${c},${r}`) && !(savedPlayerPos && savedPlayerPos.col === c && savedPlayerPos.row === r);
+        const free =
+          CREW_SPOT_PREF.find(([c, r]) => available([c, r]) && !crewBoxHits(c, r)) ??
+          CREW_SPOT_PREF.find(([c, r]) => available([c, r]));
         if (free) crewCell = [free[0], free[1]];
       }
       if (crewCell) {

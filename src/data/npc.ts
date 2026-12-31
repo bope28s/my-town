@@ -48,7 +48,7 @@ export const PLOT_LAYOUT: Record<string, PlotDef> = {
   p1: { id: 'p1', x: 405, y: 95, heading: 'down' }, // 달콤 베이커리 — 북서 마당 (돌길 가지 끝)
   p2: { id: 'p2', x: 1020, y: 320, heading: 'down' }, // 꽃송이 꽃집 — 위쪽 가운데 왼쪽 마당 (디딤돌)
   p3: { id: 'p3', x: 1585, y: 230, heading: 'down' }, // 몽글 동물병원 — 위쪽 가운데 마당 (북쪽 돌길 가지)
-  p4: { id: 'p4', x: 2545, y: 470, heading: 'down' }, // 반짝 부티크 — 다리 건너 동쪽 위 마당 (디딤돌)
+  p4: { id: 'p4', x: 2520, y: 470, heading: 'down' }, // 반짝 부티크 — 다리 건너 동쪽 위 마당 (디딤돌)
   p5: { id: 'p5', x: 1135, y: 1475, heading: 'down' }, // 햇살 농장 — 남쪽 가운데 마당
   p6: { id: 'p6', x: 505, y: 745, heading: 'down' }, // 알록 화실 — 고리길 안쪽 마당 (원형 길 내부)
   p7: { id: 'p7', x: 1745, y: 914, heading: 'down' }, // 별빛 음악실 — 다리 남쪽 강 서쪽 마당

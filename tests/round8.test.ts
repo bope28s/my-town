@@ -625,7 +625,9 @@ describe('라운드8 P2-9: 마을 이름표가 화면 배율과 같은 월드 �
     expect(sceneSrc).toContain('const tw = a.tagW * tagScreenScale;');
     expect(sceneSrc).toContain('const th = a.tagH * tagScreenScale;');
     expect(sceneSrc).toContain('{ dx: 0, dy: 4, cost: 0 }, // 발밑 가운데');
-    expect(sceneSrc).toContain('{ dx: -(tw / 2 + 22), dy: 4, cost: 4 }, // 발밑 왼쪽 옆');
+    // 라운드13 2단계: 이름표는 발밑 가운데 고정 — 붐빌 때만 살짝(0.32·0.68 폭) 비켜 세운다
+    expect(sceneSrc).toContain('{ dx: -(tw * 0.32 + 4), dy: 4, cost: 16 }, // 살짝 왼쪽');
+    expect(sceneSrc).toContain('{ dx: tw * 0.32 + 4, dy: 4, cost: 16 }, // 살짝 오른쪽');
     expect(sceneSrc).not.toContain('ty = Math.max(ty, r.y + 31);');
     expect(sceneSrc).not.toContain('ty = Math.max(ty, o.y + 12);');
     // 라운드12: 이름표는 걷는 동안 위아래로 튀지 않도록 발밑 높이에 고정한다

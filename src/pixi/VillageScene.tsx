@@ -1434,7 +1434,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     };
 
     // ── 말풍선: 한 번에 딱 1개만 (겹침 없음) ──
-    let activeBubble: { actor: Actor; sprite: Sprite; timer: number; dur: number; w: number; h: number } | null = null;
+    let activeBubble: { actor: Actor; sprite: Sprite; timer: number; dur: number; w: number; h: number; text: string; accent: string; tailQ: number; tailEdge: 'bottom' | 'top' } | null = null;
     const clearBubble = () => {
       if (!activeBubble) return;
       const a = activeBubble.actor;
@@ -1452,7 +1452,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       sp.anchor.set(0.5, 1);
       sp.zIndex = 100000;
       bubbleLayer.addChild(sp);
-      activeBubble = { actor: a, sprite: sp, timer: dur, dur, w: bub.w, h: bub.h };
+      activeBubble = { actor: a, sprite: sp, timer: dur, dur, w: bub.w, h: bub.h, text, accent, tailQ: 12, tailEdge: 'bottom' };
       a.bubble = text;
       a.waveTimer = 1.6;
       a.sprite.texture = a.happyTex;
@@ -1527,15 +1527,18 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         maxX = Math.max(maxX, x1);
         maxY = Math.max(maxY, y1);
       };
+      const builtPlots = new Set(data.buildings.map((b) => b.plotId));
       for (const pid of VILLAGE_PLOT_IDS) {
         const d = PLOT_LAYOUT[pid];
         if (!d) continue;
+        if (builtPlots.has(pid)) continue;
         ext(d.x - PLOT_FOOTPRINT.HALF_W, d.y - PLOT_FOOTPRINT.TOP, d.x + PLOT_FOOTPRINT.HALF_W, d.y + PLOT_FOOTPRINT.BOTTOM);
       }
       for (const b of data.buildings) {
         const d = PLOT_LAYOUT[b.plotId];
         if (!d) continue;
-        ext(d.x - SHOP_FOOTPRINT.HALF_W, d.y - SHOP_FOOTPRINT.ROOF_TOP, d.x + SHOP_FOOTPRINT.HALF_W, d.y + SHOP_FOOTPRINT.FOOT);
+        // 라운드13 2단계: 전체 보기 한 번에 가게 간판 라벨(위 ±340)과 앞마당 크루 이름표(+104)까지 다 들어오게 담는다
+        ext(d.x - SHOP_FOOTPRINT.HALF_W, d.y - 348, d.x + SHOP_FOOTPRINT.HALF_W, Math.max(d.y + SHOP_FOOTPRINT.FOOT, d.y + 108));
       }
       return { minX, minY, maxX, maxY };
     };
@@ -2463,7 +2466,8 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           if (topCanvas < minTop) ly += (minTop - topCanvas) / S;
           b.label.position.set(b.labelPos.x, ly);
         } else {
-          const sw = clamp(b.iconW * S, 26, 44);
+          // 라운드13 2단계: 아주 작은 전체 보기(667×320)에서도 이웃 아이콘끼리 겹치지 않게 최소 폭을 22px 로 낮춘다
+          const sw = clamp(b.iconW * S, 22, 44);
           const k = sw / (b.iconW * S);
           b.icon.scale.set(0.5 * k, 0.5 * k);
           b.icon.position.set(b.def.x, b.def.y - SHOP_FOOTPRINT.ROOF_TOP - 6);
@@ -2497,6 +2501,25 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           const pulse = calm ? 1 : 1 + Math.sin(t * 2.9 + v.phase) * 0.07;
           const sc = 0.5 * bk * pulse;
           v.sprite.scale.set(sc, sc);
+          // 라운드13 2단계: 부탁 표시(!·✓)가 간판 이름표를 가리지 않도록 — 가게 이름표(또는 전체 보기 아이콘) 오른쪽 옆에 바짝 붙여 띄운다
+          const bv = v.jobId ? buildingViews.find((b) => b.jobId === v.jobId) : null;
+          if (bv && bv.def) {
+            const bW = 52 * bk;
+            const bH = 62 * bk;
+            if (bv.label.visible) {
+              const wW = bv.labelW * (bv.label.scale.x * 2);
+              const hW = bv.labelH * (bv.label.scale.y * 2);
+              // 이름표 알약 오른쪽 끝 바로 바깥(2px 여유)에 나란히 — 글자를 가리지 않는다
+              v.x = bv.label.x + wW / 2 + bW * 0.5 + 2;
+              v.y = bv.label.y + hW * 0.55;
+            } else {
+              const iW = bv.iconW * (bv.icon.scale.x * 2);
+              const iH = bv.iconH * (bv.icon.scale.y * 2);
+              v.x = bv.icon.x + iW / 2 + bW * 0.2;
+              v.y = bv.icon.y + iH / 2 + bH * 0.22;
+            }
+          }
+          v.sprite.x = v.x;
           v.sprite.y = v.y + (calm ? 0 : Math.sin(t * 2.2 + v.phase) * 3);
           v.sprite.alpha = calm ? 1 : 0.92 + Math.sin(t * 3.4 + v.phase) * 0.08;
         }
@@ -2640,14 +2663,17 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       for (const a of sortedByY) {
         const tw = a.tagW * tagScreenScale;
         const th = a.tagH * tagScreenScale;
+        // 라운드13 2단계: 이름표는 언제나 주인 발밑 가운데에 붙이고, 붐빌 때만 조금씩만 비켜 세운다
+        // (예전엔 반 폭+22px 바깥으로 크게 밀려 이름표가 남의 캐릭터 밑에 붙어 '치우침'으로 보였다)
         const cands = [
           { dx: 0, dy: 4, cost: 0 }, // 발밑 가운데
-          { dx: -(tw / 2 + 22), dy: 4, cost: 4 }, // 발밑 왼쪽 옆
-          { dx: tw / 2 + 22, dy: 4, cost: 4 }, // 발밑 오른쪽 옆
-          { dx: -(tw / 2 + 58), dy: 4, cost: 9 },
-          { dx: tw / 2 + 58, dy: 4, cost: 9 },
-          { dx: 0, dy: 4 + th + 3, cost: 18 }, // 한 칸 아래
-          { dx: 0, dy: -(136 + th), cost: 24 }, // 머리 위
+          { dx: -(tw * 0.32 + 4), dy: 4, cost: 16 }, // 살짝 왼쪽
+          { dx: tw * 0.32 + 4, dy: 4, cost: 16 }, // 살짝 오른쪽
+          { dx: 0, dy: 4 + th + 2, cost: 18 }, // 한 칸 아래
+          { dx: -(tw * 0.68 + 8), dy: 4, cost: 38 },
+          { dx: tw * 0.68 + 8, dy: 4, cost: 38 },
+          { dx: 0, dy: 4 + (th + 2) * 2, cost: 44 }, // 두 칸 아래
+          { dx: 0, dy: -(136 + th), cost: 70 }, // 머리 위
         ];
         let best = cands[0];
         let bestIdx = 0;
@@ -2658,10 +2684,10 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           const top = a.y + c.dy;
           const rect = { l: cx - tw / 2, r: cx + tw / 2, t: top, b: top + th };
           let score = c.cost;
-          for (const r of placedTags) score += overlapArea(rect, r) * 0.35;
+          for (const r of placedTags) score += overlapArea(rect, r) * 0.24;
           for (let i = 0; i < actors.length; i++) {
             if (actors[i] === a) continue;
-            score += overlapArea(rect, faceRects[i]) * 0.25;
+            score += overlapArea(rect, faceRects[i]) * 0.16;
           }
           // 라운드9: 지난 프레임에 고른 자리에는 이점을 줘 — 이름표가 좌우로 깜빡이지 않는다(라운드12: 흔들림 줄이려 조금 키움)
           if (a.tagChoice === ci) score -= 2.4;
@@ -2803,6 +2829,17 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
             chosen = c;
           }
           if (cost === 0) break;
+        }
+        // 라운드13 2단계: 말풍선 꼬리가 말한 주민 쪽을 향하도록 꼬리 가로 위치·방향(위/아래)을 맞춘다
+        const tailTargetX = Math.max(chosen.l + 26, Math.min(chosen.r - 26, aC.x));
+        const tailFrac = (tailTargetX - chosen.l) / Math.max(1, chosen.r - chosen.l);
+        const tailEdge: 'bottom' | 'top' = chosen.t >= aC.y - 24 * fs ? 'top' : 'bottom';
+        const tailQ = Math.round(tailFrac * 24);
+        if (activeBubble.tailEdge !== tailEdge || activeBubble.tailQ !== tailQ) {
+          const bub = getBubbleSprite(activeBubble.text, activeBubble.accent, tailFrac, tailEdge);
+          sp.texture = texFromCanvas(bub.canvas);
+          activeBubble.tailEdge = tailEdge;
+          activeBubble.tailQ = tailQ;
         }
         const leftWorld = (chosen.l - vx - curOx) / S;
         const bottomWorld = (chosen.b - vy - curOy) / S;

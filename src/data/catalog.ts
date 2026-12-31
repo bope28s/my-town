@@ -371,7 +371,8 @@ export const DEFAULT_STARGAZER_LAYOUT: DefaultPlacementSeed[] = [
   { itemId: 'table_round', x: 5, y: 2, rotation: 0, surfaceId: 'floor' },
   { itemId: 'lamp', x: 8, y: 2, rotation: 0, surfaceId: 'floor' },
   { itemId: 'plant_tulip', x: 8, y: 3, rotation: 0, surfaceId: 'floor' },
-  { itemId: 'plant_cactus', x: 0, y: 4, rotation: 0, surfaceId: 'floor' },
+  // 라운드13 2단계: 왼쪽 창가 커튼·벽틀에 닿던 선인장 화분(0,4)을 한 칸 안쪽(1,4)으로 옮겼다
+  { itemId: 'plant_cactus', x: 1, y: 4, rotation: 0, surfaceId: 'floor' },
 ];
 
 /** 무지개 학교 기본 방 배치 (벽지 wp_cream · 바닥 fl_wood — room-teacher.jpg)
@@ -381,7 +382,8 @@ export const DEFAULT_TEACHER_LAYOUT: DefaultPlacementSeed[] = [
   { itemId: 'clock', x: 1, y: 0, rotation: 0, surfaceId: 'wall' },
   { itemId: 'bunting', x: 5, y: 0, rotation: 0, surfaceId: 'wall' },
   { itemId: 'story_shelf', x: 0, y: 0, rotation: 0, surfaceId: 'floor' },
-  { itemId: 'chalkboard', x: 1, y: 0, rotation: 0, surfaceId: 'floor' },
+  // 라운드13 2단계: 입식 칠판은 왼쪽 벽에 그려진 벽 칠판 앞(1,0)을 피해 앞쪽 오른쪽 빈 바닥(7,4)으로 옮겼다
+  { itemId: 'chalkboard', x: 7, y: 4, rotation: 0, surfaceId: 'floor' },
   { itemId: 'story_desk', x: 4, y: 0, rotation: 0, surfaceId: 'floor' },
   { itemId: 'puppet_stage', x: 7, y: 0, rotation: 0, surfaceId: 'floor' },
   { itemId: 'chair_pink', x: 3, y: 1, rotation: 0, surfaceId: 'floor' },
@@ -390,7 +392,8 @@ export const DEFAULT_TEACHER_LAYOUT: DefaultPlacementSeed[] = [
   { itemId: 'table_round', x: 5, y: 2, rotation: 0, surfaceId: 'floor' },
   { itemId: 'lamp', x: 8, y: 2, rotation: 0, surfaceId: 'floor' },
   { itemId: 'plant_tulip', x: 8, y: 3, rotation: 0, surfaceId: 'floor' },
-  { itemId: 'plant_monstera', x: 0, y: 4, rotation: 0, surfaceId: 'floor' },
+  // 라운드13 2단계: 왼쪽 벽에 붙던 화분(0,4)은 벽에서 한 칸 안쪽(1,4)으로 옮겨 벽·창틀과 닿지 않게 했다
+  { itemId: 'plant_monstera', x: 1, y: 4, rotation: 0, surfaceId: 'floor' },
 ];
 
 export const DEFAULT_HOTELIER_LAYOUT: DefaultPlacementSeed[] = [
@@ -406,7 +409,8 @@ export const DEFAULT_HOTELIER_LAYOUT: DefaultPlacementSeed[] = [
   { itemId: 'rug_star', x: 3, y: 2, rotation: 0, surfaceId: 'floor' },
   { itemId: 'table_round', x: 5, y: 2, rotation: 0, surfaceId: 'floor' },
   { itemId: 'plant_tulip', x: 8, y: 3, rotation: 0, surfaceId: 'floor' },
-  { itemId: 'plant_monstera', x: 0, y: 4, rotation: 0, surfaceId: 'floor' },
+  // 라운드13 2단계: 왼쪽 벽 몰딩에 닿던 몬스테라 화분(0,4)을 한 칸 안쪽(1,4)으로 옮겼다
+  { itemId: 'plant_monstera', x: 1, y: 4, rotation: 0, surfaceId: 'floor' },
 ];
 
 export const DEFAULT_LAYOUTS: Record<string, DefaultPlacementSeed[]> = {
