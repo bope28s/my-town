@@ -22,6 +22,7 @@ import type {
 import {
   TEACHER_BUBBLE_BY_ID,
   TEACHER_COVERS,
+  TEACHER_COVER_BY_ID,
   TEACHER_CUTS,
   TEACHER_EVENTS,
   TEACHER_EVENT_BY_ID,
@@ -30,15 +31,17 @@ import {
   TEACHER_PLACES,
   TEACHER_PLACE_BY_ID,
   TEACHER_RIBBONS,
+  TEACHER_RIBBON_BY_ID,
   TEACHER_SLOTS_PER_CUT,
   TEACHER_STICKERS,
   TEACHER_STICKER_BY_ID,
   TEACHER_STICKER_SLOTS,
   buildTeacherStoryLines,
   completeTeacherConditions,
+  defaultTeacherFinish,
   evaluateTeacherOrder,
   isTeacherDecorated,
-  rollTeacherStory,
+  rollTeacherStoryAvoidingOrder,
   sanitizeTeacherPayload,
   suggestTeacherTitle,
   suggestTeacherTitles,
@@ -70,7 +73,7 @@ interface TeacherDraftData {
   coverSticker: TeacherStickerId | 'none';
   titleIdx: number;
   cut: TeacherCutIndex;
-  history: { stickers: TeacherStickerPlacement[]; bubbles: BubblePair; bubbleSide: SideTriple }[];
+  history: { cut?: TeacherCutIndex; stickers: TeacherStickerPlacement[]; bubbles: BubblePair; bubbleSide: SideTriple }[];
 }
 
 /** 캔버스 논리 좌표 (16:9) — CSS 로 무대 안에 비율을 지켜 맞춘다 */
@@ -232,6 +235,23 @@ export default function TeacherScreen() {
       event: e && e in TEACHER_EVENT_BY_ID ? (e as TeacherEventId) : undefined,
     };
   }, [isFree, mission]);
+  // 주문 조건 중 3단계(표지·책등 리본) 값 — 처음 기본값이 조건과 겹치면 '했어요!'가 미리 체크되므로 비켜 둔다
+  const orderedFinish = useMemo(() => {
+    if (isFree || !mission) return { cover: undefined, ribbon: undefined };
+    const pickKey = (name: string): string | undefined => {
+      for (const c of mission.concreteConditions) {
+        if (c.key === name && typeof c.value === 'string') return c.value;
+        if (c.key.startsWith(`${name}:`)) return c.key.slice(name.length + 1);
+      }
+      return undefined;
+    };
+    const cv = pickKey('cover');
+    const rb = pickKey('ribbon');
+    return {
+      cover: cv && cv in TEACHER_COVER_BY_ID ? (cv as TeacherCoverId) : undefined,
+      ribbon: rb && rb in TEACHER_RIBBON_BY_ID ? (rb as TeacherRibbonId) : undefined,
+    };
+  }, [isFree, mission]);
 
   const draftKey = activityDraftKey('teacher', session);
   const [initialDraft] = useState<TeacherDraftData | null>(() => {
@@ -239,12 +259,13 @@ export default function TeacherScreen() {
     return (d as TeacherDraftData | undefined) ?? null;
   });
 
-  // 새 이야기 — 매번 다른 주인공·장소·사건 조합이 주어진다
+  // 새 이야기 — 매번 다른 주인공·장소·사건 조합이 주어진다 (주문 모드에서는 주문 조건과 겹치지 않는 카드로 시작)
   const [initialStory] = useState(() => {
     if (initialDraft) return { hero: initialDraft.hero, place: initialDraft.place, event: initialDraft.event };
     if (seedWork) return { hero: seedWork.hero, place: seedWork.place, event: seedWork.event };
-    return rollTeacherStory(Math.random, ordered);
+    return rollTeacherStoryAvoidingOrder(Math.random, ordered);
   });
+  const [initialFinish] = useState(() => defaultTeacherFinish(orderedFinish));
 
   const [step, setStep] = useState<Step>(initialDraft?.step ?? (seedWork ? 3 : 1));
   const [hero, setHero] = useState<TeacherHeroId>(initialStory.hero);
@@ -253,12 +274,12 @@ export default function TeacherScreen() {
   const [stickers, setStickers] = useState<TeacherStickerPlacement[]>(initialDraft?.stickers ?? seedWork?.stickers ?? []);
   const [bubbles, setBubbles] = useState<BubblePair>((initialDraft?.bubbles ?? seedWork?.bubbles ?? [null, null, null]) as BubblePair);
   const [bubbleSide, setBubbleSide] = useState<SideTriple>((initialDraft?.bubbleSide ?? seedWork?.bubbleSide ?? ['left', 'left', 'left']) as SideTriple);
-  const [cover, setCover] = useState<TeacherCoverId>(initialDraft?.cover ?? seedWork?.cover ?? 'linen');
-  const [ribbon, setRibbon] = useState<TeacherRibbonId>(initialDraft?.ribbon ?? seedWork?.ribbon ?? 'red');
+  const [cover, setCover] = useState<TeacherCoverId>(initialDraft?.cover ?? seedWork?.cover ?? initialFinish.cover);
+  const [ribbon, setRibbon] = useState<TeacherRibbonId>(initialDraft?.ribbon ?? seedWork?.ribbon ?? initialFinish.ribbon);
   const [coverSticker, setCoverSticker] = useState<TeacherStickerId | 'none'>(initialDraft?.coverSticker ?? seedWork?.coverSticker ?? 'none');
   const [titleIdx, setTitleIdx] = useState<number>(initialDraft?.titleIdx ?? seedWork?.titleIdx ?? 0);
   const [cut, setCut] = useState<TeacherCutIndex>(initialDraft?.cut ?? 0);
-  const [history, setHistory] = useState<{ stickers: TeacherStickerPlacement[]; bubbles: BubblePair; bubbleSide: SideTriple }[]>(initialDraft?.history ?? []);
+  const [history, setHistory] = useState<{ cut?: TeacherCutIndex; stickers: TeacherStickerPlacement[]; bubbles: BubblePair; bubbleSide: SideTriple }[]>(initialDraft?.history ?? []);
 
   const [exitConfirm, setExitConfirm] = useState(false);
   const [missing, setMissing] = useState<OrderCheck[] | null>(null);
@@ -298,7 +319,8 @@ export default function TeacherScreen() {
     if (session?.mode === 'order' && !mission) void ensureJobMission('teacher');
   }, [session, mission, ensureJobMission]);
 
-  // 주문 미션이 화면이 열린 뒤에 생겼을 때 — 아직 손대지 않았다면 주문 조건 카드로 맞춘다
+  // v1.1 — 주문 미션이 화면이 열린 뒤에 생겼을 때: 아직 손대지 않았다면 주문 조건과 겹치는 카드만 다른 값으로 비킨다
+  // (예전에는 주문 카드로 맞춰 두어, 아이가 아무것도 고르지 않았는데 '했어요!'가 미리 체크됐다)
   const forcedAppliedRef = useRef(false);
   useEffect(() => {
     if (forcedAppliedRef.current || isFree || mission === null) return;
@@ -306,16 +328,17 @@ export default function TeacherScreen() {
       forcedAppliedRef.current = true;
       return;
     }
-    const need = (['hero', 'place', 'event'] as const).some((k) => ordered[k] && ordered[k] !== ({ hero, place, event } as Record<string, string>)[k]);
-    if (!need || stickers.length > 0 || bubbles.some(Boolean)) {
+    if (stickers.length > 0 || bubbles.some(Boolean)) {
       forcedAppliedRef.current = true;
       return;
     }
     forcedAppliedRef.current = true;
-    if (ordered.hero) setHero(ordered.hero);
-    if (ordered.place) setPlace(ordered.place);
-    if (ordered.event) setEvent(ordered.event);
-  }, [isFree, mission, ordered, initialDraft, seedWork, hero, place, event, stickers.length, bubbles]);
+    if (ordered.hero && ordered.hero === hero) setHero(TEACHER_HEROES.find((h) => h.id !== ordered.hero)?.id ?? hero);
+    if (ordered.place && ordered.place === place) setPlace(TEACHER_PLACES.find((p) => p.id !== ordered.place)?.id ?? place);
+    if (ordered.event && ordered.event === event) setEvent(TEACHER_EVENTS.find((e) => e.id !== ordered.event)?.id ?? event);
+    if (orderedFinish.cover && orderedFinish.cover === cover) setCover(TEACHER_COVERS.find((c) => c.id !== orderedFinish.cover)?.id ?? cover);
+    if (orderedFinish.ribbon && orderedFinish.ribbon === ribbon) setRibbon(TEACHER_RIBBONS.find((r) => r.id !== orderedFinish.ribbon)?.id ?? ribbon);
+  }, [isFree, mission, ordered, orderedFinish, initialDraft, seedWork, hero, place, event, cover, ribbon, stickers.length, bubbles]);
 
   useEffect(() => {
     (window as unknown as { __MT_TEACHER__?: unknown }).__MT_TEACHER__ = {
@@ -653,7 +676,7 @@ export default function TeacherScreen() {
     event !== initialStory.event;
 
   const pushHistory = () =>
-    setHistory((h) => [...h.slice(-39), { stickers: stickers.map((x) => ({ ...x })), bubbles: [bubbles[0], bubbles[1], bubbles[2]] as BubblePair, bubbleSide: [bubbleSide[0], bubbleSide[1], bubbleSide[2]] as SideTriple }]);
+    setHistory((h) => [...h.slice(-39), { cut, stickers: stickers.map((x) => ({ ...x })), bubbles: [bubbles[0], bubbles[1], bubbles[2]] as BubblePair, bubbleSide: [bubbleSide[0], bubbleSide[1], bubbleSide[2]] as SideTriple }]);
 
   const onBack = () => {
     if (!saved && hasWork) {
@@ -682,9 +705,9 @@ export default function TeacherScreen() {
     sound.play('select');
   };
   const reroll = () => {
-    let next = rollTeacherStory(Math.random, ordered);
+    let next = rollTeacherStoryAvoidingOrder(Math.random, ordered);
     for (let k = 0; k < 12 && next.hero === hero && next.place === place && next.event === event; k++) {
-      next = rollTeacherStory(Math.random, ordered);
+      next = rollTeacherStoryAvoidingOrder(Math.random, ordered);
     }
     setHero(next.hero);
     setPlace(next.place);
@@ -750,6 +773,12 @@ export default function TeacherScreen() {
     setStickers(last.stickers.map((x) => ({ ...x })));
     setBubbles([last.bubbles[0], last.bubbles[1], last.bubbles[2]] as BubblePair);
     setBubbleSide([last.bubbleSide[0], last.bubbleSide[1], last.bubbleSide[2]] as SideTriple);
+    // 되돌리는 기록이 어느 컷에서 바꿨던 것인지 함께 기억한다 — 다른 컷에서 되돌려도 바뀐 컷으로 이동해 보여 준다
+    const targetCut = last.cut ?? cut;
+    if (targetCut !== cut) {
+      setCut(targetCut);
+      setToast(`${TEACHER_CUTS[targetCut].label} 컷으로 돌아가 되돌렸어요!`, 'book', 'info');
+    }
     sound.play('remove');
   };
   const clearCut = () => {
@@ -940,7 +969,8 @@ export default function TeacherScreen() {
   };
 
   const resetForNew = () => {
-    const story = rollTeacherStory(Math.random, ordered);
+    const story = rollTeacherStoryAvoidingOrder(Math.random, ordered);
+    const finish = defaultTeacherFinish(orderedFinish);
     useGame.getState().clearActivityDraft(draftKey);
     setStep(1);
     setHero(story.hero);
@@ -949,8 +979,8 @@ export default function TeacherScreen() {
     setStickers([]);
     setBubbles([null, null, null]);
     setBubbleSide(['left', 'left', 'left']);
-    setCover('linen');
-    setRibbon('red');
+    setCover(finish.cover);
+    setRibbon(finish.ribbon);
     setCoverSticker('none');
     setTitleIdx(0);
     setCut(0);
@@ -1547,7 +1577,7 @@ export default function TeacherScreen() {
       )}
 
       {exitConfirm && (
-        <Modal title="교사 하던 동화책을 그만둘까요?" icon="book" onClose={() => setExitConfirm(false)} className="confirm-card" testId="work-exit-confirm">
+        <Modal title="만들던 동화책을 그만둘까요?" icon="book" onClose={() => setExitConfirm(false)} className="confirm-card" testId="work-exit-confirm">
           <p className="modal-text">지금 나가면 만든 3컷 이야기와 그림책 표지가 사라져요.</p>
           <div className="modal-actions">
             <button className="btn btn-ghost" data-testid="work-exit-cancel" onClick={() => setExitConfirm(false)}>

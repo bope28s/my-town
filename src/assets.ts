@@ -231,6 +231,12 @@ export function jobAssetPaths(jobId: string): string[] {
   return RUNTIME_ASSET_PATHS.filter((p) => jobIdOfAssetPath(p) === jobId);
 }
 
+/**
+ * 부티크 염색 도구가 빌려 쓰는 동물병원(vet2) 클레이 에셋 — 물감병 2개(빈 플라스크)·염색 그릇(절구).
+ * 부티크를 동물병원보다 먼저 지어도 물감이 깨지지 않도록, 부티크 화면 게이트가 이 두 파일을 함께 준비한다.
+ */
+export const FASHION_SHARED_ASSET_PATHS: string[] = ['vet2/potion-empty.png', 'vet2/mortar.png'];
+
 /** 주민 한 명을 그리는 데 필요한 통짜 인형 조합 4장(본체·마스크·눈패치·입패치) */
 export function residentComboPaths(app: { hairStyle?: string; outfitStyle?: string }): string[] {
   // 옛 저장의 'cap' 헤어는 normalizeAppearance 와 같게 'short' 로 본다

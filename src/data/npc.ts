@@ -1,7 +1,19 @@
 import type { GameData, JobId, Resident } from '../domain/types';
 import { JOB_BY_ID } from './jobs';
+import { ITEM_CATALOG } from './catalog';
 import { playerJobIdOf, isFirstOrderDone } from '../domain/firstJob';
 import { josa } from '../domain/josa';
+
+/** 가구 상점에서 아직 안 산 가구 중 가장 싼 값 — 토토의 '코인이 모였어!' 말풍선 하한 기준 */
+export function cheapestShopItemCost(data: GameData): number {
+  const owned = new Set((data.itemUnlocks ?? []).map((u) => u.itemId));
+  let min = Infinity;
+  for (const item of ITEM_CATALOG) {
+    if (item.unlockRule !== 'shop' || owned.has(item.id)) continue;
+    min = Math.min(min, item.cost ?? 0);
+  }
+  return Number.isFinite(min) ? min : Infinity;
+}
 
 /**
  * 마을 디오라마 월드 (3040×1600 넓은 초원 배경 — `img/village-bg.jpg`, 위 300px 여유 포함 3040×1900)
@@ -263,7 +275,10 @@ export function buildGuideLines(data: GameData): Record<'mina' | 'toto', string[
     toto.push(`가구를 끌어서 ${recentShopName} 안을 예쁘게 꾸며 봐!`);
     toto.push('다음 주문은 또 다른 친구가 기다리고 있어!');
   }
-  if (workCount > 0 && shopUnlocked === 0) toto.push('코인이 모였어! 가구 상점을 눌러 새 가구를 열어 봐.');
+  // v1.1 — 가구 상점에서 가장 싼 가구를 열 만큼 코인이 있는지도 확인한다 (코인이 모자라는데 '코인이 모였어!'가 나오지 않게)
+  if (workCount > 0 && shopUnlocked === 0 && data.village.coins >= cheapestShopItemCost(data)) {
+    toto.push('코인이 모였어! 가구 상점을 눌러 새 가구를 열어 봐.');
+  }
   if (workCount >= 2) mina.push('네가 만든 작품이 벌써 여러 개야! 앨범이 반짝반짝해.');
   toto.push('나무 다리 위로 시냇물이 졸졸 흘러!');
   toto.push('네가 만든 건 다 특별해! 천천히 꾸며도 괜찮아.');

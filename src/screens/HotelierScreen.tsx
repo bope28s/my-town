@@ -40,13 +40,14 @@ import {
   HOTELIER_THEME_BY_ID,
   HOTELIER_WORK_KIND_BY_ID,
   completeHotelierConditions,
+  defaultHotelierFinish,
   evaluateHotelierOrder,
   hotelierPlacementAt,
   hotelierSparkleLevel,
   hotelierWorkCount,
   isHotelierDecorated,
   isHotelierWorkKind,
-  rollHotelierRoom,
+  rollHotelierRoomAvoidingOrder,
   sanitizeHotelierPayload,
   suggestHotelierTitle,
 } from '../data/hotelier';
@@ -79,6 +80,8 @@ interface HotelierDraftData {
   gift: HotelierGiftId;
   spot: HotelierSpotId;
   history: HotelierPlacement[][];
+  /** v1.1 — 입력해 둔 작품 이름도 임시 저장한다 (앨범에 다녀와도 이름이 사라지지 않게) */
+  workName?: string;
 }
 
 /** 캔버스 논리 좌표 (16:9) — CSS 로 무대 안에 비율을 지켜 맞춘다 */
@@ -230,36 +233,65 @@ export default function HotelierScreen() {
     };
   }, [isFree, mission]);
 
+  // 주문 조건 중 3단계(웰컴 카드·리본·기프트) 값 — 처음 기본값이 조건과 겹치면 '했어요!'가 미리 체크되므로 비켜 둔다
+  const orderedFinish = useMemo(() => {
+    if (isFree || !mission) return { card: undefined, seal: undefined, gift: undefined };
+    const pickKey = (name: string): string | undefined => {
+      for (const c of mission.concreteConditions) {
+        if (c.key === name && typeof c.value === 'string') return c.value;
+        if (c.key.startsWith(`${name}:`)) return c.key.slice(name.length + 1);
+      }
+      return undefined;
+    };
+    const cd = pickKey('card');
+    const sl = pickKey('seal');
+    const gf = pickKey('gift');
+    return {
+      card: cd && cd in HOTELIER_CARD_BY_ID ? (cd as HotelierCardId) : undefined,
+      seal: sl && sl in HOTELIER_SEAL_BY_ID ? (sl as HotelierSealId) : undefined,
+      gift: gf && gf in HOTELIER_GIFT_BY_ID ? (gf as HotelierGiftId) : undefined,
+    };
+  }, [isFree, mission]);
+
   const draftKey = activityDraftKey('hotelier', session);
   const [initialDraft] = useState<HotelierDraftData | null>(() => {
     const d = draftKey ? useGame.getState().activityDrafts[draftKey]?.data : undefined;
     return (d as HotelierDraftData | undefined) ?? null;
   });
 
-  // 새 객실 — 매번 다른 테마·침구·조명이 주어진다
+  // 새 객실 — 매번 다른 테마·침구·조명이 주어진다 (주문 모드에서는 주문 조건과 겹치지 않는 값으로 시작)
   const [initialRoom] = useState(() => {
     if (initialDraft) return { theme: initialDraft.theme, bedding: initialDraft.bedding, light: initialDraft.light };
     if (seedWork) return { theme: seedWork.theme, bedding: seedWork.bedding, light: seedWork.light };
-    return rollHotelierRoom(Math.random, ordered);
+    return rollHotelierRoomAvoidingOrder(Math.random, ordered);
   });
+  const [initialFinish] = useState(() => defaultHotelierFinish(orderedFinish));
+  // v1.1 — 앨범에서 지워진 작품을 가리키는 진열은 임시 저장본에서도 치운다 (삭제한 작품이 객실에 다시 저장되지 않게)
+  const aliveWorkIds = useMemo(() => new Set((data?.works ?? []).map((w) => w.id)), [data]);
+  const prunePlacements = (list: HotelierPlacement[]): HotelierPlacement[] =>
+    list.filter((p) => p.kind !== 'work' || !p.workId || aliveWorkIds.has(p.workId));
 
   const [step, setStep] = useState<Step>(initialDraft?.step ?? (seedWork ? 3 : 1));
   const [theme, setTheme] = useState<HotelierThemeId>(initialRoom.theme);
   const [bedding, setBedding] = useState<HotelierBeddingId>(initialRoom.bedding);
   const [light, setLight] = useState<HotelierLightId>(initialRoom.light);
-  const [placements, setPlacements] = useState<HotelierPlacement[]>(initialDraft?.placements ?? seedWork?.placements ?? []);
-  const [card, setCard] = useState<HotelierCardId>(initialDraft?.card ?? seedWork?.card ?? 'welcome');
-  const [seal, setSeal] = useState<HotelierSealId>(initialDraft?.seal ?? seedWork?.seal ?? 'rose');
-  const [gift, setGift] = useState<HotelierGiftId>(initialDraft?.gift ?? seedWork?.gift ?? 'macaron');
-  const [spot, setSpot] = useState<HotelierSpotId>(initialDraft?.spot ?? firstEmptySpot(initialDraft?.placements ?? seedWork?.placements ?? []));
-  const [history, setHistory] = useState<HotelierPlacement[][]>(initialDraft?.history ?? []);
+  const [placements, setPlacements] = useState<HotelierPlacement[]>(() =>
+    prunePlacements(initialDraft?.placements ?? seedWork?.placements ?? []),
+  );
+  const [card, setCard] = useState<HotelierCardId>(initialDraft?.card ?? seedWork?.card ?? initialFinish.card);
+  const [seal, setSeal] = useState<HotelierSealId>(initialDraft?.seal ?? seedWork?.seal ?? initialFinish.seal);
+  const [gift, setGift] = useState<HotelierGiftId>(initialDraft?.gift ?? seedWork?.gift ?? initialFinish.gift);
+  const [spot, setSpot] = useState<HotelierSpotId>(hotelierSpotAfterPrune(initialDraft?.placements ?? seedWork?.placements ?? [], aliveWorkIds));
+  const [history, setHistory] = useState<HotelierPlacement[][]>(() =>
+    (initialDraft?.history ?? []).map((snap) => prunePlacements(snap)),
+  );
 
   const [exitConfirm, setExitConfirm] = useState(false);
   const [missing, setMissing] = useState<OrderCheck[] | null>(null);
   const [checkOpen, setCheckOpen] = useState(false);
   const [saved, setSaved] = useState(false);
   const [reward, setReward] = useState<RewardResult | null>(null);
-  const [workName, setWorkName] = useState('');
+  const [workName, setWorkName] = useState(() => initialDraft?.workName ?? '');
   const [savingNow, setSavingNow] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
   const [, setLimitTried] = useState(false);
@@ -335,7 +367,8 @@ export default function HotelierScreen() {
     if (session?.mode === 'order' && !mission) void ensureJobMission('hotelier');
   }, [session, mission, ensureJobMission]);
 
-  // 주문 미션이 화면이 열린 뒤에 생겼을 때 — 아직 손대지 않았다면 주문 조건의 테마·침구·조명으로 맞춘다
+  // v1.1 — 주문 미션이 화면이 열린 뒤에 생겼을 때: 아직 손대지 않았다면 주문 조건과 겹치는 값만 다른 값으로 비킨다
+  // (예전에는 주문 조건 값으로 맞춰 두어, 아이가 아무것도 고르지 않았는데 '했어요!'가 미리 체크됐다)
   const forcedAppliedRef = useRef(false);
   useEffect(() => {
     if (forcedAppliedRef.current || isFree || mission === null) return;
@@ -343,17 +376,35 @@ export default function HotelierScreen() {
       forcedAppliedRef.current = true;
       return;
     }
-    const need =
-      (['theme', 'bedding', 'light'] as const).some((k) => ordered[k] && ordered[k] !== ({ theme, bedding, light } as Record<string, string>)[k]);
-    if (!need || placements.length > 0) {
+    if (placements.length > 0) {
       forcedAppliedRef.current = true;
       return;
     }
     forcedAppliedRef.current = true;
-    if (ordered.theme) setTheme(ordered.theme);
-    if (ordered.bedding) setBedding(ordered.bedding);
-    if (ordered.light) setLight(ordered.light);
-  }, [isFree, mission, ordered, initialDraft, seedWork, theme, bedding, light, placements.length]);
+    if (ordered.theme && ordered.theme === theme) setTheme(HOTELIER_THEMES.find((t) => t.id !== ordered.theme)?.id ?? theme);
+    if (ordered.bedding && ordered.bedding === bedding) setBedding(HOTELIER_BEDDINGS.find((b) => b.id !== ordered.bedding)?.id ?? bedding);
+    if (ordered.light && ordered.light === light) setLight(HOTELIER_LIGHTS.find((l) => l.id !== ordered.light)?.id ?? light);
+    if (orderedFinish.card && orderedFinish.card === card) setCard(HOTELIER_CARDS.find((c) => c.id !== orderedFinish.card)?.id ?? card);
+    if (orderedFinish.seal && orderedFinish.seal === seal) setSeal(HOTELIER_SEALS.find((s) => s.id !== orderedFinish.seal)?.id ?? seal);
+    if (orderedFinish.gift && orderedFinish.gift === gift) setGift(HOTELIER_GIFTS.find((g) => g.id !== orderedFinish.gift)?.id ?? gift);
+  }, [isFree, mission, ordered, orderedFinish, initialDraft, seedWork, theme, bedding, light, card, seal, gift, placements.length]);
+
+  // v1.1 — 앨범에서 작품을 지우고 돌아오면(또는 백업을 불러오면) 사라진 작품을 가리키는 진열·되돌리기 기록을 정리한다
+  useEffect(() => {
+    setPlacements((cur) => {
+      const next = cur.filter((p) => p.kind !== 'work' || !p.workId || aliveWorkIds.has(p.workId));
+      return next.length === cur.length ? cur : next;
+    });
+    setHistory((h) => {
+      let changed = false;
+      const next = h.map((snap) => {
+        const cleaned = snap.filter((p) => p.kind !== 'work' || !p.workId || aliveWorkIds.has(p.workId));
+        if (cleaned.length !== snap.length) changed = true;
+        return cleaned;
+      });
+      return changed ? next : h;
+    });
+  }, [aliveWorkIds]);
 
   useEffect(() => {
     (window as unknown as { __MT_HOTELIER__?: unknown }).__MT_HOTELIER__ = {
@@ -669,13 +720,13 @@ export default function HotelierScreen() {
     return () => window.clearInterval(id);
   }, [light, step]);
 
-  // 작업 초안 저장 (완료·저장된 작품은 제외)
+  // 작업 초안 저장 (완료·저장된 작품은 제외) — 입력해 둔 작품 이름도 함께 저장해 앨범에 다녀와도 남는다
   useEffect(() => {
     if (!draftKey || saved) return;
     useGame.getState().setActivityDraft(draftKey, 'hotelier', {
-      step, theme, bedding, light, placements, card, seal, gift, spot, history,
+      step, theme, bedding, light, placements, card, seal, gift, spot, history, workName,
     });
-  }, [draftKey, saved, step, theme, bedding, light, placements, card, seal, gift, spot, history]);
+  }, [draftKey, saved, step, theme, bedding, light, placements, card, seal, gift, spot, history, workName]);
 
   if (!data || !session) return null;
 
@@ -728,9 +779,9 @@ export default function HotelierScreen() {
     sound.play('select');
   };
   const reroll = () => {
-    let next = rollHotelierRoom(Math.random, ordered);
+    let next = rollHotelierRoomAvoidingOrder(Math.random, ordered);
     for (let k = 0; k < 12 && next.theme === theme && next.bedding === bedding && next.light === light; k++) {
-      next = rollHotelierRoom(Math.random, ordered);
+      next = rollHotelierRoomAvoidingOrder(Math.random, ordered);
     }
     setTheme(next.theme);
     setBedding(next.bedding);
@@ -935,7 +986,7 @@ export default function HotelierScreen() {
     setCheckOpen(false);
     if (draftKey) {
       useGame.getState().setActivityDraft(draftKey, 'hotelier', {
-        step, theme, bedding, light, placements, card, seal, gift, spot, history,
+        step, theme, bedding, light, placements, card, seal, gift, spot, history, workName,
       });
     }
     openAlbum({ returnToActivity: true });
@@ -949,16 +1000,17 @@ export default function HotelierScreen() {
   };
 
   const resetForNew = () => {
-    const room = rollHotelierRoom(Math.random, ordered);
+    const room = rollHotelierRoomAvoidingOrder(Math.random, ordered);
+    const finish = defaultHotelierFinish(orderedFinish);
     useGame.getState().clearActivityDraft(draftKey);
     setStep(1);
     setTheme(room.theme);
     setBedding(room.bedding);
     setLight(room.light);
     setPlacements([]);
-    setCard('welcome');
-    setSeal('rose');
-    setGift('macaron');
+    setCard(finish.card);
+    setSeal(finish.seal);
+    setGift(finish.gift);
     setSpot(HOTELIER_SPOTS[0].id);
     setHistory([]);
     setMissing(null);
@@ -1502,7 +1554,7 @@ export default function HotelierScreen() {
       )}
 
       {exitConfirm && (
-        <Modal title="호텔리어 하던 객실 꾸미기를 그만둘까요?" icon="hotel" onClose={() => setExitConfirm(false)} className="confirm-card" testId="work-exit-confirm">
+        <Modal title="꾸미던 객실을 그만둘까요?" icon="hotel" onClose={() => setExitConfirm(false)} className="confirm-card" testId="work-exit-confirm">
           <p className="modal-text">지금 나가면 꾸민 객실과 웰컴 카드가 사라져요.</p>
           <div className="modal-actions">
             <button className="btn btn-ghost" data-testid="work-exit-cancel" onClick={() => setExitConfirm(false)}>
@@ -1566,4 +1618,10 @@ export default function HotelierScreen() {
 function firstEmptySpot(placements: HotelierPlacement[]): HotelierSpotId {
   for (const s of HOTELIER_SPOTS) if (!placements.some((p) => p.spot === s.id)) return s.id;
   return HOTELIER_SPOTS[0].id;
+}
+
+/** v1.1 — 지워진 작품을 가리키는 진열을 치운 뒤 첫 빈 자리 (임시 저장본에서 복귀할 때) */
+function hotelierSpotAfterPrune(placements: HotelierPlacement[], aliveWorkIds: Set<string>): HotelierSpotId {
+  const cleaned = placements.filter((p) => p.kind !== 'work' || !p.workId || aliveWorkIds.has(p.workId));
+  return firstEmptySpot(cleaned);
 }

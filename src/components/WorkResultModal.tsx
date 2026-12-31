@@ -5,6 +5,7 @@ import { Icon, conditionIcon, jobIcon } from './Icon';
 import type { AnyWorkPayload, ComposerWorkPayload, JobId, Mission, OrderCheck, Resident, RewardResult } from '../domain/types';
 import { JOB_BY_ID } from '../data/jobs';
 import { growthBonusFor } from '../domain/logic';
+import { josa } from '../domain/josa';
 import { orderedGiftResidents, protagonistNameOf } from '../domain/firstJob';
 import { sound } from '../audio/sound';
 import { playComposerMelody, type PlayComposerMelodyResult } from '../audio/composerMelody';
@@ -144,7 +145,7 @@ export default function WorkResultModal({
       setGiftPickerOpen(false);
       setGiftMsg({ name: res.residentName, line: res.line });
       sound.play('fanfare');
-      setToast(`${res.residentName}가 기뻐해요! 호감도 +1 · 보너스 XP +${res.xpGained}`, 'heart', 'good');
+      setToast(`${res.residentName}${josa(res.residentName, '이/가')} 기뻐해요! 호감도 +1 · 보너스 XP +${res.xpGained}`, 'heart', 'good');
     } else if (res.reason === 'already_gifted') {
       setToast('이미 선물한 작품이에요! 다른 작품으로 선물해 봐요.', 'info', 'info');
     }

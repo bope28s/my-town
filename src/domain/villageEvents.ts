@@ -605,7 +605,7 @@ export function buildMainEvent(data: GameData, state: VillageEventsState, seq: n
     if (!isWorkKindJob(a) || !isWorkKindJob(b)) return null;
     const tpl = DUO_TEMPLATES[pairKey(a, b)] ?? {
       templateId: `duo-${a}-${b}`,
-      title: `${SHOP_SHORT[a] ?? '가게'}와 ${SHOP_SHORT[b] ?? '가게'}의 두 가게 합동 선물`,
+      title: `${SHOP_SHORT[a] ?? '가게'}${josa(SHOP_SHORT[a] ?? '가게', '과/와')} ${SHOP_SHORT[b] ?? '가게'}의 두 가게 합동 선물`,
       summary: '두 가게의 작품을 모아 특별한 선물을 만들어요!',
     };
     const leadKind = isWorkKindJob(a) ? a : b;

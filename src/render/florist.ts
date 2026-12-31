@@ -77,10 +77,8 @@ const tintCache = new Map<string, HTMLCanvasElement | null>();
 export function tintClaySprite(path: string, col: string): HTMLCanvasElement | null {
   const key = `${path}|${col}`;
   if (tintCache.has(key)) return tintCache.get(key) ?? null;
-  if (assetSize(path).w <= 1) {
-    tintCache.set(key, null);
-    return null;
-  }
+  // 아직 에셋이 메모리에 없으면(로드 전) 캐시하지 않고 null — 나중에 로드되면 다시 틴트한다
+  if (assetSize(path).w <= 1) return null;
   const base = imageToCanvas(path);
   const ctx = base.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
   const img = ctx.getImageData(0, 0, base.width, base.height);

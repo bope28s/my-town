@@ -28,6 +28,7 @@ import {
   clarityFor,
   completeStargazerConditions,
   connectStargazerStars,
+  defaultStargazerExtras,
   evaluateStargazerOrder,
   focusTargetFor,
   isConstellationComplete,
@@ -278,10 +279,14 @@ export default function StargazerScreen() {
   );
   const [focus, setFocus] = useState<number>(initialDraft?.focus ?? seedWork?.focus ?? initialSky.focus);
   const [edges, setEdges] = useState<number[]>(initialDraft?.edges ?? seedWork?.edges ?? []);
-  const [vessel, setVessel] = useState<'jar' | 'mobile' | 'lantern'>(initialDraft?.vessel ?? seedWork?.vessel ?? 'jar');
-  const [bead, setBead] = useState<StargazerBeadId>(initialDraft?.bead ?? seedWork?.bead ?? 'gold');
-  const [ribbon, setRibbon] = useState<StargazerRibbonId>(initialDraft?.ribbon ?? seedWork?.ribbon ?? 'pink');
-  const [charm, setCharm] = useState<StargazerCharmId>(initialDraft?.charm ?? seedWork?.charm ?? 'none');
+  // v1.1 — 그릇·구슬·리본·참 기본값은 주문 조건과 겹치지 않게 골라, 첫 진입부터 '했어요!'가 미리 체크되지 않는다
+  const [initialExtras] = useState(() =>
+    defaultStargazerExtras(!isFree && mission ? mission.concreteConditions : []),
+  );
+  const [vessel, setVessel] = useState<'jar' | 'mobile' | 'lantern'>(initialDraft?.vessel ?? seedWork?.vessel ?? initialExtras.vessel);
+  const [bead, setBead] = useState<StargazerBeadId>(initialDraft?.bead ?? seedWork?.bead ?? initialExtras.bead);
+  const [ribbon, setRibbon] = useState<StargazerRibbonId>(initialDraft?.ribbon ?? seedWork?.ribbon ?? initialExtras.ribbon);
+  const [charm, setCharm] = useState<StargazerCharmId>(initialDraft?.charm ?? seedWork?.charm ?? initialExtras.charm);
   const [history, setHistory] = useState<number[][]>(initialDraft?.history ?? []);
   const [selectedStar, setSelectedStar] = useState<number | null>(null);
   const [wrongStar, setWrongStar] = useState<number | null>(null);
@@ -558,7 +563,7 @@ export default function StargazerScreen() {
       ctx.fillText('1단계 · 망원경 초점', 626, 72);
       ctx.font = `600 17px ${STAGE_FONT}`;
       ctx.fillStyle = '#6B6396';
-      ctx.fillText(`밤하늘 · ${toneDef.name}`, 626, 106);
+      ctx.fillText(toneDef.name, 626, 106);
 
       // 발견 카드
       rrPath(ctx, 624, 134, 332, 150, 24);
@@ -604,7 +609,7 @@ export default function StargazerScreen() {
       ctx.fill();
       ctx.font = `600 15px ${STAGE_FONT}`;
       ctx.fillStyle = '#8A82B0';
-      ctx.fillText('목표는 100% — 딱 맞으면 반짝 링이 떠요!', 626, 446);
+      ctx.fillText('목표는 선명도 100% — 딱 맞으면 반짝 링이 떠요!', 626, 446);
       ctx.restore();
 
       // 반짝이
@@ -1176,7 +1181,7 @@ export default function StargazerScreen() {
     step === 1
       ? focused
         ? `1단계 · ${cdef.noun} 발견! — 다음은 별자리 선 잇기`
-        : `1단계 · 초점 다이얼을 움직여 ${cdef.noun}를 또렷하게 맞춰요`
+        : `1단계 · 선명도가 100%가 될 때까지 다이얼을 맞춰 ${cdef.noun} 찾기`
       : step === 2
         ? edgesComplete
           ? `2단계 · ${cdef.noun} 완성! — 다음은 그릇에 담기`
@@ -1187,7 +1192,7 @@ export default function StargazerScreen() {
 
   const summaryText =
     step === 1
-      ? `밤하늘 ${STARGAZER_TONE_BY_ID[tone].name} · 초점 ${Math.round(focus * 100)}% · 선명도 ${Math.round(clarity * 100)}%`
+      ? `${STARGAZER_TONE_BY_ID[tone].name} · 초점 ${Math.round(focus * 100)}% · 선명도 ${Math.round(clarity * 100)}%`
       : step === 2
         ? `${cdef.noun} · 이은 선 ${edges.length}/${cdef.edges.length}`
         : `${STARGAZER_VESSEL_BY_ID[vessel].name} · ${STARGAZER_BEADS.find((b) => b.id === bead)?.name} · ${STARGAZER_RIBBONS.find((r) => r.id === ribbon)?.name}`;
@@ -1341,7 +1346,7 @@ export default function StargazerScreen() {
             </div>
             {compactStage && (
               <div className="small-goal" data-testid="stargazer-small-goal">
-                {step === 1 ? `초점 ${focusPct}% · 선명도 ${Math.round(clarity * 100)}% — ${focused ? `${cdef.noun} 발견!` : `다이얼을 100%에 맞춰 ${cdef.noun} 찾기`}` : toolBadge}
+                {step === 1 ? `초점 ${focusPct}% · 선명도 ${Math.round(clarity * 100)}% — ${focused ? `${cdef.noun} 발견!` : '선명도가 100%가 될 때까지 다이얼을 맞춰 주세요'}` : toolBadge}
               </div>
             )}
           </div>
@@ -1616,7 +1621,7 @@ export default function StargazerScreen() {
       )}
 
       {exitConfirm && (
-        <Modal title="별지기 하던 작품을 그만둘까요?" icon="telescope" onClose={() => setExitConfirm(false)} className="confirm-card" testId="work-exit-confirm">
+        <Modal title="만들던 별빛 작품을 그만둘까요?" icon="telescope" onClose={() => setExitConfirm(false)} className="confirm-card" testId="work-exit-confirm">
           <p className="modal-text">지금 나가면 찾은 별자리와 꾸민 그릇이 사라져요.</p>
           <div className="modal-actions">
             <button className="btn btn-ghost" data-testid="work-exit-cancel" onClick={() => setExitConfirm(false)}>

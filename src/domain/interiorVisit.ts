@@ -66,13 +66,23 @@ export function blockedFloorCells(placements: Placement[]): Set<string> {
  *  · 주인공이 지금 서 있는 칸이 아닌 곳 (playerCell)
  * 을 찾아, 주인공 자리와 가장 멀리 떨어진 칸을 고른다(두 캐릭터가 겹치지 않게). 같으면 목록 순서.
  */
-export function pickVisitorSlot(blocked: Set<string>, playerCell: [number, number] | null): [number, number] | null {
-  const candidates = VISITOR_SPOT_SLOTS.filter(([c, r]) => {
+export function pickVisitorSlot(
+  blocked: Set<string>,
+  playerCell: [number, number] | null,
+  /** v1.1 — 그 칸에 서면 가구 그림에 몸이 가려지는 칸(가구 상자와 겹침)을 알려 주는 선택 판정 */
+  avoid?: (col: number, row: number) => boolean,
+): [number, number] | null {
+  let candidates = VISITOR_SPOT_SLOTS.filter(([c, r]) => {
     if (c < 0 || c >= ROOM_COLS || r < 0 || r >= ROOM_ROWS) return false;
     if (blocked.has(`${c},${r}`)) return false;
     if (playerCell && playerCell[0] === c && playerCell[1] === r) return false;
     return true;
   });
+  if (avoid) {
+    // 가구 그림에 가리지 않는 자리를 먼저 쓰고, 없으면 원래 후보 그대로
+    const visible = candidates.filter(([c, r]) => !avoid(c, r));
+    if (visible.length > 0) candidates = visible;
+  }
   if (candidates.length === 0) return null;
   if (!playerCell) return [candidates[0][0], candidates[0][1]];
   let best = candidates[0];

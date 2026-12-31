@@ -18,6 +18,7 @@ import {
   unlockedGuestsOf,
 } from '../domain/villageEvents';
 import { getShopName } from '../domain/logic';
+import { josa } from '../domain/josa';
 import { workPayloadOf } from '../render/works';
 import { sound } from '../audio/sound';
 
@@ -426,7 +427,7 @@ export function EventCelebration() {
         </span>
         <div className="event-celebration-body">
           <div className="event-celebration-title">
-            🎉 「{celebration.title}」 완료!{crewName ? ` ${crewName}와 함께 축하해요!` : ' 다 같이 축하해요!'}
+            🎉 「{celebration.title}」 완료!{crewName ? ` ${crewName}${josa(crewName, '과/와')} 함께 축하해요!` : ' 다 같이 축하해요!'}
           </div>
           <div className="event-celebration-line">{celebration.doneLine}</div>
           <div className="event-celebration-rewards">

@@ -180,7 +180,7 @@ export default function FashionScreen() {
   const prevStageRef = useRef<Stage>(stage);
 
   const garmentAreaRef = useRef<HTMLDivElement | null>(null);
-  const dragRef = useRef<{ index: number; moved: boolean; startX: number; startY: number } | null>(null);
+  const dragRef = useRef<{ index: number; moved: boolean; startX: number; startY: number; origX: number; origY: number } | null>(null);
 
   const stateRef = useRef({ stage, base, fabric, dyeA, dyeB, mix, dyeStyle, decos, selectedDeco });
   stateRef.current = { stage, base, fabric, dyeA, dyeB, mix, dyeStyle, decos, selectedDeco };
@@ -378,7 +378,7 @@ export default function FashionScreen() {
       } catch {
         /* noop */
       }
-      dragRef.current = { index: hit, moved: false, startX: nx, startY: ny };
+      dragRef.current = { index: hit, moved: false, startX: nx, startY: ny, origX: decos[hit]?.x ?? nx, origY: decos[hit]?.y ?? ny };
       return;
     }
     if (!fashionPointOnGarment(base, nx, ny)) {
@@ -412,6 +412,20 @@ export default function FashionScreen() {
       sound.play('remove');
     } else {
       sound.play('snap');
+    }
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      /* noop */
+    }
+  };
+  // v1.1 — 시스템이 터치를 취소했을 때(pointercancel)는 탭이 아니다: 패치를 빼지 않고 원래 자리로 되돌린다
+  const onGarmentPointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    dragRef.current = null;
+    if (drag) {
+      // 이동 중이었든 아니든 원래 자리로 되돌린다 — 취소는 빼기가 아니다
+      setDecos((prev) => prev.map((d, i) => (i === drag.index ? { ...d, x: drag.origX, y: drag.origY } : d)));
     }
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
@@ -701,7 +715,7 @@ export default function FashionScreen() {
             data-testid="fa-stage"
             style={{ backgroundImage: `url(${assetUrl('img/stage-fashion.jpg')})` }}
           >
-            <div className="vet-speech" data-testid="fa-speech">
+            <div className="vet-speech" data-testid="fa-speech" hidden={stage === 'runway'}>
               {speech}
             </div>
 
@@ -737,7 +751,7 @@ export default function FashionScreen() {
                   onPointerDown={onGarmentPointerDown}
                   onPointerMove={onGarmentPointerMove}
                   onPointerUp={onGarmentPointerUp}
-                  onPointerCancel={onGarmentPointerUp}
+                  onPointerCancel={onGarmentPointerCancel}
                 >
                   <img src={garmentUrl} alt="패치를 다는 옷" data-testid="fa-garment-deco-img" draggable={false} />
                   {zoneBoxes.map((z) => (
@@ -865,7 +879,7 @@ export default function FashionScreen() {
                         <i style={{ background: d.hex }} /> A {d.name}
                       </button>
                     ))}
-                    <button className="fa-swap-btn" data-testid="fa-swap-dyes" title="물감 A와 B 바꾸기" onClick={swapDyes}>
+                    <button className="fa-swap-btn" data-testid="fa-swap-dyes" aria-label="물감 A와 B 바꾸기" title="물감 A와 B 바꾸기" onClick={swapDyes}>
                       <Icon name="refresh" size={14} />
                     </button>
                     {FASHION_DYES.map((d) => (
@@ -891,14 +905,14 @@ export default function FashionScreen() {
                   </span>
                   <div className="chip-row">
                     <div className="fa-mix-ctrl" data-testid="fa-mix-ctrl">
-                      <button className="btn btn-ghost btn-sm" data-testid="fa-mix-minus" onClick={() => stepMix(-10)}>
+                      <button className="btn btn-ghost btn-sm" data-testid="fa-mix-minus" aria-label="물감 B 조금 줄이기" title="물감 B를 10% 줄여요" onClick={() => stepMix(-10)}>
                         <Icon name="minus" size={14} />
                       </button>
                       <div className="fa-mix-bar" aria-hidden="true">
                         <span className="fa-mix-fill" style={{ width: `${mix}%`, background: mixedHex }} />
                         <span className="fa-mix-knob" style={{ left: `${mix}%` }} />
                       </div>
-                      <button className="btn btn-wood btn-sm" data-testid="fa-mix-plus" onClick={() => stepMix(10)}>
+                      <button className="btn btn-wood btn-sm" data-testid="fa-mix-plus" aria-label="물감 B 조금 더 넣기" title="물감 B를 10% 더 넣어요" onClick={() => stepMix(10)}>
                         <Icon name="plus" size={14} />
                       </button>
                       <span className="fa-mix-val" data-testid="fa-mix-val">

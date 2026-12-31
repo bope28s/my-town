@@ -325,6 +325,7 @@ function drawStargazerInsideSky(
   S: number,
   background: boolean,
   seed: number,
+  silhouette?: { img: CanvasImageSource; x: number; y: number; w: number; h: number },
 ): void {
   const oc = document.createElement('canvas');
   const res = 2; // 오프스크린 해상도 배율
@@ -432,6 +433,22 @@ function drawStargazerInsideSky(
   octx.restore();
   octx.globalCompositeOperation = 'source-over';
 
+  // 8) v1.1 — 그릇 그림(유리병)의 실루엣 알파로 잘라, 별하늘이 유리병 밖으로 비져나오지 않게 한다
+  if (silhouette) {
+    const pxUx = cw / (rx * 2);
+    const pxUy = ch / (ry * 2);
+    octx.setTransform(1, 0, 0, 1, 0, 0);
+    octx.globalCompositeOperation = 'destination-in';
+    octx.drawImage(
+      silhouette.img,
+      (silhouette.x - (sky.cx - rx)) * pxUx,
+      (silhouette.y - (sky.cy - ry)) * pxUy,
+      silhouette.w * pxUx,
+      silhouette.h * pxUy,
+    );
+    octx.globalCompositeOperation = 'source-over';
+  }
+
   ctx.drawImage(oc, sky.cx - rx, sky.cy - ry, rx * 2, ry * 2);
 }
 
@@ -531,7 +548,7 @@ export function drawStargazerArt(
     const rx = S * (v.window.rx ?? v.window.r);
     const ry = S * (v.window.ry ?? v.window.r);
     const seed = tone.id.length * 53 + payload.constellation.charCodeAt(0) * 11 + payload.vessel.charCodeAt(0) * 7 + 3;
-    drawStargazerInsideSky(ctx, cdef, payload.edges, tone, bead, sky, rx, ry, S, background, seed);
+    drawStargazerInsideSky(ctx, cdef, payload.edges, tone, bead, sky, rx, ry, S, background, seed, { img, x: box.x, y: box.y, w: box.w, h: box.h });
     // 유리 앞면 레이어 — 별하늘 위에 유리 광택·명줄·금빛 별 장식(asset에 있는 것)을 덮어 그려
     // '병 속에 담긴 별빛'처럼 보이게 한다
     if (v.front) {

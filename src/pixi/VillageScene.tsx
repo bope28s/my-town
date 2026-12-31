@@ -1841,7 +1841,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     };
 
     const handleTap = (clientX: number, clientY: number) => {
-      const { lx, ly } = viewToLogical(clientX, clientY);
+      const { lx, ly, S } = viewToLogical(clientX, clientY);
       const data = latest.current.data;
 
       // ── 건물 옮기기 모드: 가게 선택 → 빈터로 이동 / 다른 가게를 누르면 자리 바꾸기 ──
@@ -1934,6 +1934,25 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         setPlayerSelected(true);
         showBubble(actor, '여기서 잠깐 멈췄어요!', 2.0);
         return;
+      }
+      // v1.1 — 간판 아이콘(전체 보기)·가게 이름표(기본 보기)도 그 가게의 터치 영역이다.
+      // 전체 보기에서는 건물 그림이 아이콘보다 아래에 작게 보여 아이콘 중앙을 눌러도 건물 히트박스를 벗어났다.
+      for (const bv of buildingViews) {
+        const showingFull = bv.label.visible;
+        const showingIcon = !showingFull && bv.icon.visible;
+        if (!showingFull && !showingIcon) continue;
+        const cx = showingFull ? bv.label.x : bv.icon.x;
+        const cy = showingFull ? bv.label.y : bv.icon.y;
+        const wWorld = showingFull ? bv.labelW * (bv.label.scale.x * 2) : bv.iconW * (bv.icon.scale.x * 2);
+        const hWorld = showingFull ? bv.labelH * (bv.label.scale.y * 2) : bv.iconH * (bv.icon.scale.y * 2);
+        const top = showingFull ? cy - hWorld : cy - hWorld / 2;
+        const left = cx - wWorld / 2;
+        // 화면에서 최소 4px은 눌리도록 여유분을 둔다 (전체 보기처럼 작을 때 누르기 쉽게)
+        const pad = 4 / Math.max(0.02, S);
+        if (lx >= left - pad && lx <= left + wWorld + pad && ly >= top - pad && ly <= top + hWorld + pad) {
+          startWalkToBuilding(bv.jobId);
+          return;
+        }
       }
       // 라운드9: 열려 있는 가게 건물 누르기 → 항상 문 앞까지 걸어간 뒤 [들어가기]/[조금 더 볼래요] 확인을 거쳐 입장
       // (건물 옮기기 레이아웃 편집 모드는 위에서 이미 처리 — 그때는 기존처럼 바로 이동)
@@ -2823,14 +2842,43 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           { l: aC.x - 40 * fs - bw, r: aC.x - 40 * fs, t: headTop + bh * 0.4 + 4, b: headTop + bh * 0.4 + 4 + bh }, // 왼쪽 아래
           { l: aC.x + 40 * fs, r: aC.x + 40 * fs + bw, t: headTop + bh * 0.4 + 4, b: headTop + bh * 0.4 + 4 + bh }, // 오른쪽 아래
           { l: aC.x - bw / 2, r: aC.x + bw / 2, t: aC.y + 30 * fs, b: aC.y + 30 * fs + bh }, // 발밑
-        ].map(clampAvail);
+        ];
+        if (iconMode) {
+          // v1.1 — 아주 작은 전체 보기(667×320): 간판 아이콘 무리 바깥의 빈 들판(양옆·위·아래)도 후보로 둔다.
+          // 아이콘을 덮지 않는 자리로 말풍선이 빠져나간다.
+          let bx0 = Infinity;
+          let by0 = Infinity;
+          let bx1 = -Infinity;
+          let by1 = -Infinity;
+          for (const r of labelRects) {
+            bx0 = Math.min(bx0, r.l);
+            by0 = Math.min(by0, r.t);
+            bx1 = Math.max(bx1, r.r);
+            by1 = Math.max(by1, r.b);
+          }
+          if (Number.isFinite(bx0)) {
+            const bcx = (bx0 + bx1) / 2;
+            const bcy = (by0 + by1) / 2;
+            cands.push(
+              { l: bcx - bw / 2, r: bcx + bw / 2, t: by0 - 4 - bh, b: by0 - 4 }, // 아이콘 무리 위
+              { l: bcx - bw / 2, r: bcx + bw / 2, t: by1 + 4, b: by1 + 4 + bh }, // 아래
+              { l: bx0 - 6 - bw, r: bx0 - 6, t: bcy - bh / 2, b: bcy + bh / 2 }, // 왼쪽 들판
+              { l: bx1 + 6, r: bx1 + 6 + bw, t: bcy - bh / 2, b: bcy + bh / 2 }, // 오른쪽 들판
+              { l: bx0 - 6 - bw, r: bx0 - 6, t: by0, b: by0 + bh }, // 왼쪽 위
+              { l: bx1 + 6, r: bx1 + 6 + bw, t: by0, b: by0 + bh }, // 오른쪽 위
+              { l: bx0 - 6 - bw, r: bx0 - 6, t: by1 - bh, b: by1 }, // 왼쪽 아래
+              { l: bx1 + 6, r: bx1 + 6 + bw, t: by1 - bh, b: by1 }, // 오른쪽 아래
+            );
+          }
+        }
+        const candsClamped = cands.map(clampAvail);
         // 후보 비용 = 간판 겹침 + 인물 겹침×0.35 + 머리 위 중심에서의 거리×0.9(px)
         //  → 겹침이 비슷하면 말한 주민 머리 바로 위에 붙는다(옛 규칙은 '겹침 0'인 먼 자리를 찾아 튀었다)
         const overlapArea = (r: Rect, list: Rect[]) => list.reduce((sum, bl) => {
           if (!overlaps(r, bl)) return sum;
           return sum + (Math.min(r.b, bl.b) - Math.max(r.t, bl.t)) * (Math.min(r.r, bl.r) - Math.max(r.l, bl.l));
         }, 0);
-        let chosen = cands[0];
+        let chosen = candsClamped[0];
         let bestCost = Infinity;
         let bestIdx = 0;
         // 지도 그림(배경)이 실제로 그려지는 화면 사각형 — 전체 보기에서 말풍선이 지도 밖 여백으로 나가면 벌점
@@ -2840,11 +2888,16 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           const h = Math.max(0, mapRect.t - r.t) + Math.max(0, r.b - mapRect.b);
           return w * (r.b - r.t) + h * (r.r - r.l);
         };
-        for (let ci = 0; ci < cands.length; ci++) {
-          const c = cands[ci];
+        for (let ci = 0; ci < candsClamped.length; ci++) {
+          const c = candsClamped[ci];
           const dx = (c.l + c.r) / 2 - aC.x;
           const dy = (c.t + c.b) / 2 - headTop;
-          let cost = overlapArea(c, labelRects) + overlapArea(c, faceRects) * 0.35 + Math.hypot(dx, dy) * 0.9 + outsideMap(c) * 0.35;
+          // 아이콘 모드(전체 보기)에서는 간판 아이콘을 덮는 것을 크게 벌하고, 지도 밖 빈 들판은 벌하지 않는다
+          let cost =
+            overlapArea(c, labelRects) * (iconMode ? 5 : 1) +
+            overlapArea(c, faceRects) * 0.35 +
+            Math.hypot(dx, dy) * 0.9 +
+            outsideMap(c) * (iconMode ? 0 : 0.35);
           // 지난 프레임에 고른 자리에 작은 이점 — 주민이 움직여도 말풍선이 좌우로 깜빡이지 않는다
           if (activeBubble.choice === ci) cost -= 30;
           if (cost < bestCost - 0.5) {

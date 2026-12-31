@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { sound } from './audio/sound';
 import { useGame } from './store/gameStore';
 import TitleScreen from './screens/TitleScreen';
 import CreateVillageScreen from './screens/CreateVillageScreen';
@@ -14,7 +15,8 @@ import { NewsBoardModal, EventCelebration, GrowthCelebration } from './component
 import UpdateBanner from './components/UpdateBanner';
 import SaveStatus from './components/SaveStatus';
 import { Icon } from './components/Icon';
-import { ensureAssets, hasAllAssets, jobAssetPaths, residentComboPathsFor } from './assets';
+import { ensureAssets, hasAllAssets, jobAssetPaths, missingAssets, residentComboPathsFor, FASHION_SHARED_ASSET_PATHS } from './assets';
+import ScreenErrorBoundary from './components/ScreenErrorBoundary';
 import { roomShellPath } from './data/catalog';
 import { plazaDisplayWorksOf, wornWorkOf } from './domain/villageEvents';
 import { GUEST_POOL } from './data/guests';
@@ -65,7 +67,8 @@ function AssetPrepSplash() {
 /**
  * 화면에 들어가기 전에 그 화면이 그릴 에셋(지연 로딩분)과 청크가 준비되도록 기다린다.
  *  - 이미 메모리에 다 있으면(핵심 프리캐시·기존 로드분) 기다리지 않고 바로 그린다.
- *  - 한 번 시도가 끝나면 실패한 파일이 있더라도 화면은 막지 않는다(예전처럼 그린다).
+ *  - 오프라인처럼 에셋·청크를 받지 못하면 빈 화면·깨진 그림 대신 친절한 안내와
+ *    [다시 시도]·[마을로 돌아가기] 버튼을 보여 준다(오프라인에서는 처음 여는 가게를 불러올 수 없어요).
  */
 function ScreenAssetsGate({
   planKey,
@@ -78,25 +81,101 @@ function ScreenAssetsGate({
   chunk?: () => Promise<unknown>;
   children: ReactNode;
 }) {
-  const [settledKey, setSettledKey] = useState<string | null>(null);
-  const askedRef = useRef<string | null>(null);
-  const ready = hasAllAssets(paths) || settledKey === planKey;
+  const goVillage = useGame((s) => s.goVillage);
+  const [phase, setPhase] = useState<'loading' | 'ready' | 'failed'>(() => (hasAllAssets(paths) ? 'ready' : 'loading'));
+  const [attempt, setAttempt] = useState(0);
+  const [offline, setOffline] = useState<boolean>(() => typeof navigator !== 'undefined' && navigator.onLine === false);
   useEffect(() => {
-    if (ready || askedRef.current === planKey) return;
-    askedRef.current = planKey;
+    if (hasAllAssets(paths)) {
+      setPhase('ready');
+      return;
+    }
     let alive = true;
-    const work: Array<Promise<unknown>> = [ensureAssets(paths)];
-    if (chunk) work.push(chunk());
-    void Promise.allSettled(work).then(() => {
-      if (alive) setSettledKey(planKey);
-    });
+    setPhase('loading');
+    void (async () => {
+      let failed = false;
+      try {
+        await ensureAssets(paths);
+      } catch {
+        failed = true;
+      }
+      // loadOne 은 실패해도 resolve 하므로, 실제로 메모리에 다 올라왔는지 확인한다
+      if (missingAssets(paths).length > 0) failed = true;
+      if (chunk) {
+        try {
+          await chunk();
+        } catch {
+          failed = true;
+        }
+      }
+      if (!alive) return;
+      if (failed) {
+        setOffline(typeof navigator !== 'undefined' && navigator.onLine === false);
+        setPhase('failed');
+        return;
+      }
+      setPhase('ready');
+    })();
     return () => {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [planKey, ready]);
-  if (!ready) return <AssetPrepSplash />;
+  }, [planKey, attempt]);
+  if (phase === 'failed') {
+    return (
+      <div className="screen gate-fail-screen" data-testid="screen-assets-fail" role="alert">
+        <div className="gate-fail-card">
+          <span className="gate-fail-ico" aria-hidden="true">
+            <Icon name="warn" size={30} />
+          </span>
+          <h2 className="gate-fail-title" data-testid="screen-assets-fail-title">
+            {offline ? '오프라인에서는 처음 여는 가게를 불러올 수 없어요' : '화면을 다시 불러와 주세요'}
+          </h2>
+          <p className="gate-fail-text">
+            {offline
+              ? '인터넷에 연결한 뒤 「다시 시도」를 눌러 주세요. 한 번 열어 본 가게는 인터넷 없이도 열려요.'
+              : '가게 화면을 준비하지 못했어요. 잠시 뒤 「다시 시도」를 눌러 주세요.'}
+            <br />
+            만든 작품과 마을은 그대로 안전하게 남아 있어요.
+          </p>
+          <div className="gate-fail-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              data-testid="screen-assets-retry"
+              onClick={() => {
+                soundSafeTap();
+                setAttempt((n) => n + 1);
+              }}
+            >
+              <Icon name="refresh" size={15} /> 다시 시도
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              data-testid="screen-assets-village"
+              onClick={() => {
+                soundSafeTap();
+                goVillage();
+              }}
+            >
+              <Icon name="home" size={15} /> 마을로 돌아가기
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (phase !== 'ready') return <AssetPrepSplash />;
   return <>{children}</>;
+}
+
+function soundSafeTap(): void {
+  try {
+    sound.play('tap');
+  } catch {
+    /* 소리는 실패해도 동작 */
+  }
 }
 
 /**
@@ -136,6 +215,22 @@ function villageExtraJobIds(data: GameData | null): JobId[] {
   return [...ids].sort();
 }
 
+/**
+ * 실내 진열대에 전시한 작품의 직업 — 진열대에 실제로 걸린 작품을 그릴 때만 그 직업 에셋이 필요하다.
+ * (실내에 들어갔다고 그 직업 미니게임 에셋을 전부 받지 않는다 — 미니게임에 들어갈 때 처음 받는다)
+ */
+function interiorDisplayedJobIds(data: GameData | null, activeJobId: JobId): JobId[] {
+  if (!data) return [];
+  const b = data.buildings.find((x) => x.jobId === activeJobId);
+  if (!b?.displayedWorkIds?.length) return [];
+  const ids = new Set<JobId>();
+  for (const wid of b.displayedWorkIds) {
+    const w = data.works.find((x) => x.id === wid);
+    if (w) ids.add(w.jobId);
+  }
+  return [...ids].sort();
+}
+
 export default function App() {
   const booted = useGame((s) => s.booted);
   const screen = useGame((s) => s.screen);
@@ -152,16 +247,18 @@ export default function App() {
   const residentPaths = data ? residentComboPathsFor(data.residents.map((r) => r.appearance)) : [];
   const villageJobIds = effectiveScreen === 'village' ? villageExtraJobIds(data) : [];
   const villageJobKey = villageJobIds.join(',');
-  // 실내도 입고 있는 부티크 옷 작품(주민 스프라이트에 합성)의 에셋이 필요하다
+  // 실내도 입고 있는 부티크 옷 작품(주민 스프라이트에 합성)과 진열대에 걸린 작품의 에셋이 필요하다
   const interiorWornJobIds = effectiveScreen === 'interior' ? wornJobIds(data) : [];
   const interiorWornKey = interiorWornJobIds.join(',');
+  const interiorDisplayJobIds = effectiveScreen === 'interior' ? interiorDisplayedJobIds(data, activeJobId) : [];
+  const interiorDisplayKey = interiorDisplayJobIds.join(',');
 
   return (
     <div className="app-root">
       {!booted ? (
         <Splash />
       ) : (
-        <>
+        <ScreenErrorBoundary resetKey={effectiveScreen}>
           {effectiveScreen === 'title' && <TitleScreen />}
           {effectiveScreen === 'create-village' && <CreateVillageScreen />}
           {effectiveScreen === 'create-resident' && <CreateResidentScreen />}
@@ -175,10 +272,10 @@ export default function App() {
           )}
           {effectiveScreen === 'interior' && (
             <ScreenAssetsGate
-              planKey={`interior|${activeJobId}|${lookKey}|${interiorWornKey}`}
+              planKey={`interior|${activeJobId}|${lookKey}|${interiorWornKey}|${interiorDisplayKey}`}
               paths={[
                 roomShellPath(activeJobId),
-                ...jobAssetPaths(activeJobId),
+                ...interiorDisplayJobIds.flatMap((j) => jobAssetPaths(j)),
                 ...interiorWornJobIds.flatMap((j) => jobAssetPaths(j)),
                 ...residentPaths,
               ]}
@@ -222,7 +319,7 @@ export default function App() {
           {effectiveScreen === 'fashion' && baker && (
             <ScreenAssetsGate
               planKey={`fashion|${lookKey}`}
-              paths={[...jobAssetPaths('fashion'), ...residentPaths]}
+              paths={[...jobAssetPaths('fashion'), ...FASHION_SHARED_ASSET_PATHS, ...residentPaths]}
               chunk={() => import('./screens/FashionScreen')}
             >
               <Suspense fallback={<AssetPrepSplash />}>
@@ -297,7 +394,7 @@ export default function App() {
             </ScreenAssetsGate>
           )}
           {effectiveScreen === 'album' && <AlbumScreen />}
-        </>
+        </ScreenErrorBoundary>
       )}
       <ToastLayer />
       <UpdateBanner />

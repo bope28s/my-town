@@ -844,7 +844,7 @@ export default function VetScreen() {
 
               <div className="baker-tools activity-tools vet-mix-tools" data-testid="vet-mix-tools">
                 <div className="activity-tool-scroll">
-                  <div className="tool-group scroll-x">
+                  <div className="tool-group scroll-x vet-ing-group">
                     <span className="tool-label">
                       약초·열매 재료 <small>2~3가지 ({ingredients.length}/{VET_MAX_INGREDIENTS}) · 다시 누르면 빠져요</small>
                     </span>
@@ -869,7 +869,7 @@ export default function VetScreen() {
                     </div>
                   </div>
                   {ingredients.length > 0 && (
-                    <div className="tool-group scroll-x">
+                    <div className="tool-group scroll-x vet-main-group">
                       <span className="tool-label">
                         주 재료 <small>색·이름·대표 효과를 정해요</small>
                       </span>
@@ -891,7 +891,7 @@ export default function VetScreen() {
                       </div>
                     </div>
                   )}
-                  <div className="tool-group scroll-x">
+                  <div className="tool-group scroll-x vet-pound-group">
                     <span className="tool-label">
                       절구 빻기 <small>{VET_GRIND_LEVELS[grind]?.name} — {VET_GRIND_LEVELS[grind]?.desc}</small>
                     </span>
@@ -904,7 +904,7 @@ export default function VetScreen() {
                       </button>
                     </div>
                   </div>
-                  <div className="tool-group scroll-x">
+                  <div className="tool-group scroll-x vet-heat-group">
                     <span className="tool-label">
                       플라스크 불 세기 <small>{VET_HEAT_BY_ID[heat]?.hint} → {VET_FORMS[summary.form].name}</small>
                     </span>

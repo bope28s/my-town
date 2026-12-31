@@ -1771,7 +1771,29 @@ export const useGame = create<GameStore>()((set, get) => {
       const cur = get().data;
       if (!cur) return;
       const next = domDeleteWork(cur, workId);
-      set({ data: next });
+      // v1.1 — 편집 중인 호텔 객실 임시 저장본(activityDrafts)에 남은 삭제 작품 참조도 함께 정리한다
+      const drafts = get().activityDrafts;
+      let draftsChanged = false;
+      const nextDrafts: typeof drafts = {};
+      type Pl = { kind?: string; workId?: string };
+      const cleanList = (list: Pl[]) => list.filter((p) => !(p.kind === 'work' && p.workId === workId));
+      for (const [k, d] of Object.entries(drafts)) {
+        const dd = d.data as { placements?: Pl[]; history?: Pl[][] } | undefined;
+        if (d.jobId === 'hotelier' && dd && Array.isArray(dd.placements) && dd.placements.some((p) => p.kind === 'work' && p.workId === workId)) {
+          nextDrafts[k] = {
+            ...d,
+            data: {
+              ...dd,
+              placements: cleanList(dd.placements),
+              ...(Array.isArray(dd.history) ? { history: dd.history.map((snap) => (Array.isArray(snap) ? cleanList(snap) : snap)) } : {}),
+            },
+          };
+          draftsChanged = true;
+        } else {
+          nextDrafts[k] = d;
+        }
+      }
+      set(draftsChanged ? { data: next, activityDrafts: nextDrafts } : { data: next });
       queuePersist(next);
     },
 

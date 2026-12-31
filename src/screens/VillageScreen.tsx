@@ -14,7 +14,6 @@ import { acceptedQuestsOf, finaleEventOf, giverJobOf } from '../domain/villageEv
 import { sound } from '../audio/sound';
 import { playComposerMelody } from '../audio/composerMelody';
 import { workPayloadOf } from '../render/works';
-import { prefetchJobAssets } from '../assets';
 
 export default function VillageScreen() {
   const data = useGame((s) => s.data);
@@ -62,11 +61,8 @@ export default function VillageScreen() {
     ensureEventsToday();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [eventsSig]);
-  // 마을에 들어오면 대표 가게(activeJobId)의 미니게임 에셋을 뒤에서 미리 받아 둔다 —
-  // 그 가게에 들어가 미니게임을 열 때 기다리지 않고 바로 열린다 (다른 직업은 그 가게에 들어갈 때 받는다)
-  useEffect(() => {
-    prefetchJobAssets(activeJobId);
-  }, [activeJobId]);
+  // 라운드13(v1.1): 마을에서는 직업 미니게임 에셋을 미리 받지 않는다 —
+  // 외관·크루·전시 작품에 실제로 필요한 에셋만 App 게이트가 준비하고, 미니게임 에셋은 그 직업 미니게임에 들어갈 때 처음 받는다.
 
   if (!data) return null;
   const player = protagonistOf(data);

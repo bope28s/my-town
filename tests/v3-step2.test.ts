@@ -458,7 +458,7 @@ describe('v3 2단계: 화면·소스 연결 확인', () => {
   });
 
   it('InteriorScene: 방문 크루를 문에서 방문 자리로 들이고, 주인공과 다른 자리·깊이 정렬로 그리며, 터치를 가로채지 않는다', () => {
-    expect(interiorSrc).toContain('pickVisitorSlot(occ, playerCell)');
+    expect(interiorSrc).toContain('pickVisitorSlot(occ, playerCell, visitorBoxHits)');
     expect(interiorSrc).toContain('pickVisitorFor(d, bld)');
     expect(interiorSrc).toContain('buildVisitorLines(d, bld, resident, latest.current.placements)');
     expect(interiorSrc).toContain('VISITOR_SPOT_SLOTS');

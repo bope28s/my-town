@@ -1300,7 +1300,9 @@ export default function InteriorScene({
       const tailY = view.oy + (crew.y - 132) * view.scale - 3;
       const bodyW = 90 * view.scale;
       const body = { left: sx - bodyW / 2, top: view.oy + (crew.y - 128) * view.scale, width: bodyW, height: 128 * view.scale };
-      const pos = placeCrewBubble(sx, tailY, body, view.vw, view.vh, screenW, screenH, latest.current.crewBubbleAvoid ?? []);
+      // v1.1 — 놀러 온 방문 크루의 말풍선과 겹치지 않게 그 사각형도 피한다 (무지개 학교 등 말풍선·이름표 겹침)
+      const avoidRects = [...(latest.current.crewBubbleAvoid ?? []), ...(visitor?.bubble?.screen ? [visitor.bubble.screen] : [])];
+      const pos = placeCrewBubble(sx, tailY, body, view.vw, view.vh, screenW, screenH, avoidRects);
       if (!pos) {
         // 라운드10: 작은 무대에서 겹치지 않는 자리가 없으면 말풍선을 생략한다 — 상단 부탁 카드가 같은 내용을 보여 준다
         sp.visible = false;
@@ -1394,7 +1396,26 @@ export default function InteriorScene({
       if (!resident) return false;
       const occ = occupancy().floor;
       const playerCell: [number, number] | null = playerAnim ? [playerAnim.col, playerAnim.row] : null;
-      const slot = pickVisitorSlot(occ, playerCell);
+      // v1.1 — 방문 자리가 가구 그림(테이별·의자·조명 등)에 몸이 가리지 않는 곳인지 검사한다
+      // (알록 화실에서 도레미가 흰 테이별·분홍 의자 뒤에 끼었던 문제)
+      const visitFurnBoxes: Array<{ x0: number; x1: number; y0: number; y1: number }> = [];
+      for (const pl of latest.current.placements) {
+        if (!pl.itemId || pl.surfaceId === 'wall' || pl.surfaceId === 'table') continue;
+        const it = ITEM_BY_ID[pl.itemId];
+        const cv = it ? getItemArtCanvas(pl.itemId, pl.rotation) : null;
+        if (!it || !cv) continue;
+        const m = itemMetrics(pl, it, cv);
+        visitFurnBoxes.push({ x0: m.cx - m.w / 2, x1: m.cx + m.w / 2, y0: m.bottom - m.h, y1: m.bottom });
+      }
+      const visitorBoxHits = (c: number, r: number) => {
+        const pt = isoPoint(c + 0.5, r + 0.5);
+        const bx0 = pt.x - 32;
+        const bx1 = pt.x + 32;
+        const by0 = pt.y - 122;
+        const by1 = pt.y + 8;
+        return visitFurnBoxes.some((f) => !(bx1 <= f.x0 || bx0 >= f.x1 || by1 <= f.y0 || by0 >= f.y1));
+      };
+      const slot = pickVisitorSlot(occ, playerCell, visitorBoxHits);
       if (!slot) return false;
       const lines = buildVisitorLines(d, bld, resident, latest.current.placements);
       // 문(앞줄 가운데 칸)에서 방문 자리까지 — 가구와 주인공을 피해 걷는다
@@ -1478,6 +1499,18 @@ export default function InteriorScene({
         const screenH = b.pxH * VISITOR_BUBBLE_SCALE;
         const sx = view.ox + v.x * view.scale;
         let sy = view.oy + (v.y - 118) * view.scale - 3;
+        // v1.1 — 담당 크루 말풍선과 겹치면 그 위(공간이 없으면 아래)로 비켜 띄운다
+        if (crewBubbleRect) {
+          const probeTop = sy - screenH;
+          const hitCrew =
+            !(sx - screenW / 2 + screenW <= crewBubbleRect.left || sx - screenW / 2 >= crewBubbleRect.left + crewBubbleRect.width || probeTop + screenH <= crewBubbleRect.top || probeTop >= crewBubbleRect.top + crewBubbleRect.height);
+          if (hitCrew) {
+            const aboveBottom = crewBubbleRect.top - 4;
+            const belowTop = crewBubbleRect.top + crewBubbleRect.height + 4;
+            if (aboveBottom - screenH >= 6) sy = aboveBottom;
+            else if (belowTop + screenH <= view.vh - 4) sy = belowTop + screenH;
+          }
+        }
         sy = Math.max(6 + screenH, Math.min(view.vh - 4, sy));
         const left = Math.max(4, Math.min(Math.max(4, view.vw - screenW - 4), sx - screenW / 2));
         b.sprite.position.set(left + screenW / 2, sy);

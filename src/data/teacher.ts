@@ -407,6 +407,45 @@ export function rollTeacherStory(
   return { hero, place, event };
 }
 
+/**
+ * v1.1 — 주문 조건(주인공·장소·사건)과 겹치지 않는 새 이야기.
+ * 주문 조건을 처음부터 채워 두면 아이가 아무것도 고르지 않았는데 체크리스트에 '했어요!'가 떠서
+ * 이미 다 한 것처럼 보인다. 그래서 첫 이야기는 조건과 다른 카드로 시작하고, 아이가 직접 골라야 한다.
+ */
+export function rollTeacherStoryAvoidingOrder(
+  rand: () => number = Math.random,
+  opts: { hero?: TeacherHeroId; place?: TeacherPlaceId; event?: TeacherEventId } = {},
+): TeacherStoryRoll {
+  const roll = rollTeacherStory(rand);
+  const shift = <T,>(list: readonly T[], cur: T, avoid?: T): T => {
+    if (avoid === undefined || cur !== avoid) return cur;
+    const i = list.indexOf(cur);
+    return list[(i + 1) % list.length] ?? cur;
+  };
+  return {
+    hero: shift(TEACHER_HEROES.map((h) => h.id), roll.hero, opts.hero),
+    place: shift(TEACHER_PLACES.map((p) => p.id), roll.place, opts.place),
+    event: shift(TEACHER_EVENTS.map((e) => e.id), roll.event, opts.event),
+  };
+}
+
+/** 주문의 표지·책등 리본 조건과 겹치지 않는 3단계 기본값 (첫 진입 '했어요!' 예방) */
+export function defaultTeacherFinish(ordered: { cover?: TeacherCoverId; ribbon?: TeacherRibbonId }): {
+  cover: TeacherCoverId;
+  ribbon: TeacherRibbonId;
+} {
+  const covers = TEACHER_COVERS.map((c) => c.id);
+  const ribbons = TEACHER_RIBBONS.map((r) => r.id);
+  const pickAvoid = <T,>(list: readonly T[], preferred: T, avoid?: T): T => {
+    if (avoid === undefined || preferred !== avoid) return preferred;
+    return list.find((x) => x !== avoid) ?? preferred;
+  };
+  return {
+    cover: pickAvoid(covers, 'linen', ordered.cover),
+    ribbon: pickAvoid(ribbons, 'red', ordered.ribbon),
+  };
+}
+
 // ──────────────────────────────────────────────────────────
 // 주문 조건 판정
 // ──────────────────────────────────────────────────────────

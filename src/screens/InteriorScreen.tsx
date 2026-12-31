@@ -15,8 +15,6 @@ import { workPayloadOf } from '../render/works';
 import { itemThumbUrl, themeSwatchUrl } from '../render/items';
 import { sound } from '../audio/sound';
 import { josa } from '../domain/josa';
-import { prefetchJobAssets } from '../assets';
-
 const thumbCache = new Map<string, string>();
 function thumbFor(item: ItemDefinition): string {
   let url = thumbCache.get(item.id);
@@ -145,10 +143,8 @@ export default function InteriorScreen() {
     setPendingItemId(null);
     setZoom(1);
   }, [building?.id]);
-  // 담당 가게의 미니게임 에셋을 (게이트가 이미 받았으면 그대로) 마저 받아 둔다 — 미니게임이 바로 열리게
-  useEffect(() => {
-    if (building?.jobId) prefetchJobAssets(building.jobId);
-  }, [building?.jobId]);
+  // 라운드13(v1.1): 실내에 들어왔다고 그 직업 미니게임 에셋을 미리 받지 않는다 —
+  // 미니게임 에셋은 「주문 받기」로 그 직업 미니게임에 들어갈 때 처음 받는다(게이트가 준비한다).
 
   // 크루 말풍선 자리 계산용 HUD 사각형 측정 — 배너·목표 배지·도구 막대가 나타나거나 커지면 다시 잰다
   useEffect(() => {

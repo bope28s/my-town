@@ -365,6 +365,45 @@ export function rollHotelierRoom(
   return { theme, bedding, light };
 }
 
+/**
+ * v1.1 — 주문 조건(테마·침구·조명)과 겹치지 않는 첫 객실.
+ * 주문 조건을 처음부터 채워 두면 아이가 아무것도 고르지 않았는데 체크리스트에 '했어요!'가 떠서
+ * 이미 다 한 것처럼 보인다. 그래서 첫 객실은 조건과 다른 값으로 시작하고, 아이가 직접 고르게 한다.
+ */
+export function rollHotelierRoomAvoidingOrder(
+  rand: () => number = Math.random,
+  opts: { theme?: HotelierThemeId; bedding?: HotelierBeddingId; light?: HotelierLightId } = {},
+): HotelierRoomRoll {
+  const roll = rollHotelierRoom(rand);
+  const shift = <T,>(list: readonly T[], cur: T, avoid?: T): T => {
+    if (avoid === undefined || cur !== avoid) return cur;
+    const i = list.indexOf(cur);
+    return list[(i + 1) % list.length] ?? cur;
+  };
+  return {
+    theme: shift(HOTELIER_THEMES.map((t) => t.id), roll.theme, opts.theme),
+    bedding: shift(HOTELIER_BEDDINGS.map((b) => b.id), roll.bedding, opts.bedding),
+    light: shift(HOTELIER_LIGHTS.map((l) => l.id), roll.light, opts.light),
+  };
+}
+
+/** 주문의 웰컴 카드·리본·기프트 조건과 겹치지 않는 3단계 기본값 (첫 진입 '했어요!' 예방) */
+export function defaultHotelierFinish(ordered: { card?: HotelierCardId; seal?: HotelierSealId; gift?: HotelierGiftId }): {
+  card: HotelierCardId;
+  seal: HotelierSealId;
+  gift: HotelierGiftId;
+} {
+  const pickAvoid = <T,>(list: readonly T[], preferred: T, avoid?: T): T => {
+    if (avoid === undefined || preferred !== avoid) return preferred;
+    return list.find((x) => x !== avoid) ?? preferred;
+  };
+  return {
+    card: pickAvoid(HOTELIER_CARDS.map((c) => c.id), 'welcome', ordered.card),
+    seal: pickAvoid(HOTELIER_SEALS.map((s) => s.id), 'rose', ordered.seal),
+    gift: pickAvoid(HOTELIER_GIFTS.map((g) => g.id), 'macaron', ordered.gift),
+  };
+}
+
 // ──────────────────────────────────────────────────────────
 // 주문 조건 판정
 // ──────────────────────────────────────────────────────────

@@ -415,7 +415,7 @@ export default function FarmerScreen() {
       const def = CROP_BY_ID[nc.result];
       setToast(
         nc.hybrid
-          ? `교배 성공! ${def?.name ?? '새 품종'}이 태어났어요! 이제 빈 밭 칸을 눌러 심어요.`
+          ? `교배 성공! ${def?.name ?? '새 품종'}${josa(def?.name ?? '새 품종', '이/가')} 태어났어요! 이제 빈 밭 칸을 눌러 심어요.`
           : `${def?.name ?? '작물'} 씨앗이에요 — 다른 조합도 해 봐요!`,
         'sprout',
         nc.hybrid ? 'good' : 'info',
@@ -522,7 +522,7 @@ export default function FarmerScreen() {
     setHarvested((h) => [...h, t.crop as FarmerCropId]);
     sound.play('pop');
     setBurst({ idx, kind: 'pop' });
-    setToast(`${cropName}을 바구니에 담았어요! (${cur.harvested.length + 1}/${plots.length})`, 'sprout', 'good');
+    setToast(`${cropName}${josa(cropName, '을/를')} 바구니에 담았어요! (${cur.harvested.length + 1}/${plots.length})`, 'sprout', 'good');
   };
 
   const onStageTap = (idx: number) => {
@@ -1170,7 +1170,7 @@ export default function FarmerScreen() {
                 </div>
                 <div className="tool-group scroll-x">
                   <span className="tool-label mg4-seed-label">
-                    <i className="mg4-seed-num a" aria-hidden="true">①</i> 씨앗 ① <small>첫 번째 씨앗</small>
+                    <i className="mg4-seed-num a" aria-hidden="true">①</i> 씨앗 <small>첫 번째 씨앗</small>
                   </span>
                   <div className="chip-row">
                     {FARMER_BASE_CROPS.map((c) => (
@@ -1202,7 +1202,7 @@ export default function FarmerScreen() {
                 </div>
                 <div className="tool-group scroll-x">
                   <span className="tool-label mg4-seed-label">
-                    <i className="mg4-seed-num b" aria-hidden="true">②</i> 씨앗 ② <small>두 번째 씨앗</small>
+                    <i className="mg4-seed-num b" aria-hidden="true">②</i> 씨앗 <small>두 번째 씨앗</small>
                   </span>
                   <div className="chip-row">
                     {FARMER_BASE_CROPS.map((c) => (

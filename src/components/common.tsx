@@ -113,9 +113,9 @@ export function XpPill({ progress, compact = false }: { progress: JobProgress | 
   const xp = progress?.xp ?? 0;
   const info = xpInfo(xp);
   return (
-    <span className="pill xp-pill" data-testid="xp-pill" aria-label={`레벨 ${info.level}, 경험치 ${xp}`}>
+    <span className="pill xp-pill" data-testid="xp-pill" aria-label={`그 직업 레벨 ${info.level}, 경험치 ${xp}`} title={`그 직업의 레벨 — 마을 성장 Lv.과는 달라요 (경험치 ${xp})`}>
       <Icon name="star" size={14} />
-      <span className="pill-val">Lv.{info.level}</span>
+      <span className="pill-val">직업 Lv.{info.level}</span>
       {!compact && (
         <span className="xp-bar" aria-hidden="true">
           <span className="xp-fill" style={{ width: `${Math.round(info.ratio * 100)}%` }} />

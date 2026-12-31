@@ -552,6 +552,36 @@ export function validateStargazerConditions(conditions: MissionCondition[]): boo
   return true;
 }
 
+/**
+ * v1.1 — 주문 조건(그릇·구슬·리본·참)과 겹치지 않는 3단계 기본값.
+ * 기본값이 주문 조건과 같으면 1단계에 들어가자마자 체크리스트에 '했어요!'가 미리 체크된다.
+ * 조건과 같은 기본값만 다른 값으로 비켜 두어, 아이가 직접 골라야 체크되게 한다.
+ */
+export function defaultStargazerExtras(conditions: ReadonlyArray<MissionCondition>): {
+  vessel: 'jar' | 'mobile' | 'lantern';
+  bead: StargazerBeadId;
+  ribbon: StargazerRibbonId;
+  charm: StargazerCharmId;
+} {
+  const want = (key: string): string | undefined => {
+    for (const c of conditions) {
+      if (c.key === key) return String(c.value);
+      if (c.key.startsWith(`${key}:`)) return c.key.slice(key.length + 1);
+    }
+    return undefined;
+  };
+  const pickAvoid = <T,>(list: readonly T[], preferred: T, avoid?: string): T => {
+    if (avoid === undefined || String(preferred) !== avoid) return preferred;
+    return list.find((x) => String(x) !== avoid) ?? preferred;
+  };
+  return {
+    vessel: pickAvoid(['jar', 'mobile', 'lantern'] as const, 'jar', want('vessel')),
+    bead: pickAvoid(STARGAZER_BEADS.map((b) => b.id), 'gold', want('bead')),
+    ribbon: pickAvoid(STARGAZER_RIBBONS.map((r) => r.id), 'pink', want('ribbon')),
+    charm: pickAvoid(['none', ...STARGAZER_CHARMS.map((c) => c.id)] as const, 'none', want('charm')),
+  };
+}
+
 export function evaluateStargazerCondition(condition: MissionCondition, payload: StargazerWorkPayload): boolean {
   const key = condition.key;
   const val = String(condition.value);

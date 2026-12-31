@@ -78,6 +78,8 @@ import { crewPresetFor } from '../src/domain/crewPreset';
 import { CREW_LOOKS, defaultAppearanceForJob, defaultAppearanceForProtagonist } from '../src/domain/jobOutfit';
 import { jobAssetPaths, CORE_ASSET_PATHS } from '../src/assets';
 import { getDb } from '../src/db/db';
+import { defaultCakePayload } from '../src/data/baker';
+import { emptyTeacherPayload } from '../src/data/teacher';
 import { saveGame } from '../src/db/repository';
 import { useGame } from '../src/store/gameStore';
 import type { GameData, HotelierBeddingId, HotelierWorkPayload, JobId, MissionCondition, ResidentAppearance, SlotId, Work } from '../src/domain/types';
@@ -511,6 +513,16 @@ describe('호텔리어 마을·퀘스트·앨범·추억첩·성장 통합', () 
   it('자유 창작으로 만든 구름 호텔 객실은 저장·앨범·추억첩 토큰·백업 내보내기/불러오기까지 그대로 이어진다', () => {
     let g = addShop(freeVillage(), 'p8', 'hotelier', '하늬');
     g = addShop(g, 'p1', 'baker', '콩이');
+    // v1.1 — 객실에 진열한 작품(도넛·동화)이 실제 앨범에 있는 상태 — 백업에 없는 유령 참조는 불러오기에서 정리된다
+    const now0 = 5500;
+    g = {
+      ...g,
+      works: [
+        ...g.works,
+        { id: 'w-baker-1', villageId: g.village.id, jobId: 'baker', type: 'free', title: '달콤 도넛 세트', payload: defaultCakePayload() as unknown as Record<string, unknown>, createdAt: now0, updatedAt: now0, version: 1 } as Work,
+        { id: 'w-teacher-1', villageId: g.village.id, jobId: 'teacher', type: 'free', title: '꼬물이의 반짝 열쇠 동화', payload: emptyTeacherPayload() as unknown as Record<string, unknown>, createdAt: now0 + 1, updatedAt: now0 + 1, version: 1 } as Work,
+      ],
+    };
     const payload = sunnyRoomPayload();
     const res = applyFreeWork(g, payload, '포근 햇살 스위트 · 마카롱', 6000);
     g = res.data;

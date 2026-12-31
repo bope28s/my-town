@@ -130,7 +130,7 @@ export function buildingForJob(data: GameData, jobId: JobId): Building | undefin
   return data.buildings.find((b) => b.jobId === jobId);
 }
 
-/** 현재 열린 가게 — 원하는 가게가 아직없으면 실제로 지어진 첫 가게로 바꾼다 */
+/** 현재 열린 가게 — 원하는 가게가 아직 없으면 실제로 지어진 첫 가게로 바꾼다 */
 export function primaryShopJobId(data: GameData, preferred: JobId): JobId {
   if (hasShopForJob(data, preferred)) return preferred;
   return data.buildings[0]?.jobId ?? preferred;
@@ -2621,11 +2621,8 @@ export function importBackupToData(backup: BackupFile, targetSlotId: SlotId, now
       const oldId = typeof pl.workId === 'string' ? pl.workId : null;
       const newId = oldId ? workMap.get(oldId) : null;
       const target = newId ? workById.get(newId) : undefined;
-      // 매핑에 없는(원래 앨범에 없던) 작품을 가리키는 진열은 예전처럼 그대로 둔다
-      if (!newId || !target) {
-        remapped.push(pl);
-        continue;
-      }
+      // v1.1 — 백업에 없는(이미 지워진) 작품을 가리키는 진열은 옮기지 않는다 (유령 참조 방지)
+      if (!newId || !target) continue;
       remapped.push({ ...pl, workId: newId, workJob: target.jobId });
     }
     (hp as Record<string, unknown>).placements = remapped;

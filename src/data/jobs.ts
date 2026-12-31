@@ -171,7 +171,7 @@ export const JOBS: JobDefinition[] = [
     emoji: '📖',
     color: '#f2b84b',
     colorSoft: '#fff1d2',
-    tagline: '주인공과 장소와 반짝 사건을 골라 3컷 동화책을 만들어요!',
+    tagline: '주인공·장소·반짝 사건을 골라 3컷 동화책을 만들어요!',
     buildingName: '무지개 학교',
     firstJob: false,
     playable: true,

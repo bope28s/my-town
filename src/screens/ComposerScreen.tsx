@@ -788,6 +788,8 @@ export default function ComposerScreen() {
   };
 
   const quickComplete = () => {
+    // v1.1 — 빠른 완성은 다른 직업처럼 조건을 한 번에 채우고 3단계(앨범 표지 꾸미기)로 이어진다.
+    // (결과 창을 바로 열면 3단계를 건너뛰고, 모달 뒤의 되돌리기·전체 지우기가 가려져 비활성처럼 보였다)
     if (isFree) {
       let next = sanitizeComposerPayload(payload);
       if (next.notes.length < 4) {
@@ -796,7 +798,9 @@ export default function ComposerScreen() {
       setHistory((h) => [...h.slice(-39), snapshot()]);
       setNotes(next.notes);
       setMissing(null);
-      setCheckOpen(true);
+      setStep(3);
+      sound.play('page');
+      setToast('빠른 완성! 멜로디를 한 번에 채워 앨범 표지를 꾸밀 수 있어요.', 'sparkle', 'good');
       return;
     }
     const out = completeComposerConditions(payload, conditions);
@@ -808,9 +812,10 @@ export default function ComposerScreen() {
     setSticker(out.sticker);
     setSeal(out.seal);
     setSealColor(out.sealColor);
-    sound.play('page');
     setMissing(null);
-    setCheckOpen(true);
+    setStep(3);
+    sound.play('page');
+    setToast('빠른 완성! 주문 조건을 한 번에 채웠어요.', 'sparkle', 'good');
   };
 
   const doSave = async () => {

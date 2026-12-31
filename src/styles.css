@@ -6312,7 +6312,7 @@ body,
   background: var(--card);
   cursor: pointer;
   color: var(--ink);
-  transition: border-color 0.12s, background 0.12s, transform 0.12s;
+  transition: transform 0.12s;
 }
 /* 아주 좁은 세로 화면: 2행은 유지하고 가로 스크롤로 카드 글씨를 지킨다 */
 @media (max-width: 560px) {
@@ -13007,11 +13007,11 @@ body,
     top: calc(var(--hud-h) + 92px);
   }
 }
-/* 마을: 좁은 화면에서는 성장 HUD·안내 배지를 가리지 않게 하단 위로 */
+/* 마을: 좁은 화면에서는 성장 HUD·안내 배지를 가리지 않게 하단 위로 — v1.1: 하단 줌/전체 보기 바(map-controls, bottom 12 + 높이 40) 위로 올려 겹침 0 */
 @media (max-height: 480px), (max-width: 839px) {
   .toast-village {
     top: auto;
-    bottom: 8px;
+    bottom: 60px;
   }
 }
 /* 복귀(걷기) 배너 — 상단 HUD·성장 배지 대신 하단 컨트롤 위 자리로 */
@@ -13070,3 +13070,176 @@ body,
     bottom: 17%;
   }
 }
+
+/* ══════════════════════════════════════════════════════════════
+   v1.1 — 통합 QA 수정
+   ══════════════════════════════════════════════════════════════ */
+
+/* 화면 준비 실패(오프라인·청크 오류) 안내 — 빈 화면 대신 친절한 카드 + 다시 시도 / 마을로 돌아가기 */
+.gate-fail-screen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: var(--cream, #faf5ea);
+  min-height: 0;
+}
+.gate-fail-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: min(520px, 92vw);
+  padding: 20px 22px 18px;
+  border-radius: 22px;
+  background: var(--card, #fffdf8);
+  border: 1px solid var(--line, #e2d6c2);
+  box-shadow: var(--shadow-md, 0 8px 22px rgba(85, 75, 69, 0.16));
+  text-align: center;
+}
+.gate-fail-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: #fdf1dd;
+  color: #b9762a;
+}
+.gate-fail-title {
+  font-family: var(--font-title);
+  font-size: clamp(17px, 2.4vw, 22px);
+  line-height: 1.25;
+  color: var(--ink);
+  margin: 0;
+  word-break: keep-all;
+}
+.gate-fail-text {
+  margin: 0;
+  font-size: clamp(12.5px, 1.7vh, 15px);
+  line-height: 1.45;
+  color: var(--ink-soft, #6f6254);
+  word-break: keep-all;
+}
+.gate-fail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 4px;
+}
+@media (max-height: 480px) {
+  .gate-fail-card { gap: 5px; padding: 10px 14px 10px; border-radius: 16px; }
+  .gate-fail-ico { width: 38px; height: 38px; }
+  .gate-fail-title { font-size: 16px; }
+  .gate-fail-text { font-size: 12px; line-height: 1.35; }
+  .gate-fail-actions .btn { padding-top: 5px; padding-bottom: 5px; font-size: 13px; }
+}
+
+/* ── 수의사 조제(2단계) 도구판 — 낮은 가로 화면에서 절구 빻기·불 세기 단추가 숨지 않는 컴팩트 3줄 배치 ── */
+@media (max-height: 480px) {
+  .vet-lab .baker-stage-wrap > .activity-tools.vet-mix-tools {
+    max-height: 54%;
+    flex: 0 0 auto;
+    overflow: hidden;
+    gap: 3px;
+    padding: 4px 7px;
+  }
+  .vet-mix-tools .activity-tool-scroll {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'ing ing'
+      'main pound'
+      'heat heat';
+    align-items: center;
+    align-content: center;
+    gap: 3px 6px;
+    overflow: hidden;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 0;
+  }
+  .vet-mix-tools .tool-group {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: nowrap;
+  }
+  .vet-mix-tools .vet-ing-group { grid-area: ing; }
+  .vet-mix-tools .vet-main-group { grid-area: main; }
+  .vet-mix-tools .vet-pound-group { grid-area: pound; }
+  .vet-mix-tools .vet-heat-group { grid-area: heat; }
+  .vet-mix-tools .tool-label {
+    flex: none;
+    font-size: 11px;
+    line-height: 1.05;
+    white-space: nowrap;
+  }
+  .vet-mix-tools .tool-label small { display: none; }
+  .vet-mix-tools .ing-row,
+  .vet-mix-tools .chip-row {
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    padding-bottom: 1px;
+  }
+  .vet-mix-tools .ing-row::-webkit-scrollbar,
+  .vet-mix-tools .chip-row::-webkit-scrollbar { display: none; }
+  .vet-mix-tools .ing-btn {
+    flex-direction: row;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
+    min-height: 28px;
+    padding: 2px 7px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .vet-mix-tools .ing-emoji { font-size: 14px; line-height: 1; }
+  .vet-mix-tools .ing-name { font-size: 12px; }
+  .vet-mix-tools .ing-tag { display: none; }
+  .vet-mix-tools .cake-chip {
+    min-height: 28px;
+    padding: 2px 8px;
+    font-size: 12px;
+    gap: 2px;
+  }
+  .vet-mix-tools .cake-chip small { font-size: 10px; }
+  .vet-mix-tools .btn-sm { min-height: 28px; padding-top: 2px; padding-bottom: 2px; font-size: 12px; }
+  .vet-mix-tools .tool-actions { gap: 4px; }
+  .vet-mix-tools .tool-actions .btn-lg { padding: 5px 11px; font-size: 13px; }
+  /* 칩 줄은 남은 너비 안에서 가로로만 스친다(옆 그룹 침범 금지) */
+  .vet-mix-tools .tool-group > .chip-row,
+  .vet-mix-tools .tool-group > .ing-row { flex: 1 1 auto; min-width: 0; }
+}
+
+/* 667×320 처럼 더 낮은 화면 — 불 세기 4칩과 절구 빻기 단추가 스치지 않고 모두 보이도록 글자를 더 줄인다 */
+@media (max-height: 360px) {
+  .vet-mix-tools .vet-main-group .tool-label,
+  .vet-mix-tools .vet-pound-group .tool-label { display: none; }
+  .vet-mix-tools .vet-heat-group .cake-chip small { display: none; }
+  .vet-mix-tools .vet-heat-group .tool-label { font-size: 10.5px; }
+  .vet-mix-tools .cake-chip,
+  .vet-mix-tools .ing-btn,
+  .vet-mix-tools .btn-sm { min-height: 26px; padding: 1px 6px; font-size: 11.5px; }
+  .vet-mix-tools .vet-ing-group .tool-label,
+  .vet-mix-tools .vet-heat-group .tool-label { flex: 0 0 auto; }
+}
+
+/* ── 칩 글자 2px 잘림 보정 (패션 장식·농부 씨앗 칩) ── */
+.fashion-tools .deco-card { flex: none; }
+.fashion-tools .deco-card .shape-name { white-space: nowrap; }
+.mg4-farmer .farmer-tools .mg4-parent-card {
+  flex: none;
+  width: auto;
+  min-width: 48px;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+.mg4-farmer .farmer-tools .mg4-parent-card .shape-name { white-space: nowrap; }

@@ -223,7 +223,7 @@ export default function TitleScreen() {
                       <Icon name="sun" size={13} /> {sum!.day}일차
                     </span>
                     <span>
-                      <Icon name="palette" size={13} /> {sum!.workCount}개
+                      <Icon name="palette" size={13} /> 작품 {sum!.workCount}개
                     </span>
                   </div>
                   <button
