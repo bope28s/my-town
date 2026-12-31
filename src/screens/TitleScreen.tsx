@@ -52,7 +52,6 @@ export default function TitleScreen() {
   const savedCount = slots.filter((s) => s.exists).length;
   // 라운드13 — 직업·가게 수는 실제 열린 직업 목록(GROWABLE_JOBS)에서 세어 10개 기준으로 보여 준다
   const jobCount = GROWABLE_JOBS.length;
-  const jobNameList = GROWABLE_JOBS.map((j) => j.name).join(' · ');
 
   const openSlots = () => {
     sound.play('tap');
@@ -60,16 +59,32 @@ export default function TitleScreen() {
   };
 
   return (
-    <div className="screen title-screen" data-testid="title-screen">
+    <div
+      className="screen title-screen title-screen-v13"
+      data-testid="title-screen"
+      aria-label={`작은 마을 — 빵집·꽃집 등 ${jobCount}개 가게, ${jobCount}개 직업 체험`}
+    >
       <div className="title-bg" aria-hidden="true">
         <div className="title-bg-img" />
         <div className="title-veil" />
       </div>
 
-      <header className="title-head">
+      {/* v1.3 — 우상단 최소 설정 아이콘 하나만 (백업·도움말·버전은 설정 안에 있다) */}
+      <button
+        type="button"
+        className="title-settings-icon"
+        aria-label="설정"
+        title="설정 · 백업"
+        data-testid="title-settings-btn"
+        onClick={() => openModal('settings')}
+      >
+        <Icon name="settings" size={22} />
+      </button>
+
+      <header className="title-head title-head-v13">
         <div className="title-logo-wrap">
           <div className="title-mascot">
-            <AvatarImg appearance={MASCOT} size={96} happy />
+            <AvatarImg appearance={MASCOT} size={72} happy />
           </div>
           <div className="title-logo-text">
             <h1 className="game-logo" data-testid="game-logo">
@@ -80,52 +95,29 @@ export default function TitleScreen() {
             </p>
           </div>
         </div>
-        <div className="title-top-btns">
-          <button className="btn btn-ghost btn-sm" onClick={() => openModal('settings')} data-testid="title-settings-btn">
-            <Icon name="settings" size={15} /> 설정 · 백업
-          </button>
-          <button className="btn btn-ghost btn-sm" onClick={() => openModal('help')} data-testid="title-help-btn">
-            <Icon name="help" size={15} /> 도움말
-          </button>
-        </div>
       </header>
 
-      <main className="title-hero">
-        <div className="title-hero-card">
-          <p className="title-hero-kicker">
-            <Icon name="sparkle" size={16} /> 빵집·꽃집·동물병원·부티크·화실·농장·음악실·천문대·학교·호텔, {jobCount}개 가게에서 펼쳐지는 이야기
-          </p>
-          <h2 className="title-hero-title">
-            쿠키를 굽고, 꽃다발을 만들고, 옷을 디자인하고,
-            <br />
-            그림·텃밭·멜로디까지 — 나만의 작은 마을을 만들어 보세요!
-          </h2>
-          <div className="title-actions">
-            <button className="btn btn-primary btn-xl title-main-btn" data-testid="title-start-btn" onClick={openSlots}>
-              <Icon name="sprout" size={20} /> 시작하기
-            </button>
-            <button className="btn btn-sage btn-xl title-main-btn" data-testid="title-continue-btn" onClick={openSlots}>
-              <Icon name="play" size={19} /> 이어하기
-              {savedCount > 0 && <span className="title-saved-count">{savedCount}</span>}
-            </button>
-          </div>
-          <p className="title-saved-hint">
-            {savedCount > 0 ? `저장된 마을이 ${savedCount}개 있어요. 슬롯을 골라 이어서 놀아요!` : '아직 저장된 마을이 없어요. 새 마을을 시작해 볼까요?'}
-          </p>
+      {/* v1.3 — 하얀 설명 박스·긴 소개 문장을 걜어내고 버튼 두 개만 일러스트 위에 올린다 */}
+      <main className="title-hero title-hero-v13">
+        <div className="title-actions title-actions-v13">
+          <button className="btn btn-xl title-main-btn title-start-v13" data-testid="title-start-btn" onClick={openSlots}>
+            <Icon name="sprout" size={20} /> 시작하기
+          </button>
+          <button className="btn btn-xl title-main-btn title-continue-v13" data-testid="title-continue-btn" onClick={openSlots}>
+            <Icon name="play" size={19} /> 이어하기
+            {savedCount > 0 && <span className="title-saved-count">{savedCount}</span>}
+          </button>
         </div>
       </main>
 
-      <footer className="title-foot">
-        <span>
-          <Icon name="download" size={14} /> 이 기기에 자동 저장돼요 · 슬롯 3개 · 백업 파일로 옮길 수 있어요
-        </span>
-        <span className="title-ver">
-          {jobCount}개 직업 체험<span className="title-jobs"> · {jobNameList}</span>
-        </span>
-        <span className="title-build" data-testid="title-build" title="앱 버전과 빌드(짧은 커밋 해시) — 새로 배포되면 바뀌어요">
-          v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.1.0'} · {typeof __APP_BUILD__ !== 'undefined' ? __APP_BUILD__ : 'dev'}
-        </span>
-      </footer>
+      {/* 버전·빌드 표기 — 두 자리 규칙 v1.3 · <shortHash>, 화면 맨 구석에 작게만 */}
+      <span
+        className="title-build title-build-v13"
+        data-testid="title-build"
+        title="앱 버전과 빌드(짧은 커밋 해시) — 새로 배포되면 바뀌어요"
+      >
+        v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.1.0'} · {typeof __APP_BUILD__ !== 'undefined' ? __APP_BUILD__ : 'dev'}
+      </span>
 
       {dbError && (
         <div className="title-error" role="alert">

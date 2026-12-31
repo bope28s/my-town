@@ -38,6 +38,7 @@ export default function SettingsModal() {
   const deleteSaveSlot = useGame((s) => s.deleteSaveSlot);
   const requestNewVillage = useGame((s) => s.requestNewVillage);
   const setToast = useGame((s) => s.setToast);
+  const openModal = useGame((s) => s.openModal);
 
   const [music, setMusic] = useState(data ? Math.round(data.settings.musicVolume * 100) : Math.round(sound.musicVolume * 100));
   const [sfx, setSfx] = useState(data ? Math.round(data.settings.sfxVolume * 100) : Math.round(sound.sfxVolume * 100));
@@ -434,6 +435,21 @@ export default function SettingsModal() {
           <p className="settings-help">이 기기의 브라우저 저장소(IndexedDB)에만 저장돼요. 브라우저 데이터를 지우면 함께 사라지니 가끔 백업해 두세요.</p>
         </section>
       )}
+
+      {/* v1.3 — 타이틀의 도움말·버전 안내를 설정 안으로 옮겼다 */}
+      <section className="settings-section settings-about">
+        <h3 className="settings-h">
+          <Icon name="help" size={16} /> 도움말 · 버전
+        </h3>
+        <div className="settings-about-row">
+          <button type="button" className="btn btn-sage btn-sm" data-testid="settings-help-btn" onClick={() => openModal('help')}>
+            <Icon name="help" size={15} /> 도움말 보기
+          </button>
+          <span className="settings-version" data-testid="settings-version">
+            v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.1.0'} · {typeof __APP_BUILD__ !== 'undefined' ? __APP_BUILD__ : 'dev'}
+          </span>
+        </div>
+      </section>
 
       {/* v1.2 — 이용 통계(GA4)와 개인정보 범위를 짧고 투명하게 안내한다 (확인 버튼 옆 한 줄 메모 — 모달 높이를 늘리지 않는다) */}
       <div className="settings-foot">

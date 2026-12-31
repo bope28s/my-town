@@ -1,16 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useGame } from '../store/gameStore';
 import InteriorScene, { type InteriorApi, type PreviewState, type VisitorScreenRect } from '../pixi/InteriorScene';
-import { CoinPill, XpPill, TopBar, Modal, WorkImg, AvatarImg } from '../components/common';
-import GrowthGoal from '../components/GrowthGoal';
+import { Modal, WorkImg, AvatarImg } from '../components/common';
 import { Icon, jobIcon, tabIcon } from '../components/Icon';
-import { DOCK_TABS, ITEM_BY_ID, JOB_EQUIPMENT_IDS, itemsForTab, type DockTab } from '../data/catalog';
+import { DOCK_TABS, ITEM_BY_ID, JOB_DISPLAY_ITEM, JOB_EQUIPMENT_IDS, itemsForTab, type DockTab } from '../data/catalog';
 import { JOB_BY_ID } from '../data/jobs';
 import type { ItemDefinition } from '../domain/types';
 import { canBeTabletop, isTabletopHost } from '../domain/tabletop';
 import { getShopName, displayedWorkIdsOf, visiblePlacementsForBuilding } from '../domain/logic';
 import { greeterOfShop, protagonistNameOf, protagonistOf } from '../domain/firstJob';
 import { interiorQuestForJob, SHOP_SHORT } from '../domain/villageEvents';
+import { BUBBLE_SHOW_MS } from '../domain/v13';
 import { workPayloadOf } from '../render/works';
 import { itemThumbUrl, themeSwatchUrl } from '../render/items';
 import { sound } from '../audio/sound';
@@ -45,7 +45,7 @@ export const SHOP_NAME_SUGGESTIONS: Record<string, string[]> = {
 /** 직업별 주문 버튼 이름 */
 export const JOB_ORDER_CTA: Record<string, string> = {
   baker: '주문 받기',
-  florist: '꽃 주문 받기',
+  florist: '주문 받기',
   vet: '진료 보기',
   fashion: '디자인 주문',
   artist: '그림 주문 받기',
@@ -54,6 +54,20 @@ export const JOB_ORDER_CTA: Record<string, string> = {
   stargazer: '별지기 주문 받기',
   teacher: '교사 주문 받기',
   hotelier: '호텔리어 주문 받기',
+};
+
+/** v1.3 — 평소 모드의 가장 눈에 띄는 버튼(자유 창작) 이름 */
+export const JOB_MAKE_CTA: Record<string, string> = {
+  baker: '빵 만들기',
+  florist: '꽃 만들기',
+  vet: '진료 시작하기',
+  fashion: '옷 만들기',
+  artist: '그림 그리기',
+  farmer: '밭 가꾸기',
+  composer: '멜로디 만들기',
+  stargazer: '별자리 만들기',
+  teacher: '동화 만들기',
+  hotelier: '객실 꾸미기',
 };
 
 const REASON_TEXT: Record<string, string> = {
@@ -66,8 +80,16 @@ const REASON_TEXT: Record<string, string> = {
   no_item: '이 가구는 놓을 수 없어요.',
 };
 
+/**
+ * v1.3 꽃집 실내(다른 직업 공통) — 「평소」와 「공간 꾸미기」를 나눈다.
+ *  · 평소: 가게 이름 + [만들기](딥 그린) + [주문 받기/주문 이어하기]만. 가구는 움직이지 않고,
+ *    가구를 끌려고 하면 최초 1회 '가구를 옮기려면 공간 꾸미기를 눌러요'만 알려 준다.
+ *  · 공간 꾸미기: 놀이 버튼을 숨기고 가구 목록·되돌리기·회전·배치 완료를 보여 준다.
+ *  · 크루 말풍선은 입장 직후 3.5초, 크루를 누르면 다시 3.5초, 빈 곳을 누르면 즉시 닫힌다.
+ */
 export default function InteriorScreen() {
   const data = useGame((s) => s.data);
+  const activityDrafts = useGame((s) => s.activityDrafts);
   const selectedPlacementId = useGame((s) => s.selectedPlacementId);
   const selectPlacement = useGame((s) => s.selectPlacement);
   const addPlacement = useGame((s) => s.addPlacement);
@@ -95,10 +117,19 @@ export default function InteriorScreen() {
   const joinEventWithWork = useGame((s) => s.joinEventWithWork);
   const acceptQuest = useGame((s) => s.acceptQuest);
   const reportQuest = useGame((s) => s.reportQuest);
+  const removeDisplayedWork = useGame((s) => s.removeDisplayedWork);
   const [eventPicker, setEventPicker] = useState(false);
   const [eventDismissedId, setEventDismissedId] = useState<string | null>(null);
-  // 라운드9: '마을로' 버튼은 가벼운 확인 바를 거쳐 나간다
+  // 제작 중인 초안이 있을 때만 나가기 확인 (평상시엔 바로 마을로)
   const [exitConfirm, setExitConfirm] = useState(false);
+  // v1.3 — 평소(false) / 공간 꾸미기(true)
+  const [decorMode, setDecorMode] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  // v1.3 — 크루 말풍선: 입장 직후·크루 탭 때만 3.5초
+  const [crewBubbleOn, setCrewBubbleOn] = useState(true);
+  const crewBubbleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const decorViewBefore = useRef<{ zoom: number; cx: number; cy: number } | null>(null);
+  const moveBlockedShown = useRef(false);
 
   const [tab, setTab] = useState<DockTab>('equipment');
   // 설비 탭은 현재 가게 전용 설비를 기본 필터로 보여 주고, 토글로 전체 설비를 볼 수 있다
@@ -142,7 +173,28 @@ export default function InteriorScreen() {
     setPlayerSelected(false);
     setPendingItemId(null);
     setZoom(1);
+    setDecorMode(false);
+    setMenuOpen(false);
   }, [building?.id]);
+
+  // v1.3 — 크루 말풍선: 입장 직후 3.5초만 보였다가 사라진다. 탭하면 다시 3.5초
+  const showCrewBubble = useCallback(() => {
+    setCrewBubbleOn(true);
+    if (crewBubbleTimer.current) clearTimeout(crewBubbleTimer.current);
+    crewBubbleTimer.current = setTimeout(() => setCrewBubbleOn(false), BUBBLE_SHOW_MS);
+  }, []);
+  const hideCrewBubble = useCallback(() => {
+    if (crewBubbleTimer.current) clearTimeout(crewBubbleTimer.current);
+    crewBubbleTimer.current = null;
+    setCrewBubbleOn(false);
+  }, []);
+  useEffect(() => {
+    showCrewBubble();
+    return () => {
+      if (crewBubbleTimer.current) clearTimeout(crewBubbleTimer.current);
+    };
+  }, [building?.id, showCrewBubble]);
+
   // 라운드13(v1.1): 실내에 들어왔다고 그 직업 미니게임 에셋을 미리 받지 않는다 —
   // 미니게임 에셋은 「주문 받기」로 그 직업 미니게임에 들어갈 때 처음 받는다(게이트가 준비한다).
 
@@ -154,7 +206,7 @@ export default function InteriorScreen() {
     const measure = () => {
       raf = 0;
       const sr = stage.getBoundingClientRect();
-      const els = stage.querySelectorAll<HTMLElement>('.stage-tools, [data-testid=growth-goal], [data-testid=interior-event-banner], .interior-hint, .interior-zoom');
+      const els = stage.querySelectorAll<HTMLElement>('.stage-tools, [data-testid=growth-goal], [data-testid=interior-event-banner], .interior-hint, .interior-zoom, .interior-play-panel');
       const rects: VisitorScreenRect[] = [];
       els.forEach((el) => {
         const cs = window.getComputedStyle(el);
@@ -194,10 +246,14 @@ export default function InteriorScreen() {
 
   if (!data || !building) return null;
   const jobDef = JOB_BY_ID[building.jobId];
-  const activeJob = data.jobProgress.find((p) => p.jobId === building.jobId);
   const nameSuggestions = SHOP_NAME_SUGGESTIONS[building.jobId] ?? SHOP_NAME_SUGGESTIONS.baker;
+  // v1.3 — 실내·주문·전시·앨범 모두 같은 '사용자 지정 가게 이름'을 쓴다 (빈 값일 때만 기본 이름)
   const shopName = getShopName(building);
   const displayedIds = displayedWorkIdsOf(building);
+  const displayedWorks = displayedIds
+    .map((id) => data.works.find((w) => w.id === id))
+    .filter((w): w is NonNullable<typeof w> => !!w);
+  const displayItemId = JOB_DISPLAY_ITEM[building.jobId] ?? 'display_case';
   const unlockedIds = new Set(data.itemUnlocks.map((u) => u.itemId));
   const selected = placements.find((p) => p.placementId === selectedPlacementId) ?? null;
   const selectedItem = selected?.itemId ? ITEM_BY_ID[selected.itemId] : null;
@@ -220,6 +276,8 @@ export default function InteriorScreen() {
   const eventKindWorks = eventHereStep?.acceptKind ? data.works.filter((w) => w.jobId === eventHereStep.acceptKind) : [];
   // 이 가게의 지금 받은 주문 — 부탁이 없을 때 크루 말풍선에 보여 준다
   const openOrderHere = data.missions.find((m) => m.jobId === building.jobId && m.status === 'open');
+  const makeCta = JOB_MAKE_CTA[building.jobId] ?? '만들기';
+  const orderCta = openOrderHere ? '주문 이어하기' : JOB_ORDER_CTA[building.jobId] ?? '주문 받기';
   const crewBubbleText = questHere
     ? questHere.phase === 'ready_to_report'
       ? `「${eventHere!.title}」 부탁을 다 해결했어요! 저에게 보고해 주세요!`
@@ -230,26 +288,17 @@ export default function InteriorScreen() {
           : (eventHereStep?.instruction ?? `「${eventHere!.title}」 부탁을 함께 해요!`)
     : openOrderHere
       ? `지금 주문: ${openOrderHere.orderTitle}`
-      : `${jobDef?.name ?? '가게'} 주문을 받아 볼까요?`;
-  // 크루를 탭하면: 수락 대기면 수락, 보고 대기면 보고, 그 밖에는 주문(미니게임) 시작
+      : '오늘 주문을 받아 볼까요?';
+  // 수락·보고를 기다리는 부탁은 상시 말풍선 대신 작은 ! 핀으로만 알린다
+  const crewPin = questHere && (questHere.phase === 'available' || questHere.phase === 'ready_to_report')
+    ? questHere.phase === 'ready_to_report'
+      ? { label: '✓', color: '#A8D5B5' }
+      : { label: '!', color: '#F4C95D' }
+    : null;
+  // 크루를 탭하면 말풍선(+부탁 카드)을 3.5초 다시 보여 준다 — 수락·보고는 그 카드에서
   const onCrewTap = () => {
-    if (!questHere) {
-      sound.play('select');
-      void openBaker('order');
-      return;
-    }
-    if (questHere.phase === 'available') {
-      sound.play('select');
-      void acceptQuest(questHere.event.eventId);
-      return;
-    }
-    if (questHere.phase === 'ready_to_report') {
-      sound.play('fanfare');
-      void reportQuest(questHere.event.eventId);
-      return;
-    }
-    sound.play('select');
-    void openBaker('order');
+    sound.play('tap');
+    showCrewBubble();
   };
   const currentTheme = (item: ItemDefinition) =>
     (item.category === 'wallpaper' && building.interiorLayout.wallpaper === item.id) ||
@@ -289,6 +338,14 @@ export default function InteriorScreen() {
     // 옮기기가 실제로 성공했을 때만 놓기 효과음을 낸다 — 거부되었으면 스토어가 이유를 토스트로 안내한다
     sound.play(ok ? 'place' : 'softError');
     finishTutorial();
+  };
+
+  // 평소 모드에서 가구를 끌려고 하면 최초 1회만 안내한다
+  const onMoveBlocked = () => {
+    if (moveBlockedShown.current) return;
+    moveBlockedShown.current = true;
+    sound.play('softError');
+    setToast('가구를 옮기려면 공간 꾸미기를 눌러요', 'tap', 'info');
   };
 
   // 플레이어 캐릭터 선택/이동
@@ -407,72 +464,144 @@ export default function InteriorScreen() {
     setToast('기본 배치로 돌렸어요! 되돌리려면 되돌리기 버튼을 눌러요.', 'info', 'info');
   };
 
+  // ── v1.3 평소 ↔ 공간 꾸미기 ────────────────────────────────────────────────
+  const toggleDecor = () => {
+    sound.play(decorMode ? 'pop' : 'tap');
+    setMenuOpen(false);
+    if (!decorMode) {
+      // 꾸미기 시작 전의 방 위치·배율을 기억해 둔다 — 배치를 마치면 같은 자리로 돌아온다
+      const v = apiRef.current?.getView();
+      decorViewBefore.current = v ? { zoom: v.zoom, cx: v.cx, cy: v.cy } : null;
+      setPlayerSelected(false);
+      setPendingItemId(null);
+      hideCrewBubble();
+      setDecorMode(true);
+      return;
+    }
+    // 배치 완료 → 놀이 버튼으로 되돌리고 같은 방 위치·배율로 복귀
+    selectPlacement(null);
+    setPendingItemId(null);
+    setDecorMode(false);
+    const v = decorViewBefore.current;
+    if (v) {
+      // 가구 목록이 닫히며 방 크기가 바뀐 뒤에 같은 위치·배율로 다시 맞춘다
+      window.requestAnimationFrame(() => {
+        apiRef.current?.setView(v.zoom, v.cx, v.cy);
+        window.setTimeout(() => apiRef.current?.setView(v.zoom, v.cx, v.cy), 140);
+      });
+    }
+  };
+
+  // 제작 중인 초안이 있을 때만 나갈지 묻는다 — 평소엔 한 번에 마을로
+  const hasDraft = Object.keys(activityDrafts).some((k) => k.startsWith(`${building.jobId}|`));
+  const onBackClick = () => {
+    sound.play('tap');
+    if (hasDraft) {
+      setExitConfirm(true);
+      return;
+    }
+    leaveInterior();
+  };
+
   return (
-    <div className="screen interior-screen" data-testid="interior-screen" data-pending={pendingItemId ?? ''} data-selected={selectedPlacementId ?? ''} data-player-selected={playerSelected ? 'true' : 'false'}>
-      <TopBar
-        left={
-          <>
+    <div
+      className={`screen interior-screen interior-v13 ${decorMode ? 'is-decor' : 'is-play'}`}
+      data-testid="interior-screen"
+      data-mode={decorMode ? 'decor' : 'play'}
+      data-pending={pendingItemId ?? ''}
+      data-selected={selectedPlacementId ?? ''}
+      data-player-selected={playerSelected ? 'true' : 'false'}
+    >
+      <header className="hud hud-v13 interior-hud">
+        <div className="hud-left">
+          <button className="btn btn-ghost btn-sm back-btn" data-testid="interior-back-btn" onClick={onBackClick}>
+            <Icon name="arrowLeft" size={15} /> <span>마을로</span>
+          </button>
+        </div>
+        <div className="hud-center" />
+        <div className="hud-right">
+          <button
+            type="button"
+            className={`btn-hud-v13 decor-toggle ${decorMode ? 'on' : ''}`}
+            data-testid="interior-decor-btn"
+            aria-pressed={decorMode}
+            onClick={toggleDecor}
+          >
+            <Icon name={decorMode ? 'check' : 'pencil'} size={17} />
+            <span className="hud-btn-label">{decorMode ? '배치 완료' : '공간 꾸미기'}</span>
+          </button>
+          <button
+            type="button"
+            className="btn-hud-v13 menu-btn"
+            data-testid="interior-menu-btn"
+            aria-label="메뉴"
+            aria-expanded={menuOpen}
+            onClick={() => {
+              sound.play('tap');
+              setMenuOpen((v) => !v);
+            }}
+          >
+            <Icon name="menu" size={19} />
+          </button>
+        </div>
+      </header>
+
+      {menuOpen && (
+        <>
+          <button type="button" className="village-menu-backdrop" aria-label="메뉴 닫기" onClick={() => setMenuOpen(false)} />
+          <nav className="village-menu-panel interior-menu-panel" data-testid="interior-menu-panel" aria-label="가게 메뉴">
             <button
-              className="btn btn-ghost btn-sm back-btn"
-              data-testid="interior-back-btn"
+              type="button"
+              className="village-menu-item"
+              data-testid="interior-album-btn"
               onClick={() => {
                 sound.play('tap');
-                setExitConfirm(true);
+                setMenuOpen(false);
+                openAlbum();
               }}
             >
-              <Icon name="arrowLeft" size={15} /> <span>마을로</span>
-            </button>
-            <span className="hud-village shop-name-hud" data-job={building.jobId}>
-              <Icon name={jobIcon(building.jobId)} size={16} />
-              <span data-testid="shop-name-label">{shopName}</span>
-              <button
-                className="shop-rename-btn"
-                data-testid="rename-shop-btn"
-                aria-label="가게 이름 바꾸기"
-                title="가게 이름 바꾸기"
-                onClick={() => {
-                  sound.play('tap');
-                  setShopNameDraft(shopName);
-                  setShopNameOpen(true);
-                }}
-              >
-                <Icon name="pencil" size={13} />
-              </button>
-            </span>
-          </>
-        }
-        center={
-          <>
-            <CoinPill coins={data.village.coins} />
-            <XpPill progress={activeJob} compact />
-          </>
-        }
-        right={
-          <>
-            <button className="btn btn-hud btn-sage" data-testid="interior-album-btn" onClick={() => openAlbum()}>
-              <Icon name="book" size={18} />
-              <span className="hud-btn-label">앨범</span>
-            </button>
-            <button className="btn btn-hud btn-ghost" data-testid="interior-shop-btn" onClick={() => openModal('shop')}>
-              <Icon name="shop" size={18} />
-              <span className="hud-btn-label">상점</span>
-            </button>
-            <button className="btn btn-hud btn-ghost" data-testid="interior-settings-btn" onClick={() => openModal('settings')}>
-              <Icon name="settings" size={18} />
-              <span className="hud-btn-label">설정</span>
+              <Icon name="book" size={18} /> 앨범
             </button>
             <button
-              className="btn btn-hud btn-primary bake-cta"
-              data-testid="bake-start-btn"
-              data-job={building.jobId}
-              onClick={() => void openBaker('order')}
+              type="button"
+              className="village-menu-item"
+              data-testid="interior-shop-btn"
+              onClick={() => {
+                sound.play('tap');
+                setMenuOpen(false);
+                openModal('shop');
+              }}
             >
-              <Icon name={jobIcon(building.jobId)} size={18} />
-              <span className="hud-btn-label">{JOB_ORDER_CTA[building.jobId] ?? '주문 받기'}</span>
+              <Icon name="shop" size={18} /> 상점
             </button>
-          </>
-        }
-      />
+            <button
+              type="button"
+              className="village-menu-item"
+              data-testid="rename-shop-btn"
+              onClick={() => {
+                sound.play('tap');
+                setMenuOpen(false);
+                setShopNameDraft(shopName);
+                setShopNameOpen(true);
+              }}
+            >
+              <Icon name="pencil" size={18} /> 가게 이름 바꾸기
+            </button>
+            <button
+              type="button"
+              className="village-menu-item"
+              data-testid="interior-settings-btn"
+              onClick={() => {
+                sound.play('tap');
+                setMenuOpen(false);
+                openModal('settings');
+              }}
+            >
+              <Icon name="settings" size={18} /> 설정 · 백업
+            </button>
+          </nav>
+        </>
+      )}
 
       <div className="interior-body">
         <div className="interior-stage" ref={stageWrapRef}>
@@ -490,16 +619,61 @@ export default function InteriorScreen() {
             onRequestAdd={(p) => void onRequestAdd(p)}
             onRequestPlayerPos={(col, row) => void onRequestPlayerPos(col, row)}
             onPlayerSelectChange={onPlayerSelectChange}
-            crewBubble={crewBubbleText}
+            crewBubble={crewBubbleOn && !decorMode ? crewBubbleText : null}
             crewBubbleAvoid={crewBubbleAvoid}
             onCrewTap={onCrewTap}
+            decorMode={decorMode}
+            crewPin={crewPin}
+            onMoveBlocked={onMoveBlocked}
+            onBackgroundTap={() => {
+              if (crewBubbleTimer.current || crewBubbleOn) hideCrewBubble();
+              if (menuOpen) setMenuOpen(false);
+            }}
             onZoomChange={setZoom}
             bindApi={(api) => {
               apiRef.current = api;
             }}
           />
 
-          {questHere && (
+          {/* 평소 모드 — 가게 이름 + [꽃 만들기](딥 그린) + [주문 받기/이어하기]만 오른쪽에 */}
+          {!decorMode && (
+            <div className="interior-play-panel" data-testid="interior-play-panel">
+              <div className="interior-shop-name">
+                <span className="interior-shop-name-text" data-testid="shop-name-label">
+                  {shopName}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary btn-xl interior-make-btn"
+                data-testid="make-free-btn"
+                data-job={building.jobId}
+                onClick={() => {
+                  sound.play('select');
+                  void openBaker('free');
+                }}
+              >
+                <Icon name={jobIcon(building.jobId)} size={20} />
+                <span>{makeCta}</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-sage btn-lg interior-order-btn"
+                data-testid="bake-start-btn"
+                data-job={building.jobId}
+                onClick={() => {
+                  sound.play('select');
+                  void openBaker('order');
+                }}
+              >
+                <Icon name="shop" size={18} />
+                <span>{orderCta}</span>
+              </button>
+            </div>
+          )}
+
+          {/* 부탁 카드 — 크루가 말하는 동안(입장 직후·크루 탭 3.5초)에만 보인다 */}
+          {questHere && crewBubbleOn && !decorMode && (
             <div
               className="interior-event-banner"
               data-testid="interior-event-banner"
@@ -548,6 +722,7 @@ export default function InteriorScreen() {
                       sound.play('select');
                       void acceptQuest(questHere.event.eventId).then((ok) => {
                         if (!ok) setToast('지금은 수락할 수 없어요. 다시 한 번 눌러 주세요.', 'info', 'soft');
+                        else showCrewBubble();
                       });
                     }}
                   >
@@ -562,6 +737,7 @@ export default function InteriorScreen() {
                       sound.play('fanfare');
                       void reportQuest(questHere.event.eventId).then((ok) => {
                         if (!ok) setToast('지금은 보고할 수 없어요. 다시 한 번 눌러 주세요.', 'info', 'soft');
+                        else showCrewBubble();
                       });
                     }}
                   >
@@ -573,7 +749,10 @@ export default function InteriorScreen() {
                     <button
                       className="btn btn-primary btn-sm"
                       data-testid="interior-event-help-btn"
-                      onClick={() => void openBaker('order')}
+                      onClick={() => {
+                        sound.play('select');
+                        void openBaker('order');
+                      }}
                     >
                       <Icon name={jobIcon(building.jobId)} size={14} /> 미니게임으로 돕기
                     </button>
@@ -618,42 +797,87 @@ export default function InteriorScreen() {
             </div>
           )}
 
-          <div className="stage-tools">
-            <button
-              className="tool-btn"
-              data-testid="undo-btn"
-              disabled={history.past.length === 0}
-              onClick={() => {
-                sound.play('tap');
-                void undoPlacement();
-              }}
-            >
-              <Icon name="undo" size={15} /> 되돌리기
-            </button>
-            <button
-              className="tool-btn"
-              data-testid="redo-btn"
-              disabled={history.future.length === 0}
-              onClick={() => {
-                sound.play('tap');
-                void redoPlacement();
-              }}
-            >
-              <Icon name="redo" size={15} /> 다시
-            </button>
-            <button className="tool-btn" data-testid="reset-layout-btn" onClick={() => void doReset()}>
-              <Icon name="refresh" size={15} /> 기본 배치
-            </button>
-            {displayedIds.length > 0 && (
-              <span className="display-chip" data-testid="displayed-count-chip">
-                <Icon name="shop" size={14} /> 진열 {displayedIds.length}/6
-              </span>
-            )}
-          </div>
+          {/* 공간 꾸미기 도구 — 꾸미기 모드에서만 보인다 */}
+          {decorMode && (
+            <div className="stage-tools" data-testid="decor-tools">
+              <button
+                className="tool-btn"
+                data-testid="undo-btn"
+                disabled={history.past.length === 0}
+                onClick={() => {
+                  sound.play('tap');
+                  void undoPlacement();
+                }}
+              >
+                <Icon name="undo" size={15} /> 되돌리기
+              </button>
+              <button
+                className="tool-btn"
+                data-testid="redo-btn"
+                disabled={history.future.length === 0}
+                onClick={() => {
+                  sound.play('tap');
+                  void redoPlacement();
+                }}
+              >
+                <Icon name="redo" size={15} /> 다시
+              </button>
+              <button className="tool-btn" data-testid="reset-layout-btn" onClick={() => void doReset()}>
+                <Icon name="refresh" size={15} /> 기본 배치
+              </button>
+              {displayedIds.length > 0 && (
+                <span className="display-chip" data-testid="displayed-count-chip">
+                  <Icon name="shop" size={14} /> 진열 {displayedIds.length}/6
+                </span>
+              )}
+            </div>
+          )}
 
-          <GrowthGoal xp={activeJob?.xp ?? 0} jobId={building.jobId} compact collapsible defaultOpen={false} className="interior-growth" testId="growth-goal" />
+          {/* 평소 모드 — 진열된 작품을 누르면 제목·만든 사람·다시 꾸미기 */}
+          {!decorMode && selected && selectedItem && selected.itemId === displayItemId && displayedWorks.length > 0 && (
+            <div className="display-info-panel" data-testid="display-info-panel">
+              <div className="display-info-head">
+                <Icon name="frame" size={15} /> 진열된 작품
+              </div>
+              {displayedWorks.map((w) => (
+                <div key={w.id} className="display-info-item" data-testid={`display-work-${w.id}`}>
+                  <span className="display-info-thumb">
+                    <WorkImg payload={workPayloadOf(w)!} size={52} />
+                  </span>
+                  <span className="display-info-text">
+                    <b>{w.title}</b>
+                    <small>{protagonistNameOf(data)}의 작품</small>
+                  </span>
+                  <span className="display-info-actions">
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-xs"
+                      data-testid={`display-rework-${w.id}`}
+                      onClick={() => {
+                        sound.play('select');
+                        void openBaker('free', w.id, building.jobId);
+                      }}
+                    >
+                      <Icon name="pencil" size={13} /> 다시 꾸미기
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-xs"
+                      data-testid={`display-remove-${w.id}`}
+                      onClick={() => {
+                        sound.play('remove');
+                        void removeDisplayedWork(w.id);
+                      }}
+                    >
+                      <Icon name="close" size={12} /> 전시 내리기
+                    </button>
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
 
-          {selected && selectedItem && (
+          {decorMode && selected && selectedItem && (
             <div className="placement-bar" data-testid="placement-bar" data-rot={selected.rotation}>
               <span className="placement-name">{selectedItem.name}</span>
               {isTabletopHost(selectedItem) && (
@@ -704,7 +928,7 @@ export default function InteriorScreen() {
             </div>
           )}
 
-          {pendingItemId && !dragGhost && (
+          {decorMode && pendingItemId && !dragGhost && (
             <div className="pending-banner" data-testid="pending-banner">
               <Icon name="tap" size={16} />{' '}
               {canBeTabletop(ITEM_BY_ID[pendingItemId]) ? (
@@ -719,7 +943,7 @@ export default function InteriorScreen() {
             </div>
           )}
 
-          {playerSelected && !pendingItemId && !dragGhost && (
+          {decorMode && playerSelected && !pendingItemId && !dragGhost && (
             <div className="player-move-banner" data-testid="player-move-banner">
               <Icon name="tap" size={16} /> 캐릭터를 옮길 <b>초록 칸</b>을 눌러 주세요!{' '}
               <span className="pending-name">{protagonistNameOf(data)}</span>
@@ -731,11 +955,11 @@ export default function InteriorScreen() {
 
           {/* 하단 도움말은 가운데 공간(줌 버튼 우측부터 시작)에만 띄워 좌하단 줌 버튼과 겹치지 않게 한다.
               v1.2 — 「마을로 나갈까요?」 확인 바가 뜨는 동안에는 도움말을 잠시 감춰 확인 바가 가리지 않게 한다 */}
-          {showTutorial && !pendingItemId && !dragGhost && !playerSelected && !exitConfirm && (
+          {decorMode && showTutorial && !pendingItemId && !dragGhost && !playerSelected && !exitConfirm && (
             <div className="interior-hint" data-testid="interior-hint">
               <Icon name="tap" size={16} />
               <span>
-                <b>캐릭터를 먼저 누르고</b> <b>초록 칸</b>을 누르면 걸어가요! 가구를 방으로 <b>끌어다 놓거나</b> 가구를 누른 뒤 <b>초록 칸</b>을 눌러도 돼요.
+                <b>가구를 끌어다 놓거나</b> 가구를 누른 뒤 <b>초록 칸</b>을 눌러도 돼요.
               </span>
               <button className="hint-close" aria-label="안내 닫기" onClick={() => finishTutorial()}>
                 <Icon name="close" size={12} />
@@ -746,7 +970,7 @@ export default function InteriorScreen() {
           {exitConfirm && (
             <div className="interior-confirm-bar" data-testid="interior-exit-confirm" role="dialog" aria-label="마을로 나가기 확인">
               <span className="interior-confirm-text">
-                <Icon name="home" size={15} /> 마을로 나갈까요?
+                <Icon name="warn" size={15} /> 만들던 초안이 있어요. 마을로 나갈까요?
               </span>
               <button
                 type="button"
@@ -754,6 +978,7 @@ export default function InteriorScreen() {
                 data-testid="interior-exit-yes"
                 onClick={() => {
                   sound.play('whoosh');
+                  setExitConfirm(false);
                   leaveInterior();
                 }}
               >
@@ -819,107 +1044,109 @@ export default function InteriorScreen() {
           </div>
         </div>
 
-        <aside className="dock" data-testid="furniture-dock">
-          <div className="dock-tabs" role="tablist" aria-label="가구 종류">
-            {DOCK_TABS.map((t) => (
-              <button
-                key={t.id}
-                role="tab"
-                aria-selected={tab === t.id}
-                aria-label={t.label}
-                title={t.label}
-                className={`dock-tab ${tab === t.id ? 'on' : ''}`}
-                data-testid={`dock-tab-${t.id}`}
-                onClick={() => {
-                  sound.play('tap');
-                  setTab(t.id);
-                }}
-              >
-                <Icon name={tabIcon(t.id)} size={18} />
-              </button>
-            ))}
-          </div>
-          <div className="dock-title" data-testid="dock-title">
-            <span>
-              <Icon name={tabIcon(tab)} size={15} /> {tabDef.label}
-            </span>
-            <span className="dock-count">{items.length}개</span>
-          </div>
-          {tab === 'equipment' && (
-            <div className="dock-filter" role="group" aria-label="설비 보기 범위">
-              <button
-                className={`chip sm ${!equipAll ? 'on' : ''}`}
-                data-testid="equip-filter-own"
-                aria-pressed={!equipAll}
-                onClick={() => {
-                  sound.play('tap');
-                  setEquipAll(false);
-                }}
-              >
-                {jobDef?.name ?? '우리 가게'} 설비
-              </button>
-              <button
-                className={`chip sm ${equipAll ? 'on' : ''}`}
-                data-testid="equip-filter-all"
-                aria-pressed={equipAll}
-                onClick={() => {
-                  sound.play('tap');
-                  setEquipAll(true);
-                }}
-              >
-                전체 설비
-              </button>
-            </div>
-          )}
-          <div className="dock-cards">
-            {items.map((item) => {
-              const unl = unlockedIds.has(item.id);
-              return (
+        {decorMode && (
+          <aside className="dock" data-testid="furniture-dock">
+            <div className="dock-tabs" role="tablist" aria-label="가구 종류">
+              {DOCK_TABS.map((t) => (
                 <button
-                  key={item.id}
-                  className={`dock-card ${!unl ? 'locked' : ''} ${pendingItemId === item.id ? 'pending' : ''} ${currentTheme(item) ? 'current' : ''}`}
-                  data-testid={`dock-item-${item.id}`}
-                  data-locked={unl ? 'false' : 'true'}
-                  title={item.description}
-                  onPointerDown={(e) => onCardPointerDown(e, item)}
-                  onClick={() => void onCardClick(item)}
+                  key={t.id}
+                  role="tab"
+                  aria-selected={tab === t.id}
+                  aria-label={t.label}
+                  title={t.label}
+                  className={`dock-tab ${tab === t.id ? 'on' : ''}`}
+                  data-testid={`dock-tab-${t.id}`}
+                  onClick={() => {
+                    sound.play('tap');
+                    setTab(t.id);
+                  }}
                 >
-                  <span className="dock-thumb">
-                    <img src={thumbFor(item)} alt="" draggable={false} />
-                  </span>
-                  {!unl && (
-                    <span className="dock-lock">
-                      <Icon name="lock" size={10} /> {item.cost}
-                    </span>
-                  )}
-                  {currentTheme(item) && (
-                    <span className="dock-check">
-                      <Icon name="check" size={11} strokeWidth={2.2} />
-                    </span>
-                  )}
-                  {pendingItemId === item.id && <span className="dock-pending-tag">놓는 중</span>}
-                  {item.rotatable && (() => {
-                    const selRot = selected && selected.itemId === item.id ? selected.rotation : null;
-                    return (
-                      <span
-                        className={`dock-rot ${selRot !== null ? 'on' : ''}`}
-                        data-testid={`dock-rot-${item.id}`}
-                        title={selRot !== null ? `지금 방향 ${ROT_ARROWS[selRot]}` : '돌려서 놓을 수 있어요'}
-                        aria-hidden="true"
-                      >
-                        {selRot !== null ? <b>{ROT_ARROWS[selRot]}</b> : <Icon name="rotate" size={11} />}
-                      </span>
-                    );
-                  })()}
-                  <span className="dock-name">{item.name}</span>
+                  <Icon name={tabIcon(t.id)} size={18} />
                 </button>
-              );
-            })}
-          </div>
-        </aside>
+              ))}
+            </div>
+            <div className="dock-title" data-testid="dock-title">
+              <span>
+                <Icon name={tabIcon(tab)} size={15} /> {tabDef.label}
+              </span>
+              <span className="dock-count">{items.length}개</span>
+            </div>
+            {tab === 'equipment' && (
+              <div className="dock-filter" role="group" aria-label="설비 보기 범위">
+                <button
+                  className={`chip sm ${!equipAll ? 'on' : ''}`}
+                  data-testid="equip-filter-own"
+                  aria-pressed={!equipAll}
+                  onClick={() => {
+                    sound.play('tap');
+                    setEquipAll(false);
+                  }}
+                >
+                  {jobDef?.name ?? '우리 가게'} 설비
+                </button>
+                <button
+                  className={`chip sm ${equipAll ? 'on' : ''}`}
+                  data-testid="equip-filter-all"
+                  aria-pressed={equipAll}
+                  onClick={() => {
+                    sound.play('tap');
+                    setEquipAll(true);
+                  }}
+                >
+                  전체 설비
+                </button>
+              </div>
+            )}
+            <div className="dock-cards">
+              {items.map((item) => {
+                const unl = unlockedIds.has(item.id);
+                return (
+                  <button
+                    key={item.id}
+                    className={`dock-card ${!unl ? 'locked' : ''} ${pendingItemId === item.id ? 'pending' : ''} ${currentTheme(item) ? 'current' : ''}`}
+                    data-testid={`dock-item-${item.id}`}
+                    data-locked={unl ? 'false' : 'true'}
+                    title={item.description}
+                    onPointerDown={(e) => onCardPointerDown(e, item)}
+                    onClick={() => void onCardClick(item)}
+                  >
+                    <span className="dock-thumb">
+                      <img src={thumbFor(item)} alt="" draggable={false} />
+                    </span>
+                    {!unl && (
+                      <span className="dock-lock">
+                        <Icon name="lock" size={10} /> {item.cost}
+                      </span>
+                    )}
+                    {currentTheme(item) && (
+                      <span className="dock-check">
+                        <Icon name="check" size={11} strokeWidth={2.2} />
+                      </span>
+                    )}
+                    {pendingItemId === item.id && <span className="dock-pending-tag">놓는 중</span>}
+                    {item.rotatable && (() => {
+                      const selRot = selected && selected.itemId === item.id ? selected.rotation : null;
+                      return (
+                        <span
+                          className={`dock-rot ${selRot !== null ? 'on' : ''}`}
+                          data-testid={`dock-rot-${item.id}`}
+                          title={selRot !== null ? `지금 방향 ${ROT_ARROWS[selRot]}` : '돌려서 놓을 수 있어요'}
+                          aria-hidden="true"
+                        >
+                          {selRot !== null ? <b>{ROT_ARROWS[selRot]}</b> : <Icon name="rotate" size={11} />}
+                        </span>
+                      );
+                    })()}
+                    <span className="dock-name">{item.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </aside>
+        )}
       </div>
 
-      {dragGhost && (
+      {decorMode && dragGhost && (
         <div className="drag-ghost" style={{ left: dragGhost.clientX, top: dragGhost.clientY }} aria-hidden="true">
           <img src={thumbFor(ITEM_BY_ID[dragGhost.itemId])} alt="" />
         </div>

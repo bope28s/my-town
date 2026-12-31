@@ -62,7 +62,7 @@ export function AvatarImg({
   );
 }
 
-export function WorkImg({ payload, size = 140, className = '' }: { payload: AnyWorkPayload; size?: number; className?: string }) {
+export function WorkImg({ payload, size = 140, className = '' }: { payload: AnyWorkPayload; size?: number | string; className?: string }) {
   const works = useGame((s) => s.data?.works);
   // 호텔리어 객실처럼 다른 작품을 진열한 작품은 그 직업 에셋도 함께 준비해야 실제 작품이 보인다
   const placedKey = workPlacedJobIds(payload).join(',');
@@ -133,6 +133,7 @@ export function Modal({
   className = '',
   lockBackdrop = false,
   testId,
+  embedded = false,
 }: {
   title: ReactNode;
   icon?: IconName;
@@ -141,14 +142,24 @@ export function Modal({
   className?: string;
   lockBackdrop?: boolean;
   testId?: string;
+  /** v1.3 수첩처럼 다른 Modal 안에 본문만 넣을 때 — 바깥 배경·제목줄을 그리지 않는다 */
+  embedded?: boolean;
 }) {
   useEffect(() => {
+    if (embedded) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && onClose) onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, embedded]);
+  if (embedded) {
+    return (
+      <div className={`modal-embedded ${className}`} data-testid={testId}>
+        {children}
+      </div>
+    );
+  }
   return (
     <div
       className="modal-backdrop"

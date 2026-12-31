@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useGame } from '../store/gameStore';
 import { Modal, CoinPill } from './common';
 import { Icon, conditionIcon, jobIcon, type IconName } from './Icon';
@@ -29,7 +30,7 @@ const TODAY_POOLS: Record<string, { first: typeof FIRST_BAKER_ORDER; pool: typeo
   hotelier: { first: FIRST_HOTELIER_ORDER, pool: HOTELIER_ORDER_POOL },
 };
 
-export function TodayModal() {
+export function TodayModal({ embedded = false }: { embedded?: boolean } = {}) {
   const data = useGame((s) => s.data);
   const closeModal = useGame((s) => s.closeModal);
   const nextDay = useGame((s) => s.nextDay);
@@ -78,7 +79,7 @@ export function TodayModal() {
   });
 
   return (
-    <Modal title={`오늘의 마을 · ${data.village.day}일차`} icon="sun" onClose={closeModal} className="today-card" testId="today-modal">
+    <Modal title={`오늘의 마을 · ${data.village.day}일차`} icon="sun" onClose={closeModal} className="today-card" testId="today-modal" embedded={embedded}>
       <div className="today-hero" data-empty-village={emptyVillage ? 'true' : undefined}>
         <span className="today-emoji" aria-hidden="true">
           <Icon name={emptyVillage ? 'sprout' : jobIcon(heroJobId)} size={34} strokeWidth={1.4} />
@@ -298,6 +299,13 @@ export function HelpModal() {
 export function ToastLayer() {
   const toast = useGame((s) => s.toast);
   const screen = useGame((s) => s.screen);
+  const clearToast = useGame((s) => s.clearToast);
+  // 화면을 옮기면 예전 화면의 '즉시 조치' 안내는 의미가 없어지므로 내려 둔다
+  useEffect(() => {
+    const cur = useGame.getState().toast;
+    if (cur?.sticky) clearToast();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen]);
   if (!toast) return null;
   const tone = toast.tone ?? 'info';
   const icon: IconName = tone === 'good' ? 'check' : tone === 'soft' ? 'info' : 'info';
@@ -305,11 +313,31 @@ export function ToastLayer() {
   const placeCls =
     screen === 'interior' ? 'toast-interior' : screen === 'farmer' || screen === 'artist' ? 'toast-bottom' : screen === 'village' ? 'toast-village' : '';
   return (
-    <div key={toast.id} className={`toast toast-${tone} ${placeCls}`} role="status" data-testid="toast">
+    <div
+      key={toast.id}
+      className={`toast toast-${tone} ${toast.sticky ? 'toast-sticky' : ''} ${placeCls}`}
+      role="status"
+      data-testid="toast"
+      data-kind={toast.kind ?? 'direct'}
+    >
       <span className="toast-ico">
         <Icon name={icon} size={16} />
       </span>
       <span className="toast-text">{toast.text}</span>
+      {toast.sticky && (
+        <button
+          type="button"
+          className="toast-close"
+          aria-label="안내 닫기"
+          data-testid="toast-close"
+          onClick={() => {
+            sound.play('tap');
+            clearToast();
+          }}
+        >
+          <Icon name="close" size={13} strokeWidth={2.2} />
+        </button>
+      )}
     </div>
   );
 }

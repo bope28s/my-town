@@ -44,6 +44,7 @@ import {
 import { getFallbackResidentSprite, getResidentGroundShadow, getResidentSprite, type WornLook } from '../render/resident';
 import { playerJobIdOf, isFirstOrderDone, protagonistOf } from '../domain/firstJob';
 import { isGrowingVillage, getShopName } from '../domain/logic';
+import { ambientLine, shortenAmbient, streetAnchorJobId } from '../domain/v13';
 import { buildObstacles, isWaterAt, isWalkablePoint, planWalk } from '../domain/villageTerrain';
 import {
   eventBadgesOf,
@@ -79,6 +80,8 @@ export const MAP_BOUNDS = { minX: 0, maxX: VILLAGE_W, minY: -VILLAGE_BG_TOP, max
 
 export interface VillageApi {
   zoomBy(factor: number): void;
+  /** v1.3 — 띄워 둔 가게 간판(선택/도착 강조)을 내린다 */
+  clearShopFocus(): void;
   /** 전체 보기 (마을 전체가 한 화면에) */
   resetView(): void;
   /** 기본 줌인(포커스) 보기로 */
@@ -201,6 +204,12 @@ interface Props {
   onGroundTap?: (lx: number, ly: number) => void;
   /** v1.2: 마을의 선택 에셋(손님·전시 작품)을 뒤에서 다 받으면 오르는 값 — 그때 다시 그린다 */
   assetTick?: number;
+  /** v1.3 — 주변 대사(자동 말풍선) 표시 허용. 힌트·토스트·직접 탭 반응이 없을 때만 true */
+  ambientAllowed?: boolean;
+  /** v1.3 — 입장 확인 중인 가게. 그 가게 간판만 평상시에도 띄운다 */
+  highlightShopJobId?: JobId | null;
+  /** v1.3 — 토스트·즉시 안내가 뜨는 동안에는 말풍선을 모두 내려 한 화면에 한 문장만 남긴다 */
+  suppressBubbles?: boolean;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -276,10 +285,10 @@ interface Rect {
 }
 const overlaps = (a: Rect, b: Rect): boolean => !(a.r <= b.l || a.l >= b.r || a.b <= b.t || a.t >= b.b);
 
-export default function VillageScene({ data, reducedMotion, layoutMode = false, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, bindApi, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap, assetTick = 0 }: Props) {
+export default function VillageScene({ data, reducedMotion, layoutMode = false, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, bindApi, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap, assetTick = 0, ambientAllowed = true, highlightShopJobId = null, suppressBubbles = false }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const latest = useRef({ data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap, assetTick });
-  latest.current = { data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap, assetTick };
+  const latest = useRef({ data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap, assetTick, ambientAllowed, highlightShopJobId, suppressBubbles });
+  latest.current = { data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap, assetTick, ambientAllowed, highlightShopJobId, suppressBubbles };
   const bindApiRef = useRef(bindApi);
   bindApiRef.current = bindApi;
   const signSyncRef = useRef<(() => void) | null>(null);
@@ -577,6 +586,8 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     const signOverlayById = new Map<string, Sprite>();
     let selectedPlot: string | null = null;
     let selectedShopJobId: JobId | null = null;
+    /** v1.3 — 눌러서 목적지로 삼은 가게(걷는 중·도착 확인) — 이 가게만 간판을 띄운다 */
+    let focusedShopJobId: JobId | null = null;
     let worldsReady = false;
     let pendingRefocus = false;
     let insets = { top: 0, bottom: 0, left: 0, right: 0 };
@@ -1407,6 +1418,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
 
     /** 라운드9: 그 건물 문 앞까지 길/다리를 따라 걸어가게 한다 — 도착하면 onArriveBuilding */
     const startWalkToBuilding = (jobId: JobId): boolean => {
+      focusedShopJobId = jobId;
       const d = latest.current.data;
       const b = d.buildings.find((x) => x.jobId === jobId);
       const def = b ? PLOT_LAYOUT[b.plotId] : undefined;
@@ -1478,7 +1490,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     };
 
     // ── 말풍선: 한 번에 딱 1개만 (겹침 없음) ──
-    let activeBubble: { actor: Actor; sprite: Sprite; timer: number; dur: number; w: number; h: number; text: string; accent: string; tailQ: number; tailEdge: BubbleTailEdge; choice: number } | null = null;
+    let activeBubble: { actor: Actor; sprite: Sprite; timer: number; dur: number; w: number; h: number; text: string; accent: string; tailQ: number; tailEdge: BubbleTailEdge; choice: number; direct: boolean } | null = null;
     const clearBubble = () => {
       if (!activeBubble) return;
       const a = activeBubble.actor;
@@ -1488,7 +1500,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       a.sprite.texture = a.normTex;
       activeBubble = null;
     };
-    const showBubble = (a: Actor, text: string, dur = 4.4) => {
+    const showBubble = (a: Actor, text: string, dur = 3.5, direct = false) => {
       clearBubble();
       const accent = a.key === 'mina' ? '#A8BCA1' : a.key === 'toto' ? '#7598B2' : a.key === 'player' ? '#D9A07F' : a.jobId ? jobAccent(a.jobId) : '#A8BCA1';
       const bub = getBubbleSprite(text, accent);
@@ -1496,22 +1508,26 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       sp.anchor.set(0.5, 1);
       sp.zIndex = 100000;
       bubbleLayer.addChild(sp);
-      activeBubble = { actor: a, sprite: sp, timer: dur, dur, w: bub.w, h: bub.h, text, accent, tailQ: 12, tailEdge: 'bottom', choice: 0 };
+      activeBubble = { actor: a, sprite: sp, timer: dur, dur, w: bub.w, h: bub.h, text, accent, tailQ: 12, tailEdge: 'bottom', choice: 0, direct };
       a.bubble = text;
       a.waveTimer = 1.6;
       a.sprite.texture = a.happyTex;
     };
 
-    const nextLine = (a: Actor) => {
-      if (a.lines.length === 0) return;
-      const text = a.lines[a.lineIdx % a.lines.length];
+    // v1.3 — 주변 대사는 12~15자 안팎의 짧은 한마디로 다듬는다 (지시·안내는 힌트·수첩이 맡는다)
+    const nextLine = (a: Actor, direct = true) => {
+      let text: string;
+      if (a.key === 'mina') text = ambientLine('mina', a.lineIdx);
+      else if (a.key === 'toto') text = ambientLine('toto', a.lineIdx);
+      else if (a.key === 'player') text = a.lines[a.lineIdx % Math.max(1, a.lines.length)] ?? '안녕! 같이 걸어 볼까?';
+      else text = shortenAmbient(a.lines[a.lineIdx % Math.max(1, a.lines.length)] ?? '안녕! 좋은 하루야.');
       a.lineIdx += 1;
-      showBubble(a, text);
-      if (a.key !== 'player') latest.current.onNpcTalk(a.name, text);
+      showBubble(a, text, 3.5, direct);
+      if (direct && a.key !== 'player') latest.current.onNpcTalk(a.name, text);
     };
 
-    showBubble(mina, lines.mina[0], 4.8);
-    mina.lineIdx = 1;
+    // 첫 말풍선은 화면의 다른 문장(힌트·토스트)이 없을 때만 조용히 띄운다
+    mina.bubbleCooldown = 0.9;
     toto.lineIdx = 1;
     toto.bubbleCooldown = 3.2;
 
@@ -1703,6 +1719,40 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         rect: fr,
       };
     };
+    /**
+     * v1.3 — 가까운 거리 진입. 전체 보기(올리브 여백 + 작은 지도) 대신, 마지막으로 나온 가게(또는 첫 가게·주인공)를
+     * 중심으로 주변 가게 2~3곳과 주민이 보이는 배율에서 시작한다. 전체 보기·확대·축소는 그대로 쓸 수 있다.
+     */
+    const computeStreet = (fit: { scale: number; cx: number; cy: number }) => {
+      const d = latest.current.data;
+      const availW = Math.max(60, view.vw - insets.left - insets.right);
+      const availH = Math.max(60, view.vh - insets.top - insets.bottom);
+      const targetY = insets.top + availH / 2;
+      const anchorJob = streetAnchorJobId(d.buildings, latest.current.spawnJobId ?? null, playerJobIdOf(d));
+      const b = anchorJob ? d.buildings.find((x) => x.jobId === anchorJob) : undefined;
+      const def = b ? PLOT_LAYOUT[b.plotId] : undefined;
+      if (!def) {
+        // 빈 마을: 주인공과 첫 빈터(p1)가 함께 보이도록 — 둘 다 들어오면 둘 다, 아니면 가까운 거리 배율 하한
+        const p1 = PLOT_LAYOUT.p1;
+        const minX = Math.min(PLAYER_HOME.x - 90, p1.x - 190);
+        const maxX = Math.max(PLAYER_HOME.x + 90, p1.x + 190);
+        const minY = Math.min(PLAYER_HOME.y - 200, p1.y - 300);
+        const maxY = Math.max(PLAYER_HOME.y + 50, p1.y + 90);
+        const scaleBoth = Math.min(availW / Math.max(420, maxX - minX), availH / Math.max(420, maxY - minY));
+        const scale = Math.min(1.0, Math.max(fit.scale * 2.1, scaleBoth));
+        const cx0 = (minX + maxX) / 2;
+        const cy0 = (minY + maxY) / 2 + (view.vh / 2 - targetY) / scale;
+        const cam = clampFocusCam(cx0, cy0, scale);
+        return { scale, cx: cam.cx, cy: cam.cy };
+      }
+      // 가게가 있는 마을: 그 가게 + 주변 2~3곳이 한눈에 들어오는 거리 배율
+      // v1.3 — 4:3·태블릿처럼 세로가 긴 화면에서도 가게 좌우로 이웃 가게 2~3곳이 보이도록 가로 최소 시야(≈1300)를 보장한다
+      const scale = Math.min(1.05, availW / 1200, Math.max(fit.scale * 1.3, Math.min(availW / 1320, availH / 520)));
+      const wantCx = def.x;
+      const wantCy = def.y - 110 + (view.vh / 2 - targetY) / scale;
+      const cam = clampFocusCam(wantCx, wantCy, scale);
+      return { scale, cx: cam.cx, cy: cam.cy };
+    };
     let lastFit: { scale: number; cx: number; cy: number; box?: { minX: number; minY: number; maxX: number; maxY: number } } = { scale: 0.4, cx: FOCUS.cx, cy: FOCUS.cy };
     let camInit = false;
     let reportedWhole: boolean | null = null;
@@ -1742,12 +1792,13 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       view.focusScale = fo.scale;
       const zMin = view.fitScale / view.focusScale;
       if (!camInit) {
-        // 첫 화면: 현재 가게·광장·주민에 맞춘 기본 보기로 바로 시작한다
+        // v1.3 — 첫 화면은 가까운 거리(주변 가게 2~3곳·주민)에서 시작한다 (전체 보기는 버튼으로)
         camInit = true;
-        view.z = fo.scale <= fit.scale * 1.0001 ? zMin : 1;
-        view.whole = fo.scale <= fit.scale * 1.0001;
-        view.cx = fo.cx;
-        view.cy = fo.cy;
+        const st = computeStreet(fit);
+        view.z = Math.max(zMin, Math.min(3.2, st.scale / Math.max(0.05, view.focusScale)));
+        view.whole = false;
+        view.cx = st.cx;
+        view.cy = st.cy;
       }
       if (fly) {
         fly.t += dt / fly.dur;
@@ -1768,7 +1819,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         view.cx = fit.cx;
         view.cy = fit.cy;
       } else {
-        view.z = Math.max(zMin, Math.min(2.4, view.z));
+        view.z = Math.max(zMin, Math.min(3.2, view.z));
         if (view.z <= zMin + 1e-4) {
           // 최소 배율(전체 보기와 같음)에서는 전체 보기와 같은 자리에 둔다
           view.cx = fit.cx;
@@ -1934,6 +1985,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
 
       // 다른 곳을 누르면 열려 있던 확인 바("OO에 들어갈까요?")를 닫는다
       latest.current.onConfirmCancel?.();
+      focusedShopJobId = null;
 
       const actor = hitActor(lx, ly);
       // 라운드9: 가게 위 부탁 표시(노란 느낌표 ! · 초록 체크 ✓) — 누르면 그 가게 문 앞으로 걸어가 입장 확인(광장 표시는 소식 수첩)
@@ -1971,7 +2023,8 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         return;
       }
       // 라운드9: 걷는 도중 주인공을 한 번 탭하면 그 자리에 멈춘다 (별도 '이동 멈춤' 버튼 없음)
-      if (actor && actor.key === 'player' && (playerTarget || player.moving)) {
+      if (actor && actor.key === 'player' && (playerTarget || player.moving) && ly > actor.y - 84) {
+        // (가게 앞에 선 주인공 위쪽=건물 그림을 누르면 멈춤이 아니라 그 가게로 가도록 아래 건물 판정에 맡긴다)
         stopPlayerWalk();
         sound.play('tap');
         setPlayerSelected(true);
@@ -2079,7 +2132,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
         const zMin = view.fitScale / view.focusScale;
         view.whole = false;
-        view.z = Math.max(zMin, Math.min(2.4, dragStart.pinchZ * (dist / dragStart.pinchDist)));
+        view.z = Math.max(zMin, Math.min(3.2, dragStart.pinchZ * (dist / dragStart.pinchDist)));
         return;
       }
       const dx = e.clientX - dragStart.x;
@@ -2113,7 +2166,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       const before = viewToLogical(e.clientX, e.clientY);
       const factor = e.deltaY > 0 ? 0.9 : 1.1;
       const zMin = view.fitScale / view.focusScale;
-      const nextZ = Math.max(zMin, Math.min(2.4, view.z * factor));
+      const nextZ = Math.max(zMin, Math.min(3.2, view.z * factor));
       if (nextZ === view.z) return;
       fly = null;
       view.whole = false;
@@ -2146,7 +2199,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       const fit = computeFit();
       const fo = computeFocus(fit);
       const zMin = fit.scale / fo.scale;
-      const z = view.whole ? Math.max(zMin, 1) : Math.max(zMin, Math.min(2.4, view.z));
+      const z = view.whole ? Math.max(zMin, 1) : Math.max(zMin, Math.min(3.2, view.z));
       const S2 = view.focusScale * z;
       const targetX = insets.left + (view.vw - insets.left - insets.right) / 2;
       const targetY = insets.top + (view.vh - insets.top - insets.bottom) / 2;
@@ -2162,10 +2215,10 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         fly = null;
         if (view.whole) {
           view.whole = false;
-          view.z = Math.max(zMin, Math.min(2.4, view.z * factor));
+          view.z = Math.max(zMin, Math.min(3.2, view.z * factor));
           return;
         }
-        view.z = Math.max(zMin, Math.min(2.4, view.z * factor));
+        view.z = Math.max(zMin, Math.min(3.2, view.z * factor));
       },
       resetView() {
         // 전체 보기 — HUD 바깥 가용 영역에 10개 부지·모든 건물이 들어오도록 fit, 부드럽게 전환
@@ -2175,12 +2228,16 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         setCam(true, fit.scale / fo.scale, fit.cx, fit.cy, true);
       },
       focusView() {
+        // v1.3 — 전체 보기에서 돌아올 때는 가까운 거리(기본 보기)로
         matchMediaInsets();
         const fit = computeFit();
         const fo = computeFocus(fit);
         const zMin = fit.scale / fo.scale;
-        if (!(fo.scale > fit.scale * 1.0001)) setCam(true, zMin, fit.cx, fit.cy, true);
-        else setCam(false, 1, fo.cx, fo.cy, true);
+        const st = computeStreet(fit);
+        setCam(false, Math.max(zMin, Math.min(3.2, st.scale / Math.max(0.05, fo.scale))), st.cx, st.cy, true);
+      },
+      clearShopFocus() {
+        focusedShopJobId = null;
       },
       focusBuilding(jobId: string) {
         const b = latest.current.data.buildings.find((x) => x.jobId === jobId);
@@ -2291,6 +2348,11 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         });
         const signLabels = buildingViews.map((bv) => {
           const showingFull = bv.label.visible;
+          const showingIcon = !showingFull && bv.icon.visible;
+          if (!showingFull && !showingIcon) {
+            // v1.3 — 평상시에는 간판·아이콘을 숨긴다: 보이지 않는 간판은 빈 사각형으로 알린다
+            return { jobId: bv.jobId, x: 0, y: 0, w: 0, h: 0, variant: 'icon' as const, client: { l: 0, t: 0, r: 0, b: 0 } };
+          }
           const cx = showingFull ? bv.label.x : bv.icon.x;
           const cy = showingFull ? bv.label.y : bv.icon.y;
           const wWorld = showingFull ? bv.labelW * (bv.label.scale.x * 2) : bv.iconW * (bv.icon.scale.x * 2);
@@ -2503,13 +2565,18 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           b.layoutRing.alpha = sel ? (calm ? 1 : 0.8 + Math.sin(t * 3.6) * 0.2) : 0.42;
           b.layoutPill.y = b.def.y + 22 + (sel && !calm ? Math.sin(t * 3.4) * 2.4 : 0);
         }
-        // 간판 라벨: 지도 배율 S 와 별개로 화면 크기를 최소/최대 범위로 유지
-        //  - S ≥ 0.30: 직업 아이콘 + 가게 이름 알약(화면 폭 120~250px)
-        //  - S < 0.30(전체 보기): 원형 직업 아이콘만(화면 폭 26~44px) — 겹치지 않고 종류를 구분할 수 있게
-        const fullOk = S >= 0.3;
-        b.label.visible = fullOk;
-        b.icon.visible = !fullOk;
-        if (fullOk) {
+        // 간판 라벨(v1.3): 평소에는 숨기고, 선택/도착한 가게만 이름 알약을 띄운다.
+        //  - 전체 보기: 먼 가게도 찾을 수 있게 작은 원형 직업 아이콘만 보여 주고(누르면 목적지로 걷는다)
+        //  - 가까운 거리(기본): 간판·이름표 없이 건물 그림만. 누른 가게만 이름 알약 + [들어가기] 버튼
+        const focusJob = latest.current.highlightShopJobId ?? focusedShopJobId;
+        const isFocusedShop = b.jobId === focusJob;
+        // v1.3 — 전체 보기에선 간판(이름표) 대신 가게 아이콘만 쓴다(선택된 가게 아이콘은 살짝 커지고 반짝인다).
+        //        가까운 거리(기본 보기)에서만 선택·도착한 가게의 Floating 간판을 띄운다.
+        const showFull = !view.whole && isFocusedShop;
+        const showIcon = view.whole;
+        b.label.visible = showFull;
+        b.icon.visible = showIcon;
+        if (showFull) {
           const sw = clamp(b.labelW * S, 120, 250);
           const k = sw / (b.labelW * S);
           b.label.scale.set(0.5 * k, 0.5 * k);
@@ -2528,12 +2595,14 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           const topCanvas = view.vh / 2 + (b.labelPos.y - worldH - view.cy) * S;
           if (topCanvas < minTop) ly += (minTop - topCanvas) / S;
           b.label.position.set(b.labelPos.x, ly);
-        } else {
+        } else if (showIcon) {
           // 라운드13 2단계: 아주 작은 전체 보기(667×320)에서도 이웃 아이콘끼리 겹치지 않게 최소 폭을 22px 로 낮춘다
           const sw = clamp(b.iconW * S, 22, 44);
-          const k = sw / (b.iconW * S);
+          const focusK = isFocusedShop ? 1.22 + (calm ? 0 : Math.sin(t * 4) * 0.04) : 1;
+          const k = (sw / (b.iconW * S)) * focusK;
           b.icon.scale.set(0.5 * k, 0.5 * k);
           b.icon.position.set(b.def.x, b.def.y - SHOP_FOOTPRINT.ROOF_TOP - 6);
+          b.icon.alpha = isFocusedShop ? 1 : 0.96;
         }
       }
       for (const v of plotViews) {
@@ -2796,11 +2865,19 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         a.shadow.alpha = 0.55 - bob * 0.02;
         // 이름표는 걸을 때 위아래로 튀지 않게 발밑 높이에 고정한다 (이동 중 미세한 흔들림 방지)
         a.tag.position.set(a.x + a.tagDx, a.y + 2 + a.tagOffset);
-        // 이름표 화면 크기 보정 (전체 보기에서는 너무 작아지지 않게만; 겹침 방지를 위해 아주 멀리선 숨김)
-        a.tag.visible = S >= 0.28;
+        // v1.3 — 주민 이름표는 평소에 숨긴다. 주인공·말하는 주민·주인공을 고른(걷기) 동안에만 보인다
+        const talkingNow = !!activeBubble && activeBubble.actor === a;
+        a.tag.visible = S >= 0.28 && (a.key === 'player' || talkingNow || playerSelected);
         a.tag.scale.set(0.5 * tagScreenScale, 0.5 * tagScreenScale);
       }
 
+      // v1.3 — 주변 대사는 다른 문장(힌트·토스트·직접 탭 반응)이 없을 때만. 막히면 주변 말풍선은 바로 내린다
+      if (activeBubble && (latest.current.suppressBubbles || (!activeBubble.direct && !latest.current.ambientAllowed))) {
+        const who = activeBubble.actor;
+        clearBubble();
+        who.waveTimer = 0;
+        who.bubbleCooldown = 2.5 + Math.random() * 2;
+      }
       // 말풍선: 한 번에 1개만 유지 + 화면 크기 보정 + 간판·주민·HUD 회피 배치
       if (activeBubble) {
         const a = activeBubble.actor;
@@ -3002,13 +3079,13 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           a.waveTimer = Math.max(0, a.waveTimer - dt);
           a.sprite.texture = a.waveTimer > 0 ? a.happyTex : a.normTex;
         }
-        // 전체 보기처럼 아주 멀리 줄였을 때는 자동 말풍선을 잠시 멈춘다 (간판·주민을 가리지 않게)
-        if (S >= 0.25) {
+        // 전체 보기처럼 아주 멀리 줄였을 때, 그리고 힌트·토스트가 떠 있을 때는 자동 말풍선을 멈춘다
+        if (S >= 0.25 && latest.current.ambientAllowed && !latest.current.suppressBubbles) {
           for (const a of actors) {
             if (!a.autoTalk) continue;
             a.bubbleCooldown -= dt;
             if (a.bubbleCooldown <= 0 && !activeBubble) {
-              nextLine(a);
+              nextLine(a, false);
               break;
             }
           }

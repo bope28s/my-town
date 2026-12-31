@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { SENTENCE_RANK, isUrgentSentence, toastDurationFor, type SentencePriority } from '../domain/v13';
 import type {
   AnyWorkPayload,
   GameData,
@@ -92,13 +93,17 @@ import {
 } from '../domain/villageEvents';
 
 export type Screen = 'title' | 'create-village' | 'create-resident' | 'village' | 'interior' | 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer' | 'composer' | 'stargazer' | 'teacher' | 'hotelier' | 'album';
-export type ModalId = 'settings' | 'shop' | 'today' | 'help' | 'build' | 'news' | null;
+export type ModalId = 'settings' | 'shop' | 'today' | 'help' | 'build' | 'news' | 'notebook' | null;
 
 export interface ToastMsg {
   id: number;
   text: string;
   icon?: string;
   tone?: 'good' | 'info' | 'soft';
+  /** v1.3 단일 문장 우선순위 — urgent(수동 닫기까지) > direct(2.5초) > hint(3.8초) > ambient(3.5초) */
+  kind?: SentencePriority;
+  /** 자동으로 사라지지 않고 사용자가 닫을 때까지 유지 */
+  sticky?: boolean;
 }
 
 export interface CreationDraft {
@@ -247,7 +252,7 @@ export interface GameStore {
   returnToActivityFromAlbum: () => void;
   openModal: (m: ModalId) => void;
   closeModal: () => void;
-  setToast: (text: string, icon?: string, tone?: ToastMsg['tone']) => void;
+  setToast: (text: string, icon?: string, tone?: ToastMsg['tone'], opts?: { kind?: SentencePriority; durationMs?: number }) => void;
   clearToast: () => void;
   markTutorial: (key: string) => void;
 
@@ -1121,16 +1126,30 @@ export const useGame = create<GameStore>()((set, get) => {
       set({ modal: null });
     },
 
-    setToast(text, icon, tone = 'info') {
+    setToast(text, icon, tone = 'info', opts) {
+      const kind: SentencePriority = opts?.kind ?? (isUrgentSentence(text) ? 'urgent' : 'direct');
+      const cur = get().toast;
+      if (cur) {
+        const curKind: SentencePriority = cur.kind ?? 'direct';
+        // 즉시 조치 안내는 사용자가 닫을 때까지 유지하고, 더 높은 우선순위만 그 자리를 차지한다
+        if (cur.sticky && kind !== 'urgent') return;
+        if (SENTENCE_RANK[curKind] > SENTENCE_RANK[kind]) return;
+      }
       if (toastTimer) clearTimeout(toastTimer);
-      const toast = { id: Date.now(), text, icon, tone };
+      toastTimer = null;
+      const duration = opts?.durationMs ?? toastDurationFor(kind);
+      const toast: ToastMsg = { id: Date.now(), text, icon, tone, kind, sticky: duration === null };
       set({ toast });
-      toastTimer = setTimeout(() => {
-        if (get().toast?.id === toast.id) set({ toast: null });
-      }, 2600);
+      if (duration !== null) {
+        toastTimer = setTimeout(() => {
+          if (get().toast?.id === toast.id) set({ toast: null });
+        }, duration);
+      }
     },
 
     clearToast() {
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = null;
       set({ toast: null });
     },
 

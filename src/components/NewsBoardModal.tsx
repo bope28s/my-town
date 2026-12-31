@@ -43,7 +43,7 @@ export function uniqueOpenGuestIds(events: Array<{ guestId?: string | null }>): 
  * 라운드9 — '소식' 창 = 내 퀘스트 수첩.
  * 수락한 부탁(진행중 · 보고대기)의 진행 상황만 보여 준다. (순간이동 없음 — 건물 위 ! 를 눌러 들어가 수락·보고)
  */
-export function NewsBoardModal() {
+export function NewsBoardModal({ embedded = false }: { embedded?: boolean } = {}) {
   const data = useGame((s) => s.data);
   const closeModal = useGame((s) => s.closeModal);
   const joinEventWithWork = useGame((s) => s.joinEventWithWork);
@@ -216,7 +216,7 @@ export function NewsBoardModal() {
   };
 
   return (
-    <Modal title={`내 퀘스트 수첩 · ${day}일차`} icon="bell" onClose={closeModal} className="news-card" testId="news-board">
+    <Modal title={`내 퀘스트 수첩 · ${day}일차`} icon="bell" onClose={closeModal} className="news-card" testId="news-board" embedded={embedded}>
       <div className="news-lead">
         <Icon name="info" size={15} />
         <span className="news-lead-text">

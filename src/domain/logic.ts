@@ -1245,9 +1245,15 @@ export function getJobXp(data: GameData, jobId: JobId): number {
 export const DEFAULT_SHOP_NAME = '달콤 베이커리';
 export const MAX_DISPLAYED_WORKS = 6;
 
+/**
+ * 가게 이름 — 사용자가 지은 이름(customName·간판 문구)을 쓰고, 빈 값일 때만 그 직업의 기본 이름을 쓴다.
+ * v1.3: 예전에는 빈 이름이면 직업과 상관없이 '달콤 베이커리'로 떨어져 꽃집이 '꽃송이 꽃집' 대신
+ * 다른 이름으로 보이는 불일치가 있었다 — 직업별 기본 이름(jobs.ts buildingName)으로 맞춘다.
+ */
 export function getShopName(building: Building | undefined | null): string {
   if (!building) return DEFAULT_SHOP_NAME;
-  return cleanName(building.customName || building.facade.signText || '', DEFAULT_SHOP_NAME, 16);
+  const fallback = JOB_BY_ID[building.jobId]?.buildingName ?? DEFAULT_SHOP_NAME;
+  return cleanName(building.customName || building.facade.signText || '', fallback, 16);
 }
 
 export function renameShop(

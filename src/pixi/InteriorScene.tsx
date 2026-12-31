@@ -233,6 +233,8 @@ export interface InteriorApi {
   zoomBy(factor: number, clientX?: number, clientY?: number): void;
   /** 확대·이동을 기본(맞춤 100%)으로 되돌린다 */
   resetView(): void;
+  /** v1.3 — 저장해 둔 방 위치·배율로 되돌린다 (공간 꾸미기 종료 뒤 같은 시점으로 복귀) */
+  setView(zoom: number, cx: number, cy: number): void;
   getView(): { scale: number; ox: number; oy: number; vw: number; vh: number; zoom: number; baseScale: number; cx: number; cy: number };
   getGuideState(): GuideState;
   getSnapshot(): {
@@ -309,6 +311,14 @@ interface Props {
   crewBubbleAvoid?: ReadonlyArray<VisitorScreenRect>;
   /** 라운드9: 담당 크루를 탭했을 때 */
   onCrewTap?: () => void;
+  /** v1.3 — 공간 꾸미기 모드. false(평소)면 가구를 끌어 옮길 수 없다 */
+  decorMode?: boolean;
+  /** v1.3 — 말풍선이 없을 때 크루 머리 위에 작게 띄우는 핀(수락·보고 대기 표시) */
+  crewPin?: { label: string; color: string } | null;
+  /** v1.3 — 평소 모드에서 가구를 끌려 할 때 최초 1회 안내 */
+  onMoveBlocked?: () => void;
+  /** v1.3 — 빈 곳을 탭했을 때 (말풍선 즉시 닫기) */
+  onBackgroundTap?: () => void;
   bindApi?: (api: InteriorApi | null) => void;
 }
 
@@ -651,11 +661,15 @@ export default function InteriorScene({
   crewBubble,
   crewBubbleAvoid,
   onCrewTap,
+  decorMode = true,
+  crewPin = null,
+  onMoveBlocked,
+  onBackgroundTap,
   bindApi,
 }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const latest = useRef({ data, building, placements, selectedPlacementId, pendingItemId, dragGhost, reducedMotion, playerSelected, onSelect, onRequestMove, onRequestAdd, onRequestPlayerPos, onPlayerSelectChange, onZoomChange, crewBubble, crewBubbleAvoid, onCrewTap });
-  latest.current = { data, building, placements, selectedPlacementId, pendingItemId, dragGhost, reducedMotion, playerSelected, onSelect, onRequestMove, onRequestAdd, onRequestPlayerPos, onPlayerSelectChange, onZoomChange, crewBubble, crewBubbleAvoid, onCrewTap };
+  const latest = useRef({ data, building, placements, selectedPlacementId, pendingItemId, dragGhost, reducedMotion, playerSelected, onSelect, onRequestMove, onRequestAdd, onRequestPlayerPos, onPlayerSelectChange, onZoomChange, crewBubble, crewBubbleAvoid, onCrewTap, decorMode, crewPin, onMoveBlocked, onBackgroundTap });
+  latest.current = { data, building, placements, selectedPlacementId, pendingItemId, dragGhost, reducedMotion, playerSelected, onSelect, onRequestMove, onRequestAdd, onRequestPlayerPos, onPlayerSelectChange, onZoomChange, crewBubble, crewBubbleAvoid, onCrewTap, decorMode, crewPin, onMoveBlocked, onBackgroundTap };
   const rerenderRef = useRef<(() => void) | null>(null);
   const roomSyncRef = useRef<(() => void) | null>(null);
   const resetViewRef = useRef<(() => void) | null>(null);
@@ -1246,6 +1260,78 @@ export default function InteriorScene({
     let crewBubbleSprite: Sprite | null = null;
     let crewBubbleShown = '';
     let crewBubbleRect: VisitorScreenRect | null = null;
+    let crewPinSprite: Sprite | null = null;
+    let crewPinShown = '';
+    /** v1.3 — 크루 머리 위 작은 핀(!·✓) 캔버스 — 말풍선 대신 짧게 상태만 알린다 */
+    const getCrewPinCanvas = (label: string, color: string): { canvas: HTMLCanvasElement; pxW: number; pxH: number } => {
+      const c = document.createElement('canvas');
+      c.width = 120;
+      c.height = 120;
+      const ctx = c.getContext('2d') as CanvasRenderingContext2D;
+      ctx.clearRect(0, 0, c.width, c.height);
+      ctx.save();
+      ctx.shadowColor = 'rgba(40,32,22,0.28)';
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetY = 4;
+      ctx.beginPath();
+      ctx.arc(60, 52, 40, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.restore();
+      ctx.lineWidth = 7;
+      ctx.strokeStyle = '#FFFDF6';
+      ctx.beginPath();
+      ctx.arc(60, 52, 40, 0, Math.PI * 2);
+      ctx.stroke();
+      // 꼬리
+      ctx.beginPath();
+      ctx.moveTo(48, 86);
+      ctx.lineTo(60, 110);
+      ctx.lineTo(72, 86);
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.fillStyle = label === '✓' ? '#2C624C' : '#4A3A1E';
+      ctx.font = '900 54px "Jua", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, 60, 55);
+      return { canvas: c, pxW: c.width, pxH: c.height };
+    };
+    const destroyCrewPin = () => {
+      if (crewPinSprite) {
+        try {
+          if (crewPinSprite.parent) crewPinSprite.parent.removeChild(crewPinSprite);
+          crewPinSprite.destroy();
+        } catch {
+          /* noop */
+        }
+      }
+      crewPinSprite = null;
+      crewPinShown = '';
+    };
+    const updateCrewPin = (pin: { label: string; color: string }) => {
+      if (!crew) return;
+      const key = `${pin.label}|${pin.color}`;
+      if (!crewPinSprite || crewPinShown !== key) {
+        destroyCrewPin();
+        const built = getCrewPinCanvas(pin.label, pin.color);
+        const sp = new Sprite(texFromCanvas(built.canvas));
+        sp.anchor.set(0.5, 1);
+        sp.scale.set(0.3); // 120px 캔버스 → 화면 약 36px
+        sp.label = 'crew-pin';
+        bubbleLayer.addChild(sp);
+        crewPinSprite = sp;
+        crewPinShown = key;
+      }
+      const sp = crewPinSprite;
+      if (!sp) return;
+      const sx = view.ox + crew.x * view.scale;
+      const headY = view.oy + (crew.y - 136) * view.scale;
+      const bob = latest.current.reducedMotion ? 0 : Math.sin(performance.now() / 420) * 2.4;
+      sp.position.set(sx, headY + bob);
+      sp.visible = !hidingTalkBubbles();
+    };
     /** 이 가게의 전담 크루(주인공과 다른 주민일 때만) — 예전 세이브처럼 주인공이 그 가게를 겸하면 null */
     const crewResidentForNow = (): Resident | null => {
       const d = latest.current.data;
@@ -1273,10 +1359,14 @@ export default function InteriorScene({
     const updateCrew = () => {
       if (!crew) return;
       const text = latest.current.crewBubble ?? '';
+      const pin = latest.current.crewPin ?? null;
       if (!text) {
         if (crewBubbleSprite) destroyCrewBubble();
+        if (pin && latest.current.decorMode) updateCrewPin(pin);
+        else destroyCrewPin();
         return;
       }
+      destroyCrewPin();
       if (text !== crewBubbleShown) {
         destroyCrewBubble();
         const built = getVisitorBubbleCanvas(crew.resident.name, text, crew.accent);
@@ -2095,6 +2185,8 @@ export default function InteriorScene({
     let panPending: { pointerId: number; startX: number; startY: number; cx: number; cy: number; moved: boolean } | null = null;
     const pointers = new Map<number, { x: number; y: number }>();
     let pinchState: { dist: number; zoom: number; cx: number; cy: number; midX: number; midY: number; scale: number } | null = null;
+    /** v1.3 — 평소 모드에서 가구를 끌려 한 손가락 — 움직이면 최초 1회 안내를 알린다 */
+    let blockedFurniture: { pointerId: number; startX: number; startY: number } | null = null;
 
     const playerHitAt = (lx: number, ly: number): boolean => {
       if (!playerAnim || !playerView) return false;
@@ -2274,16 +2366,21 @@ export default function InteriorScene({
           grabOffsetX = cell.col - hit.x;
           grabOffsetY = cell.row - hit.y;
         }
-        pendingDrag = {
-          placementId: hit.placementId,
-          itemId: hit.itemId,
-          rotation: hit.rotation,
-          surface: hit.surfaceId,
-          grabOffsetX,
-          grabOffsetY,
-          startClientX: e.clientX,
-          startClientY: e.clientY,
-        };
+        if (latest.current.decorMode) {
+          pendingDrag = {
+            placementId: hit.placementId,
+            itemId: hit.itemId,
+            rotation: hit.rotation,
+            surface: hit.surfaceId,
+            grabOffsetX,
+            grabOffsetY,
+            startClientX: e.clientX,
+            startClientY: e.clientY,
+          };
+        } else {
+          // v1.3 평소 모드 — 가구는 제자리에. 끌려고 하면 '공간 꾸미기'를 안내한다
+          blockedFurniture = { pointerId: e.pointerId, startX: e.clientX, startY: e.clientY };
+        }
         if (latest.current.selectedPlacementId !== hit.placementId) {
           latest.current.onSelect(hit.placementId);
           sound.play('tap');
@@ -2335,6 +2432,11 @@ export default function InteriorScene({
           syncView();
           return;
         }
+      }
+      if (blockedFurniture && blockedFurniture.pointerId === e.pointerId && Math.hypot(dx, dy) > 8) {
+        blockedFurniture = null;
+        latest.current.onMoveBlocked?.();
+        return;
       }
       if (!tapStart.moved && Math.hypot(dx, dy) > 6) tapStart.moved = true;
       if (!tapStart.moved) return;
@@ -2455,6 +2557,7 @@ export default function InteriorScene({
         }
         return;
       }
+      blockedFurniture = null;
       if (!tapStart || tapStart.pointerId !== e.pointerId) return;
       const wasMoved = tapStart.moved;
       const ds = dragState;
@@ -2473,11 +2576,13 @@ export default function InteriorScene({
       panPending = null;
       tapStart = null;
 
-      // 담당 크루 탭 → 주문/부탁 진행
+      // 담당 크루 탭 → 주문/부탁 진행 (v1.3: 말풍선 다시 3.5초 보여 주기)
       if (cp && !wasMoved) {
         latest.current.onCrewTap?.();
         return;
       }
+      // v1.3 — 다른 곳(빈 곳·가구)을 탭하면 크루 말풍선을 즉시 닫는다
+      if (!wasMoved && !cp) latest.current.onBackgroundTap?.();
       // ── 플레이어 캐릭터 끌어다 놓기 ──
       if (pd) {
         if (playerDragTarget && playerDragTarget.surface === 'floor' && playerDragTarget.valid) {
@@ -2656,6 +2761,13 @@ export default function InteriorScene({
         view.zoom = 1;
         view.cx = ROOM.W / 2;
         view.cy = ROOM.H / 2;
+        syncView();
+      },
+      setView(zoom: number, cx: number, cy: number) {
+        view.zoom = clampNum(zoom, 1, INTERIOR_MAX_ZOOM);
+        view.cx = cx;
+        view.cy = cy;
+        view.scale = view.baseScale * view.zoom;
         syncView();
       },
       getView() {

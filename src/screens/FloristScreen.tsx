@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useGame, activityDraftKey } from '../store/gameStore';
 import { serializeFloristDraft } from '../domain/activityDrafts';
-import { CoinPill, Modal, XpPill, TopBar } from '../components/common';
+import { Modal } from '../components/common';
 import { Icon, conditionIcon } from '../components/Icon';
 import WorkResultModal from '../components/WorkResultModal';
 import WorksLimitModal from '../components/WorksLimitModal';
-import { josa } from '../domain/josa';
 import type {
   FloristCare,
   FloristFlowerId,
@@ -26,7 +25,6 @@ import {
   FLORIST_CARE_LABELS,
   FLORIST_CARE_STEP,
   FLORIST_FLOWERS,
-  FLORIST_FLOWER_NEEDS,
   FLORIST_LEAVES,
   FLORIST_RIBBONS,
   FLORIST_TINTS,
@@ -42,7 +40,6 @@ import {
   floristLeafDefs,
   floristSlotDefs,
   floristStemGuides,
-  floristVesselColorName,
   floristVesselLayout,
   floristVesselMouth,
   floristVesselName,
@@ -51,6 +48,7 @@ import {
 } from '../data/florist';
 import { allConditionsMet } from '../data/baker';
 import { getShopName } from '../domain/logic';
+import { floristNextBlockReason, floristOrderChipText, type FloristArrangeTab } from '../domain/v13';
 import {
   floristFlowerSpriteUrl,
   floristLeafSpriteUrl,
@@ -156,9 +154,8 @@ export default function FloristScreen() {
   const completeOrder = useGame((s) => s.completeOrder);
   const saveFreeCreation = useGame((s) => s.saveFreeCreation);
   const leaveBaker = useGame((s) => s.leaveBaker);
-  const openBaker = useGame((s) => s.openBaker);
   const openAlbum = useGame((s) => s.openAlbum);
-  const openModal = useGame((s) => s.openModal);
+  const openBaker = useGame((s) => s.openBaker);
   const setToast = useGame((s) => s.setToast);
 
   const mission = useMemo(
@@ -225,19 +222,42 @@ export default function FloristScreen() {
     initialDraft?.selectedTint ?? (orderTint && FLORIST_TINTS.some((t) => t.id === orderTint) ? (orderTint as FloristTintId) : 'pink'),
   );
   const [selectedLeaf, setSelectedLeaf] = useState<FloristLeafId>(initialDraft?.selectedLeaf ?? 'green');
-  const arrangeScrollRef = useRef<HTMLDivElement | null>(null);
-  const flowerGroupRef = useRef<HTMLDivElement | null>(null);
-  const leafGroupRef = useRef<HTMLDivElement | null>(null);
-  const vesselGroupRef = useRef<HTMLDivElement | null>(null);
+  // ── v1.3 작업대 정리: 한 번에 한 단계·한 도구 그룹만 펼친다 ──────────────────
+  const [arrangeTab, setArrangeTab] = useState<FloristArrangeTab>('vessel');
+  const [tintPaletteOpen, setTintPaletteOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [orderOpen, setOrderOpen] = useState(false);
+  type UndoSnap = {
+    vessel: FloristVesselId; vesselColor: string; stems: FloristStem[]; leaves: FloristLeafPlacement[];
+    care: FloristCare; trimmedLeaves: number; ribbon: string; card: string; stage: Stage;
+  };
+  const [undoStack, setUndoStack] = useState<UndoSnap[]>([]);
+  const pushUndo = () => {
+    setUndoStack((prev) => [
+      ...prev.slice(-29),
+      { vessel, vesselColor, stems: stems.map((x) => ({ ...x })), leaves: leaves.map((x) => ({ ...x })), care: { ...care }, trimmedLeaves, ribbon, card, stage },
+    ]);
+  };
+  const undoLast = () => {
+    const last = undoStack[undoStack.length - 1];
+    if (!last) return;
+    setVessel(last.vessel);
+    setVesselColor(last.vesselColor);
+    setStems(last.stems);
+    setLeaves(last.leaves);
+    setCare(last.care);
+    setTrimmedLeaves(last.trimmedLeaves);
+    setRibbon(last.ribbon);
+    setCard(last.card);
+    setStage(last.stage);
+    setMissing(null);
+    setUndoStack((prev) => prev.slice(0, -1));
+    sound.play('page');
+  };
+  // v1.3 — 그릇·꽃·잎은 한 번에 하나만 펼친다: 그룹 이동은 탭 전환
   const scrollToolsTo = (which: 'vessel' | 'flower' | 'leaf') => {
-    const sc = arrangeScrollRef.current;
-    const g = which === 'flower' ? flowerGroupRef.current : which === 'leaf' ? leafGroupRef.current : vesselGroupRef.current;
-    if (!sc || !g) return;
-    const sr = sc.getBoundingClientRect();
-    const gr = g.getBoundingClientRect();
-    const left = Math.max(0, sc.scrollLeft + (gr.left - sr.left) - 6);
-    const top = Math.max(0, sc.scrollTop + (gr.top - sr.top) - 4);
-    sc.scrollTo({ left, top, behavior: 'smooth' });
+    setArrangeTab(which);
+    setTintPaletteOpen(false);
   };
 
   const [exitConfirm, setExitConfirm] = useState(false);
@@ -316,9 +336,6 @@ export default function FloristScreen() {
   const freeXp = firstFree ? 5 : 0;
   const building = data.buildings.find((b) => b.jobId === 'florist');
   const shopName = getShopName(building);
-  const jobProgress = data.jobProgress.find((p) => p.jobId === 'florist');
-  const orderTitle = isFree ? '자유 창작' : mission?.orderTitle ?? '주문';
-  const orderFrom = isFree ? '나의 상상' : `${mission?.fromName ?? '친구'}의 부탁`;
 
   const vesselDef = VESSEL_BY_ID[vessel];
   const vesselImg = useMemo(() => floristVesselSpriteUrl(vessel, vesselColor), [vessel, vesselColor]);
@@ -371,6 +388,7 @@ export default function FloristScreen() {
 
   // ── 1단계: 그릇·봉오리·잎 ───────────────────────────────────────
   const chooseVessel = (id: FloristVesselId) => {
+    pushUndo();
     setVessel(id);
     const def = VESSEL_BY_ID[id];
     if (!def.colors.some((c) => c.id === vesselColor)) setVesselColor(def.colors[0].id);
@@ -379,10 +397,12 @@ export default function FloristScreen() {
     window.requestAnimationFrame(() => scrollToolsTo('flower'));
   };
   const chooseVesselColor = (c: string) => {
+    pushUndo();
     setVesselColor(c);
     sound.play('snap');
   };
   const tapFlowerSlot = (slotId: number) => {
+    pushUndo();
     const occupied = stemSlotOf(slotId);
     if (occupied) {
       setStems((prev) => prev.filter((s) => s.slot !== slotId));
@@ -393,6 +413,7 @@ export default function FloristScreen() {
     sound.play('pop');
   };
   const tapLeafSlot = (slotId: number) => {
+    pushUndo();
     const occupied = leafSlotOf(slotId);
     if (occupied) {
       setLeaves((prev) => prev.filter((l) => l.slot !== slotId));
@@ -403,7 +424,9 @@ export default function FloristScreen() {
     sound.play('place');
   };
   const clearArrangement = () => {
+    pushUndo();
     setStems([]);
+    setMoreOpen(false);
     setLeaves([]);
     sound.play('remove');
   };
@@ -416,6 +439,7 @@ export default function FloristScreen() {
         sound.play('softError');
         return prev;
       }
+      pushUndo();
       const next: FloristCare = { ...prev, [key]: v };
       // 물을 줄 때마다 영양제가 조금씩 씻겨 내려가요 — 물 먼저, 영양제는 나중에!
       if (key === 'water' && delta > 0) next.nutrient = Math.max(0, prev.nutrient - 5);
@@ -425,6 +449,7 @@ export default function FloristScreen() {
   };
   const trimWilted = () => {
     if (wiltedLeft <= 0) return;
+    pushUndo();
     setTrimmedLeaves((n) => Math.min(FLORIST_WILTED_COUNT, n + 1));
     sound.play('snip');
     if (wiltedLeft === 1) setTimeout(() => sound.play('sparkle'), 140);
@@ -432,10 +457,12 @@ export default function FloristScreen() {
 
   const goCare = () => {
     if (stems.length === 0) {
+      // v1.3 — 색으로만 막지 않고 한 가지 행동을 문장으로 알려 준다
       sound.play('softError');
       setToast('꽃 봉오리를 하나 이상 꽂아 주세요! 자리를 누르면 꽂혀요.', 'info', 'soft');
       return;
     }
+    pushUndo();
     setMissing(null);
     sound.play('whoosh');
     setStage('care');
@@ -451,16 +478,20 @@ export default function FloristScreen() {
       setToast('물·햇빛·영양제를 모두 초록 구간에 맞춰야 꽃이 활짝 펴요!', 'info', 'soft');
       return;
     }
+    pushUndo();
     setMissing(null);
     sound.play('bloom');
     setStage('bloom');
   };
   const goArrange = () => {
+    pushUndo();
     setMissing(null);
     sound.play('page');
     setStage('arrange');
+    setArrangeTab('vessel');
   };
   const goCareBack = () => {
+    pushUndo();
     setMissing(null);
     sound.play('page');
     setStage('care');
@@ -482,6 +513,8 @@ export default function FloristScreen() {
 
   /** 자유 창작 — 빠르게 예쁜 조합을 채워 준다 */
   const quickFill = () => {
+    setMoreOpen(false);
+    pushUndo();
     if (stage === 'arrange') {
       const picks: FloristStem[] = [
         { flower: selectedFlower, tint: selectedTint, slot: 0, bloom: 1 },
@@ -594,142 +627,119 @@ export default function FloristScreen() {
     leaveBaker();
   };
 
+  // v1.3 — 무대 위 안내도 짧은 한마디만
   const speech =
     stage === 'arrange'
       ? stems.length === 0
-        ? '그릇을 고르고, 꽃 봉오리와 잎을 자리에 꽂아요!'
-        : `봉오리 ${stems.length}송이 · 잎 ${leaves.length}가지 — 자리를 눌러 빼거나 바꿀 수 있어요`
+        ? '빈 자리를 눌러 꽃을 꽂아 봐'
+        : `${stems.length}송이 · 자리를 눌러 바꿔요`
       : stage === 'care'
         ? wiltedLeft > 0
-          ? `시든 잎이 ${wiltedLeft}장 남았어요! 무대에서 시든 잎을 눌러 정리해요`
+          ? `시든 잎 ${wiltedLeft}장을 눌러 정리해`
           : careOk
-            ? '물·햇빛·영양제 모두 알맞아요! 이제 꽃을 피워 볼까요?'
-            : '물·햇빛·영양제를 초록 구간에 맞춰요. 물을 주면 영양제가 조금 씻겨 내려가요!'
-        : '봉오리가 활짝 피었어요! 리본과 카드로 마무리해요';
+            ? '알맞아! 이제 꽃을 피워 봐'
+            : '물·햇빛·영양제를 초록에 맞춰 봐'
+        : '리본과 카드로 마무리해 봐';
+
+  const blockReason = floristNextBlockReason(stage, { stems: stems.length, careOk, wiltedLeft });
+  const orderChipText = isFree ? '' : floristOrderChipText(checks);
+  const firstEmptySlotId = stems.length === 0 && stage === 'arrange' ? (slotDefs.find((s) => !stemSlotOf(s.id))?.id ?? null) : null;
+  const displayCheckList = checks;
 
   return (
-    <div className="screen baker-screen activity-screen florist-screen florist-lab" data-testid="florist-screen" data-stage={stage}>
-      <TopBar
-        left={
-          <>
-            <button className="btn btn-ghost btn-sm back-btn" data-testid="florist-back-btn" onClick={onBack}>
-              <Icon name="arrowLeft" size={15} /> <span>{shopName}{josa(shopName, '으로/로')}</span>
+    <div className="screen baker-screen activity-screen florist-screen florist-lab florist-v13" data-testid="florist-screen" data-stage={stage}>
+      <header className="hud hud-v13 flo-hud">
+        <div className="hud-left">
+          <button className="btn btn-ghost btn-sm back-btn" data-testid="florist-back-btn" onClick={onBack}>
+            <Icon name="arrowLeft" size={15} /> <span>{shopName}</span>
+          </button>
+        </div>
+        <div className="hud-center">
+          <ol className="flo-steps" aria-label="꽃꽂이 순서">
+            {STAGES.map((s, i) => (
+              <li
+                key={s.id}
+                className={`flo-step ${stage === s.id ? 'now' : ''} ${STAGES.findIndex((x) => x.id === stage) > i ? 'done' : ''}`}
+                data-testid={`florist-stage-${s.id}`}
+                aria-current={stage === s.id ? 'step' : undefined}
+              >
+                <b>{i + 1}</b> {s.label}
+              </li>
+            ))}
+          </ol>
+        </div>
+        <div className="hud-right">
+          <button
+            type="button"
+            className="btn-hud-v13 flo-undo"
+            data-testid="flo-undo-btn"
+            disabled={undoStack.length === 0}
+            aria-label="되돌리기"
+            title="되돌리기"
+            onClick={undoLast}
+          >
+            <Icon name="undo" size={17} />
+            <span className="hud-btn-label">되돌리기</span>
+          </button>
+          {(isFree || stems.length > 0 || leaves.length > 0) && (
+            <button
+              type="button"
+              className="btn-hud-v13 flo-more-btn"
+              data-testid="flo-more-btn"
+              aria-label="더보기"
+              aria-expanded={moreOpen}
+              onClick={() => {
+                sound.play('tap');
+                setMoreOpen((v) => !v);
+              }}
+            >
+              <Icon name="menu" size={19} />
             </button>
-            <span className="hud-village">
-              <Icon name={isFree ? 'palette' : 'flower'} size={16} /> {isFree ? '자유 창작' : '꽃내음 화원 · 봉오리 개화 꽃꽂이'}
-            </span>
-          </>
-        }
-        center={
-          <>
-            <CoinPill coins={data.village.coins} />
-            <XpPill progress={jobProgress} />
-          </>
-        }
-        right={
-          <>
-            <button className="btn btn-hud btn-sage" data-testid="florist-album-btn" onClick={() => openAlbum()}>
-              <Icon name="book" size={18} />
-              <span className="hud-btn-label">앨범</span>
-            </button>
-            <button className="btn btn-hud btn-ghost" onClick={() => openModal('settings')}>
-              <Icon name="settings" size={18} />
-              <span className="hud-btn-label">설정</span>
-            </button>
-          </>
-        }
-      />
+          )}
+        </div>
+      </header>
 
-      <div className="baker-body">
-        <aside className="order-panel florist-order" data-testid="order-panel">
-          <div className="order-panel-scroll">
-            <div className="order-head">
-              <span className="order-icon" data-testid="order-icon">
-                <Icon name={isFree ? 'palette' : 'flower'} size={26} strokeWidth={1.4} />
-              </span>
-              <div>
-                <div className="order-from">{orderFrom}</div>
-                <div className="order-title" data-testid="order-title">
-                  {orderTitle}
-                </div>
-              </div>
-            </div>
-            {!isFree && (
-              <>
-                <div className="order-label">꼭 필요한 것 {conditions.length}가지</div>
-                <ul className="cond-list">
-                  {checks.map((c) => (
-                    <li key={c.key} className={`cond-item ${c.met ? 'ok' : ''}`} data-testid={`cond-${c.key}`} data-met={c.met ? 'true' : 'false'}>
-                      <span className="cond-mark" aria-hidden="true">
-                        {c.met ? <Icon name="check" size={12} strokeWidth={2.2} /> : null}
-                      </span>
-                      <span className="cond-ico" aria-hidden="true">
-                        <Icon name={conditionIcon(c.key, condDefByKey.get(c.key)?.value)} size={17} />
-                      </span>
-                      <span className="cond-text">
-                        <b>{c.label}</b>
-                        <small>{c.met ? '했어요!' : c.hint}</small>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <div className="free-ribbon">
-                  <Icon name="heart" size={16} />
-                  <span>
-                    나머지는 <b>마음대로!</b>
-                    <small>그릇 색 · 꽃 색 · 자리 · 잎 · 리본 · 카드를 자유롭게</small>
-                  </span>
-                </div>
-              </>
-            )}
+      {moreOpen && (
+        <>
+          <button type="button" className="village-menu-backdrop" aria-label="더보기 닫기" onClick={() => setMoreOpen(false)} />
+          <div className="village-menu-panel flo-more-panel" data-testid="flo-more-panel" role="menu" aria-label="더보기">
             {isFree && (
-              <div className="free-ribbon big">
-                <Icon name="palette" size={20} />
-                <span>
-                  무엇이든 <b>마음대로!</b>
-                  <small>그릇·꽃·색·자리·가꾸기·마무리를 내 마음껏 꾸며요.</small>
-                </span>
-              </div>
+              <button type="button" className="village-menu-item" data-testid="flo-quick-btn" role="menuitem" onClick={quickFill}>
+                <Icon name="sparkle" size={18} /> {stage === 'arrange' ? '빠르게 꽂기' : stage === 'care' ? '빠르게 가꾸기' : '빠르게 완성'}
+              </button>
             )}
-            {/* 꽃꽂이 메모 — 지금까지 꽂은 구성 */}
-            <div className="flo-memo-card" data-testid="flo-memo-card">
-              <div className="flo-memo-head">
-                <img src={vesselImg} alt="" draggable={false} />
-                <div>
-                  <b>{floristVesselName(vessel)} · {floristVesselColorName(vessel, vesselColor)}</b>
-                  <small>봉오리 {stems.length}송이 · 잎 {leaves.length}가지</small>
-                </div>
-              </div>
-              <div className="flo-memo-care">
-                {FLORIST_CARE_KEYS.map((k) => {
-                  const ok = floristCareInZone(care[k], zone[k]);
-                  return (
-                    <span key={k} className={`flo-care-chip ${ok ? 'ok' : ''}`} data-testid={`flo-care-chip-${k}`} data-ok={ok ? 'true' : 'false'}>
-                      {FLORIST_CARE_LABELS[k].icon} {FLORIST_CARE_LABELS[k].name} {ok ? '✓' : ''}
-                    </span>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-          <div className="order-panel-foot">
-            <div className="baker-steps" aria-label="꽃꽂이 순서">
-              {STAGES.map((s, i) => (
-                <span key={s.id} className={`bstep ${stage === s.id ? 'now' : ''} ${STAGES.findIndex((x) => x.id === stage) > i ? 'done' : ''}`} data-testid={`florist-stage-${s.id}`}>
-                  <b>{i + 1}</b>
-                  {s.label}
-                </span>
-              ))}
-            </div>
-            {data.works.length >= 200 && (
-              <div className="works-limit-pill" data-testid="works-limit-pill">
-                <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 새 작품 저장 전에 하나를 정리해요
-              </div>
+            {(stems.length > 0 || leaves.length > 0) && (
+              <button type="button" className="village-menu-item" data-testid="flo-clear-btn" role="menuitem" onClick={clearArrangement}>
+                <Icon name="undo" size={18} /> 모두 비우기
+              </button>
             )}
           </div>
-        </aside>
+        </>
+      )}
 
+      <div className="baker-body flo-body-v13">
         <div className="baker-stage-wrap">
+          {!isFree && mission && (
+            <div className="flo-top-chips">
+              <button
+                type="button"
+                className="flo-order-chip"
+                data-testid="flo-order-chip"
+                aria-label="주문 조건 전체 보기"
+                onClick={() => {
+                  sound.play('tap');
+                  setOrderOpen(true);
+                }}
+              >
+                <Icon name="flower" size={13} /> {orderChipText} <Icon name="arrowRight" size={12} />
+              </button>
+            </div>
+          )}
+          {data.works.length >= 200 && (
+            <div className="flo-album-full" data-testid="works-limit-pill" role="alert">
+              <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 저장 전에 하나를 정리해요
+            </div>
+          )}
           {/* 무대 — 1·2·3단계가 같은 탁자 위에서 이어진다 */}
           <div
             className={`activity-stage flo-stage ${stage === 'bloom' ? 'is-bloom' : ''} ${stage === 'care' ? 'is-care' : ''}`}
@@ -882,7 +892,7 @@ export default function FloristScreen() {
                   <button
                     key={`slot-${slot.id}`}
                     type="button"
-                    className={`flo-flower-slot ${st ? 'filled' : ''} ${st && bloomed ? 'reveal' : ''}`}
+                    className={`flo-flower-slot ${st ? 'filled' : ''} ${st && bloomed ? 'reveal' : ''} ${slot.id === firstEmptySlotId ? 'is-first-hint' : ''}`}
                     style={{
                       left: `${slot.x}%`,
                       top: `${slot.y}%`,
@@ -972,319 +982,202 @@ export default function FloristScreen() {
             </div>
           )}
 
-          {/* ── 단계별 도구판 ── */}
-          {stage === 'arrange' && (
-            <div className="baker-tools activity-tools flo-tools flo-arrange-tools" data-testid="flo-arrange-tools">
-              <div className="activity-tool-scroll" ref={arrangeScrollRef}>
-                <div className="tool-group scroll-x" ref={vesselGroupRef}>
-                  <span className="tool-label">
-                    그릇 <small>꽃을 꽂을 그릇을 골라요</small>
-                  </span>
-                  <div className="chip-row">
-                    {FLORIST_VESSELS.map((v) => (
-                      <button
-                        key={v.id}
-                        className={`cake-chip flo-vessel-chip ${vessel === v.id ? 'on' : ''}`}
-                        data-testid={`flo-vessel-${v.id}`}
-                        aria-pressed={vessel === v.id}
-                        title={v.hint}
-                        onClick={() => chooseVessel(v.id)}
-                      >
-                        {v.name}
+          {/* ── v1.3 하단 떠 있는 크림 트레이 — 지금 단계에서 쓸 도구만 펼친다 ── */}
+          <div className={`flo-tray flo-tray-${stage}`} data-testid="flo-tray" data-stage={stage}>
+            {stage === 'arrange' && (
+              <>
+                <div className="flo-tray-tabs" role="tablist" aria-label="꽃기 도구">
+                  <button type="button" role="tab" aria-selected={arrangeTab === 'vessel'} className={`flo-tray-tab ${arrangeTab === 'vessel' ? 'on' : ''}`} data-testid="flo-tab-vessel" onClick={() => { sound.play('tap'); scrollToolsTo('vessel'); }}>그릇</button>
+                  <button type="button" role="tab" aria-selected={arrangeTab === 'flower'} className={`flo-tray-tab ${arrangeTab === 'flower' ? 'on' : ''}`} data-testid="flo-goto-flowers" onClick={() => { sound.play('tap'); scrollToolsTo('flower'); }}>꽃</button>
+                  <button type="button" role="tab" aria-selected={arrangeTab === 'leaf'} className={`flo-tray-tab ${arrangeTab === 'leaf' ? 'on' : ''}`} data-testid="flo-goto-leaves" onClick={() => { sound.play('tap'); scrollToolsTo('leaf'); }}>잎</button>
+                </div>
+                <div className="flo-tray-row" role="tabpanel" data-tab={arrangeTab}>
+                  {arrangeTab === 'vessel' && (
+                    <div className="flo-tray-options" data-testid="flo-tray-vessel">
+                      {FLORIST_VESSELS.map((v) => (
+                        <button key={v.id} type="button" className={`flo-pick ${vessel === v.id ? 'on' : ''}`} data-testid={`flo-vessel-${v.id}`} aria-pressed={vessel === v.id} title={v.hint} onClick={() => chooseVessel(v.id)}>
+                          {v.name}
+                        </button>
+                      ))}
+                      <span className="flo-tray-sep" aria-hidden="true" />
+                      {vesselDef.colors.map((c) => (
+                        <button key={c.id} type="button" className={`flo-tint ${vesselColor === c.id ? 'on' : ''}`} data-testid={`flo-vessel-color-${c.id}`} aria-pressed={vesselColor === c.id} title={c.name} aria-label={c.name} onClick={() => chooseVesselColor(c.id)}>
+                          <i style={{ background: vesselColorSwatch(c.id) }} />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {arrangeTab === 'flower' && (
+                    <div className="flo-tray-options" data-testid="flo-tray-flower">
+                      {FLORIST_FLOWERS.map((f) => (
+                        <button key={f.id} type="button" className={`flo-pick flo-flower-btn ${selectedFlower === f.id ? 'on' : ''}`} data-testid={`flo-flower-${f.id}`} aria-pressed={selectedFlower === f.id} title={f.hint} onClick={() => { setSelectedFlower(f.id); sound.play('select'); }}>
+                          <i className="flo-flower-dot" style={{ background: TINT_BY_ID[selectedTint]?.hex ?? '#F2B4C6' }} aria-hidden="true" />
+                          <span className="flo-pick-name">{f.name}</span>
+                        </button>
+                      ))}
+                      <span className="flo-tray-sep" aria-hidden="true" />
+                      <button type="button" className={`flo-current-tint ${tintPaletteOpen ? 'open' : ''}`} data-testid="flo-tint-toggle" aria-expanded={tintPaletteOpen} aria-label={`꽃 색 ${TINT_BY_ID[selectedTint]?.name ?? ''}`} onClick={() => { sound.play('tap'); setTintPaletteOpen((v) => !v); }}>
+                        <i style={{ background: TINT_BY_ID[selectedTint]?.hex ?? '#F2B4C6' }} />
+                        <span>{TINT_BY_ID[selectedTint]?.name ?? '색'}</span>
                       </button>
-                    ))}
-                    <span className="flo-chip-sep" aria-hidden="true" />
-                    {vesselDef.colors.map((c) => (
-                      <button
-                        key={c.id}
-                        className={`flo-color-chip ${vesselColor === c.id ? 'on' : ''}`}
-                        data-testid={`flo-vessel-color-${c.id}`}
-                        aria-pressed={vesselColor === c.id}
-                        title={c.name}
-                        onClick={() => chooseVesselColor(c.id)}
-                      >
-                        <i style={{ background: vesselColorSwatch(c.id) }} /> {c.name}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      className="cake-chip flo-goto-chip"
-                      data-testid="flo-goto-flowers"
-                      onClick={() => scrollToolsTo('flower')}
-                    >
-                      꽃 고르기 <Icon name="arrowRight" size={13} />
+                    </div>
+                  )}
+                  {arrangeTab === 'leaf' && (
+                    <div className="flo-tray-options" data-testid="flo-tray-leaf">
+                      {FLORIST_LEAVES.map((l) => (
+                        <button key={l.id} type="button" className={`flo-pick flo-leaf-btn ${selectedLeaf === l.id ? 'on' : ''}`} data-testid={`flo-leaf-${l.id}`} aria-pressed={selectedLeaf === l.id} title={l.hint} onClick={() => { setSelectedLeaf(l.id); sound.play('select'); }}>
+                          <img src={floristLeafSpriteUrl(l.id)} alt="" draggable={false} />
+                          <span className="flo-pick-name">{l.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flo-tray-action">
+                    {blockReason && <span className="flo-block-hint" data-testid="flo-block-hint">{blockReason}</span>}
+                    <button type="button" className={`btn btn-primary btn-lg flo-next-btn ${blockReason ? 'is-blocked' : ''}`} data-testid="flo-next-btn" data-step="arrange" onClick={goCare}>
+                      가꾸기로 <Icon name="arrowRight" size={16} />
                     </button>
                   </div>
                 </div>
-                <div className="tool-group scroll-x" ref={flowerGroupRef}>
-                  <span className="tool-label">
-                    꽃 봉오리 <small>꽃을 고르고 무대의 빈 자리를 누르면 꽂혀요</small>
-                    <button type="button" className="flo-goto-back" aria-label="그릇 고르기로 돌아가기" onClick={() => scrollToolsTo('vessel')}>
-                      <Icon name="arrowLeft" size={12} /> 그릇
-                    </button>
-                  </span>
-                  <div className="chip-row">
-                    {FLORIST_FLOWERS.map((f) => (
-                      <button
-                        key={f.id}
-                        className={`shape-card pick-card flo-flower-btn ${selectedFlower === f.id ? 'on' : ''}`}
-                        data-testid={`flo-flower-${f.id}`}
-                        aria-pressed={selectedFlower === f.id}
-                        title={f.hint}
-                        onClick={() => {
-                          setSelectedFlower(f.id);
-                          sound.play('select');
-                        }}
-                      >
-                        <span className="pick-thumb">
-                          <img src={floristFlowerSpriteUrl('bud', f.id, selectedTint)} alt="" draggable={false} />
-                        </span>
-                        <span className="shape-name">{f.name}</span>
-                      </button>
-                    ))}
-                    <span className="flo-chip-sep" aria-hidden="true" />
+                {arrangeTab === 'flower' && tintPaletteOpen && (
+                  <div className="flo-tint-palette" data-testid="flo-tint-palette" role="radiogroup" aria-label="꽃 색">
                     {FLORIST_TINTS.map((t) => (
-                      <button
-                        key={t.id}
-                        className={`flo-tint-chip ${selectedTint === t.id ? 'on' : ''}`}
-                        data-testid={`flo-tint-${t.id}`}
-                        aria-pressed={selectedTint === t.id}
-                        title={`${t.name} 꽃`}
-                        onClick={() => {
-                          setSelectedTint(t.id);
-                          sound.play('snap');
-                        }}
-                      >
+                      <button key={t.id} type="button" role="radio" aria-checked={selectedTint === t.id} className={`flo-tint ${selectedTint === t.id ? 'on' : ''}`} data-testid={`flo-tint-${t.id}`} aria-pressed={selectedTint === t.id} title={`${t.name} 꽃`} onClick={() => { setSelectedTint(t.id); sound.play('snap'); setTintPaletteOpen(false); }}>
                         <i style={{ background: t.hex }} />
                         <span>{t.name}</span>
                       </button>
                     ))}
-                    <button
-                      type="button"
-                      className="cake-chip flo-goto-chip"
-                      data-testid="flo-goto-leaves"
-                      onClick={() => scrollToolsTo('leaf')}
-                    >
-                      잎 가지 <Icon name="arrowRight" size={13} />
-                    </button>
                   </div>
-                </div>
-                <div className="tool-group scroll-x" ref={leafGroupRef}>
-                  <span className="tool-label">
-                    잎 가지 <small>꽃 뒤 왼쪽·오른쪽 자리를 눌러 꽂아요</small>
-                  </span>
-                  <div className="chip-row">
-                    {FLORIST_LEAVES.map((l) => (
-                      <button
-                        key={l.id}
-                        className={`shape-card pick-card flo-leaf-btn ${selectedLeaf === l.id ? 'on' : ''}`}
-                        data-testid={`flo-leaf-${l.id}`}
-                        aria-pressed={selectedLeaf === l.id}
-                        title={l.hint}
-                        onClick={() => {
-                          setSelectedLeaf(l.id);
-                          sound.play('select');
-                        }}
-                      >
-                        <span className="pick-thumb">
-                          <img src={floristLeafSpriteUrl(l.id)} alt="" draggable={false} />
-                        </span>
-                        <span className="shape-name">{l.name}</span>
-                      </button>
-                    ))}
-                    {(stems.length > 0 || leaves.length > 0) && (
-                      <button className="cake-chip" data-testid="flo-clear-btn" onClick={clearArrangement}>
-                        <Icon name="undo" size={13} /> 모두 비우기
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-              <div className="tool-actions">
-                {isFree && (
-                  <button className="btn btn-ghost" data-testid="flo-quick-btn" onClick={quickFill}>
-                    <Icon name="sparkle" size={15} /> 빠르게 꽂기
-                  </button>
                 )}
-                <button
-                  className={`btn btn-primary btn-lg tool-next ${stems.length > 0 ? '' : 'is-locked'}`}
-                  data-testid="flo-next-btn"
-                  data-step="arrange"
-                  onClick={goCare}
-                >
-                  가꾸기로 <Icon name="arrowRight" size={16} />
-                </button>
-              </div>
-            </div>
-          )}
+              </>
+            )}
 
-          {stage === 'care' && (
-            <div className="baker-tools activity-tools flo-tools flo-care-tools" data-testid="flo-care-tools">
-              <div className="activity-tool-scroll">
-                <div className="flo-care-row">
-                  {FLORIST_CARE_KEYS.map((k) => {
-                    const z = zone[k];
-                    const v = care[k];
-                    const inZone = floristCareInZone(v, z);
-                    const left = Math.max(0, z.center - z.tol);
-                    const right = Math.min(100, z.center + z.tol);
-                    return (
-                      <div
-                        key={k}
-                        className={`flo-gauge-card ${inZone ? 'ok' : ''}`}
-                        data-testid={`flo-gauge-${k}`}
-                        data-value={v}
-                        data-inzone={inZone ? 'true' : 'false'}
-                      >
-                        <div className="flo-gauge-head">
-                          <span>{FLORIST_CARE_LABELS[k].icon} {FLORIST_CARE_LABELS[k].name}</span>
-                          <b>{inZone ? '알맞음!' : String(v)}</b>
-                        </div>
-                        <div className="flo-gauge" aria-hidden="true">
+            {stage === 'care' && (
+              <div className="flo-care-row" data-testid="flo-care-tools">
+                {FLORIST_CARE_KEYS.map((k) => {
+                  const z = zone[k];
+                  const v = care[k];
+                  const inZone = floristCareInZone(v, z);
+                  const left = Math.max(0, z.center - z.tol);
+                  const right = Math.min(100, z.center + z.tol);
+                  const careIcon: 'drop' | 'sun' | 'sprout' = k === 'water' ? 'drop' : k === 'sun' ? 'sun' : 'sprout';
+                  return (
+                    <div key={k} className={`flo-care-card ${inZone ? 'ok' : ''}`} data-testid={`flo-gauge-${k}`} data-value={v} data-inzone={inZone ? 'true' : 'false'}>
+                      <div className="flo-care-head">
+                        <span className="flo-care-name">
+                          <Icon name={careIcon} size={16} /> {FLORIST_CARE_LABELS[k].name}
+                        </span>
+                        <b>{inZone ? '알맞음' : String(v)}</b>
+                      </div>
+                      <div className="flo-care-meter">
+                        <button type="button" className="btn btn-ghost btn-round flo-step-btn" data-testid={`flo-step-${k}-minus`} aria-label={`${FLORIST_CARE_LABELS[k].name} 줄이기`} onClick={() => adjustCare(k, -FLORIST_CARE_STEP)}>
+                          <Icon name="minus" size={15} />
+                        </button>
+                        <div className="flo-gauge-v13" aria-hidden="true">
                           <span className="flo-gauge-zone" style={{ left: `${left}%`, width: `${Math.max(2, right - left)}%` }} />
                           <span className="flo-gauge-marker" data-inzone={inZone ? 'true' : 'false'} style={{ left: `${v}%` }} />
                         </div>
-                        <div className="flo-gauge-btns">
-                          <button type="button" className="btn btn-ghost btn-sm" data-testid={`flo-step-${k}-minus`} aria-label={`${FLORIST_CARE_LABELS[k].name} 줄이기`} onClick={() => adjustCare(k, -FLORIST_CARE_STEP)}>
-                            <Icon name="minus" size={14} />
-                          </button>
-                          <button type="button" className="btn btn-wood btn-sm" data-testid={`flo-step-${k}-plus`} aria-label={`${FLORIST_CARE_LABELS[k].name} 늘리기`} onClick={() => adjustCare(k, FLORIST_CARE_STEP)}>
-                            <Icon name="plus" size={14} />
-                          </button>
-                        </div>
+                        <button type="button" className="btn btn-wood btn-round flo-step-btn" data-testid={`flo-step-${k}-plus`} aria-label={`${FLORIST_CARE_LABELS[k].name} 늘리기`} onClick={() => adjustCare(k, FLORIST_CARE_STEP)}>
+                          <Icon name="plus" size={15} />
+                        </button>
                       </div>
-                    );
-                  })}
-                </div>
-                <div className="flo-needs-row">
-                  {zone.flowers.map((f) => (
-                    <span key={f} className="flo-need-chip" data-testid={`flo-need-${f}`}>
-                      <b>{FLORIST_FLOWERS.find((x) => x.id === f)?.name}</b>
-                      💧{FLORIST_FLOWER_NEEDS[f].water} · ☀️{FLORIST_FLOWER_NEEDS[f].sun} · 🌿{FLORIST_FLOWER_NEEDS[f].nutrient}
-                    </span>
-                  ))}
-                  <span className="flo-care-tip">
-                    <Icon name="drop" size={13} /> 물을 주면 영양제가 조금씩 씻겨 내려가요 — 물을 먼저, 영양제는 나중에!
-                  </span>
-                </div>
+                    </div>
+                  );
+                })}
               </div>
-              <div className="tool-actions">
-                <button className="btn btn-ghost btn-sm" data-testid="flo-prev-btn" onClick={goArrange}>
+            )}
+            {stage === 'care' && (
+              <div className="flo-tray-foot">
+                {blockReason && <span className="flo-block-hint" data-testid="flo-block-hint">{blockReason}</span>}
+                <button type="button" className="btn btn-ghost btn-sm" data-testid="flo-prev-btn" onClick={goArrange}>
                   <Icon name="arrowLeft" size={14} /> 다시 꽂기
                 </button>
-                {isFree && (
-                  <button className="btn btn-ghost" data-testid="flo-quick-btn" onClick={quickFill}>
-                    <Icon name="sparkle" size={15} /> 빠르게 가꾸기
-                  </button>
-                )}
-                <button
-                  className={`btn btn-primary btn-lg tool-next ${careOk && wiltedLeft === 0 ? '' : 'is-locked'}`}
-                  data-testid="flo-next-btn"
-                  data-step="care"
-                  onClick={goBloom}
-                >
+                <button type="button" className={`btn btn-primary btn-lg flo-next-btn ${blockReason ? 'is-blocked' : ''}`} data-testid="flo-next-btn" data-step="care" onClick={goBloom}>
                   꽃 피우기 <Icon name="sparkle" size={16} />
                 </button>
               </div>
-            </div>
-          )}
+            )}
 
-          {stage === 'bloom' && (
-            <div className="baker-tools activity-tools flo-tools flo-bloom-tools" data-testid="flo-bloom-tools">
-              <div className="activity-tool-scroll">
-                <div className="tool-group scroll-x">
-                  <span className="tool-label">
-                    리본 <small>그릇에 리본을 매어요</small>
-                  </span>
-                  <div className="chip-row">
-                    {FLORIST_RIBBONS.map((r) => (
-                      <button
-                        key={r.id}
-                        className={`flo-color-chip ${ribbon === r.id ? 'on' : ''}`}
-                        data-testid={`flo-ribbon-${r.id}`}
-                        aria-pressed={ribbon === r.id}
-                        title={r.hint}
-                        onClick={() => {
-                          setRibbon(r.id);
-                          sound.play('snap');
-                        }}
-                      >
-                        <i style={{ background: ribbonSwatch(r.id) }} /> {r.name.replace(' 리본', '')}
-                      </button>
-                    ))}
-                  </div>
+            {stage === 'bloom' && (
+              <>
+                <div className="flo-tray-options flo-bloom-options" data-testid="flo-bloom-tools">
+                  <span className="flo-tray-label">리본</span>
+                  {FLORIST_RIBBONS.map((r) => (
+                    <button key={r.id} type="button" className={`flo-tint ${ribbon === r.id ? 'on' : ''}`} data-testid={`flo-ribbon-${r.id}`} aria-pressed={ribbon === r.id} title={r.hint} onClick={() => { pushUndo(); setRibbon(r.id); sound.play('snap'); }}>
+                      <i style={{ background: ribbonSwatch(r.id) }} />
+                      <span>{r.name.replace(' 리본', '')}</span>
+                    </button>
+                  ))}
+                  <span className="flo-tray-sep" aria-hidden="true" />
+                  <span className="flo-tray-label">카드</span>
+                  {FLORIST_CARDS.map((c) => (
+                    <button key={c.id} type="button" className={`flo-pick flo-card-btn ${card === c.id ? 'on' : ''}`} data-testid={`flo-card-${c.id}`} aria-pressed={card === c.id} title={c.hint} onClick={() => { pushUndo(); setCard(c.id); sound.play('snap'); }}>
+                      <span className="flo-pick-name">{c.name}</span>
+                    </button>
+                  ))}
                 </div>
-                <div className="tool-group scroll-x">
-                  <span className="tool-label">
-                    카드 <small>꽃에 이름표 카드를 달아요</small>
-                  </span>
-                  <div className="chip-row">
-                    {FLORIST_CARDS.map((c) => (
-                      <button
-                        key={c.id}
-                        className={`shape-card pick-card flo-card-btn ${card === c.id ? 'on' : ''}`}
-                        data-testid={`flo-card-${c.id}`}
-                        aria-pressed={card === c.id}
-                        title={c.hint}
-                        onClick={() => {
-                          setCard(c.id);
-                          sound.play('snap');
-                        }}
-                      >
-                        <span className="pick-thumb">
-                          <img src={assetUrl(`florist/card-${c.id}.png`)} alt="" draggable={false} />
-                        </span>
-                        <span className="shape-name">{c.name.replace(' 카드', '')}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-              <div className="tool-actions">
-                <button className="btn btn-ghost btn-sm" data-testid="flo-edit-btn" onClick={goCareBack}>
-                  <Icon name="arrowLeft" size={14} /> 가꾸기로
-                </button>
-                {isFree && (
-                  <button className="btn btn-ghost" data-testid="flo-quick-btn" onClick={quickFill}>
-                    <Icon name="sparkle" size={15} /> 빠르게 완성
+                <div className="flo-tray-foot">
+                  <button type="button" className="btn btn-ghost btn-sm" data-testid="flo-edit-btn" onClick={goCareBack}>
+                    <Icon name="arrowLeft" size={14} /> 가꾸기로
                   </button>
-                )}
-                <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="flo-complete-btn" onClick={onComplete}>
-                  {isFree ? '작품 완성!' : '꽃꽂이 완성!'} <Icon name="sparkle" size={16} />
-                </button>
-              </div>
-            </div>
-          )}
+                  <button type="button" className="btn btn-primary btn-lg tool-next complete-btn flo-complete-btn" data-testid="flo-complete-btn" onClick={onComplete}>
+                    {isFree ? '작품 완성!' : '꽃꽂이 완성!'} <Icon name="sparkle" size={16} />
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
 
-          {missing && missing.length > 0 && (
-            <div className="missing-card" data-testid="missing-card">
-              <div className="missing-head">거의 다 됐어요!</div>
-              <ul className="missing-list">
-                {missing.map((m) => (
-                  <li key={m.key}>
-                    <Icon name={conditionIcon(m.key, condDefByKey.get(m.key)?.value)} size={15} /> <b>{m.label}</b> — {m.hint}
-                  </li>
-                ))}
-              </ul>
-              <div className="missing-note">나머지는 정말 마음대로 해도 돼요!</div>
-              <div className="modal-actions">
-                <button
-                  className="btn btn-info btn-sm"
-                  onClick={() => {
-                    setMissing(null);
-                    setStage('arrange');
-                  }}
-                >
-                  <Icon name="flower" size={14} /> 꽂기로 돌아가기
-                </button>
-                <button className="btn btn-primary btn-sm" onClick={() => setMissing(null)} data-testid="missing-ok-btn">
-                  알겠어요!
-                </button>
-              </div>
-            </div>
-          )}
         </div>
       </div>
+
+      {orderOpen && mission && (
+        <Modal title={mission.orderTitle} icon="flower" onClose={() => setOrderOpen(false)} className="confirm-card flo-order-modal" testId="flo-order-modal">
+          <p className="modal-text soft">{mission.fromName}의 부탁 · {orderChipText}</p>
+          <ul className="cond-list">
+            {displayCheckList.map((c) => (
+              <li key={c.key} className={`cond-item ${c.met ? 'ok' : ''}`} data-testid={`cond-${c.key}`} data-met={c.met ? 'true' : 'false'}>
+                <span className="cond-mark" aria-hidden="true">{c.met ? <Icon name="check" size={12} strokeWidth={2.2} /> : null}</span>
+                <span className="cond-ico" aria-hidden="true"><Icon name={conditionIcon(c.key, condDefByKey.get(c.key)?.value)} size={17} /></span>
+                <span className="cond-text"><b>{c.label}</b><small>{c.hint}</small></span>
+              </li>
+            ))}
+          </ul>
+          <div className="modal-actions">
+            <button type="button" className="btn btn-primary" onClick={() => setOrderOpen(false)} data-testid="flo-order-close">
+              알겠어요
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {missing && missing.length > 0 && (
+        <Modal title="거의 다 됐어요!" icon="flower" onClose={() => setMissing(null)} className="confirm-card flo-missing-modal" testId="missing-card">
+          <ul className="missing-list">
+            {missing.map((m) => (
+              <li key={m.key}>
+                <Icon name={conditionIcon(m.key, condDefByKey.get(m.key)?.value)} size={15} /> <b>{m.label}</b> — {m.hint}
+              </li>
+            ))}
+          </ul>
+          <div className="modal-actions">
+            <button
+              type="button"
+              className="btn btn-info btn-sm"
+              onClick={() => {
+                setMissing(null);
+                setStage('arrange');
+                setArrangeTab('vessel');
+              }}
+            >
+              <Icon name="flower" size={14} /> 꽂기로 돌아가기
+            </button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setMissing(null)} data-testid="missing-ok-btn">
+              알겠어요!
+            </button>
+          </div>
+        </Modal>
+      )}
 
       <WorkResultModal
         open={checkOpen}

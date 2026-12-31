@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useGame } from '../store/gameStore';
 import VillageScene, { type VillageApi } from '../pixi/VillageScene';
-import { CoinPill, XpPill, TopBar, Modal } from '../components/common';
-import GrowthGoal from '../components/GrowthGoal';
+import { Modal } from '../components/common';
 import { Icon, jobIcon, type IconName } from '../components/Icon';
 import { JOB_BY_ID, type JobDefinition } from '../data/jobs';
 import type { JobId } from '../domain/types';
@@ -10,13 +9,23 @@ import { getShopName, isGrowingVillage, shopGrowthInfo } from '../domain/logic';
 import { withJosa, josa } from '../domain/josa';
 import { playerJobIdOf, isFirstOrderDone, isFreeProtagonist, protagonistOf } from '../domain/firstJob';
 import { growthInfoOf } from '../domain/villageGrowth';
-import { acceptedQuestsOf, finaleEventOf, giverJobOf } from '../domain/villageEvents';
+import { acceptedQuestsOf, availableQuestsOf, finaleEventOf, giverJobOf } from '../domain/villageEvents';
+import { BUBBLE_SHOW_MS, pickSingleSentence } from '../domain/v13';
 import { sound } from '../audio/sound';
 import { playComposerMelody } from '../audio/composerMelody';
 import { workPayloadOf } from '../render/works';
 
+/**
+ * v1.3 마을 화면 — 「조잡한 느낌 정리」 파일럿.
+ *  · 상단 HUD 는 3요소만: [마을 이름](→ 성장·날짜·주인공 꾸미기) · [수첩](오늘·소식 2탭) · [≡ 메뉴](앨범·상점·건물 옮기기·설정·타이틀).
+ *  · 코인·직업 XP 는 마을에 상시로 두지 않는다 (상점·구매 확인 / 가게·보상 화면에서만).
+ *  · 평상시 간판·이름표는 숨기고, 가게를 누르거나 도착했을 때만 간판 + 우하단 [<가게명>에 들어가기 →].
+ *  · 하단 긴 사용법 문구와 기본 +/- 버튼은 없앤다. 좌하단 [전체 보기]만 두고, 전체 보기 안에서만 가게 목록·+/- 를 쓴다.
+ *  · 한 화면에 딱 한 문장: 즉시 조치(저장 실패 등) → 직접 누른 반응 → 놀이 힌트 → 주변 대사.
+ */
 export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } = {}) {
   const data = useGame((s) => s.data);
+  const toast = useGame((s) => s.toast);
   const openModal = useGame((s) => s.openModal);
   const enterInterior = useGame((s) => s.enterInterior);
   const openAlbum = useGame((s) => s.openAlbum);
@@ -40,18 +49,31 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
   const [playerSelected, setPlayerSelected] = useState(false);
   // 실제로 목적지를 향해 걷고 있는 동안에만 true — 선택만 했을 때는 '걷는 중'을 띄우지 않는다
   const [playerWalking, setPlayerWalking] = useState(false);
-  // 라운드9: 주인공이 가게 문 앞에 도착하면 뜨는 가벼운 확인 바("OO에 들어갈까요?")
+  // 주인공이 가게 문 앞에 도착하면 뜨는 가벼운 확인([<가게명>에 들어가기 →])
   const [confirmEnter, setConfirmEnter] = useState<{ jobId: JobId; name: string } | null>(null);
   const lastExitJobId = useGame((s) => s.lastExitJobId);
+  // v1.3 — 마을 이름을 누르면 여는 마을 정보(성장·날짜·주인공 꾸미기)
+  const [hubOpen, setHubOpen] = useState(false);
+  // v1.3 — [≡ 메뉴] 펼침
+  const [menuOpen, setMenuOpen] = useState(false);
+  // v1.3 — 전체 보기에서 먼 가게를 찾는 가게 목록 (기본은 접힘 — 지도를 가리지 않게)
+  const [shopListOpen, setShopListOpen] = useState(false);
+  // v1.3 — 주민·안내 친구를 직접 눌러 말을 걸 때만 3.5초 동안 뜨는 말풍선 (다른 문장이 없을 때 한 문장만)
+  const [talkBubble, setTalkBubble] = useState(false);
+  const talkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (talkTimerRef.current) clearTimeout(talkTimerRef.current);
+    };
+  }, []);
 
   const activeJobId = useGame((s) => s.activeJobId);
-  const activeJob = data?.jobProgress.find((p) => p.jobId === activeJobId) ?? data?.jobProgress[0];
   const playerJobId = data ? playerJobIdOf(data) : ('baker' as const);
   const firstDone = useMemo(() => (data ? isFirstOrderDone(data, playerJobId) : false), [data, playerJobId]);
   const bought = data?.itemUnlocks.some((u) => u.source === 'purchase') ?? false;
   const workCount = data?.works.length ?? 0;
-  // '소식' 배지는 수락해서 수첩에 담긴 부탁 수 — 새 부탁(!)은 건물 위 느낌표로 알린다
-  const newsCount = data ? acceptedQuestsOf(data).length : 0;
+  // 수첩 점 배지: 수락해서 담긴 부탁 + 아직 수락하지 않은 새 부탁(!)
+  const newsCount = data ? acceptedQuestsOf(data).length + availableQuestsOf(data).length : 0;
   const finaleEvent = data ? finaleEventOf(data) : null;
   const eventsSig = data
     ? `${data.village.day}|${data.buildings.map((b) => b.jobId).join(',')}|${data.village.villageEvents?.generatedDay ?? '-'}|${data.village.villageEvents?.events?.map((e) => `${e.eventId}:${e.status}:${e.step}`).join(',') ?? '-'}`
@@ -133,6 +155,21 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
           ? { text: '열려 있는 4개 가게에서 마음껏 만들어 볼까?', icon: 'flower', action: 'none' }
           : { text: '광장을 산책하거나 가게를 눌러 들어가 봐!', icon: 'flower', action: 'none' };
 
+  // ── v1.3 단일 문장 우선순위 큐 ─────────────────────────────────────────────
+  //  urgent(저장 실패 등) → direct(직접 누른 반응 토스트) → hint(놀이 힌트) → ambient(주변 대사)
+  const baseHintBar = !hintClosed && !layoutMode && !wholeView && !playerSelected && !confirmEnter && !noShops;
+  const showHintBar = !hintClosed && !layoutMode && !wholeView && !playerSelected && !confirmEnter && !noShops;
+  const urgentToast = !!toast && (toast.kind === 'urgent' || !!toast.sticky);
+  const hintVisible = baseHintBar && !toast && !talkBubble;
+  const sentence = pickSingleSentence([
+    urgentToast ? ({ kind: 'urgent', text: toast!.text } as const) : null,
+    toast && !urgentToast ? ({ kind: 'direct', text: toast.text } as const) : null,
+    hintVisible ? ({ kind: 'hint', text: hint.text } as const) : null,
+  ]);
+  // 주변 대사는 화면에 다른 문장이 없을 때만 — 토스트가 뜨는 동안에는 말풍선도 내린다
+  const ambientAllowed = !toast && !hintVisible && !talkBubble && !confirmEnter && !layoutMode;
+  void sentence;
+
   const onPlotTap = (job: JobDefinition) => {
     sound.play('tap');
     setToast(`${job.name} 자리예요. ${job.unlockDetail}`, 'info', 'info');
@@ -164,9 +201,10 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
       return;
     }
     setToast('여기는 빈터예요. 「건물 옮기기」로 가게를 옮겨 볼 수 있어요!', 'tap', 'info');
-  }; 
+  };
 
-  const onMoveBuilding = async (jobId: JobId, plotId: string) => {    if (!data) return;
+  const onMoveBuilding = async (jobId: JobId, plotId: string) => {
+    if (!data) return;
     const moving = data.buildings.find((b) => b.jobId === jobId);
     const swapped = data.buildings.find((b) => b.plotId === plotId && b.jobId !== jobId);
     const res = await moveBuilding(jobId, plotId);
@@ -182,68 +220,146 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
     }
   };
 
-  // v1.2 — 하단 알약 안내(코인 부족 등)가 뜨는 동안에는 좌하단 사용법 문구(map-help)를 잠시 감춰 끝부분이 겹치지 않게 한다
-  const showHintBar = !hintClosed && !layoutMode && !wholeView && !playerSelected && !confirmEnter && !noShops;
+  const closeMenu = () => setMenuOpen(false);
+  const toggleLayout = () => {
+    sound.play(layoutMode ? 'pop' : 'tap');
+    apiRef.current?.setLayoutSelection(null);
+    if (!layoutMode) apiRef.current?.selectPlot(null);
+    apiRef.current?.clearPlayerSelection();
+    setConfirmEnter(null);
+    apiRef.current?.clearShopFocus();
+    closeMenu();
+    setLayoutMode((v) => !v);
+  };
+
+  const sceneBuildings = data.buildings;
 
   return (
-    <div className="screen village-screen" data-testid="village-screen">
-      <TopBar
-        left={
-          <>
+    <div className="screen village-screen village-screen-v13" data-testid="village-screen">
+      {/* 상단 HUD — 3요소만: [마을 이름] · [수첩] · [≡ 메뉴] */}
+      <header className="hud hud-v13">
+        <div className="hud-left">
+          <button
+            type="button"
+            className="village-name-btn"
+            data-testid="village-name-btn"
+            aria-label={`${data.village.name} — 마을 성장·날짜·주인공 꾸미기`}
+            onClick={() => {
+              sound.play('tap');
+              closeMenu();
+              setHubOpen(true);
+            }}
+          >
+            <Icon name="home" size={17} />
+            <span data-testid="village-name-label">{data.village.name}</span>
+          </button>
+        </div>
+        <div className="hud-center" />
+        <div className="hud-right">
+          <button
+            type="button"
+            className="btn-hud-v13 notebook-btn"
+            data-testid="open-news"
+            aria-label="수첩 — 오늘 · 소식"
+            onClick={() => {
+              sound.play('tap');
+              closeMenu();
+              openModal('notebook');
+            }}
+          >
+            <Icon name="notebook" size={18} />
+            <span className="hud-btn-label">수첩</span>
+            {/* v1.3 수첩 안의 두 탭을 알려 주는 접근성 문구 (옛 오늘 버튼 자리) */}
+            <span className="visually-hidden" data-testid="open-today">
+              오늘
+            </span>
+            {newsCount > 0 && (
+              <span className="news-count-badge" data-testid="news-count-badge">
+                {newsCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            className="btn-hud-v13 menu-btn"
+            data-testid="village-menu-btn"
+            aria-label="메뉴"
+            aria-expanded={menuOpen}
+            onClick={() => {
+              sound.play('tap');
+              setMenuOpen((v) => !v);
+            }}
+          >
+            <Icon name="menu" size={19} />
+            <span className="hud-btn-label">메뉴</span>
+          </button>
+        </div>
+      </header>
+
+      {menuOpen && (
+        <>
+          <button type="button" className="village-menu-backdrop" aria-label="메뉴 닫기" onClick={closeMenu} />
+          <nav className="village-menu-panel" data-testid="village-menu-panel" aria-label="마을 메뉴">
             <button
-              className="btn btn-ghost btn-sm back-btn"
+              type="button"
+              className="village-menu-item"
+              data-testid="open-album"
+              onClick={() => {
+                sound.play('tap');
+                closeMenu();
+                openAlbum();
+              }}
+            >
+              <Icon name="book" size={18} /> 앨범
+            </button>
+            <button
+              type="button"
+              className="village-menu-item"
+              data-testid="open-shop"
+              onClick={() => {
+                sound.play('tap');
+                closeMenu();
+                openModal('shop');
+              }}
+            >
+              <Icon name="shop" size={18} /> 상점
+            </button>
+            <button
+              type="button"
+              className={`village-menu-item ${layoutMode ? 'on' : ''}`}
+              data-testid="layout-mode-btn"
+              aria-pressed={layoutMode}
+              onClick={toggleLayout}
+            >
+              <Icon name={layoutMode ? 'check' : 'move'} size={18} /> {layoutMode ? '배치 완료' : '건물 옮기기'}
+            </button>
+            <button
+              type="button"
+              className="village-menu-item"
+              data-testid="open-settings"
+              onClick={() => {
+                sound.play('tap');
+                closeMenu();
+                openModal('settings');
+              }}
+            >
+              <Icon name="settings" size={18} /> 설정 · 백업
+            </button>
+            <button
+              type="button"
+              className="village-menu-item"
               data-testid="village-title-btn"
               onClick={() => {
                 sound.play('tap');
+                closeMenu();
                 void backToTitle();
               }}
             >
-              <Icon name="arrowLeft" size={15} /> <span>타이틀</span>
+              <Icon name="arrowLeft" size={18} /> 타이틀
             </button>
-            <span className="hud-village" data-testid="village-name-label">
-              <Icon name="home" size={16} /> {data.village.name}
-            </span>
-            <span className="hud-badge day" data-testid="day-badge">
-              <Icon name="sun" size={13} /> {data.village.day}일차
-            </span>
-          </>
-        }
-        center={
-          <>
-            <CoinPill coins={data.village.coins} />
-            <XpPill progress={activeJob} />
-          </>
-        }
-        right={
-          <>
-            <button className="btn btn-hud btn-sky news-hud-btn" data-testid="open-news" onClick={() => openModal('news')}>
-              <Icon name="bell" size={18} />
-              <span className="hud-btn-label">소식</span>
-              {newsCount > 0 && (
-                <span className="news-count-badge" data-testid="news-count-badge">
-                  {newsCount}
-                </span>
-              )}
-            </button>
-            <button className="btn btn-hud btn-wood" data-testid="open-today" onClick={() => openModal('today')}>
-              <Icon name="sun" size={18} />
-              <span className="hud-btn-label">오늘</span>
-            </button>
-            <button className="btn btn-hud btn-rose" data-testid="open-shop" onClick={() => openModal('shop')}>
-              <Icon name="shop" size={18} />
-              <span className="hud-btn-label">상점</span>
-            </button>
-            <button className="btn btn-hud btn-sage" data-testid="open-album" onClick={() => openAlbum()}>
-              <Icon name="book" size={18} />
-              <span className="hud-btn-label">앨범</span>
-            </button>
-            <button className="btn btn-hud btn-ghost" data-testid="open-settings" onClick={() => openModal('settings')}>
-              <Icon name="settings" size={18} />
-              <span className="hud-btn-label">설정</span>
-            </button>
-          </>
-        }
-      />
+          </nav>
+        </>
+      )}
 
       <div className="village-stage">
         <VillageScene
@@ -252,6 +368,9 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
           layoutMode={layoutMode}
           spawnJobId={lastExitJobId}
           assetTick={assetTick}
+          ambientAllowed={ambientAllowed}
+          highlightShopJobId={confirmEnter?.jobId ?? null}
+          suppressBubbles={!!toast}
           onEnterBuilding={(jobId) => enterInterior(jobId)}
           onArriveBuilding={(jobId) => {
             const b = data.buildings.find((x) => x.jobId === jobId);
@@ -262,7 +381,13 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
           onConfirmCancel={() => setConfirmEnter((cur) => (cur ? null : cur))}
           onArrivePlot={(plotId, futureJob) => onEmptyPlotTap(plotId, futureJob)}
           onPlotTap={onPlotTap}
-          onNpcTalk={() => undefined}
+          onNpcTalk={() => {
+            // 직접 누른 대상의 반응 — 주변 대사·힌트보다 먼저, 딱 3.5초만
+            useGame.getState().clearToast();
+            setTalkBubble(true);
+            if (talkTimerRef.current) clearTimeout(talkTimerRef.current);
+            talkTimerRef.current = setTimeout(() => setTalkBubble(false), BUBBLE_SHOW_MS);
+          }}
           onMoveBuilding={(jobId, plotId) => void onMoveBuilding(jobId, plotId)}
           onEmptyPlotTap={onEmptyPlotTap}
           onOpenNews={() => openModal('news')}
@@ -287,7 +412,10 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
               setToast(`광장에 전시된 「${w.title}」 — 멋져요!`, 'sparkle', 'info');
             }
           }}
-          onViewChange={(whole) => setWholeView(whole)}
+          onViewChange={(whole) => {
+            setWholeView(whole);
+            if (!whole) setShopListOpen(false);
+          }}
           onPlayerSelectChange={(sel) => {
             setPlayerSelected(sel);
             if (!sel) setPlayerWalking(false);
@@ -354,79 +482,90 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
             </span>
           </button>
         ) : (
-          <GrowthGoal xp={activeJob?.xp ?? 0} jobId={activeJobId} compact collapsible defaultOpen={false} className="village-growth" testId="growth-goal" />
+          /* v1.3 — 마을 상시 성장 배지·직업 XP 는 두지 않는다. 성장·날짜는 [마을 이름] 안에서 본다 */
+          <span className="village-xp-hidden" hidden aria-hidden="true" />
         )}
 
-        {/* v3 5단계: 마을 성장 단계 배지 — 분수·노점·무대가 어디까지 열렸는지 한눈에 보여 준다 */}
-        <div
-          className="village-growth-badge"
-          data-testid="village-growth-badge"
-          data-level={growthInfo.level}
-          data-points={growthInfo.points}
-          title={growthInfo.def.description}
-        >
-          <Icon name="sprout" size={14} />
-          <span>
-            마을 성장 <b>Lv.{growthInfo.level}</b> · {growthInfo.def.title}
-          </span>
-          {growthInfo.next && (
-            <small data-testid="village-growth-next">
-              다음: {growthInfo.next.title} ({growthInfo.points}/{growthInfo.next.points})
-            </small>
+        {/* v1.3 — 하단 지도 버튼: 평소엔 좌하단 [전체 보기] 하나만. 전체 보기 안에서만 가게 목록·+/- 를 연다 */}
+        <div className={`map-controls map-controls-v13 ${wholeView ? 'is-whole' : ''}`} role="group" aria-label="지도 보기 조절">
+          {wholeView && (
+            <>
+              <button
+                className="map-btn"
+                aria-label="확대"
+                data-testid="zoom-in"
+                onClick={() => {
+                  sound.play('tap');
+                  apiRef.current?.zoomBy(1.18);
+                }}
+              >
+                <Icon name="plus" size={19} />
+              </button>
+              <button
+                className="map-btn"
+                aria-label="축소"
+                data-testid="zoom-out"
+                onClick={() => {
+                  sound.play('tap');
+                  apiRef.current?.zoomBy(0.85);
+                }}
+              >
+                <Icon name="minus" size={19} />
+              </button>
+            </>
           )}
-        </div>
-
-        <div className="map-controls" role="group" aria-label="지도 보기 조절">
           <button
-            className="map-btn"
-            aria-label="확대"
-            data-testid="zoom-in"
-            onClick={() => {
-              sound.play('tap');
-              apiRef.current?.zoomBy(1.18);
-            }}
-          >
-            <Icon name="plus" size={19} />
-          </button>
-          <button
-            className="map-btn"
-            aria-label="축소"
-            data-testid="zoom-out"
-            onClick={() => {
-              sound.play('tap');
-              apiRef.current?.zoomBy(0.85);
-            }}
-          >
-            <Icon name="minus" size={19} />
-          </button>
-          <button
-            className="map-btn map-btn-wide"
-            aria-label="전체 보기"
+            className="map-btn map-btn-wide map-reset-v13"
+            aria-label={wholeView ? '가까이 보기' : '전체 보기'}
             data-testid="zoom-reset"
             onClick={() => {
               sound.play('select');
-              apiRef.current?.resetView();
+              if (wholeView) apiRef.current?.focusView();
+              else apiRef.current?.resetView();
             }}
           >
-            <Icon name="map" size={17} /> <span>전체 보기</span>
+            <Icon name={wholeView ? 'search' : 'map'} size={17} /> <span>{wholeView ? '가까이 보기' : '전체 보기'}</span>
           </button>
-          <button
-            className={`map-btn map-btn-wide layout-mode-btn ${layoutMode ? 'on' : ''}`}
-            aria-label={layoutMode ? '건물 배치 완료' : '건물 옮기기'}
-            aria-pressed={layoutMode}
-            data-testid="layout-mode-btn"
-            onClick={() => {
-              sound.play(layoutMode ? 'pop' : 'tap');
-              apiRef.current?.setLayoutSelection(null);
-              if (!layoutMode) apiRef.current?.selectPlot(null);
-              apiRef.current?.clearPlayerSelection();
-              setConfirmEnter(null);
-              setLayoutMode((v) => !v);
-            }}
-          >
-            <Icon name={layoutMode ? 'check' : 'move'} size={17} /> <span>{layoutMode ? '배치 완료' : '건물 옮기기'}</span>
-          </button>
+          {wholeView && !layoutMode && sceneBuildings.length > 0 && (
+            <button
+              type="button"
+              className={`map-btn map-btn-wide shop-list-toggle ${shopListOpen ? 'on' : ''}`}
+              data-testid="village-shop-list-btn"
+              aria-expanded={shopListOpen}
+              onClick={() => {
+                sound.play('tap');
+                setShopListOpen((v) => !v);
+              }}
+            >
+              <Icon name="shop" size={16} /> <span>가게 목록</span>
+            </button>
+          )}
         </div>
+
+        {wholeView && shopListOpen && !layoutMode && sceneBuildings.length > 0 && (
+          <div className="village-shop-list" data-testid="village-shop-list" role="list" aria-label="가게 목록 — 누르면 그 가게 앞으로 걸어가요">
+            <div className="village-shop-list-title">
+              <Icon name="shop" size={14} /> 가게 {sceneBuildings.length}곳
+            </div>
+            <div className="village-shop-list-grid">
+              {sceneBuildings.map((b) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  role="listitem"
+                  className="village-shop-chip"
+                  data-testid={`shop-list-${b.jobId}`}
+                  onClick={() => {
+                    sound.play('select');
+                    apiRef.current?.walkToBuilding(b.jobId);
+                  }}
+                >
+                  <Icon name={jobIcon(b.jobId)} size={14} /> {getShopName(b)}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {finaleEvent && !layoutMode && (
           <button
@@ -441,7 +580,7 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
           </button>
         )}
 
-        {showHintBar && (
+        {hintVisible && (
           <div className={`village-hint-wrap ${!firstDone || readyQuest ? 'urgent' : ''}`} data-testid="village-hint-wrap">
             <button
               className={`village-hint ${!firstDone || readyQuest ? 'urgent' : ''}`}
@@ -534,42 +673,112 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
         )}
 
         {confirmEnter && !layoutMode && (
-          <div className="village-confirm-bar" data-testid="village-enter-confirm" role="dialog" aria-label="가게 들어가기 확인">
-            <span className="village-confirm-text">
-              <Icon name="home" size={15} /> {confirmEnter.name}에 들어갈까요?
-            </span>
+          <div className="village-confirm-bar village-enter-dock" data-testid="village-enter-confirm" role="dialog" aria-label="가게 들어가기 확인">
             <button
               type="button"
-              className="btn btn-primary btn-sm"
+              className="btn btn-primary btn-lg village-enter-yes"
               data-testid="village-enter-yes"
+              data-job={confirmEnter.jobId}
               onClick={() => {
                 const jobId = confirmEnter.jobId;
                 sound.play('whoosh');
                 setConfirmEnter(null);
+                apiRef.current?.clearShopFocus();
                 enterInterior(jobId);
               }}
             >
-              <Icon name="check" size={14} /> 들어가기
+              <span className="village-confirm-text">{confirmEnter.name}에 들어가기</span> <Icon name="arrowRight" size={17} />
             </button>
             <button
               type="button"
-              className="btn btn-ghost btn-sm"
+              className="btn btn-ghost btn-round village-enter-no"
               data-testid="village-enter-no"
+              aria-label="조금 더 볼래요"
+              title="조금 더 볼래요"
               onClick={() => {
                 sound.play('tap');
                 setConfirmEnter(null);
+                apiRef.current?.clearShopFocus();
               }}
             >
-              조금 더 볼래요
+              <Icon name="close" size={15} />
             </button>
           </div>
         )}
 
+        {/* v1.3 — 하단 긴 사용법 문구는 화면에서 감추고(스크린리더용 설명만 남김) 조작은 그림과 버튼이 안내한다 */}
         {!layoutMode && !showHintBar && (
           <div className="map-help" aria-hidden="true">
             끌어서 둘러보기 · 휠/핀치로 확대 · 캐릭터를 누른 뒤 빈 땅을 누르면 걸어가요
           </div>
-        )}      </div>
+        )}
+      </div>
+
+      {/* 마을 정보 — [마을 이름]을 누르면 마을 성장·날짜·주인공 꾸미기를 연다 */}
+      {hubOpen && (
+        <Modal
+          title={data.village.name}
+          icon="home"
+          onClose={() => setHubOpen(false)}
+          className="confirm-card village-hub-card"
+          testId="village-hub-modal"
+        >
+          <div className="village-hub-rows">
+            <div className="village-hub-row">
+              <span className="village-hub-ico">
+                <Icon name="sun" size={16} />
+              </span>
+              <span>날짜</span>
+              <b data-testid="day-badge">{data.village.day}일차</b>
+            </div>
+            <div className="village-hub-row">
+              <span className="village-hub-ico">
+                <Icon name="sprout" size={16} />
+              </span>
+              <span>마을 성장</span>
+              <b>
+                Lv.{growthInfo.level} · {growthInfo.def.title}
+              </b>
+            </div>
+            {growthInfo.next && (
+              <div className="village-hub-row soft">
+                <span className="village-hub-ico" />
+                <span>다음</span>
+                <span data-testid="village-growth-next">
+                  {growthInfo.next.title} ({growthInfo.points}/{growthInfo.next.points})
+                </span>
+              </div>
+            )}
+            <div className="village-hub-row">
+              <span className="village-hub-ico">
+                <Icon name="user" size={16} />
+              </span>
+              <span>주인공</span>
+              <b>
+                {player?.name ?? ''} · {playerRoleLabel}
+              </b>
+            </div>
+          </div>
+          <div className="modal-actions">
+            <button
+              type="button"
+              className="btn btn-ghost"
+              data-testid="hub-protagonist-edit-btn"
+              onClick={() => {
+                sound.play('tap');
+                setHubOpen(false);
+                beginProtagonistEdit('village');
+              }}
+            >
+              <Icon name="mirror" size={15} /> 주인공 꾸미기
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => setHubOpen(false)} data-testid="village-hub-close">
+              닫기
+            </button>
+          </div>
+        </Modal>
+      )}
+
       {legacyNotice && (
         <Modal
           title="새 직업은 새 마을에서 만나요"
