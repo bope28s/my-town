@@ -208,7 +208,8 @@ if (want('title') || want('layout')) {
     await window.__MY_TOWN__.getState().buildShopWithPreset('baker', '달콤 베이커리');
     window.__MY_TOWN__.getState().dismissGrowthCelebration();
     const st = window.__MY_TOWN__.getState();
-    await st._saveNow({ ...st.data, works: st.data.works, village: { ...st.data.village, coins: 40 } });
+    // 첫 주문을 이미 끝낸 마을 + 코인 40 → 다음 가게(100코인)에 모자란 「코인 부족」 안내 알약이 뜬다
+    await st._saveNow({ ...st.data, village: { ...st.data.village, coins: 40, orderCounts: { ...(st.data.village.orderCounts ?? {}), baker: 1 } } });
   });
   await sleep(500);
   await goVillage(page);
@@ -354,6 +355,9 @@ if (want('teacher') || want('vet') || want('artist') || want('composer') || want
     await enterJob(page, 'composer');
     await page.evaluate(() => document.querySelector('[data-testid=composer-step-tab-3]')?.click());
     await sleep(800);
+    // 흰 바탕에 가까운 「악보」 표지에서 반짝·달 스티커 대비를 본다
+    await page.evaluate(() => document.querySelector('[data-testid=composer-cover-sheet]')?.click());
+    await sleep(500);
     await page.evaluate(() => document.querySelector('[data-testid=composer-sticker-sparkle]')?.click());
     await sleep(500);
     const cv = await rectOf(page, '[data-testid=composer-canvas]');
@@ -371,7 +375,7 @@ if (want('teacher') || want('vet') || want('artist') || want('composer') || want
       await sleep(900);
       await page.evaluate(() => document.querySelector('[data-testid=composer-complete-btn]')?.click());
       await page.waitForSelector('[data-testid=result-modal]', { timeout: 15000 });
-      await sleep(600);
+      await sleep(3600); // 빠른 완성 토스트가 사라진 뒤
       const line = await page.locator('.result-order-line').innerText();
       const count = (line.match(/자유 창작/g) ?? []).length;
       check('자유 창작 결과창 — 「자유 창작」 표기가 한 번만 나온다', count === 1 && !line.includes('— 자유 창작'), JSON.stringify(line.trim()));
@@ -493,22 +497,24 @@ if (want('offline') && process.env.SKIP_SW !== '1') {
     const d = st.data;
     const v = d.village;
     const vs = v.villageEvents ?? { events: [], seq: 0 };
+    const base = (vs.events ?? []).find((e) => e.scope === 'surprise' && e.guestId) ?? (vs.events ?? []).find((e) => e.scope === 'surprise') ?? (vs.events ?? [])[0];
     const guestEvent = {
-      eventId: 'ev-offline-guest', templateId: 'offline-guest', scope: 'surprise', kind: 'solo',
+      ...(base ?? {}),
+      eventId: 'ev-offline-guest', templateId: base?.templateId ?? 'offline-guest', scope: 'surprise', kind: base?.kind ?? 'solo',
       title: '꽃님이 놀러 왔어요', summary: '꽃님이 마을 구경을 왔어요.', icon: 'flower',
-      steps: [{ id: 's1', title: '꽃 선물', instruction: '꽃집에서 꽃다발을 만들어요', jobId: 'florist', done: false }],
-      step: 0, status: 'available', guestId: 'g_kkot', createdDay: v.day, reward: { coins: 20, xp: 10 },
+      steps: (base?.steps ?? []).map((st) => ({ ...st, done: false })),
+      step: 0, status: 'available', guestId: 'g_kkot', createdDay: v.day, reward: base?.reward ?? { coins: 20, xp: 10 },
     };
     const events = [...(vs.events ?? []).filter((e) => e.guestId !== 'g_kkot'), guestEvent];
     const artWork = {
       id: 'w-offline-art', villageId: v.id, jobId: 'artist', type: 'artist', title: '구름 스텐실 그림',
-      payload: { kind: 'artist', step: 3, track: 'paint', stencils: [{ shape: 'cloud', x: 0.45, y: 0.45, size: 0.4, a: 'blue', b: 'white', mix: 50, texture: 'sponge', filled: true }], parts: [], frame: 'wood', seal: null, sealColor: 'red' },
+      payload: { kind: 'artist', medium: 'paint', topic: 'landscape', ratio: 'wide', marks: [], frame: 'wood', seal: null, sealColor: 'red', rev: 2, stencils: [{ shape: 'cloud', x: 0.45, y: 0.45, size: 0.4, a: 'blue', b: 'white', mix: 50, texture: 'sponge', filled: true }], parts: [] },
       createdAt: 1500, updatedAt: 1500, version: 1,
     };
     const next = {
       ...d,
       works: [...d.works, artWork],
-      village: { ...v, villageEvents: { ...vs, events, generatedDay: v.day }, plazaDisplayIds: ['w-offline-art'] },
+      village: { ...v, villageEvents: { ...vs, events, generatedDay: v.day }, plazaDisplay: ['w-offline-art'] },
     };
     await st._saveNow(next);
   });
@@ -527,7 +533,10 @@ if (want('offline') && process.env.SKIP_SW !== '1') {
   check('런타임 캐시(손님 캐릭터·직업 에셋) 비움', cleared.length >= 0, JSON.stringify(cleared));
 
   // 오프라인 전환 + 새로 열기 — 프리캐시(핵심)만 있는 상태
+  // (Playwright 의 오프라인 에뮬레이션은 서비스워커가 보내는 요청까지 막지 않으므로, 미리보기 서버도 내려 진짜 오프라인으로 만든다)
   setStage('offline');
+  await new Promise((res) => { server.once('exit', res); server.kill(); setTimeout(res, 1500); });
+  await sleep(400);
   await ctx.setOffline(true);
   await page.reload({ waitUntil: 'load' });
   await page.waitForSelector('[data-testid=title-screen], [data-testid=village-screen], [data-testid=screen-assets-fail]', { timeout: 30000 });
@@ -551,10 +560,19 @@ if (want('offline') && process.env.SKIP_SW !== '1') {
   check('오프라인 + 캐릭터 캐시 없음 — 마을이 열린다(실패 화면·루프 없음)', off.village && !off.fail && !off.chunkFail && off.canvas, JSON.stringify(off));
   check('오프라인 — 손님·광장 전시 작품이 임시 대체 표시로 그려진다', !!off.snap && off.snap.guests >= 1 && off.snap.plaza >= 1, JSON.stringify({ online: guestOnline, offline: off.snap }));
   await shot(page, 'offline-village-fallback.png');
+  // 손님·광장 전시 자리로 확대해 임시 실루엣·액자를 가까이 확인
+  await page.evaluate(() => window.__MT_VILLAGE__?.centerOn?.(930, 880, 1.9));
+  await sleep(1800);
+  await page.waitForFunction(() => !window.__MT_VILLAGE__?.getSnapshot?.()?.view?.flying, null, { timeout: 8000 }).catch(() => {});
+  await sleep(300);
+  await shot(page, 'offline-village-fallback-closeup.png');
 
   // 캐시에 없는 직업 실내(교사 방)로 들어가 — 오류 화면의 「타이틀로 돌아가기」 로 루프를 끊는다
   setStage('offline-fail');
-  await page.evaluate(() => window.__MY_TOWN__.getState().enterInterior('teacher'));
+  const entered = await page.evaluate(() => { try { window.__MY_TOWN__.getState().enterInterior('teacher'); return 'ok'; } catch (e) { return String(e); } });
+  await sleep(4000);
+  const dbg = await page.evaluate(() => ({ screen: window.__MY_TOWN__.getState().screen, activeJobId: window.__MY_TOWN__.getState().activeJobId, fail: !!document.querySelector('[data-testid=screen-assets-fail]'), loading: !!document.querySelector('[data-testid=asset-loading]'), interior: !!document.querySelector('[data-testid=interior-screen]'), title: !!document.querySelector('[data-testid=title-screen]'), first: document.querySelector('.screen')?.getAttribute('data-testid') ?? '' }));
+  if (process.env.DEBUG) console.log('    offline-fail debug', entered, JSON.stringify(dbg));
   await page.waitForSelector('[data-testid=screen-assets-fail]', { timeout: 15000 }).catch(() => {});
   const failScreen = await page.locator('[data-testid=screen-assets-fail]').count();
   if (failScreen) {

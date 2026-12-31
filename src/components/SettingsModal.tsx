@@ -435,17 +435,14 @@ export default function SettingsModal() {
         </section>
       )}
 
-      {/* v1.2 — 이용 통계(GA4)와 개인정보 범위를 짧고 투명하게 안내한다 */}
-      <section className="settings-section settings-privacy" data-testid="settings-privacy">
-        <h3 className="settings-h">
-          <Icon name="info" size={16} /> 개인정보와 이용 통계
-        </h3>
-        <p className="settings-help">
-          익명 방문·버튼 클릭·앱 설치 통계(Google Analytics)만 수집해요. 이름·연락처·작품 내용 같은 개인정보는 수집하지 않고, 모든 마을·작품 데이터는 이 기기 안에만 저장돼요.
-        </p>
-      </section>
-
+      {/* v1.2 — 이용 통계(GA4)와 개인정보 범위를 짧고 투명하게 안내한다 (확인 버튼 옆 한 줄 메모 — 모달 높이를 늘리지 않는다) */}
       <div className="settings-foot">
+        <p className="settings-privacy" data-testid="settings-privacy">
+          <Icon name="info" size={14} />
+          <span>
+            익명 방문·버튼 클릭·앱 설치 통계(<b>Google Analytics</b>)만 수집해요. 이름·연락처·작품 내용 같은 개인정보는 수집하지 않고, 모든 마을·작품 데이터는 이 기기 안에만 저장돼요.
+          </span>
+        </p>
         <button className="btn btn-primary" onClick={closeModal} data-testid="settings-close">
           확인
         </button>

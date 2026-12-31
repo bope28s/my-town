@@ -13309,8 +13309,25 @@ body,
   .help-privacy { grid-column: auto; }
 }
 
-/* 설정 모달 — 개인정보 안내 섹션 여백 */
-.settings-privacy { margin-top: 2px; }
+/* 설정 모달 — 개인정보 안내는 확인 버튼 옆 짧은 메모로 (모달 높이를 늘리지 않아 확인 버튼이 스크롤 없이 보인다) */
+.settings-foot { align-items: center; gap: 10px; }
+.settings-foot .btn { flex: none; }
+.settings-privacy {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  font-family: var(--font-body);
+  font-weight: 600;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--ink-soft);
+  text-align: left;
+}
+.settings-privacy .icon { flex: none; margin-top: 1px; }
+.settings-privacy b { color: var(--sage-deep); }
 
 /* v1.2 — 화실·농장 도구판: 낮은 화면에서 각 도구 묶음이 찌그러지지 않게(가로 스크롤 유지)
    — 묶음이 줄어들며 안쪽 칩이 묶음 밖으로 삐져나오고 비율 버튼(–/읽기/+)이 잘리던 문제 해소 */
