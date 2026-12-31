@@ -729,8 +729,9 @@ export default function InteriorScreen() {
             </div>
           )}
 
-          {/* 하단 도움말은 가운데 공간(줌 버튼 우측부터 시작)에만 띄워 좌하단 줌 버튼과 겹치지 않게 한다 */}
-          {showTutorial && !pendingItemId && !dragGhost && !playerSelected && (
+          {/* 하단 도움말은 가운데 공간(줌 버튼 우측부터 시작)에만 띄워 좌하단 줌 버튼과 겹치지 않게 한다.
+              v1.2 — 「마을로 나갈까요?」 확인 바가 뜨는 동안에는 도움말을 잠시 감춰 확인 바가 가리지 않게 한다 */}
+          {showTutorial && !pendingItemId && !dragGhost && !playerSelected && !exitConfirm && (
             <div className="interior-hint" data-testid="interior-hint">
               <Icon name="tap" size={16} />
               <span>

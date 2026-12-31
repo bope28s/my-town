@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useGame, activityDraftKey } from '../store/gameStore';
+import { serializeFarmerDraft } from '../domain/activityDrafts';
 import { CoinPill, Modal, XpPill, TopBar } from '../components/common';
 import { Icon, conditionIcon } from '../components/Icon';
 import WorkResultModal from '../components/WorkResultModal';
@@ -133,6 +134,8 @@ interface FarmerDraftData {
   ribbon: FarmerRibbonId;
   tag: FarmerTagId;
   growthDone: boolean;
+  /** v1.2 — 입력해 둔 작품 제목도 임시 저장한다 */
+  workName?: string;
 }
 
 function cloneTiles(tiles: FarmerTileState[]): FarmerTileState[] {
@@ -226,7 +229,7 @@ export default function FarmerScreen() {
   const [checkOpen, setCheckOpen] = useState(false);
   const [saved, setSaved] = useState(false);
   const [reward, setReward] = useState<RewardResult | null>(null);
-  const [workName, setWorkName] = useState('');
+  const [workName, setWorkName] = useState(() => initialDraft?.workName ?? '');
   const [savingNow, setSavingNow] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
   const [, setLimitTried] = useState(false);
@@ -298,12 +301,12 @@ export default function FarmerScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 작업 초안 저장
+  // 작업 초안 저장 — 입력해 둔 작품 제목(workName)까지 함께 저장한다
   useEffect(() => {
     if (!draftKey || saved) return;
-    const d: FarmerDraftData = { step, gridId, baseSeed, tiles, a, b, harvested, harvestedPlots, growth, pestsCleared, basket, ribbon, tag, growthDone };
+    const d: FarmerDraftData = serializeFarmerDraft({ step, gridId, baseSeed, tiles, a, b, harvested, harvestedPlots, growth, pestsCleared, basket, ribbon, tag, growthDone, workName });
     useGame.getState().setActivityDraft(draftKey, 'farmer', d);
-  }, [draftKey, saved, step, gridId, baseSeed, tiles, a, b, harvested, harvestedPlots, growth, pestsCleared, basket, ribbon, tag, growthDone]);
+  }, [draftKey, saved, step, gridId, baseSeed, tiles, a, b, harvested, harvestedPlots, growth, pestsCleared, basket, ribbon, tag, growthDone, workName]);
 
   if (!data || !session) return null;
 
@@ -746,7 +749,8 @@ export default function FarmerScreen() {
     setLimitOpen(false);
     setCheckOpen(false);
     if (draftKey) {
-      useGame.getState().setActivityDraft(draftKey, 'farmer', { step, gridId, baseSeed, tiles, a, b, harvested, harvestedPlots, growth, pestsCleared, basket, ribbon, tag, growthDone });
+      const d: FarmerDraftData = serializeFarmerDraft({ step, gridId, baseSeed, tiles, a, b, harvested, harvestedPlots, growth, pestsCleared, basket, ribbon, tag, growthDone, workName });
+      useGame.getState().setActivityDraft(draftKey, 'farmer', d);
     }
     openAlbum({ returnToActivity: true });
   };

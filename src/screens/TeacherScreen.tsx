@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useGame, activityDraftKey } from '../store/gameStore';
+import { serializeTeacherDraft } from '../domain/activityDrafts';
 import { CoinPill, Modal, XpPill, TopBar, WorkImg } from '../components/common';
 import { Icon, conditionIcon } from '../components/Icon';
 import WorkResultModal from '../components/WorkResultModal';
@@ -61,6 +62,7 @@ type BubblePair = [TeacherBubbleId | null, TeacherBubbleId | null, TeacherBubble
 type SideTriple = ['left' | 'right', 'left' | 'right', 'left' | 'right'];
 
 interface TeacherDraftData {
+  [key: string]: unknown;
   step: Step;
   hero: TeacherHeroId;
   place: TeacherPlaceId;
@@ -74,6 +76,8 @@ interface TeacherDraftData {
   titleIdx: number;
   cut: TeacherCutIndex;
   history: { cut?: TeacherCutIndex; stickers: TeacherStickerPlacement[]; bubbles: BubblePair; bubbleSide: SideTriple }[];
+  /** v1.2 — 입력해 둔 작품 제목도 임시 저장한다 */
+  workName?: string;
 }
 
 /** 캔버스 논리 좌표 (16:9) — CSS 로 무대 안에 비율을 지켜 맞춘다 */
@@ -286,12 +290,18 @@ export default function TeacherScreen() {
   const [checkOpen, setCheckOpen] = useState(false);
   const [saved, setSaved] = useState(false);
   const [reward, setReward] = useState<RewardResult | null>(null);
-  const [workName, setWorkName] = useState('');
+  const [workName, setWorkName] = useState(() => initialDraft?.workName ?? '');
   const [savingNow, setSavingNow] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
   const [, setLimitTried] = useState(false);
   const [condDetailOpen, setCondDetailOpen] = useState(false);
   const [clearConfirm, setClearConfirm] = useState(false);
+  // v1.2 — 낮은 가로 화면(667×320 등)에서 2단계 도구를 「소품 스티커」·「말풍선」 탭으로 나눠 보여 준다
+  // (한 화면에 4줄을 모두 넣으면 말풍선 버튼이 윗부분만 걸쳐 보인다)
+  const [step2Tab, setStep2Tab] = useState<'sticker' | 'bubble'>('sticker');
+  useEffect(() => {
+    if (step !== 2) setStep2Tab('sticker');
+  }, [step]);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   // 라운드13 — 낮은 가로 화면(667×320·844×390): 캔버스 안 설명판을 빼고 동화 장면·표지를 크게 보여 준다
@@ -643,13 +653,14 @@ export default function TeacherScreen() {
     paintRef.current(performance.now());
   });
 
-  // 작업 초안 저장 (완료·저장된 작품은 제외)
+  // 작업 초안 저장 (완료·저장된 작품은 제외) — 입력해 둔 작품 제목(workName)까지 함께 저장한다
   useEffect(() => {
     if (!draftKey || saved) return;
-    useGame.getState().setActivityDraft(draftKey, 'teacher', {
-      step, hero, place, event, stickers, bubbles, bubbleSide, cover, ribbon, coverSticker, titleIdx, cut, history,
+    const d: TeacherDraftData = serializeTeacherDraft({
+      step, hero, place, event, stickers, bubbles, bubbleSide, cover, ribbon, coverSticker, titleIdx, cut, history, workName,
     });
-  }, [draftKey, saved, step, hero, place, event, stickers, bubbles, bubbleSide, cover, ribbon, coverSticker, titleIdx, cut, history]);
+    useGame.getState().setActivityDraft(draftKey, 'teacher', d);
+  }, [draftKey, saved, step, hero, place, event, stickers, bubbles, bubbleSide, cover, ribbon, coverSticker, titleIdx, cut, history, workName]);
 
   if (!data || !session) return null;
 
@@ -954,9 +965,10 @@ export default function TeacherScreen() {
     setLimitOpen(false);
     setCheckOpen(false);
     if (draftKey) {
-      useGame.getState().setActivityDraft(draftKey, 'teacher', {
-        step, hero, place, event, stickers, bubbles, bubbleSide, cover, ribbon, coverSticker, titleIdx, cut, history,
+      const d: TeacherDraftData = serializeTeacherDraft({
+        step, hero, place, event, stickers, bubbles, bubbleSide, cover, ribbon, coverSticker, titleIdx, cut, history, workName,
       });
+      useGame.getState().setActivityDraft(draftKey, 'teacher', d);
     }
     openAlbum({ returnToActivity: true });
   };
@@ -1171,10 +1183,16 @@ export default function TeacherScreen() {
                 {step === 1 ? `${TEACHER_HERO_BY_ID[hero].name} ${TEACHER_HERO_BY_ID[hero].call} · ${TEACHER_PLACE_BY_ID[place].name} · ${TEACHER_EVENT_BY_ID[event].name}` : toolBadge}
               </div>
             )}
+            {compactStage && step === 2 && (
+              // v1.2 — 현재 컷의 동화 본문 한 줄을 무대 아래에 바로 읽을 수 있게 보여 준다
+              <div className="teacher-story-line" data-testid="teacher-story-line">
+                {buildTeacherStoryLines(payload)[cut]}
+              </div>
+            )}
           </div>
 
           <div className="baker-tools activity-tools fashion-tools farmer-tools teacher-tools" data-testid="teacher-tools">
-            <div className="activity-tool-scroll farmer-tool-scroll teacher-tool-scroll">
+            <div className="activity-tool-scroll farmer-tool-scroll teacher-tool-scroll" data-step2-tab={step2Tab}>
               {step === 1 && (
                 <>
                   <div className="tool-group fashion-row teacher-row-full">
@@ -1265,7 +1283,39 @@ export default function TeacherScreen() {
 
               {step === 2 && (
                 <>
-                  <div className="tool-group fashion-row teacher-row-full">
+                  {compactStage && (
+                    <div className="tool-group teacher-step2-tabs">
+                      <div className="teacher-subtabs" role="tablist" aria-label="2단계 도구 고르기">
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={step2Tab === 'sticker'}
+                          className={`tool-chip teacher-subtab ${step2Tab === 'sticker' ? 'on' : ''}`}
+                          data-testid="teacher-step2-tab-sticker"
+                          onClick={() => {
+                            setStep2Tab('sticker');
+                            sound.play('tap');
+                          }}
+                        >
+                          <Icon name="stars" size={14} /> 소품 스티커
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={step2Tab === 'bubble'}
+                          className={`tool-chip teacher-subtab ${step2Tab === 'bubble' ? 'on' : ''}`}
+                          data-testid="teacher-step2-tab-bubble"
+                          onClick={() => {
+                            setStep2Tab('bubble');
+                            sound.play('tap');
+                          }}
+                        >
+                          <Icon name="pencil" size={14} /> 말풍선
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  <div className="tool-group fashion-row teacher-row-full" data-teacher-row="cut">
                     <span className="tool-label">
                       2단계 · 꾸밀 컷 <small>1컷 시작 · 2컷 사건 · 3컷 결말</small>
                     </span>
@@ -1293,7 +1343,7 @@ export default function TeacherScreen() {
                       </div>
                     </HScroll>
                   </div>
-                  <div className="tool-group fashion-row teacher-row-full">
+                  <div className="tool-group fashion-row teacher-row-full" data-teacher-tab="sticker">
                     <span className="tool-label">
                       2단계 · 소품 스티커 <small>누르면 이 컷에 톡 붙어요</small>
                     </span>
@@ -1315,7 +1365,7 @@ export default function TeacherScreen() {
                       </div>
                     </HScroll>
                   </div>
-                  <div className="tool-group fashion-row teacher-row-full">
+                  <div className="tool-group fashion-row teacher-row-full" data-teacher-tab="bubble" data-teacher-row="bubble-text">
                     <span className="tool-label">
                       2단계 · 말풍선 문구 <small>{TEACHER_CUTS[cut].label}에 넣을 한마디</small>
                     </span>
@@ -1347,7 +1397,7 @@ export default function TeacherScreen() {
                       </div>
                     </HScroll>
                   </div>
-                  <div className="tool-group fashion-row teacher-row-full">
+                  <div className="tool-group fashion-row teacher-row-full" data-teacher-tab="bubble" data-teacher-row="bubble-side">
                     <span className="tool-label">말풍선 자리</span>
                     <HScroll className="fashion-tool-row" testId="teacher-bubble-side-row">
                       <div className="teacher-chip-row">

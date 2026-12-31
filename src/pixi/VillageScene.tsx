@@ -41,7 +41,7 @@ import {
   bubbleScreenScale,
   type BubbleTailEdge,
 } from '../render/village';
-import { getResidentGroundShadow, getResidentSprite, type WornLook } from '../render/resident';
+import { getFallbackResidentSprite, getResidentGroundShadow, getResidentSprite, type WornLook } from '../render/resident';
 import { playerJobIdOf, isFirstOrderDone, protagonistOf } from '../domain/firstJob';
 import { isGrowingVillage, getShopName } from '../domain/logic';
 import { buildObstacles, isWaterAt, isWalkablePoint, planWalk } from '../domain/villageTerrain';
@@ -53,13 +53,13 @@ import {
   wearSignatureOf,
   wornWorkOf,
 } from '../domain/villageEvents';
-import { renderWorkTransparentCanvas, workPayloadOf } from '../render/works';
+import { renderWorkTransparentCanvas, workPayloadOf, workPlacedJobIds } from '../render/works';
 import { growthSceneryBaseOffsetY, renderGrowthSceneryCanvas } from '../render/villageGrowth';
 import { growthLevelOf, growthSceneryFor } from '../domain/villageGrowth';
 import { guestDefOf } from '../data/guests';
 import type { FashionWorkPayload } from '../domain/types';
 import { makeSurface, rrPath } from '../render/canvas';
-import { getImage, assetSize } from '../assets';
+import { getImage, assetSize, residentComboReady, workJobAssetsReady } from '../assets';
 import { sound } from '../audio/sound';
 
 /** 빈 부지 밑판(마름모) 중심은 스프라이트 기준점(def.y)보다 50px 위 — 선택 링·배지·이름표 오프셋 */
@@ -199,6 +199,8 @@ interface Props {
   spawnJobId?: JobId | null;
   /** 라운드12: 주인공을 선택하지 않은 채 빈 땅을 눌렀을 때 — 같은 자리에서 안내 토스트를 띄운다 */
   onGroundTap?: (lx: number, ly: number) => void;
+  /** v1.2: 마을의 선택 에셋(손님·전시 작품)을 뒤에서 다 받으면 오르는 값 — 그때 다시 그린다 */
+  assetTick?: number;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -230,6 +232,42 @@ function makeNameTag(name: string, color: string): HTMLCanvasElement {
   return canvas;
 }
 
+/** v1.2 — 광장에 전시된 작품의 직업 에셋이 없을 때(오프라인·캐시 없음) 보여 주는 임시 액자 */
+export function getFallbackWorkCanvas(jobId: JobId): HTMLCanvasElement {
+  const { canvas, ctx } = makeSurface(96, 96, 2);
+  const color = JOB_BY_ID[jobId]?.color ?? '#A8BCA1';
+  // 작은 나무 액자
+  rrPath(ctx, 20, 22, 56, 66, 10);
+  ctx.fillStyle = 'rgba(250, 245, 234, 0.97)';
+  ctx.fill();
+  ctx.lineWidth = 3.5;
+  ctx.strokeStyle = '#E3C48F';
+  ctx.stroke();
+  // 그림 자리 — 직업 색 둥근 사각형과 반짝이
+  rrPath(ctx, 29, 32, 38, 38, 8);
+  ctx.fillStyle = color;
+  ctx.globalAlpha = 0.55;
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = 'rgba(250, 245, 234, 0.95)';
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = (Math.PI / 4) * i - Math.PI / 2;
+    const r = i % 2 === 0 ? 11 : 4.6;
+    const x = 48 + Math.cos(a) * r;
+    const y = 51 + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fill();
+  // 액자 받침
+  rrPath(ctx, 36, 76, 24, 5, 2.5);
+  ctx.fillStyle = 'rgba(227, 196, 143, 0.9)';
+  ctx.fill();
+  return canvas;
+}
+
 interface Rect {
   l: number;
   t: number;
@@ -238,10 +276,10 @@ interface Rect {
 }
 const overlaps = (a: Rect, b: Rect): boolean => !(a.r <= b.l || a.l >= b.r || a.b <= b.t || a.t >= b.b);
 
-export default function VillageScene({ data, reducedMotion, layoutMode = false, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, bindApi, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap }: Props) {
+export default function VillageScene({ data, reducedMotion, layoutMode = false, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, bindApi, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap, assetTick = 0 }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const latest = useRef({ data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap });
-  latest.current = { data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap };
+  const latest = useRef({ data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap, assetTick });
+  latest.current = { data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap, assetTick };
   const bindApiRef = useRef(bindApi);
   bindApiRef.current = bindApi;
   const signSyncRef = useRef<(() => void) | null>(null);
@@ -301,11 +339,11 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
 
   useEffect(() => {
     guestSyncRef.current?.();
-  }, [guestKey]);
+  }, [guestKey, assetTick]);
 
   useEffect(() => {
     plazaSyncRef.current?.();
-  }, [plazaKey]);
+  }, [plazaKey, assetTick]);
 
   useEffect(() => {
     curedSyncRef.current?.();
@@ -819,8 +857,10 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     ): Actor => {
       const container = makeLayer(`actor-${key}`);
       const body = makeLayer(`actor-body-${key}`);
-      const norm = getResidentSprite(appearance, false, worn);
-      const happy = getResidentSprite(appearance, true, worn);
+      // v1.2 — 오프라인·캐릭터 캐시 없음으로 이 조합 이미지가 없으면(예: 손님) 빈 몸통 대신 임시 실루엣을 쓴다
+      const comboReady = residentComboReady(appearance);
+      const norm = comboReady ? getResidentSprite(appearance, false, worn) : getFallbackResidentSprite(color);
+      const happy = comboReady ? getResidentSprite(appearance, true, worn) : getFallbackResidentSprite(color);
       const sprite = canvasSprite(norm.canvas, RESIDENT_DPR);
       sprite.anchor.set(0.5, 1);
       body.addChild(sprite);
@@ -987,7 +1027,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     const syncGuestActors = () => {
       const d = latest.current.data;
       const views = guestsVisibleInVillage(d);
-      const key = views.map((v) => `${v.guestId}:${v.eventId}`).join('|');
+      const key = views.map((v) => `${v.guestId}:${v.eventId}`).join('|') + `|t${latest.current.assetTick ?? 0}`;
       if (key === guestActorKey) return;
       guestActorKey = key;
       for (const a of guestActors.splice(0)) removeGuestActor(a);
@@ -1159,7 +1199,10 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         shadow.ellipse(0, 1, 15, 5).fill({ color: 0x3a3528, alpha: 0.18 });
         cont.addChild(mat, shadow);
         if (payload) {
-          const c = renderWorkTransparentCanvas(payload, 96);
+          // v1.2 — 그 작품을 그릴 직업 에셋이 메모리에 없으면(오프라인·캐시 없음) 빈 자리 대신 작은 액자 안내를 둔다
+          const needJobs = [w.jobId, ...workPlacedJobIds(payload)];
+          const ready = needJobs.every((j) => workJobAssetsReady(j));
+          const c = ready ? renderWorkTransparentCanvas(payload, 96) : getFallbackWorkCanvas(w.jobId);
           const sp = canvasSprite(c, 2);
           sp.anchor.set(0.5, 1);
           sp.width = 72;

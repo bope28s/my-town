@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useGame, activityDraftKey } from '../store/gameStore';
+import { serializeComposerDraft } from '../domain/activityDrafts';
 import { CoinPill, Modal, XpPill, TopBar, WorkImg } from '../components/common';
 import { Icon, conditionIcon } from '../components/Icon';
 import WorkResultModal from '../components/WorkResultModal';
@@ -51,6 +52,7 @@ import { assetUrl } from '../assets';
 type Step = 1 | 2 | 3;
 
 interface ComposerDraftData {
+  [key: string]: unknown;
   step: Step;
   instrument: ComposerInstrumentId;
   mood: ComposerMoodId;
@@ -61,6 +63,8 @@ interface ComposerDraftData {
   seal: ComposerSealId | null;
   sealColor?: string;
   history: ComposerNote[][];
+  /** v1.2 — 입력해 둔 작품 제목도 임시 저장한다 */
+  workName?: string;
 }
 
 /** 캔버스 논리 좌표 (16:9) — CSS 로 무대 안에 비율을 지켜 맞춘다 */
@@ -278,7 +282,7 @@ export default function ComposerScreen() {
   const [checkOpen, setCheckOpen] = useState(false);
   const [saved, setSaved] = useState(false);
   const [reward, setReward] = useState<RewardResult | null>(null);
-  const [workName, setWorkName] = useState('');
+  const [workName, setWorkName] = useState(() => initialDraft?.workName ?? '');
   const [savingNow, setSavingNow] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
   const [, setLimitTried] = useState(false);
@@ -551,11 +555,12 @@ export default function ComposerScreen() {
     paintRef.current(performance.now());
   });
 
-  // 작업 초안 저장 (완료·저장된 작품은 제외)
+  // 작업 초안 저장 (완료·저장된 작품은 제외) — 작품 제목·스티커 위치(stickerPos)까지 함께 저장한다
   useEffect(() => {
     if (!draftKey || saved) return;
-    useGame.getState().setActivityDraft(draftKey, 'composer', { step, instrument, mood, notes, cover, sticker, stickerPos, seal, sealColor, history });
-  }, [draftKey, saved, step, instrument, mood, notes, cover, sticker, stickerPos, seal, sealColor, history]);
+    const d: ComposerDraftData = serializeComposerDraft({ step, instrument, mood, notes, cover, sticker, stickerPos, seal, sealColor, history, workName });
+    useGame.getState().setActivityDraft(draftKey, 'composer', d);
+  }, [draftKey, saved, step, instrument, mood, notes, cover, sticker, stickerPos, seal, sealColor, history, workName]);
 
   if (!data || !session) return null;
 
@@ -864,7 +869,9 @@ export default function ComposerScreen() {
     setLimitOpen(false);
     setCheckOpen(false);
     if (draftKey) {
-      useGame.getState().setActivityDraft(draftKey, 'composer', { step, instrument, mood, notes, cover, sticker, seal, sealColor, history });
+      // 일반 임시 저장과 같은 직렬화 함수 — stickerPos·workName 까지 보존한다
+      const d: ComposerDraftData = serializeComposerDraft({ step, instrument, mood, notes, cover, sticker, stickerPos, seal, sealColor, history, workName });
+      useGame.getState().setActivityDraft(draftKey, 'composer', d);
     }
     openAlbum({ returnToActivity: true });
   };

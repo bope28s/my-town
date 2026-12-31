@@ -182,7 +182,7 @@ export default function WorkResultModal({
         <div className="result-info">
           <div className="result-order-line">
             <Icon name={isFree ? 'palette' : jobIcon(jobId)} size={16} /> {isFree ? '자유 창작' : mission?.orderTitle ?? '주문'}
-            {!isFree && mission ? ` — ${mission.fromName}의 주문` : ' — 자유 창작'}
+            {!isFree && mission ? ` — ${mission.fromName}의 주문` : ''}
           </div>
           {!isFree && checks.length > 0 && (
             <ul className="check-list" data-testid="result-checks">

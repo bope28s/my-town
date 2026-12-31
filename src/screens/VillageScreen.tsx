@@ -15,7 +15,7 @@ import { sound } from '../audio/sound';
 import { playComposerMelody } from '../audio/composerMelody';
 import { workPayloadOf } from '../render/works';
 
-export default function VillageScreen() {
+export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } = {}) {
   const data = useGame((s) => s.data);
   const openModal = useGame((s) => s.openModal);
   const enterInterior = useGame((s) => s.enterInterior);
@@ -166,8 +166,7 @@ export default function VillageScreen() {
     setToast('여기는 빈터예요. 「건물 옮기기」로 가게를 옮겨 볼 수 있어요!', 'tap', 'info');
   }; 
 
-  const onMoveBuilding = async (jobId: JobId, plotId: string) => {
-    if (!data) return;
+  const onMoveBuilding = async (jobId: JobId, plotId: string) => {    if (!data) return;
     const moving = data.buildings.find((b) => b.jobId === jobId);
     const swapped = data.buildings.find((b) => b.plotId === plotId && b.jobId !== jobId);
     const res = await moveBuilding(jobId, plotId);
@@ -182,6 +181,9 @@ export default function VillageScreen() {
       setToast(`「${nm}」${josa(nm, '을/를')} 새 부지로 옮겼어요!`, 'home', 'good');
     }
   };
+
+  // v1.2 — 하단 알약 안내(코인 부족 등)가 뜨는 동안에는 좌하단 사용법 문구(map-help)를 잠시 감춰 끝부분이 겹치지 않게 한다
+  const showHintBar = !hintClosed && !layoutMode && !wholeView && !playerSelected && !confirmEnter && !noShops;
 
   return (
     <div className="screen village-screen" data-testid="village-screen">
@@ -249,6 +251,7 @@ export default function VillageScreen() {
           reducedMotion={reduced}
           layoutMode={layoutMode}
           spawnJobId={lastExitJobId}
+          assetTick={assetTick}
           onEnterBuilding={(jobId) => enterInterior(jobId)}
           onArriveBuilding={(jobId) => {
             const b = data.buildings.find((x) => x.jobId === jobId);
@@ -438,7 +441,7 @@ export default function VillageScreen() {
           </button>
         )}
 
-        {!hintClosed && !layoutMode && !wholeView && !playerSelected && !confirmEnter && !noShops && (
+        {showHintBar && (
           <div className={`village-hint-wrap ${!firstDone || readyQuest ? 'urgent' : ''}`} data-testid="village-hint-wrap">
             <button
               className={`village-hint ${!firstDone || readyQuest ? 'urgent' : ''}`}
@@ -488,7 +491,10 @@ export default function VillageScreen() {
               </>
             ) : (
               <>
-                걸어갈 <b>길이나 빈 땅</b>을 눌러 주세요!{' '}
+                {/* v1.2 — 문장을 한 덩어리로 묶어 flex gap 이 「빈 땅」 과 「을」 사이에 끼지 않게 */}
+                <span>
+                  걸어갈 <b>길이나 빈 땅</b>을 눌러 주세요!
+                </span>{' '}
                 <span className="pending-name">{player.name}</span>
               </>
             )}
@@ -559,7 +565,7 @@ export default function VillageScreen() {
           </div>
         )}
 
-        {!layoutMode && (
+        {!layoutMode && !showHintBar && (
           <div className="map-help" aria-hidden="true">
             끌어서 둘러보기 · 휠/핀치로 확대 · 캐릭터를 누른 뒤 빈 땅을 누르면 걸어가요
           </div>

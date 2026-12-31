@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useGame, activityDraftKey } from '../store/gameStore';
+import { serializeHotelierDraft } from '../domain/activityDrafts';
 import { CoinPill, Modal, XpPill, TopBar, WorkImg } from '../components/common';
 import { Icon, conditionIcon } from '../components/Icon';
 import WorkResultModal from '../components/WorkResultModal';
@@ -70,6 +71,7 @@ import { assetUrl } from '../assets';
 type Step = 1 | 2 | 3;
 
 interface HotelierDraftData {
+  [key: string]: unknown;
   step: Step;
   theme: HotelierThemeId;
   bedding: HotelierBeddingId;
@@ -270,6 +272,14 @@ export default function HotelierScreen() {
   const aliveWorkIds = useMemo(() => new Set((data?.works ?? []).map((w) => w.id)), [data]);
   const prunePlacements = (list: HotelierPlacement[]): HotelierPlacement[] =>
     list.filter((p) => p.kind !== 'work' || !p.workId || aliveWorkIds.has(p.workId));
+  // v1.2 — 앨범에서 진열 중인 작품을 지우고 돌아오면 빈 자리가 생긴 것을 한 번 알려 준다 (진열 자체는 조용히 지운다)
+  const [restoredPruned] = useState(() =>
+    (initialDraft?.placements ?? seedWork?.placements ?? []).some((p) => p.kind === 'work' && !!p.workId && !aliveWorkIds.has(p.workId)),
+  );
+  useEffect(() => {
+    if (restoredPruned) setToast('앨범에서 지운 작품은 객실 진열에서 빠졌어요. 빈 자리에 다른 작품을 놓아 보세요!', 'hotel', 'info');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restoredPruned]);
 
   const [step, setStep] = useState<Step>(initialDraft?.step ?? (seedWork ? 3 : 1));
   const [theme, setTheme] = useState<HotelierThemeId>(initialRoom.theme);
@@ -723,9 +733,10 @@ export default function HotelierScreen() {
   // 작업 초안 저장 (완료·저장된 작품은 제외) — 입력해 둔 작품 이름도 함께 저장해 앨범에 다녀와도 남는다
   useEffect(() => {
     if (!draftKey || saved) return;
-    useGame.getState().setActivityDraft(draftKey, 'hotelier', {
+    const d: HotelierDraftData = serializeHotelierDraft({
       step, theme, bedding, light, placements, card, seal, gift, spot, history, workName,
     });
+    useGame.getState().setActivityDraft(draftKey, 'hotelier', d);
   }, [draftKey, saved, step, theme, bedding, light, placements, card, seal, gift, spot, history, workName]);
 
   if (!data || !session) return null;
@@ -985,9 +996,10 @@ export default function HotelierScreen() {
     setLimitOpen(false);
     setCheckOpen(false);
     if (draftKey) {
-      useGame.getState().setActivityDraft(draftKey, 'hotelier', {
+      const d: HotelierDraftData = serializeHotelierDraft({
         step, theme, bedding, light, placements, card, seal, gift, spot, history, workName,
       });
+      useGame.getState().setActivityDraft(draftKey, 'hotelier', d);
     }
     openAlbum({ returnToActivity: true });
   };

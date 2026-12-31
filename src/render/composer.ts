@@ -35,6 +35,19 @@ function lightenHex(hex: string, amount: number): string {
   return `rgb(${f(r)},${f(g)},${f(b)})`;
 }
 
+/** v1.2 — 밝은 스티커 색(반짝·달 등)이 흰 배경에서도 또렷하도록 조금 진하게 깊어 준다 */
+function deepenHex(hex: string, amount: number): string {
+  const [r, g, b] = hexToRgb(hex);
+  const f = (v: number) => Math.max(0, Math.min(255, Math.round(v * (1 - amount))));
+  return `rgb(${f(r)},${f(g)},${f(b)})`;
+}
+
+/** 색의 밝기(0~1) — 밝은 색만 깊게 해 대비를 높인다 */
+function lumaOf(hex: string): number {
+  const [r, g, b] = hexToRgb(hex);
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+}
+
 // ── 작은 음악 기호(벡터) ──────────────────────────────────────
 
 /** 음표 하나 (머리 + 기둥 + 꼬리) */
@@ -620,18 +633,31 @@ function drawStickerAndSeal(ctx: CanvasRenderingContext2D, payload: ComposerWork
       const cx = x + size * nx;
       const cy = y + size * ny;
       const r = size * 0.095;
+      // v1.2 — 흰 표지 위에서도 반짝·달 스티커가 또렷하게: 그림자 + 흰 테두리 링 + 진한 테두리 + 옅은 색 바탕
+      const line = Math.max(1.2, size * 0.012);
+      const ring = Math.max(1.2, size * 0.009);
       ctx.beginPath();
-      ctx.arc(cx + size * 0.008, cy + size * 0.012, r, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(34, 24, 58, 0.25)';
+      ctx.arc(cx + size * 0.008, cy + size * 0.014, r + ring, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(34, 24, 58, 0.26)';
       ctx.fill();
+      ctx.beginPath();
+      ctx.arc(cx, cy, r + ring, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(85, 75, 69, 0.34)';
+      ctx.lineWidth = Math.max(1, size * 0.006);
+      ctx.stroke();
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.fillStyle = '#FFF8E8';
       ctx.fill();
-      ctx.strokeStyle = def.hex;
-      ctx.lineWidth = Math.max(1.4, size * 0.012);
+      ctx.fillStyle = rgba(def.hex, 0.18);
+      ctx.fill();
+      ctx.strokeStyle = deepenHex(def.hex, 0.32);
+      ctx.lineWidth = Math.max(1.6, line);
       ctx.stroke();
-      drawStickerGlyph(ctx, payload.sticker, cx, cy, r * 0.64, def.hex);
+      const glyphColor = lumaOf(def.hex) > 0.62 ? deepenHex(def.hex, 0.28) : def.hex;
+      drawStickerGlyph(ctx, payload.sticker, cx, cy, r * 0.64, glyphColor);
     }
   }
   if (payload.seal) {

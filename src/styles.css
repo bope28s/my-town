@@ -13243,3 +13243,80 @@ body,
   padding-right: 6px;
 }
 .mg4-farmer .farmer-tools .mg4-parent-card .shape-name { white-space: nowrap; }
+
+/* ══════════════════════════════════════════════════════════════
+   v1.2 — 통합 마감 수정 (교사 2단계 탭·동화 본문 한 줄 · 동물병원 빈 플라스크 · 작곡가 스티커 대비 · 도움말 개인정보)
+   ══════════════════════════════════════════════════════════════ */
+
+/* 교사 2단계 — 낮은 가로 화면에서 도구를 「소품 스티커」·「말풍선」 탭으로 나눈다 */
+.teacher-subtabs { display: inline-flex; align-items: center; gap: 4px; }
+.teacher-tools .teacher-subtab { min-height: 26px; padding: 0 9px; font-size: 12px; gap: 4px; }
+.teacher-tools .teacher-subtab.on { background: #fff3d6; border-color: #e0a83c; color: #6b4a12; }
+@media (max-height: 480px) {
+  .teacher-tools .activity-tool-scroll[data-step2-tab='sticker'] [data-teacher-tab='bubble'] { display: none; }
+  .teacher-tools .activity-tool-scroll[data-step2-tab='bubble'] [data-teacher-tab='sticker'] { display: none; }
+}
+@media (max-height: 480px) and (max-width: 900px) {
+  /* 한 줄에 탭·말풍선 자리·컷을 나란히 두어 2줄 안에 다 들어가게 한다 (말풍선 버튼이 윗부분만 걸치지 않게) */
+  .teacher-tools .activity-tool-scroll[data-step2-tab] .teacher-step2-tabs { flex: 0 0 auto; width: auto; max-width: 100%; order: -5; }
+  .teacher-tools .activity-tool-scroll[data-step2-tab] [data-teacher-row='bubble-side'] { order: -4; flex: 0 0 auto; width: auto; max-width: 100%; }
+  .teacher-tools .activity-tool-scroll[data-step2-tab] [data-teacher-row='cut'] { order: -3; flex: 0 0 auto; width: auto; max-width: 100%; }
+  .teacher-tools .activity-tool-scroll[data-step2-tab] [data-teacher-row='bubble-text'] { order: -2; }
+}
+/* 교사 2단계 — 현재 컷의 동화 본문 한 줄을 무대 아래에 바로 읽히게 */
+.teacher-story-line {
+  display: none;
+}
+@media (max-height: 480px) and (max-width: 900px) {
+  .teacher-story-line {
+    display: block;
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    bottom: 4px;
+    z-index: 9;
+    padding: 2px 9px;
+    border-radius: 10px;
+    background: rgba(255, 253, 248, 0.95);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-sm);
+    font-family: var(--font-body);
+    font-weight: 700;
+    font-size: 11px;
+    line-height: 1.3;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: center;
+  }
+}
+
+/* 동물병원 조제 — 667×320·720×320 처럼 더 낮은 화면에서는 상단 안내 말풍선과 겹치지 않게 빈 플라스크 이름표를 생략 */
+@media (max-height: 360px) {
+  .vet-stage .potion-label { display: none; }
+}
+
+/* 작곡가 스티커 칩 — 흰 바탕에서도 반짝·달 글자가 또렷하게 */
+.composer-sticker-glyph {
+  display: inline-block;
+  text-shadow: 0 0 1px rgba(60, 45, 20, 0.55), 0 1px 1px rgba(60, 45, 20, 0.32);
+}
+
+/* 도움말 모달 — 이용 통계 안내는 한 줄 전체 폭 */
+.help-privacy { grid-column: 1 / -1; }
+@media (max-width: 640px) {
+  .help-privacy { grid-column: auto; }
+}
+
+/* 설정 모달 — 개인정보 안내 섹션 여백 */
+.settings-privacy { margin-top: 2px; }
+
+/* v1.2 — 화실·농장 도구판: 낮은 화면에서 각 도구 묶음이 찌그러지지 않게(가로 스크롤 유지)
+   — 묶음이 줄어들며 안쪽 칩이 묶음 밖으로 삐져나오고 비율 버튼(–/읽기/+)이 잘리던 문제 해소 */
+@media (max-height: 480px) {
+  .mg4-artist .artist-tools .activity-tool-scroll > .tool-group,
+  .mg4-farmer .farmer-tools .activity-tool-scroll > .tool-group { flex: 0 0 auto; width: auto; }
+  .mg4-artist .artist-tools .activity-tool-scroll,
+  .mg4-farmer .farmer-tools .activity-tool-scroll { overflow-x: auto; }
+}

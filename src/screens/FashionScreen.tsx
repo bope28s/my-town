@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useGame, activityDraftKey } from '../store/gameStore';
+import { serializeFashionDraft } from '../domain/activityDrafts';
 import { AvatarImg, CoinPill, Modal, XpPill, TopBar } from '../components/common';
 import { Icon, conditionIcon } from '../components/Icon';
 import WorkResultModal from '../components/WorkResultModal';
@@ -103,6 +104,8 @@ interface FashionDraftData {
   dyeStyle: FashionDyeStyleId;
   decos: FashionDecoPlacement[];
   selectedDeco: string;
+  /** v1.2 — 입력해 둔 작품 제목도 임시 저장한다 */
+  workName?: string;
 }
 
 function clamp01(n: number): number {
@@ -170,7 +173,7 @@ export default function FashionScreen() {
   const [checkOpen, setCheckOpen] = useState(false);
   const [saved, setSaved] = useState(false);
   const [reward, setReward] = useState<RewardResult | null>(null);
-  const [workName, setWorkName] = useState('');
+  const [workName, setWorkName] = useState(() => initialDraft?.workName ?? '');
   const [savingNow, setSavingNow] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
 
@@ -239,12 +242,12 @@ export default function FashionScreen() {
     };
   }, []);
 
-  // 작업 초안 저장
+  // 작업 초안 저장 — 입력해 둔 작품 제목(workName)까지 함께 저장한다
   useEffect(() => {
     if (!draftKey || saved) return;
-    const d: FashionDraftData = { stage, base, fabric, dyeA, dyeB, mix, dyeStyle, decos, selectedDeco };
+    const d: FashionDraftData = serializeFashionDraft({ stage, base, fabric, dyeA, dyeB, mix, dyeStyle, decos, selectedDeco, workName });
     useGame.getState().setActivityDraft(draftKey, 'fashion', d);
-  }, [draftKey, saved, stage, base, fabric, dyeA, dyeB, mix, dyeStyle, decos, selectedDeco]);
+  }, [draftKey, saved, stage, base, fabric, dyeA, dyeB, mix, dyeStyle, decos, selectedDeco, workName]);
 
   const payload: FashionWorkPayload = useMemo(
     () => buildFashionPayload(base, fabric, { a: dyeA, b: dyeB, mix }, dyeStyle, decos),
@@ -524,7 +527,7 @@ export default function FashionScreen() {
     setLimitOpen(false);
     setCheckOpen(false);
     if (draftKey) {
-      const d: FashionDraftData = { stage, base, fabric, dyeA, dyeB, mix, dyeStyle, decos, selectedDeco };
+      const d: FashionDraftData = serializeFashionDraft({ stage, base, fabric, dyeA, dyeB, mix, dyeStyle, decos, selectedDeco, workName });
       useGame.getState().setActivityDraft(draftKey, 'fashion', d);
     }
     openAlbum({ returnToActivity: true });

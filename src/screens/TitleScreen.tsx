@@ -243,7 +243,11 @@ export default function TitleScreen() {
             })}
           </main>
           <p className="slot-modal-note">
-            <Icon name="download" size={14} /> 이 기기에 자동 저장돼요 · 백업 파일은 <b>설정 · 백업</b>에서 옮길 수 있어요
+            <Icon name="download" size={14} />
+            {/* v1.2 — 문장을 한 덩어리로 묶어 flex gap 이 「설정 · 백업」 과 「에서」 사이에 끼지 않게 */}
+            <span>
+              이 기기에 자동 저장돼요 · 백업 파일은 <b>설정 · 백업</b>에서 옮길 수 있어요
+            </span>
           </p>
         </Modal>
       )}

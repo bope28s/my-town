@@ -268,11 +268,21 @@ export function HelpModal() {
           </h3>
           <ul>
             <li>
-              모든 기록은 <b>이 기기의 브라우저(IndexedDB)</b>에 자동 저장돼요. 인터넷으로 아무것도 보내지 않아요.
+              모든 기록은 <b>이 기기의 브라우저(IndexedDB)</b>에 자동 저장돼요. 만든 작품과 마을 기록은 인터넷으로 보내지 않아요.
             </li>
             <li>슬롯은 3개예요. 브라우저 데이터를 지우면 기록도 사라지니, 설정에서 <b>백업 파일</b>을 가끔 내려받아 두세요.</li>
             <li>다른 기기에서 이어 하려면: 설정 → 백업 파일 내려받기 → 새 기기에서 불러오기!</li>
             <li>화면을 세로로 들면 가로로 돌려 달라는 안내가 나와요.</li>
+          </ul>
+        </section>
+        <section className="help-sec help-privacy" data-testid="help-privacy">
+          <h3>
+            <Icon name="info" size={16} /> 이용 통계와 개인정보
+          </h3>
+          <ul>
+            <li>익명 방문·버튼 클릭·앱 설치 통계(<b>Google Analytics</b>)만 수집해요.</li>
+            <li>이름·연락처·작품 내용 같은 개인정보는 수집하지 않아요.</li>
+            <li>모든 마을·작품 데이터는 이 기기 안에만 저장돼요.</li>
           </ul>
         </section>
       </div>

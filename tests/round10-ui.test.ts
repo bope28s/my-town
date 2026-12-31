@@ -67,7 +67,7 @@ describe('라운드10 — 화면 겹침·잘림 수정이 소스에 반영돼 �
   it('입장 확인 바: 확인 중에는 하단 안내 알약을 숨기고, 확인 바는 하단 지도 버튼 위(62px)에 뜬다', () => {
     const village = read('src/screens/VillageScreen.tsx');
     const css = read('src/styles.css');
-    expect(village).toContain('!playerSelected && !confirmEnter && !noShops && (');
+    expect(village).toContain('const showHintBar = !hintClosed && !layoutMode && !wholeView && !playerSelected && !confirmEnter && !noShops;');
     expect(css).toContain('.village-screen .village-confirm-bar {');
     expect(css).toContain('bottom: 62px;');
   });
@@ -100,7 +100,7 @@ describe('라운드10 — 화면 겹침·잘림 수정이 소스에 반영돼 �
 
   it('빈 마을 첫 가게 안내는 상단 목표 버튼 한 곳만 남긴다(같은 문구의 하단 힌트 중복 제거)', () => {
     const village = read('src/screens/VillageScreen.tsx');
-    expect(village).toContain('!playerSelected && !confirmEnter && !noShops && (');
+    expect(village).toContain('const showHintBar = !hintClosed && !layoutMode && !wholeView && !playerSelected && !confirmEnter && !noShops;');
     expect(village).toContain('village-empty-goal');
   });
 

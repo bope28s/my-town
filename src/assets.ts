@@ -361,6 +361,19 @@ export function missingAssets(paths: ReadonlyArray<string>): string[] {
   return paths.filter((p) => !images.has(p));
 }
 
+/** v1.2 — 한 직업의 그림 에셋(그 직업 미니게임·실내 폴더 + 부티크 공유분)이 모두 메모리에 있는지 */
+export function workJobAssetsReady(jobId: string): boolean {
+  const paths = jobAssetPaths(jobId);
+  if (paths.length === 0) return true;
+  const extra = jobId === 'fashion' ? FASHION_SHARED_ASSET_PATHS : [];
+  return hasAllAssets(paths) && hasAllAssets(extra);
+}
+
+/** v1.2 — 주민 한 명의 통짜 인형 조합(본체·마스크·표정 패치)이 메모리에 있는지 */
+export function residentComboReady(appearance: { hairStyle?: string; outfitStyle?: string }): boolean {
+  return hasAllAssets(residentComboPaths(appearance));
+}
+
 /** 이미지를 캔버스로 복사 (색 바꾸기·합성용) */
 export function imageToCanvas(path: string): HTMLCanvasElement {
   const img = getImage(path);

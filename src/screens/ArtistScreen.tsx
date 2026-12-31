@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useGame, activityDraftKey } from '../store/gameStore';
+import { serializeArtistDraft } from '../domain/activityDrafts';
 import { CoinPill, Modal, XpPill, TopBar } from '../components/common';
 import { Icon, conditionIcon } from '../components/Icon';
 import WorkResultModal from '../components/WorkResultModal';
@@ -137,6 +138,8 @@ interface ArtistDraftData {
   sealColor: string;
   pottery: ArtistPotteryData;
   kilnOpen: boolean;
+  /** v1.2 — 입력해 둔 작품 제목도 임시 저장한다 */
+  workName?: string;
 }
 
 function makePottery(): ArtistPotteryData {
@@ -212,7 +215,7 @@ export default function ArtistScreen() {
   const [checkOpen, setCheckOpen] = useState(false);
   const [saved, setSaved] = useState(false);
   const [reward, setReward] = useState<RewardResult | null>(null);
-  const [workName, setWorkName] = useState('');
+  const [workName, setWorkName] = useState(() => initialDraft?.workName ?? '');
   const [savingNow, setSavingNow] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
   const [, setLimitTried] = useState(false);
@@ -332,12 +335,12 @@ export default function ArtistScreen() {
     };
   }, []);
 
-  // 작업 초안 저장
+  // 작업 초안 저장 — 입력해 둔 작품 제목(workName)까지 함께 저장한다
   useEffect(() => {
     if (!draftKey || saved) return;
-    const d: ArtistDraftData = { step, track, stencils, parts, selectedIdx, pigA, pigB, mix, texture, armedPart, frame, seal, sealColor, pottery, kilnOpen };
+    const d: ArtistDraftData = serializeArtistDraft({ step, track, stencils, parts, selectedIdx, pigA, pigB, mix, texture, armedPart, frame, seal, sealColor, pottery, kilnOpen, workName });
     useGame.getState().setActivityDraft(draftKey, 'artist', d);
-  }, [draftKey, saved, step, track, stencils, parts, selectedIdx, pigA, pigB, mix, texture, armedPart, frame, seal, sealColor, pottery, kilnOpen]);
+  }, [draftKey, saved, step, track, stencils, parts, selectedIdx, pigA, pigB, mix, texture, armedPart, frame, seal, sealColor, pottery, kilnOpen, workName]);
 
   // ── 캔버스 그리기 ──
   useEffect(() => {
@@ -692,7 +695,8 @@ export default function ArtistScreen() {
     setLimitOpen(false);
     setCheckOpen(false);
     if (draftKey) {
-      useGame.getState().setActivityDraft(draftKey, 'artist', { step, track, stencils, parts, selectedIdx, pigA, pigB, mix, texture, armedPart, frame, seal, sealColor, pottery, kilnOpen });
+      const d: ArtistDraftData = serializeArtistDraft({ step, track, stencils, parts, selectedIdx, pigA, pigB, mix, texture, armedPart, frame, seal, sealColor, pottery, kilnOpen, workName });
+      useGame.getState().setActivityDraft(draftKey, 'artist', d);
     }
     openAlbum({ returnToActivity: true });
   };

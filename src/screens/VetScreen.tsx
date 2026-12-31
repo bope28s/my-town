@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useGame, activityDraftKey } from '../store/gameStore';
+import { serializeVetDraft } from '../domain/activityDrafts';
 import { CoinPill, Modal, XpPill, TopBar } from '../components/common';
 import { Icon, conditionIcon } from '../components/Icon';
 import WorkResultModal from '../components/WorkResultModal';
@@ -114,6 +115,8 @@ interface VetDraftData {
   grind: number;
   heat: VetHeatId;
   card: VetCardId;
+  /** v1.2 — 입력해 둔 작품 제목도 임시 저장한다 */
+  workName?: string;
 }
 
 export default function VetScreen() {
@@ -170,7 +173,7 @@ export default function VetScreen() {
   const [checkOpen, setCheckOpen] = useState(false);
   const [saved, setSaved] = useState(false);
   const [reward, setReward] = useState<RewardResult | null>(null);
-  const [workName, setWorkName] = useState('');
+  const [workName, setWorkName] = useState(() => initialDraft?.workName ?? '');
   const [savingNow, setSavingNow] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
 
@@ -239,12 +242,12 @@ export default function VetScreen() {
     };
   }, []);
 
-  // 작업 초안 저장
+  // 작업 초안 저장 — 입력해 둔 작품 제목(workName)까지 함께 저장한다
   useEffect(() => {
     if (!draftKey || saved) return;
-    const d: VetDraftData = { stage, animal, scanned, foundClues, ingredients, main, grind, heat, card };
+    const d: VetDraftData = serializeVetDraft({ stage, animal, scanned, foundClues, ingredients, main, grind, heat, card, workName });
     useGame.getState().setActivityDraft(draftKey, 'vet', d);
-  }, [draftKey, saved, stage, animal, scanned, foundClues, ingredients, main, grind, heat, card]);
+  }, [draftKey, saved, stage, animal, scanned, foundClues, ingredients, main, grind, heat, card, workName]);
 
   if (!data || !session) return null;
 
@@ -477,7 +480,7 @@ export default function VetScreen() {
     setLimitOpen(false);
     setCheckOpen(false);
     if (draftKey) {
-      const d: VetDraftData = { stage, animal, scanned, foundClues, ingredients, main, grind, heat, card };
+      const d: VetDraftData = serializeVetDraft({ stage, animal, scanned, foundClues, ingredients, main, grind, heat, card, workName });
       useGame.getState().setActivityDraft(draftKey, 'vet', d);
     }
     openAlbum({ returnToActivity: true });

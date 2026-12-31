@@ -1,7 +1,7 @@
 {
   "name": "my-town",
   "private": true,
-  "version": "1.1",
+  "version": "1.2",
   "type": "module",
   "description": "작은 마을 — 만들고 꾸미는 힐링 창작 마을 게임",
   "scripts": {

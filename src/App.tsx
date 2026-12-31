@@ -67,53 +67,85 @@ function AssetPrepSplash() {
 /**
  * 화면에 들어가기 전에 그 화면이 그릴 에셋(지연 로딩분)과 청크가 준비되도록 기다린다.
  *  - 이미 메모리에 다 있으면(핵심 프리캐시·기존 로드분) 기다리지 않고 바로 그린다.
- *  - 오프라인처럼 에셋·청크를 받지 못하면 빈 화면·깨진 그림 대신 친절한 안내와
- *    [다시 시도]·[마을로 돌아가기] 버튼을 보여 준다(오프라인에서는 처음 여는 가게를 불러올 수 없어요).
+ *  - `paths`(필수)를 못 받으면 빈 화면·깨진 그림 대신 친절한 안내와
+ *    [다시 시도]·[마을로 돌아가기]·[타이틀로 돌아가기] 버튼을 보여 준다.
+ *  - `optionalPaths`(마을의 손님·전시 작품 에셋)는 화면 진입을 막지 않는다 — 없으면 화면 쪽이
+ *    임시 대체 모습(실루엣·액자)으로 그려 두고, 뒤에서 받아지면 `optionalTick`으로 다시 그린다.
+ *  - JS 청크(React.lazy)를 받지 못한 것은 이미지 실패와 구분한다: 「다시 시도」는 React.lazy 가
+ *    실패를 기억해 소용없으므로, 실제로 작동하는 「새로고침해서 다시 열기」를 안내한다(자동 새로고침 없음).
  */
 function ScreenAssetsGate({
   planKey,
   paths,
+  optionalPaths,
   chunk,
   children,
 }: {
   planKey: string;
   paths: string[];
+  optionalPaths?: string[];
   chunk?: () => Promise<unknown>;
-  children: ReactNode;
+  children: ReactNode | ((info: { optionalTick: number }) => ReactNode);
 }) {
   const goVillage = useGame((s) => s.goVillage);
-  const [phase, setPhase] = useState<'loading' | 'ready' | 'failed'>(() => (hasAllAssets(paths) ? 'ready' : 'loading'));
+  const backToTitle = useGame((s) => s.backToTitle);
+  const [phase, setPhase] = useState<'loading' | 'ready' | 'failed' | 'chunk-failed'>(() => (hasAllAssets(paths) ? 'ready' : 'loading'));
   const [attempt, setAttempt] = useState(0);
   const [offline, setOffline] = useState<boolean>(() => typeof navigator !== 'undefined' && navigator.onLine === false);
+  const [optionalTick, setOptionalTick] = useState(0);
+  const optKey = (optionalPaths ?? []).join('|');
+  // 필수 에셋이 준비된 뒤, 선택 에셋(손님·전시 작품)은 화면을 막지 않고 뒤에서 받는다.
+  const loadOptional = (list: string[]) => {
+    if (list.length === 0 || missingAssets(list).length === 0) return;
+    // 오프라인에서는 캐시에 없으면 바로 임시 대체 표시로 연다 — 요청을 걸어 두지 않는다
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    void (async () => {
+      try {
+        await ensureAssets(list);
+      } catch {
+        /* 실패해도 임시 대체 표시로 계속 */
+      }
+      if (missingAssets(list).length === 0) setOptionalTick((t) => t + 1);
+    })();
+  };
   useEffect(() => {
+    const optional = optKey ? optKey.split('|') : [];
     if (hasAllAssets(paths)) {
+      loadOptional(optional);
       setPhase('ready');
       return;
     }
     let alive = true;
     setPhase('loading');
     void (async () => {
-      let failed = false;
+      let imageFailed = false;
       try {
         await ensureAssets(paths);
       } catch {
-        failed = true;
+        imageFailed = true;
       }
       // loadOne 은 실패해도 resolve 하므로, 실제로 메모리에 다 올라왔는지 확인한다
-      if (missingAssets(paths).length > 0) failed = true;
+      if (missingAssets(paths).length > 0) imageFailed = true;
+      let chunkFailed = false;
       if (chunk) {
         try {
           await chunk();
         } catch {
-          failed = true;
+          chunkFailed = true;
         }
       }
       if (!alive) return;
-      if (failed) {
-        setOffline(typeof navigator !== 'undefined' && navigator.onLine === false);
+      const offlineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
+      setOffline(offlineNow);
+      if (chunkFailed && !offlineNow) {
+        setPhase('chunk-failed');
+        return;
+      }
+      if (imageFailed || chunkFailed) {
         setPhase('failed');
         return;
       }
+      loadOptional(optional);
       setPhase('ready');
     })();
     return () => {
@@ -121,6 +153,64 @@ function ScreenAssetsGate({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [planKey, attempt]);
+  if (phase === 'chunk-failed') {
+    return (
+      <div className="screen gate-fail-screen" data-testid="screen-chunk-fail" role="alert">
+        <div className="gate-fail-card">
+          <span className="gate-fail-ico" aria-hidden="true">
+            <Icon name="warn" size={30} />
+          </span>
+          <h2 className="gate-fail-title" data-testid="screen-chunk-fail-title">
+            화면을 새로 불러와야 해요
+          </h2>
+          <p className="gate-fail-text">
+            가게 화면을 받지 못했어요. 인터넷이 잠깐 끊겼거나 새 버전을 받는 중일 수 있어요.
+            <br />
+            <b>새로고침해서 다시 열기</b>를 누르면 다시 열려요. 저장하지 않은 작업은 사라질 수 있어요.
+          </p>
+          <div className="gate-fail-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              data-testid="screen-chunk-reload"
+              onClick={() => {
+                soundSafeTap();
+                try {
+                  window.location.reload();
+                } catch {
+                  /* noop */
+                }
+              }}
+            >
+              <Icon name="refresh" size={15} /> 새로고침해서 다시 열기
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              data-testid="screen-chunk-village"
+              onClick={() => {
+                soundSafeTap();
+                goVillage();
+              }}
+            >
+              <Icon name="home" size={15} /> 마을로 돌아가기
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              data-testid="screen-chunk-title"
+              onClick={() => {
+                soundSafeTap();
+                void backToTitle();
+              }}
+            >
+              <Icon name="arrowLeft" size={15} /> 타이틀로 돌아가기
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (phase === 'failed') {
     return (
       <div className="screen gate-fail-screen" data-testid="screen-assets-fail" role="alert">
@@ -161,13 +251,24 @@ function ScreenAssetsGate({
             >
               <Icon name="home" size={15} /> 마을로 돌아가기
             </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              data-testid="screen-assets-title"
+              onClick={() => {
+                soundSafeTap();
+                void backToTitle();
+              }}
+            >
+              <Icon name="arrowLeft" size={15} /> 타이틀로 돌아가기
+            </button>
           </div>
         </div>
       </div>
     );
   }
   if (phase !== 'ready') return <AssetPrepSplash />;
-  return <>{children}</>;
+  return <>{typeof children === 'function' ? children({ optionalTick }) : children}</>;
 }
 
 function soundSafeTap(): void {
@@ -265,9 +366,10 @@ export default function App() {
           {effectiveScreen === 'village' && (
             <ScreenAssetsGate
               planKey={`village|${lookKey}|${villageJobKey}|guests`}
-              paths={[...residentPaths, ...GUEST_COMBO_PATHS, ...villageJobIds.flatMap((j) => jobAssetPaths(j))]}
+              paths={residentPaths}
+              optionalPaths={[...GUEST_COMBO_PATHS, ...villageJobIds.flatMap((j) => jobAssetPaths(j))]}
             >
-              <VillageScreen />
+              {({ optionalTick }) => <VillageScreen assetTick={optionalTick} />}
             </ScreenAssetsGate>
           )}
           {effectiveScreen === 'interior' && (

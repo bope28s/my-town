@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useGame, activityDraftKey } from '../store/gameStore';
+import { serializeStargazerDraft } from '../domain/activityDrafts';
 import { CoinPill, Modal, XpPill, TopBar, WorkImg } from '../components/common';
 import { Icon, conditionIcon } from '../components/Icon';
 import WorkResultModal from '../components/WorkResultModal';
@@ -49,6 +50,7 @@ import { assetUrl } from '../assets';
 type Step = 1 | 2 | 3;
 
 interface StargazerDraftData {
+  [key: string]: unknown;
   step: Step;
   tone: StargazerToneId;
   constellation: StargazerConstellationId;
@@ -59,6 +61,8 @@ interface StargazerDraftData {
   ribbon: StargazerRibbonId;
   charm: StargazerCharmId;
   history: number[][];
+  /** v1.2 — 입력해 둔 작품 제목도 임시 저장한다 */
+  workName?: string;
 }
 
 /** 캔버스 논리 좌표 (16:9) — CSS 로 무대 안에 비율을 지켜 맞춘다 */
@@ -314,7 +318,7 @@ export default function StargazerScreen() {
   const [checkOpen, setCheckOpen] = useState(false);
   const [saved, setSaved] = useState(false);
   const [reward, setReward] = useState<RewardResult | null>(null);
-  const [workName, setWorkName] = useState('');
+  const [workName, setWorkName] = useState(() => initialDraft?.workName ?? '');
   const [savingNow, setSavingNow] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
   const [, setLimitTried] = useState(false);
@@ -787,11 +791,12 @@ export default function StargazerScreen() {
     paintRef.current(performance.now());
   });
 
-  // 작업 초안 저장 (완료·저장된 작품은 제외)
+  // 작업 초안 저장 (완료·저장된 작품은 제외) — 입력해 둔 작품 제목(workName)까지 함께 저장한다
   useEffect(() => {
     if (!draftKey || saved) return;
-    useGame.getState().setActivityDraft(draftKey, 'stargazer', { step, tone, constellation, focus, edges, vessel, bead, ribbon, charm, history });
-  }, [draftKey, saved, step, tone, constellation, focus, edges, vessel, bead, ribbon, charm, history]);
+    const d: StargazerDraftData = serializeStargazerDraft({ step, tone, constellation, focus, edges, vessel, bead, ribbon, charm, history, workName });
+    useGame.getState().setActivityDraft(draftKey, 'stargazer', d);
+  }, [draftKey, saved, step, tone, constellation, focus, edges, vessel, bead, ribbon, charm, history, workName]);
 
   if (!data || !session) return null;
 
@@ -1128,7 +1133,8 @@ export default function StargazerScreen() {
     setLimitOpen(false);
     setCheckOpen(false);
     if (draftKey) {
-      useGame.getState().setActivityDraft(draftKey, 'stargazer', { step, tone, constellation, focus, edges, vessel, bead, ribbon, charm, history });
+      const d: StargazerDraftData = serializeStargazerDraft({ step, tone, constellation, focus, edges, vessel, bead, ribbon, charm, history, workName });
+      useGame.getState().setActivityDraft(draftKey, 'stargazer', d);
     }
     openAlbum({ returnToActivity: true });
   };

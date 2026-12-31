@@ -1160,6 +1160,69 @@ export function residentSpriteUrl(app: ResidentAppearance, happy = false): strin
   return getResidentSprite(app, happy).canvas.toDataURL('image/png');
 }
 
+/**
+ * v1.2 — 오프라인·캐시 없음으로 인형 조합 이미지를 그릴 수 없을 때의 임시 실루엣.
+ * 마을 화면(손님 등)이 빈 몸통 대신 따뜻한 크림빛 실루엣을 보여 주어, 마을 자체는 열린다.
+ */
+const fallbackResidentCache = new Map<string, ResidentSprite>();
+
+export function getFallbackResidentSprite(color = '#A8BCA1'): ResidentSprite {
+  const key = String(color || '#A8BCA1');
+  const hit = fallbackResidentCache.get(key);
+  if (hit) return hit;
+  const canvas = document.createElement('canvas');
+  canvas.width = FW;
+  canvas.height = FH;
+  const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
+  ctx.scale(DPR, DPR);
+  const cx = RESIDENT_W / 2;
+  // 몸통 — 아래로 갈수록 넓어지는 둥근 실루엣
+  ctx.fillStyle = 'rgba(233, 223, 208, 0.96)';
+  ctx.strokeStyle = 'rgba(85, 75, 69, 0.22)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(cx - 30, 318);
+  ctx.quadraticCurveTo(cx - 34, 196, cx - 20, 168);
+  ctx.quadraticCurveTo(cx, 152, cx + 20, 168);
+  ctx.quadraticCurveTo(cx + 34, 196, cx + 30, 318);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // 머리
+  ctx.beginPath();
+  ctx.arc(cx, 118, 43, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  // 목둘레 색 띠 — 그 직업/손님 색으로 누구인지 살짝 구분
+  ctx.fillStyle = key;
+  ctx.globalAlpha = 0.75;
+  ctx.beginPath();
+  ctx.moveTo(cx - 22, 164);
+  ctx.quadraticCurveTo(cx - 22, 158, cx - 16, 158);
+  ctx.lineTo(cx + 16, 158);
+  ctx.quadraticCurveTo(cx + 22, 158, cx + 22, 164);
+  ctx.quadraticCurveTo(cx + 22, 170, cx + 16, 170);
+  ctx.lineTo(cx - 16, 170);
+  ctx.quadraticCurveTo(cx - 22, 170, cx - 22, 164);
+  ctx.closePath();
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  // 얼굴 — 점 눈과 미소
+  ctx.fillStyle = 'rgba(85, 75, 69, 0.55)';
+  ctx.beginPath();
+  ctx.arc(cx - 14, 115, 3.2, 0, Math.PI * 2);
+  ctx.arc(cx + 14, 115, 3.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(85, 75, 69, 0.5)';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.arc(cx, 124, 11, 0.18 * Math.PI, 0.82 * Math.PI);
+  ctx.stroke();
+  const sprite: ResidentSprite = { canvas, w: RESIDENT_W, h: RESIDENT_H };
+  fallbackResidentCache.set(key, sprite);
+  return sprite;
+}
+
 // ── 드레싱 룸용 그림 썸네일 ──────────────────────────────────
 const thumbCache = new Map<string, string>();
 const THUMB_DPR = 2;

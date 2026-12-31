@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useGame, activityDraftKey } from '../store/gameStore';
+import { serializeFloristDraft } from '../domain/activityDrafts';
 import { CoinPill, Modal, XpPill, TopBar } from '../components/common';
 import { Icon, conditionIcon } from '../components/Icon';
 import WorkResultModal from '../components/WorkResultModal';
@@ -140,6 +141,8 @@ interface FloristDraftData {
   selectedFlower: FloristFlowerId;
   selectedTint: FloristTintId;
   selectedLeaf: FloristLeafId;
+  /** v1.2 — 입력해 둔 작품 제목도 임시 저장한다 */
+  workName?: string;
 }
 
 function clamp(n: number, lo: number, hi: number): number {
@@ -242,7 +245,7 @@ export default function FloristScreen() {
   const [checkOpen, setCheckOpen] = useState(false);
   const [saved, setSaved] = useState(false);
   const [reward, setReward] = useState<RewardResult | null>(null);
-  const [workName, setWorkName] = useState('');
+  const [workName, setWorkName] = useState(() => initialDraft?.workName ?? '');
   const [savingNow, setSavingNow] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
 
@@ -278,14 +281,14 @@ export default function FloristScreen() {
     };
   }, []);
 
-  // 작업 초안 저장
+  // 작업 초안 저장 — 입력해 둔 작품 제목(workName)까지 함께 저장한다
   useEffect(() => {
     if (!draftKey || saved) return;
-    const d: FloristDraftData = {
-      stage, vessel, vesselColor, stems, leaves, care, trimmedLeaves, ribbon, card, selectedFlower, selectedTint, selectedLeaf,
-    };
+    const d: FloristDraftData = serializeFloristDraft({
+      stage, vessel, vesselColor, stems, leaves, care, trimmedLeaves, ribbon, card, selectedFlower, selectedTint, selectedLeaf, workName,
+    });
     useGame.getState().setActivityDraft(draftKey, 'florist', d);
-  }, [draftKey, saved, stage, vessel, vesselColor, stems, leaves, care, trimmedLeaves, ribbon, card, selectedFlower, selectedTint, selectedLeaf]);
+  }, [draftKey, saved, stage, vessel, vesselColor, stems, leaves, care, trimmedLeaves, ribbon, card, selectedFlower, selectedTint, selectedLeaf, workName]);
 
   if (!data || !session) return null;
 
@@ -547,9 +550,9 @@ export default function FloristScreen() {
     setLimitOpen(false);
     setCheckOpen(false);
     if (draftKey) {
-      const d: FloristDraftData = {
-        stage, vessel, vesselColor, stems, leaves, care, trimmedLeaves, ribbon, card, selectedFlower, selectedTint, selectedLeaf,
-      };
+      const d: FloristDraftData = serializeFloristDraft({
+        stage, vessel, vesselColor, stems, leaves, care, trimmedLeaves, ribbon, card, selectedFlower, selectedTint, selectedLeaf, workName,
+      });
       useGame.getState().setActivityDraft(draftKey, 'florist', d);
     }
     openAlbum({ returnToActivity: true });

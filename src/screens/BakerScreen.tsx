@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useGame, activityDraftKey } from '../store/gameStore';
+import { serializeBakerDraft } from '../domain/activityDrafts';
 import CakeStage from '../components/CakeStage';
 import { CoinPill, XpPill, Modal, TopBar } from '../components/common';
 import WorkResultModal from '../components/WorkResultModal';
@@ -83,6 +84,8 @@ interface BakerDraftData {
   toppings: BakerWorkPayload['toppings'];
   dishShape: DishShapeId;
   dishColor: string;
+  /** v1.2 — 입력해 둔 작품 제목도 임시 저장한다 (앨범에 다녀와도 제목이 사라지지 않게) */
+  workName?: string;
 }
 
 const MAX_TOPPINGS = 8;
@@ -155,7 +158,7 @@ export default function BakerScreen() {
   const [checkOpen, setCheckOpen] = useState(false);
   const [saved, setSaved] = useState(false);
   const [reward, setReward] = useState<RewardResult | null>(null);
-  const [workName, setWorkName] = useState('');
+  const [workName, setWorkName] = useState(() => initialDraft?.workName ?? '');
   const [savingNow, setSavingNow] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(true);
@@ -207,12 +210,14 @@ export default function BakerScreen() {
   const stateRef = useRef({ step, phase, layers, fillings, bake, inner, outer, heat, steamed, icing, icingStyle, toppings, selectedLayer, tapTopping });
   stateRef.current = { step, phase, layers, fillings, bake, inner, outer, heat, steamed, icing, icingStyle, toppings, selectedLayer, tapTopping };
 
-  // 작업 초안 저장 (완료·저장된 작품은 제외)
+  // 작업 초안 저장 (완료·저장된 작품은 제외) — 입력해 둔 작품 제목도 함께 저장해 앨범에 다녀와도 남는다
   useEffect(() => {
     if (!draftKey || saved) return;
-    const d: BakerDraftData = { step, phase, layers, selectedLayer, fillings, bake, inner, outer, heat, steamed, icing, icingStyle, toppings, dishShape, dishColor };
+    const d: BakerDraftData = serializeBakerDraft({
+      step, phase, layers, selectedLayer, fillings, bake, inner, outer, heat, steamed, icing, icingStyle, toppings, dishShape, dishColor, workName,
+    });
     useGame.getState().setActivityDraft(draftKey, 'baker', d);
-  }, [draftKey, saved, step, phase, layers, selectedLayer, fillings, bake, inner, outer, heat, steamed, icing, icingStyle, toppings, dishShape, dishColor]);
+  }, [draftKey, saved, step, phase, layers, selectedLayer, fillings, bake, inner, outer, heat, steamed, icing, icingStyle, toppings, dishShape, dishColor, workName]);
 
   if (!data || !baker) return null;
 
@@ -475,7 +480,10 @@ export default function BakerScreen() {
     setLimitOpen(false);
     setCheckOpen(false);
     if (draftKey) {
-      const d: BakerDraftData = { step, phase, layers, selectedLayer, fillings, bake, inner, outer, heat, steamed, icing, icingStyle, toppings, dishShape, dishColor };
+      // 일반 임시 저장과 같은 직렬화 함수 — 제목(workName)까지 그대로 보존한다
+      const d: BakerDraftData = serializeBakerDraft({
+        step, phase, layers, selectedLayer, fillings, bake, inner, outer, heat, steamed, icing, icingStyle, toppings, dishShape, dishColor, workName,
+      });
       useGame.getState().setActivityDraft(draftKey, 'baker', d);
     }
     openAlbum({ returnToActivity: true });
