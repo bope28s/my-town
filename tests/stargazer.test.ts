@@ -242,9 +242,9 @@ describe('신규 직업 ① 별지기 — 직업·크루·가게·가구 등록'
     g = addShop(g, 'p7', 'composer', '도레미');
     g = addShop(g, 'p10', 'stargazer', '루나');
     const obs = buildObstacles(g.buildings, 1);
-    // 라운드13 2단계 최종 배치 — p10 은 북동 마당(2855,190), 문 앞은 현관 디딤돌 위 (2855,232)
+    // 라운드13 2단계 최종 배치(공터 정중앙 보정) — p10 은 북동 마당(2826,130), 문 앞은 현관 디딤돌 위 (2826,172)
     const d = PLOT_LAYOUT.p10;
-    expect(d).toMatchObject({ id: 'p10', x: 2855, y: 190 });
+    expect(d).toMatchObject({ id: 'p10', x: 2826, y: 130 });
     const door = { x: d.x, y: d.y + 42 };
     expect(isWalkablePoint(door.x, door.y, obs)).toBe(true);
     const plan = planWalk(PLAYER_HOME, door, obs);

@@ -263,13 +263,13 @@ describe('신규 직업 ③ 호텔리어 — 직업·크루·가게·가구 등�
     g = addShop(g, 'p9', 'teacher', '초롱');
     g = addShop(g, 'p8', 'hotelier', '하늬');
     const obs = buildObstacles(g.buildings, 1);
-    // 라운드13 2단계 최종 배치 — p8 은 다리 건너 동쪽 아래 마당(2600,1140), 문 앞은 현관 디딤돌 위 (2600,1182)
+    // 라운드13 2단계 최종 배치(공터 정중앙 보정) — p8 은 다리 건너 동쪽 아래 마당 정중앙(2670,1145), 문 앞은 (2670,1187)
     const d = PLOT_LAYOUT.p8;
-    expect(d).toEqual({ id: 'p8', x: 2600, y: 1140, heading: 'down' });
+    expect(d).toEqual({ id: 'p8', x: 2670, y: 1145, heading: 'down' });
     const cands: Array<[number, number]> = [[d.x, d.y + 42], [d.x - 26, d.y + 46], [d.x + 26, d.y + 46], [d.x, d.y + 60], [d.x - 56, d.y + 46], [d.x + 56, d.y + 46]];
     const hit = cands.find(([cx, cy]) => isWalkablePoint(cx, cy, obs));
     const door = hit ?? ([d.x, d.y + 42] as [number, number]);
-    expect(door).toEqual([2600, 1182]);
+    expect(door).toEqual([2670, 1187]);
     const plan = planWalk(PLAYER_HOME, { x: door[0], y: door[1] }, obs);
     expect(plan.path.length).toBeGreaterThan(1);
     const end = plan.path[plan.path.length - 1];

@@ -214,7 +214,9 @@ describe('라운드11 — 마을 지도 좌우 확장(3040×1900, 16:10)과 10�
     const meanX = plots.reduce((s, p) => s + p.x, 0) / plots.length;
     const meanY = plots.reduce((s, p) => s + p.y, 0) / plots.length;
     expect(Math.abs(meanX - 1520)).toBeLessThan(220);
-    expect(Math.abs(meanY - 800)).toBeLessThan(160);
+    // 라운드13 2단계 후속(공터 정중앙 보정): 부지 발밑 기준점이 각 잔디 마당의 중심+40px 로 올라가
+    // 무게중심이 800 → 약 630 으로 30px 더 위(지도 배경은 위 300px 여유가 있어 위쪽 쏠림은 없다)
+    expect(Math.abs(meanY - 800)).toBeLessThan(190);
     // 지도 밖으로 나가지 않는다
     for (const p of plots) {
       expect(p.x - SHOP_FOOTPRINT.HALF_W, p.id).toBeGreaterThanOrEqual(0);

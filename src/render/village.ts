@@ -986,11 +986,15 @@ export interface BubbleSprite {
 const bubbleCache = new Map<string, BubbleSprite>();
 
 /**
- * 말풍선 스프라이트 — 라운드13 2단계: 꼬리 위치(tailFrac 0~1)와 방향(tailEdge bottom/top)을 받는다.
- *  · tailFrac: 말풍선 가로 폭에서 꼬리가 가리킬 가로 지점(발화한 주민 쪽으로 꼬리가 향한다)
- *  · tailEdge: 'bottom' = 말풍선 아래로 꼬리(머리 위·옆에 뜬 말풍선), 'top' = 위로 꼬리(발밑에 뜬 말풍선)
+ * 말풍선 스프라이트 — 라운드13 2단계 + 후속(전체 보기 말풍선): 꼬리 위치(tailFrac 0~1)와
+ * 방향(tailEdge bottom/top/right/left)을 받는다.
+ *  · tailFrac: 아래·위 꼬리는 말풍선 가로 위치,  좌·우 꼬리는 세로 위치(발화한 주민 쪽을 향한다)
+ *  · tailEdge: 'bottom' = 아래로 꼬리(머리 위에 뜬 말풍선), 'top' = 위로 꼬리(발밑에 뜬 말풍선),
+ *    'right' = 오른쪽으로 꼬리(말풍선이 주민 왼쪽에 있을 때), 'left' = 왼쪽으로 꼬리(주민 오른쪽에 있을 때)
+ *  · 꼬리 방향과 관계없이 캔버스 크기는 같다 — 좌우에 8px 씩 꼬리 여유를 두고 몸통 폭은 W 로 동일
  */
-export function getBubbleSprite(text: string, accent = '#A8BCA1', tailFrac = 0.5, tailEdge: 'bottom' | 'top' = 'bottom'): BubbleSprite {
+export type BubbleTailEdge = 'bottom' | 'top' | 'right' | 'left';
+export function getBubbleSprite(text: string, accent = '#A8BCA1', tailFrac = 0.5, tailEdge: BubbleTailEdge = 'bottom'): BubbleSprite {
   const q = Math.round(Math.max(0, Math.min(1, tailFrac)) * 24) / 24;
   const key = `${accent}|${tailEdge}|${q.toFixed(3)}|${text}`;
   const hit = bubbleCache.get(key);
@@ -1017,38 +1021,48 @@ export function getBubbleSprite(text: string, accent = '#A8BCA1', tailFrac = 0.5
   if (cur.trim().length > 0) lines.push(cur.trim());
   let textW = 0;
   for (const l of lines) textW = Math.max(textW, measure.measureText(l).width);
-  const w = Math.ceil(Math.max(90, textW + padX * 2));
+  const bodyW = Math.ceil(Math.max(90, textW + padX * 2));
+  const w = bodyW + 16; // 좌우 꼬리 여유 8px 씩
   const h = Math.ceil(lines.length * lineH + padY * 2 + 12);
   const { canvas: c, ctx } = makeSurface(w, h, 2);
+  const sideTail = tailEdge === 'right' || tailEdge === 'left';
+  const bodyX = 8;
   const bodyTop = tailEdge === 'top' ? 12 : 2;
-  const bodyH = h - 14;
+  const bodyH = sideTail ? h - 4 : h - 14;
 
   withShadow(ctx, 10, 4, 'rgba(85, 75, 69, 0.16)', () => {
-    rrPath(ctx, 2, bodyTop, w - 4, bodyH, 16);
+    rrPath(ctx, bodyX, bodyTop, bodyW, bodyH, 16);
     ctx.fillStyle = 'rgba(255, 253, 248, 0.98)';
     ctx.fill();
   });
-  rrPath(ctx, 2, bodyTop, w - 4, bodyH, 16);
+  rrPath(ctx, bodyX, bodyTop, bodyW, bodyH, 16);
   ctx.strokeStyle = accent;
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  // 꼬리 — 말풍선 가로 w*q 지점(꼬리 삼각형이 몸통 밖으로 나가지 않게 28px 여유)
-  const tx = Math.max(28, Math.min(w - 28, Math.round(w * q)));
+  // 꼬리 — 몸통 밖으로 열린 방향으로 내민다. 아래·위는 가로 위치 q, 좌·우는 세로 위치 q
+  const tx = Math.max(bodyX + 26, Math.min(bodyX + bodyW - 26, Math.round(bodyX + bodyW * q)));
+  const ty = Math.max(bodyTop + 16, Math.min(bodyTop + bodyH - 16, Math.round(bodyTop + 14 + (bodyH - 28) * q)));
   const drawTail = () => {
+    ctx.beginPath();
     if (tailEdge === 'top') {
-      ctx.beginPath();
       ctx.moveTo(tx - 9, 14);
       ctx.quadraticCurveTo(tx - 3, 7, tx, 1);
       ctx.quadraticCurveTo(tx + 2, 8, tx + 9, 14);
-      ctx.closePath();
+    } else if (tailEdge === 'right') {
+      ctx.moveTo(w - 9, ty - 9);
+      ctx.quadraticCurveTo(w - 3, ty - 3, w - 1, ty);
+      ctx.quadraticCurveTo(w - 7, ty + 2, w - 9, ty + 9);
+    } else if (tailEdge === 'left') {
+      ctx.moveTo(9, ty - 9);
+      ctx.quadraticCurveTo(3, ty - 3, 1, ty);
+      ctx.quadraticCurveTo(6, ty + 2, 9, ty + 9);
     } else {
-      ctx.beginPath();
       ctx.moveTo(tx - 9, h - 13);
       ctx.quadraticCurveTo(tx - 3, h - 6, tx, h - 1);
       ctx.quadraticCurveTo(tx + 2, h - 8, tx + 9, h - 13);
-      ctx.closePath();
     }
+    ctx.closePath();
   };
   drawTail();
   ctx.fillStyle = '#FFFDF8';
@@ -1057,8 +1071,11 @@ export function getBubbleSprite(text: string, accent = '#A8BCA1', tailFrac = 0.5
   ctx.lineWidth = 2;
   drawTail();
   ctx.stroke();
+  // 꼬리 밑변의 테두리 선을 몸통색으로 덮어 꼬리가 몸통에 스스럼없이 붙게 한다
   ctx.fillStyle = '#FFFDF8';
   if (tailEdge === 'top') ctx.fillRect(tx - 9, 12, 18, 5);
+  else if (tailEdge === 'right') ctx.fillRect(w - 15, ty - 9, 7, 18);
+  else if (tailEdge === 'left') ctx.fillRect(8, ty - 9, 7, 18);
   else ctx.fillRect(tx - 9, h - 15, 18, 4);
 
   ctx.font = `${fontSize}px ${BODY_FONT}`;
@@ -1067,7 +1084,7 @@ export function getBubbleSprite(text: string, accent = '#A8BCA1', tailFrac = 0.5
   ctx.textBaseline = 'middle';
   const bodyCenterY = bodyTop + bodyH / 2;
   lines.forEach((l, i) => {
-    ctx.fillText(l, w / 2, bodyCenterY + (i - (lines.length - 1) / 2) * lineH - 1);
+    ctx.fillText(l, bodyX + bodyW / 2, bodyCenterY + (i - (lines.length - 1) / 2) * lineH - 1);
   });
   const sprite = { canvas: c, w, h };
   bubbleCache.set(key, sprite);

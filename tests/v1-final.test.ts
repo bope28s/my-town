@@ -105,6 +105,33 @@ describe('라운드13 2단계(안 B) — 최종 마을 배치 · 지형 · 동�
     }
   });
 
+  it('10개 건물은 각 둥근 잔디 마당의 시각적 정중앙(중심 + 아래 40px)에 앉는다 — p4·p10 만 이름표 자리만큼 좌우로 비켜 앉는다', () => {
+    // village-bg.jpg(3040×1900) 픽셀에서 실측한 잔디 마당 타원의 중심 (cx, cy) — scripts/round13_village_bg.py 와 같은 값
+    const lawn: Record<string, [number, number]> = {
+      p1: [395, 40],
+      p2: [1055, 262],
+      p3: [1545, 175],
+      p4: [2570, 362],
+      p5: [1185, 1365],
+      p6: [579, 590],
+      p7: [1753, 809],
+      p8: [2670, 1105],
+      p9: [345, 1099],
+      p10: [2790, 90],
+    };
+    for (const pid of VILLAGE_PLOT_IDS) {
+      const d = PLOT_LAYOUT[pid];
+      const [cx, cy] = lawn[pid];
+      // 발밑 기준점 = 마당 중심 + 아래 40px (건물 밑단이 마당 안 아래쪽에 앉고 지붕은 위로 솟는다)
+      expect(Math.abs(d.y - (cy + 40)), `${pid} y`).toBeLessThanOrEqual(1);
+      // p4(반짝 부티크)는 이름표가 별빛 천문대 건물 모서리를 가리지 않도록 36px 왼쪽, p10 은 36px 오른쪽
+      const allowX = pid === 'p4' || pid === 'p10' ? 48 : 1;
+      expect(Math.abs(d.x - cx), `${pid} x`).toBeLessThanOrEqual(allowX);
+    }
+    expect(PLOT_LAYOUT.p4.x).toBeLessThan(lawn.p4[0]);
+    expect(PLOT_LAYOUT.p10.x).toBeGreaterThan(lawn.p10[0]);
+  });
+
   it('울타리 장애물이 없다 — 장애물은 가게·빈터·성장 풍경뿐', () => {
     expect(FENCE_RECTS).toHaveLength(0);
     const obs = buildObstacles(allBuilt(), 4);

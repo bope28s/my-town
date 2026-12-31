@@ -250,13 +250,17 @@ async function runViewport(cfg) {
       }
     ok('전체 보기에서 간판·이름표 겹침 0', labelOverlaps.length === 0, JSON.stringify(labelOverlaps));
     const labelOnOther = [];
+    // 라운드13 2단계 후속: 건물 '그림 실루엣' 상자 — getShopSprite 알파에서 잰 실제 그림 반폭(±)과 위·아래
+    //  (SHOP_FOOTPRINT ±144 는 발밑 장애물 기준이라 지붕 높이의 좁은 천문대 건물에는 너무 넓다)
+    const SIL_HALF = { baker: 146, florist: 146, vet: 146, fashion: 137, farmer: 149, artist: 126, composer: 105, hotelier: 108, teacher: 143, stargazer: 103 };
+    const silRects = buildings.map((b) => ({ jobId: b.jobId, l: hostL + ox + (b.x - (SIL_HALF[b.jobId] ?? 144)) * S, r: hostL + ox + (b.x + (SIL_HALF[b.jobId] ?? 144)) * S, t: hostT + oy + (b.y - 285) * S, b: hostT + oy + (b.y + 16) * S }));
     for (const l of labels)
-      for (const b of bRects) {
+      for (const b of silRects) {
         if (b.jobId === l.jobId) continue;
         const a = inter(l.client, b);
         if (a > 1) labelOnOther.push(`${l.jobId}→${b.jobId}:${Math.round(a)}`);
       }
-    ok('간판·이름표가 다른 가게 건물 위에 겹침 0', labelOnOther.length === 0, JSON.stringify(labelOnOther));
+    ok('간판·이름표가 다른 가게 건물 그림 위에 겹침 0', labelOnOther.length === 0, JSON.stringify(labelOnOther));
     const bOverlaps = [];
     for (let i = 0; i < bRects.length; i++)
       for (let j = i + 1; j < bRects.length; j++) {

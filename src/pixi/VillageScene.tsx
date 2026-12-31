@@ -39,6 +39,7 @@ import {
   PLOT_SCALE,
   TEX_DPR,
   bubbleScreenScale,
+  type BubbleTailEdge,
 } from '../render/village';
 import { getResidentGroundShadow, getResidentSprite, type WornLook } from '../render/resident';
 import { playerJobIdOf, isFirstOrderDone, protagonistOf } from '../domain/firstJob';
@@ -1434,7 +1435,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     };
 
     // ── 말풍선: 한 번에 딱 1개만 (겹침 없음) ──
-    let activeBubble: { actor: Actor; sprite: Sprite; timer: number; dur: number; w: number; h: number; text: string; accent: string; tailQ: number; tailEdge: 'bottom' | 'top' } | null = null;
+    let activeBubble: { actor: Actor; sprite: Sprite; timer: number; dur: number; w: number; h: number; text: string; accent: string; tailQ: number; tailEdge: BubbleTailEdge; choice: number } | null = null;
     const clearBubble = () => {
       if (!activeBubble) return;
       const a = activeBubble.actor;
@@ -1452,7 +1453,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       sp.anchor.set(0.5, 1);
       sp.zIndex = 100000;
       bubbleLayer.addChild(sp);
-      activeBubble = { actor: a, sprite: sp, timer: dur, dur, w: bub.w, h: bub.h, text, accent, tailQ: 12, tailEdge: 'bottom' };
+      activeBubble = { actor: a, sprite: sp, timer: dur, dur, w: bub.w, h: bub.h, text, accent, tailQ: 12, tailEdge: 'bottom', choice: 0 };
       a.bubble = text;
       a.waveTimer = 1.6;
       a.sprite.texture = a.happyTex;
@@ -2755,8 +2756,8 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         const curOx = view.vw / 2 - view.cx * S;
         const curOy = view.vh / 2 - view.cy * S;
         const avail: Rect = { l: vx + insets.left + 4, t: vy + insets.top + 4, r: vx + view.vw - insets.right - 4, b: vy + view.vh - insets.bottom - 4 };
-        // 피해야 할 영역: 간판 라벨/아이콘, 다른 주민 얼굴
-        const blockers: Rect[] = [];
+        // 피해야 할 영역 ① 간판 라벨/아이콘 ② 다른 주민 얼굴
+        const labelRects: Rect[] = [];
         for (const b of buildingViews) {
           const showingFull = b.label.visible;
           const cxWorld = showingFull ? b.label.x : b.icon.x;
@@ -2766,12 +2767,18 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           const top = showingFull ? cyWorld - hWorld : cyWorld - hWorld / 2;
           const left = cxWorld - wWorld / 2;
           const PAD = 8; // 간판·아이콘에 말풍선이 닿지 않게 여유
-          blockers.push({ l: vx + curOx + left * S - PAD, t: vy + curOy + top * S - PAD, r: vx + curOx + (left + wWorld) * S + PAD, b: vy + curOy + (top + hWorld) * S + PAD });
+          labelRects.push({ l: vx + curOx + left * S - PAD, t: vy + curOy + top * S - PAD, r: vx + curOx + (left + wWorld) * S + PAD, b: vy + curOy + (top + hWorld) * S + PAD });
         }
-        for (const o of actors) {
-          if (o === a) continue;
-          const oc = logicalToClient(o.x, o.y - o.bob);
-          blockers.push({ l: oc.x - 30 * fs, t: oc.y - 130 * fs, r: oc.x + 30 * fs, b: oc.y + 8 * fs });
+        // 라운드13 2단계 후속(전체 보기 말풍선): 전체 보기 아이콘 모드(S<0.3)에서는 주민이 점처럼 작아
+        //  얼굴을 피할 이유가 없다 — 사람 블로커는 빼고 간판 아이콘만 피한다(인물 때문에 말풍선이 여백으로 튀지 않게)
+        const iconMode = S < 0.3;
+        const faceRects: Rect[] = [];
+        if (!iconMode) {
+          for (const o of actors) {
+            if (o === a) continue;
+            const oc = logicalToClient(o.x, o.y - o.bob);
+            faceRects.push({ l: oc.x - 30 * fs, t: oc.y - 130 * fs, r: oc.x + 30 * fs, b: oc.y + 8 * fs });
+          }
         }
         const clampAvail = (r: Rect): Rect => {
           let { l, t, r: rr, b } = r;
@@ -2804,39 +2811,69 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           return { l, t, r: rr, b };
         };
         const headTop = aC.y - 128 * fs;
+        // 라운드13 2단계 후속(전체 보기 말풍선): 후보는 모두 말한 주민 머리 위·옆·발밑의 가까운 자리만 둔다.
+        //  (예전의 '더 왼쪽/더 오른쪽'(±bw×2) 후보는 crowd 에 막히면 말풍선을 화면 여백까지 날려 보냈다)
         const cands: Rect[] = [
           { l: aC.x - bw / 2, r: aC.x + bw / 2, b: headTop - 2, t: headTop - 2 - bh }, // 머리 위
+          { l: aC.x + bw * 0.25 - bw / 2, r: aC.x + bw * 0.25 + bw / 2, b: headTop - 2, t: headTop - 2 - bh }, // 머리 위 살짝 오른쪽
+          { l: aC.x - bw * 0.25 - bw / 2, r: aC.x - bw * 0.25 + bw / 2, b: headTop - 2, t: headTop - 2 - bh }, // 머리 위 살짝 왼쪽
           { l: aC.x - bw / 2, r: aC.x + bw / 2, b: headTop - 2 - bh * 0.9, t: headTop - 2 - bh * 1.9 }, // 더 높이
-          { l: aC.x - bw / 2, r: aC.x + bw / 2, t: aC.y + 30 * fs, b: aC.y + 30 * fs + bh }, // 발밑
           { l: aC.x - 40 * fs - bw, r: aC.x - 40 * fs, b: headTop + bh * 0.4, t: headTop + bh * 0.4 - bh }, // 왼쪽
           { l: aC.x + 40 * fs, r: aC.x + 40 * fs + bw, b: headTop + bh * 0.4, t: headTop + bh * 0.4 - bh }, // 오른쪽
           { l: aC.x - 40 * fs - bw, r: aC.x - 40 * fs, t: headTop + bh * 0.4 + 4, b: headTop + bh * 0.4 + 4 + bh }, // 왼쪽 아래
           { l: aC.x + 40 * fs, r: aC.x + 40 * fs + bw, t: headTop + bh * 0.4 + 4, b: headTop + bh * 0.4 + 4 + bh }, // 오른쪽 아래
-          { l: aC.x - 40 * fs - bw * 2, r: aC.x - 40 * fs - bw, b: headTop + bh * 0.4, t: headTop + bh * 0.4 - bh }, // 더 왼쪽
-          { l: aC.x + 40 * fs + bw, r: aC.x + 40 * fs + bw * 2, b: headTop + bh * 0.4, t: headTop + bh * 0.4 - bh }, // 더 오른쪽
+          { l: aC.x - bw / 2, r: aC.x + bw / 2, t: aC.y + 30 * fs, b: aC.y + 30 * fs + bh }, // 발밑
         ].map(clampAvail);
-        // 겹치지 않는 첫 후보를 고르고, 모두 겹치면 겹치는 넓이가 가장 작은 후보를 고른다
-        const overlapArea = (r: Rect) => blockers.reduce((sum, bl) => {
+        // 후보 비용 = 간판 겹침 + 인물 겹침×0.35 + 머리 위 중심에서의 거리×0.9(px)
+        //  → 겹침이 비슷하면 말한 주민 머리 바로 위에 붙는다(옛 규칙은 '겹침 0'인 먼 자리를 찾아 튀었다)
+        const overlapArea = (r: Rect, list: Rect[]) => list.reduce((sum, bl) => {
           if (!overlaps(r, bl)) return sum;
-          return sum + (Math.min(r.r, bl.r) - Math.max(r.l, bl.l)) * (Math.min(r.b, bl.b) - Math.max(r.t, bl.t));
+          return sum + (Math.min(r.b, bl.b) - Math.max(r.t, bl.t)) * (Math.min(r.r, bl.r) - Math.max(r.l, bl.l));
         }, 0);
         let chosen = cands[0];
-        let bestCost = overlapArea(cands[0]);
-        for (const c of cands) {
-          const cost = overlapArea(c);
+        let bestCost = Infinity;
+        let bestIdx = 0;
+        // 지도 그림(배경)이 실제로 그려지는 화면 사각형 — 전체 보기에서 말풍선이 지도 밖 여백으로 나가면 벌점
+        const mapRect: Rect = { l: vx + curOx, t: vy + curOy - 300 * S, r: vx + curOx + 3040 * S, b: vy + curOy + 1600 * S };
+        const outsideMap = (r: Rect) => {
+          const w = Math.max(0, mapRect.l - r.l) + Math.max(0, r.r - mapRect.r);
+          const h = Math.max(0, mapRect.t - r.t) + Math.max(0, r.b - mapRect.b);
+          return w * (r.b - r.t) + h * (r.r - r.l);
+        };
+        for (let ci = 0; ci < cands.length; ci++) {
+          const c = cands[ci];
+          const dx = (c.l + c.r) / 2 - aC.x;
+          const dy = (c.t + c.b) / 2 - headTop;
+          let cost = overlapArea(c, labelRects) + overlapArea(c, faceRects) * 0.35 + Math.hypot(dx, dy) * 0.9 + outsideMap(c) * 0.35;
+          // 지난 프레임에 고른 자리에 작은 이점 — 주민이 움직여도 말풍선이 좌우로 깜빡이지 않는다
+          if (activeBubble.choice === ci) cost -= 30;
           if (cost < bestCost - 0.5) {
             bestCost = cost;
             chosen = c;
+            bestIdx = ci;
           }
-          if (cost === 0) break;
         }
-        // 라운드13 2단계: 말풍선 꼬리가 말한 주민 쪽을 향하도록 꼬리 가로 위치·방향(위/아래)을 맞춘다
-        const tailTargetX = Math.max(chosen.l + 26, Math.min(chosen.r - 26, aC.x));
-        const tailFrac = (tailTargetX - chosen.l) / Math.max(1, chosen.r - chosen.l);
-        const tailEdge: 'bottom' | 'top' = chosen.t >= aC.y - 24 * fs ? 'top' : 'bottom';
-        const tailQ = Math.round(tailFrac * 24);
+        activeBubble.choice = bestIdx;
+        // 라운드13 2단계 후속: 말풍선 꼬리가 말한 주민 쪽을 향하도록 방향·위치를 맞춘다
+        //  · 말풍선이 주민 위·아래면 가로 위치(tailFrac)를 주민 쪽으로, 양옆이면 좌우 꼬리를 주민 세로 위치로
+        let tailEdge: BubbleTailEdge;
+        let tailFrac: number;
+        if (aC.x < chosen.l - 6) {
+          tailEdge = 'left';
+          const wantY = Math.max(22, Math.min(activeBubble.h - 22, ((aC.y - 66 * fs - chosen.t) / Math.max(1, bh)) * activeBubble.h));
+          tailFrac = (wantY - 16) / Math.max(1, activeBubble.h - 32);
+        } else if (aC.x > chosen.r + 6) {
+          tailEdge = 'right';
+          const wantY = Math.max(22, Math.min(activeBubble.h - 22, ((aC.y - 66 * fs - chosen.t) / Math.max(1, bh)) * activeBubble.h));
+          tailFrac = (wantY - 16) / Math.max(1, activeBubble.h - 32);
+        } else {
+          const tailTargetX = Math.max(chosen.l + 26, Math.min(chosen.r - 26, aC.x));
+          tailFrac = (tailTargetX - chosen.l) / Math.max(1, chosen.r - chosen.l);
+          tailEdge = chosen.t >= aC.y - 24 * fs ? 'top' : 'bottom';
+        }
+        const tailQ = Math.round(Math.max(0, Math.min(1, tailFrac)) * 24);
         if (activeBubble.tailEdge !== tailEdge || activeBubble.tailQ !== tailQ) {
-          const bub = getBubbleSprite(activeBubble.text, activeBubble.accent, tailFrac, tailEdge);
+          const bub = getBubbleSprite(activeBubble.text, activeBubble.accent, tailQ / 24, tailEdge);
           sp.texture = texFromCanvas(bub.canvas);
           activeBubble.tailEdge = tailEdge;
           activeBubble.tailQ = tailQ;

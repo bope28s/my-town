@@ -245,12 +245,12 @@ describe('신규 직업 ② 교사 — 직업·크루·가게·가구 등록', (
     g = addShop(g, 'p10', 'stargazer', '루나');
     g = addShop(g, 'p9', 'teacher', '초롱');
     const obs = buildObstacles(g.buildings, 1);
-    // 게임의 문 앞 좌표(doorFrontOf)와 같은 후보 순서 — p9(425,1185) 문 앞은 돌길 위 (425,1227)
+    // 게임의 문 앞 좌표(doorFrontOf)와 같은 후보 순서 — p9(345,1139) 문 앞은 남서 마당 아래 디딤돌 위 (345,1181)
     const d = PLOT_LAYOUT.p9;
-    expect(d).toMatchObject({ id: 'p9', x: 425, y: 1185 });
+    expect(d).toMatchObject({ id: 'p9', x: 345, y: 1139 });
     const cands: Array<[number, number]> = [[d.x, d.y + 42], [d.x - 26, d.y + 46], [d.x + 26, d.y + 46], [d.x, d.y + 60], [d.x - 56, d.y + 46], [d.x + 56, d.y + 46]];
     const door = cands.find(([cx, cy]) => isWalkablePoint(cx, cy, obs));
-    expect(door).toEqual([425, 1227]);
+    expect(door).toEqual([345, 1181]);
     const plan = planWalk(PLAYER_HOME, { x: door![0], y: door![1] }, obs);
     expect(plan.path.length).toBeGreaterThan(1);
     const end = plan.path[plan.path.length - 1];
