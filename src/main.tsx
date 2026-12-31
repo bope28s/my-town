@@ -5,6 +5,7 @@ import { installAudioUnlock } from './audio/sound';
 import { installDebugHandle, useGame } from './store/gameStore';
 import { preloadAssets } from './assets';
 import { registerSW } from 'virtual:pwa-register';
+import { initPwaAnalytics } from './pwaAnalytics';
 import {
   applyPendingUpdate,
   installAutoReloadOnControllerChange,
@@ -76,5 +77,8 @@ async function start(): Promise<void> {
     }
   }
 }
+
+// PWA 설치·독립 실행 GA4 추적 (게임 로직과 무관, 실패해도 조용히 넘어감)
+initPwaAnalytics();
 
 void start();
