@@ -41,7 +41,7 @@ function Splash() {
       <div className="splash-mark" aria-hidden="true">
         <Icon name="home" size={40} strokeWidth={1.3} />
       </div>
-      <div className="splash-logo">나만의 마을</div>
+      <div className="splash-logo">작은 마을</div>
       <p className="splash-text">
         <Icon name="sprout" size={16} /> 마을을 준비하는 중이에요...
       </p>
@@ -56,7 +56,7 @@ function AssetPrepSplash() {
       <div className="splash-mark" aria-hidden="true">
         <Icon name="home" size={40} strokeWidth={1.3} />
       </div>
-      <div className="splash-logo">나만의 마을</div>
+      <div className="splash-logo">작은 마을</div>
       <p className="splash-text">
         <Icon name="sprout" size={16} /> 준비하는 중이에요...
       </p>

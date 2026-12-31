@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.1",
   "type": "module",
-  "description": "나만의 마을 — 초등 저학년 창의력 놀이 게임 (1단계 프로토타입)",
+  "description": "작은 마을 — 만들고 꾸미는 힐링 창작 마을 게임",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

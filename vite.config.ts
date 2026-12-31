@@ -63,9 +63,9 @@ export default defineConfig({
       includeAssets: [],
       includeManifestIcons: false,
       manifest: {
-        name: '나만의 마을',
-        short_name: '나만의 마을',
-        description: '상상하고, 만들고, 나만의 세상을 완성해! 초등 저학년 창의력 놀이 게임',
+        name: '작은 마을',
+        short_name: '작은 마을',
+        description: '상상하고, 만들고, 나만의 세상을 완성해! 빵집·꽃집·동물병원부터 호텔까지 10개 가게를 만들고 꾸미는 힐링 창작 마을 게임',
         lang: 'ko',
         start_url: '/',
         scope: '/',

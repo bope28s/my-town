@@ -73,7 +73,7 @@ export default function TitleScreen() {
           </div>
           <div className="title-logo-text">
             <h1 className="game-logo" data-testid="game-logo">
-              나만의 마을
+              작은 마을
             </h1>
             <p className="game-tagline">
               <Icon name="sparkle" size={15} /> 상상하고, 만들고, 나만의 세상을 완성해!
@@ -98,7 +98,7 @@ export default function TitleScreen() {
           <h2 className="title-hero-title">
             쿠키를 굽고, 꽃다발을 만들고, 옷을 디자인하고,
             <br />
-            그림·텃밭·멜로디까지 — 나만의 마을을 만들어 보세요!
+            그림·텃밭·멜로디까지 — 나만의 작은 마을을 만들어 보세요!
           </h2>
           <div className="title-actions">
             <button className="btn btn-primary btn-xl title-main-btn" data-testid="title-start-btn" onClick={openSlots}>

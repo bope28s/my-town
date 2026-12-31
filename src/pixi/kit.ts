@@ -144,7 +144,7 @@ export function usePixiApp(
       canvas.style.width = '100%';
       canvas.style.height = '100%';
       canvas.style.touchAction = 'none';
-      canvas.setAttribute('aria-label', '나만의 마을 그림');
+      canvas.setAttribute('aria-label', '작은 마을 그림');
       host.appendChild(canvas);
       const resize = () => {
         if (!app || destroyed) return;

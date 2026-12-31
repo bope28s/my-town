@@ -2022,7 +2022,7 @@ export function validateBackupObject(raw: unknown, opts?: { targetSlotId?: SlotI
   const errors: string[] = [];
   if (!isObj(raw)) return { ok: false, errors: ['백업 파일 형식이 아니에요.'] };
   checkDepthAndKeys(raw, 0, errors);
-  if (raw.format !== 'my-town-backup') errors.push('나만의 마을 백업 파일이 아니에요.');
+  if (raw.format !== 'my-town-backup') errors.push('작은 마을 백업 파일이 아니에요.');
   const ver = raw.schemaVersion;
   if (typeof ver !== 'number' || !Number.isInteger(ver) || ver > SCHEMA_VERSION) {
     errors.push('지원하지 않는 백업 버전이에요.');

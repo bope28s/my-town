@@ -1,5 +1,5 @@
 /**
- * PWA 설치·실행 GA4 추적 (나만의 마을)
+ * PWA 설치·실행 GA4 추적 (작은 마을)
  *
  * - `appinstalled`: 홈 화면에 앱을 설치했을 때 `pwa_install` 이벤트 1회
  * - display-mode: standalone(또는 iOS navigator.standalone)으로 열렸을 때
@@ -13,7 +13,7 @@
  */
 
 const GAME_KEY = 'mytown';
-const APP_NAME = '나만의 마을';
+const APP_NAME = '작은 마을';
 const LAUNCH_FLAG = 'mt.pwaLaunchSent.v1';
 
 type GtagFn = (command: 'event', name: string, params?: Record<string, unknown>) => void;
