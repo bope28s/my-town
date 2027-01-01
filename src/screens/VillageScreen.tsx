@@ -6,7 +6,7 @@ import { Icon, jobIcon, type IconName } from '../components/Icon';
 import { JOB_BY_ID, type JobDefinition } from '../data/jobs';
 import type { JobId } from '../domain/types';
 import { getShopName, isGrowingVillage, shopGrowthInfo } from '../domain/logic';
-import { withJosa, josa } from '../domain/josa';
+import { josa } from '../domain/josa';
 import { playerJobIdOf, isFirstOrderDone, isFreeProtagonist, protagonistOf } from '../domain/firstJob';
 import { growthInfoOf } from '../domain/villageGrowth';
 import { acceptedQuestsOf, availableQuestsOf, finaleEventOf, giverJobOf } from '../domain/villageEvents';
@@ -124,11 +124,8 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
         }
       : !firstDone
     ? {
-        text: narrowHint
-          ? `${homeShopName}에 들어가 볼까?`
-          : growth.canGrow
-            ? `${withJosa(homeShopName)} 눌러 첫 주문을 해 봐!`
-            : `${withJosa(homeShopName)} 눌러 ${shopJob?.name ?? '가게'}에 들어가 봐! 다른 가게도 열려 있어!`,
+        // v1.3 보정 — 넓은 화면의 긴 두 문장 대신, 어느 화면 폭에서도 같은 짧은 한마디(12~15자 내외)로 통일한다
+        text: `${homeShopName}에 들어가 볼까?`,
         icon: jobIcon(playerJobId),
         action: 'job',
         jobId: playerJobId,

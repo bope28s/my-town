@@ -14112,6 +14112,18 @@ body,
   gap: 6px;
   z-index: 9;
 }
+/* v1.3 보정 — 1단계 머리줄: 단계 탭(그릇·꽃·잎) + 막힘 안내·다음 단계 버튼을 한 줄에.
+   도구 칩 줄(.flo-tray-row)에는 트레이 전체 폭을 내주어 이름이 길어도 가로 스크롤 없이 다 보이게 한다 */
+.flo-tray-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.flo-tray-head .flo-tray-tabs {
+  flex: 0 1 auto;
+  min-width: 0;
+}
 .flo-tray-tabs {
   display: flex;
   gap: 6px;
@@ -14182,6 +14194,29 @@ body,
   cursor: pointer;
   white-space: nowrap;
   flex: none;
+}
+/* v1.3 보정 — 옛 도구판이 꽃·잎·카드 칩에 걸어 둔 고정 폭(64px, 낮은 화면 54px)을 v1.3 트레이에서는 푼다.
+   칩 너비가 이름 길이만큼 넓어져 '해바라기'·'하트 카드'가 옆 칩에 가려 잘리지 않는다 */
+.florist-v13 .flo-pick.flo-flower-btn,
+.florist-v13 .flo-pick.flo-leaf-btn,
+.florist-v13 .flo-pick.flo-card-btn {
+  width: auto;
+  min-width: 0;
+  flex: 0 0 auto;
+  overflow: visible;
+}
+.florist-v13 .flo-pick .flo-pick-name {
+  white-space: nowrap;
+}
+/* 아주 좁은 가로 화면(667×320 등): 개화 트레이(리본 4 + 카드 3)도 가로 스크롤 없이 한 줄에 다 보이게 간격만 살짝 줄인다 */
+@media (max-width: 720px) {
+  .flo-bloom-options {
+    gap: 5px;
+  }
+  .flo-bloom-options .flo-tint,
+  .flo-bloom-options .flo-pick {
+    padding: 0 8px;
+  }
 }
 .flo-pick.on {
   background: #E3EFE2;

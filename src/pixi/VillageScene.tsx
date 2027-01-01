@@ -1561,7 +1561,9 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           rects.push({ l: r.left - hr.left, t: r.top - hr.top, r: r.right - hr.left, b: r.bottom - hr.top });
         } else bottom = Math.max(bottom, hr.bottom - r.top);
       };
-      for (const q of ['.village-screen .hud', '.village-player-bar', '.village-player-chip', '.village-growth', '.village-growth-badge', '.village-hint-wrap', '.map-controls', '.layout-banner', '.village-finale-banner', '.village-player-banner']) {
+      // v1.3 보정 — 잠깐 떴다 사라지는 하단 안내 배너(.village-hint-wrap)는 카메라 여백에서 뺀다.
+      //   배너가 떠 있는 순간에 마을에 들어오느냐에 따라 시작 배율·전체 보기 크기가 달라지던 것을 막는다.
+      for (const q of ['.village-screen .hud', '.village-player-bar', '.village-player-chip', '.village-growth', '.village-growth-badge', '.map-controls', '.layout-banner', '.village-finale-banner', '.village-player-banner']) {
         const el = document.querySelector(q) as HTMLElement | null;
         if (!el) continue;
         const cs = getComputedStyle(el);
@@ -1748,8 +1750,10 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       // 가게가 있는 마을: 그 가게 + 주변 2~3곳이 한눈에 들어오는 거리 배율
       // v1.3 — 4:3·태블릿처럼 세로가 긴 화면에서도 가게 좌우로 이웃 가게 2~3곳이 보이도록 가로 최소 시야(≈1300)를 보장한다
       const scale = Math.min(1.05, availW / 1200, Math.max(fit.scale * 1.3, Math.min(availW / 1320, availH / 520)));
+      // v1.3 보정 — 좌상단 주인공 칩 줄 아래로 이웃 가게 지붕이 걸치지 않도록 위쪽 여유를 조금 둔다
+      const air = Math.min(56, availH * 0.22);
       const wantCx = def.x;
-      const wantCy = def.y - 110 + (view.vh / 2 - targetY) / scale;
+      const wantCy = def.y - 110 + (view.vh / 2 - (targetY + air)) / scale;
       const cam = clampFocusCam(wantCx, wantCy, scale);
       return { scale, cx: cam.cx, cy: cam.cy };
     };

@@ -986,10 +986,19 @@ export default function FloristScreen() {
           <div className={`flo-tray flo-tray-${stage}`} data-testid="flo-tray" data-stage={stage}>
             {stage === 'arrange' && (
               <>
-                <div className="flo-tray-tabs" role="tablist" aria-label="꽃기 도구">
-                  <button type="button" role="tab" aria-selected={arrangeTab === 'vessel'} className={`flo-tray-tab ${arrangeTab === 'vessel' ? 'on' : ''}`} data-testid="flo-tab-vessel" onClick={() => { sound.play('tap'); scrollToolsTo('vessel'); }}>그릇</button>
-                  <button type="button" role="tab" aria-selected={arrangeTab === 'flower'} className={`flo-tray-tab ${arrangeTab === 'flower' ? 'on' : ''}`} data-testid="flo-goto-flowers" onClick={() => { sound.play('tap'); scrollToolsTo('flower'); }}>꽃</button>
-                  <button type="button" role="tab" aria-selected={arrangeTab === 'leaf'} className={`flo-tray-tab ${arrangeTab === 'leaf' ? 'on' : ''}`} data-testid="flo-goto-leaves" onClick={() => { sound.play('tap'); scrollToolsTo('leaf'); }}>잎</button>
+                {/* v1.3 보정 — 탭과 다음 단계 버튼을 한 줄에 두고, 도구 칩 줄에는 트레이 전체 폭을 내준다 */}
+                <div className="flo-tray-head">
+                  <div className="flo-tray-tabs" role="tablist" aria-label="꽃기 도구">
+                    <button type="button" role="tab" aria-selected={arrangeTab === 'vessel'} className={`flo-tray-tab ${arrangeTab === 'vessel' ? 'on' : ''}`} data-testid="flo-tab-vessel" onClick={() => { sound.play('tap'); scrollToolsTo('vessel'); }}>그릇</button>
+                    <button type="button" role="tab" aria-selected={arrangeTab === 'flower'} className={`flo-tray-tab ${arrangeTab === 'flower' ? 'on' : ''}`} data-testid="flo-goto-flowers" onClick={() => { sound.play('tap'); scrollToolsTo('flower'); }}>꽃</button>
+                    <button type="button" role="tab" aria-selected={arrangeTab === 'leaf'} className={`flo-tray-tab ${arrangeTab === 'leaf' ? 'on' : ''}`} data-testid="flo-goto-leaves" onClick={() => { sound.play('tap'); scrollToolsTo('leaf'); }}>잎</button>
+                  </div>
+                  <div className="flo-tray-action">
+                    {blockReason && <span className="flo-block-hint" data-testid="flo-block-hint">{blockReason}</span>}
+                    <button type="button" className={`btn btn-primary btn-lg flo-next-btn ${blockReason ? 'is-blocked' : ''}`} data-testid="flo-next-btn" data-step="arrange" onClick={goCare}>
+                      가꾸기로 <Icon name="arrowRight" size={16} />
+                    </button>
+                  </div>
                 </div>
                 <div className="flo-tray-row" role="tabpanel" data-tab={arrangeTab}>
                   {arrangeTab === 'vessel' && (
@@ -1032,12 +1041,6 @@ export default function FloristScreen() {
                       ))}
                     </div>
                   )}
-                  <div className="flo-tray-action">
-                    {blockReason && <span className="flo-block-hint" data-testid="flo-block-hint">{blockReason}</span>}
-                    <button type="button" className={`btn btn-primary btn-lg flo-next-btn ${blockReason ? 'is-blocked' : ''}`} data-testid="flo-next-btn" data-step="arrange" onClick={goCare}>
-                      가꾸기로 <Icon name="arrowRight" size={16} />
-                    </button>
-                  </div>
                 </div>
                 {arrangeTab === 'flower' && tintPaletteOpen && (
                   <div className="flo-tint-palette" data-testid="flo-tint-palette" role="radiogroup" aria-label="꽃 색">
