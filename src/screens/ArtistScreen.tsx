@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useGame, activityDraftKey } from '../store/gameStore';
 import { serializeArtistDraft } from '../domain/activityDrafts';
-import { CoinPill, Modal, XpPill, TopBar } from '../components/common';
+import { Modal } from '../components/common';
 import { Icon, conditionIcon } from '../components/Icon';
 import WorkResultModal from '../components/WorkResultModal';
 import WorksLimitModal from '../components/WorksLimitModal';
-import OrderCondCompact from '../components/OrderCondCompact';
 import type {
   ArtistClayPart,
   ArtistClayPartId,
@@ -60,13 +59,32 @@ import {
 } from '../data/artist';
 import { allConditionsMet } from '../data/baker';
 import { getShopName } from '../domain/logic';
-import { josa } from '../domain/josa';
+import {
+  ARTIST_TAB_LABEL,
+  artistNextBlockReason,
+  artistTabsFor,
+  orderChipText,
+  visibleTab,
+  type ArtistTab,
+} from '../domain/v2';
 import { artistCanvasSize, drawPottery, renderArtistV2Canvas } from '../render/artist';
 import { assetUrl } from '../assets';
 import { sound } from '../audio/sound';
 
 type Step = 1 | 2 | 3;
 type Track = 'paint' | 'pottery';
+type ArtistHistorySnap = {
+  stencils: ArtistStencil[];
+  parts: ArtistClayPart[];
+  pottery: ArtistPotteryData;
+  pigA: ArtistPigmentId;
+  pigB: ArtistPigmentId;
+  mix: number;
+  texture: ArtistPaintTextureId;
+  armedPart: ArtistClayPartId | null;
+  frame: ArtistFrameId;
+  seal: ArtistSealId | null;
+};
 
 const ARTIST_SCENE_ASPECT = 1344 / 756;
 const PAINT_CANVAS = artistCanvasSize('wide'); // 800 × 600
@@ -155,7 +173,6 @@ export default function ArtistScreen() {
   const leaveBaker = useGame((s) => s.leaveBaker);
   const openBaker = useGame((s) => s.openBaker);
   const openAlbum = useGame((s) => s.openAlbum);
-  const openModal = useGame((s) => s.openModal);
   const setToast = useGame((s) => s.setToast);
 
   const mission = useMemo(
@@ -209,7 +226,7 @@ export default function ArtistScreen() {
   );
   const [kilnOpen, setKilnOpen] = useState<boolean>(initialDraft?.kilnOpen ?? (seedV2 ? true : false));
 
-  const [history, setHistory] = useState<Array<{ stencils: ArtistStencil[]; parts: ArtistClayPart[] }>>([]);
+  const [history, setHistory] = useState<ArtistHistorySnap[]>([]);
   const [exitConfirm, setExitConfirm] = useState(false);
   const [missing, setMissing] = useState<OrderCheck[] | null>(null);
   const [checkOpen, setCheckOpen] = useState(false);
@@ -219,7 +236,10 @@ export default function ArtistScreen() {
   const [savingNow, setSavingNow] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
   const [, setLimitTried] = useState(false);
-  const [condOpen, setCondOpen] = useState(false);
+  // ── v2.0 작업대 정리: 한 번에 한 도구 그룹만 펼치고, 편집은 되돌리기로 되돌린다 ──
+  const [tab, setTab] = useState<ArtistTab>('track');
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [orderOpen, setOrderOpen] = useState(false);
 
   const paintCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const potteryCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -291,11 +311,9 @@ export default function ArtistScreen() {
   const freeXp = firstFree ? 5 : 0;
   const building = data.buildings.find((b) => b.jobId === 'artist');
   const shopName = getShopName(building);
-  const jobProgress = data.jobProgress.find((p) => p.jobId === 'artist');
-  const orderTitle = isFree ? '자유 창작' : mission?.orderTitle ?? '주문';
-  const orderFrom = isFree ? '나의 상상' : `${mission?.fromName ?? '친구'}의 부탁`;
 
   const filledCount = stencils.filter((s) => s.filled).length;
+  const unfilledCount = stencils.length - filledCount;
   const silhouette = potterySilhouetteOf(pottery);
   const silhouetteName = POTTERY_SHAPES.find((s) => s.id === silhouette)?.name ?? '기본 모양';
 
@@ -382,13 +400,38 @@ export default function ArtistScreen() {
   };
 
   // ── 도우미 ──
-  const pushHistory = () => setHistory((h) => [...h.slice(-19), { stencils: stencils.map((s) => ({ ...s })), parts: parts.map((p) => ({ ...p })) }]);
-  const undo = () => {
-    if (history.length === 0) return;
+  /** 되돌리기 스냅샷 — 스텐실·파츠와 물레 도자기 값을 함께 기억한다 */
+  const pushHistory = () =>
+    setHistory((h) => [
+      ...h.slice(-19),
+      {
+        stencils: stencils.map((s) => ({ ...s })),
+        parts: parts.map((p) => ({ ...p })),
+        pottery: { ...pottery },
+        pigA,
+        pigB,
+        mix,
+        texture,
+        armedPart,
+        frame,
+        seal,
+      },
+    ]);
+  const undoLast = () => {
     const last = history[history.length - 1];
+    if (!last) return;
     setHistory(history.slice(0, -1));
-    setStencils(last.stencils);
-    setParts(last.parts);
+    setStencils(last.stencils.map((s) => ({ ...s })));
+    setParts(last.parts.map((p) => ({ ...p })));
+    setPottery({ ...last.pottery });
+    setPigA(last.pigA);
+    setPigB(last.pigB);
+    setMix(last.mix);
+    setTexture(last.texture);
+    setArmedPart(last.armedPart);
+    setFrame(last.frame);
+    setSeal(last.seal);
+    setMissing(null);
     sound.play('remove');
   };
 
@@ -524,11 +567,19 @@ export default function ArtistScreen() {
   };
 
   const setPotteryField = <K extends keyof ArtistPotteryData>(key: K, value: ArtistPotteryData[K]) => {
+    pushHistory();
     setPottery((p) => ({ ...p, [key]: value }));
     sound.play('tap');
   };
 
+  const patchPottery = (patch: Partial<ArtistPotteryData>, sfx: 'select' | 'snap' | 'stamp' | 'tap' = 'select') => {
+    pushHistory();
+    setPottery((p) => ({ ...p, ...patch }));
+    sound.play(sfx);
+  };
+
   const nudgePottery = (key: 'height' | 'belly' | 'rim', delta: number) => {
+    pushHistory();
     setPottery((p) => {
       const lo = key === 'height' ? 0.5 : 0;
       const hi = 1;
@@ -738,215 +789,193 @@ export default function ArtistScreen() {
     setHistory([]);
   };
 
-  // ── 표시 문구 ──
+  /** 더보기 — 지금 만든 것을 처음 상태로 비운다 */
+  const clearWork = () => {
+    setMoreOpen(false);
+    pushHistory();
+    setStencils([]);
+    setParts([]);
+    setSelectedIdx(0);
+    setPottery(makePottery());
+    setKilnOpen(false);
+    setMissing(null);
+    sound.play('remove');
+  };
+
+  // ── 표시 문구 (12~15자 안쪽의 짧은 안내) ──
   const speech =
     step === 1
       ? track === 'paint'
         ? stencils.length === 0
-          ? '빈 캔버스에 바로 그리지 않아요! 스텐실 모양 틀을 골라 캔버스에 놓아요.'
-          : '캔버스를 눌러 스텐실 자리를 옮기고, 크기를 조절해 겹쳐 놓아요!'
-        : '물레 위에서 높이·배·입을 조절해 원하는 모양을 빚어요!'
+          ? '모양 틀을 골라 놓아요'
+          : '눌러서 옮기고 크기를 조절'
+        : '물레 위에서 모양을 빚어요'
       : step === 2
         ? track === 'paint'
-          ? '팔레트에서 두 원색을 섞어 새 색을 만들고, 스텐실을 눌러 채워요!'
-          : '유약 두 가지를 고르고 문양을 찍어요. 가마에 넣으면 어떤 색이 될까요?'
+          ? '스텐실을 눌러 물감을 채워요'
+          : '유약과 문양을 골라요'
         : track === 'paint'
-          ? '스텐실 틀을 떼어 내자 그림이 짠! 액자와 사인을 골라 완성해요!'
+          ? '액자와 사인을 골라요'
           : kilnOpen
-            ? '가마 문이 활짝 열렸어요! 예상 밖의 유약 색이 반짝반짝!'
-            : '가마에 불을 지피는 중… 두근두근!';
+            ? '가마 문이 활짝 열렸어요!'
+            : '가마에 굽는 중…';
 
   const toolBadge =
     step === 1
-      ? track === 'paint'
-        ? '1단계 · 도안 & 스텐실 배치 — 모양 틀을 고르고 눌러서 옮겨요'
-        : '1단계 · 물레 성형 — 높이·배·입을 조절해 빚어요'
+      ? `${track === 'pottery' ? '도자기' : '회화'} · 1단계`
       : step === 2
-        ? track === 'paint'
-          ? '2단계 · 색 섞기 & 입체 질감 — 스텐실을 눌러 채우고 파츠를 올려요'
-          : '2단계 · 유약 배합 & 문양 — 두 유약과 문양을 골라요'
-        : track === 'paint'
-          ? '3단계 · 액자 마감 & 서프라이즈 전시'
-          : '3단계 · 가마 굽기 반전 & 받침대 전시';
+        ? `${track === 'pottery' ? '도자기' : '회화'} · 2단계`
+        : '3단계 전시';
 
   const summaryText =
     track === 'paint'
       ? step === 1
-        ? `스텐실 ${stencils.length}/${ARTIST_V2_LIMITS.stencils}개 · ${stencils[selectedIdx] ? `${STENCIL_BY_ID[stencils[selectedIdx].shape]?.name} 크기 ${Math.round(stencils[selectedIdx].size * 100)}%` : '캔버스가 비어 있어요'}`
+        ? `스텐실 ${stencils.length}/${ARTIST_V2_LIMITS.stencils}`
         : step === 2
-          ? `채운 스텐실 ${filledCount}/${stencils.length} · 파츠 ${parts.length}개 · 섞은 색 ${mixColorName}`
-          : `스텐실 ${stencils.length}개 · 파츠 ${parts.length}개 · ${FRAME_BY_ID[frame]?.name ?? ''}`
+          ? `${mixColorName} · ${filledCount}/${stencils.length}`
+          : `${FRAME_BY_ID[frame]?.name ?? ''} · 파츠 ${parts.length}`
       : step === 1
-        ? `${POTTERY_FORM_BY_ID[pottery.form]?.name ?? ''} · 높이 ${Math.round(pottery.height * 100)} · 배 ${Math.round(pottery.belly * 100)} · 입 ${Math.round(pottery.rim * 100)} · ${silhouetteName}`
+        ? `${POTTERY_FORM_BY_ID[pottery.form]?.name ?? ''} · ${silhouetteName}`
         : step === 2
-          ? `${GLAZE_BY_ID[pottery.glaze]?.name ?? ''} + ${GLAZE_BY_ID[pottery.glaze2 ?? pottery.glaze]?.name ?? ''} · ${pottery.glazeStyle === 'twotone' ? '투톤' : pottery.glazeStyle === 'gradient' ? '물들임' : '한 가지 색'} · ${POTTERY_PATTERN_BY_ID[pottery.pattern]?.name ?? ''}`
-          : `${fired.name} · ${POTTERY_FORM_BY_ID[pottery.form]?.name ?? ''}`;
+          ? `${GLAZE_BY_ID[pottery.glaze]?.name ?? ''} · ${POTTERY_PATTERN_BY_ID[pottery.pattern]?.name ?? ''}`
+          : `${fired.name}`;
 
   const activeStencil = stencils[clamp(selectedIdx, 0, Math.max(0, stencils.length - 1))] ?? null;
 
+  // ── v2.0: 상단 바·트레이에 필요한 값 ──────────────────────────────
+  const unmetCount = checks.filter((c) => !c.met).length;
+  const orderChip = isFree ? '' : orderChipText(checks);
+  const blockReason = artistNextBlockReason(track, step, { stencils: stencils.length, unfilled: unfilledCount, unmet: unmetCount });
+  const tabsNow = artistTabsFor(track, step);
+  const tabNow = visibleTab<ArtistTab>(tab, tabsNow);
+  const hasWork =
+    stencils.length > 0 ||
+    parts.length > 0 ||
+    pottery.form !== 'cup' ||
+    pottery.glaze !== 'cream' ||
+    pottery.pattern !== 'none' ||
+    step > 1;
+  const onBackClick = () => onBack();
+  const openMore = () => {
+    sound.play('tap');
+    setMoreOpen((v) => !v);
+  };
+
   return (
     <div
-      className="screen baker-screen activity-screen artist-screen mg4-artist"
+      className="screen baker-screen activity-screen artist-screen mg4-artist artist-v2"
       data-testid="artist-screen"
       data-step={step}
       data-track={track}
     >
-      <TopBar
-        left={
-          <>
-            <button className="btn btn-ghost btn-sm back-btn" data-testid="artist-back-btn" onClick={onBack}>
-              <Icon name="arrowLeft" size={15} /> <span>{shopName}{josa(shopName, '으로/로')}</span>
-            </button>
-            <span className="hud-village">
-              <Icon name={track === 'pottery' ? 'pot' : 'palette'} size={16} /> {isFree ? '자유 창작' : track === 'pottery' ? '도자기 주문' : '회화 주문'}
-            </span>
-          </>
-        }
-        center={
-          <>
-            <CoinPill coins={data.village.coins} />
-            <XpPill progress={jobProgress} />
-          </>
-        }
-        right={
-          <>
-            <button className="btn btn-hud btn-sage" data-testid="artist-album-btn" onClick={() => openAlbum()}>
-              <Icon name="book" size={18} />
-              <span className="hud-btn-label">앨범</span>
-            </button>
-            <button className="btn btn-hud btn-ghost" onClick={() => openModal('settings')}>
-              <Icon name="settings" size={18} />
-              <span className="hud-btn-label">설정</span>
-            </button>
-          </>
-        }
-      />
+      <header className="hud hud-v13 v2-hud">
+        <div className="hud-left">
+          <button className="btn btn-ghost btn-sm back-btn" data-testid="artist-back-btn" onClick={onBackClick}>
+            <Icon name="arrowLeft" size={15} /> <span>{shopName}</span>
+          </button>
+        </div>
+        <div className="hud-center">
+          <ol className="v2-steps" aria-label="만드는 순서">
+            {(
+              [
+                { id: 1 as Step, label: track === 'paint' ? '도안' : '성형' },
+                { id: 2 as Step, label: track === 'paint' ? '채우기' : '유약' },
+                { id: 3 as Step, label: '전시' },
+              ]
+            ).map((s, i) => (
+              <li
+                key={s.id}
+                className={`v2-step ${step === s.id ? 'now' : ''} ${step > s.id ? 'done' : ''}`}
+                data-testid={`artist-step-tab-${s.id}`}
+                aria-current={step === s.id ? 'step' : undefined}
+              >
+                <b>{i + 1}</b> {s.label}
+              </li>
+            ))}
+          </ol>
+        </div>
+        <div className="hud-right">
+          <button
+            type="button"
+            className="btn-hud-v13 v2-undo"
+            data-testid="artist-undo-btn"
+            disabled={history.length === 0}
+            aria-label="되돌리기"
+            title="되돌리기"
+            onClick={undoLast}
+          >
+            <Icon name="undo" size={17} />
+            <span className="hud-btn-label">되돌리기</span>
+          </button>
+          <button
+            type="button"
+            className="btn-hud-v13 v2-more-btn"
+            data-testid="artist-more-btn"
+            aria-label="더보기"
+            aria-expanded={moreOpen}
+            onClick={openMore}
+          >
+            <Icon name="menu" size={19} />
+          </button>
+        </div>
+      </header>
 
-      <div className="baker-body">
-        <aside className="order-panel artist-order" data-testid="order-panel">
-          <div className="order-head">
-            <span className="order-icon" data-testid="order-icon">
-              <Icon name="palette" size={26} strokeWidth={1.4} />
-            </span>
-            <div>
-              <div className="order-from">{orderFrom}</div>
-              <div className="order-title" data-testid="order-title">
-                {orderTitle}
-              </div>
-            </div>
-          </div>
-          {!isFree && (
-            <>
-              <div className="order-label">꼭 필요한 것 {conditions.length}가지</div>
-              <ul className="cond-list">
-                {checks.map((c) => (
-                  <li key={c.key} className={`cond-item ${c.met ? 'ok' : ''}`} data-testid={`cond-${c.key}`} data-met={c.met ? 'true' : 'false'}>
-                    <span className="cond-mark" aria-hidden="true">
-                      {c.met ? <Icon name="check" size={12} strokeWidth={2.2} /> : null}
-                    </span>
-                    <span className="cond-ico" aria-hidden="true">
-                      <Icon name={conditionIcon(c.key, condDefByKey.get(c.key)?.value)} size={17} />
-                    </span>
-                    <span className="cond-text">
-                      <b>{c.label}</b>
-                      <small>{c.met ? '했어요!' : c.hint}</small>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <OrderCondCompact checks={checks} open={condOpen} onOpen={() => setCondOpen(true)} onClose={() => setCondOpen(false)} testIdPrefix="artist-cond" />
-              <div className="free-ribbon">
-                <Icon name="heart" size={16} />
-                <span>
-                  나머지는 <b>마음대로!</b>
-                  <small>스텐실 모양·색·질감·파츠·액자 모두 내 마음</small>
-                </span>
-              </div>
-            </>
-          )}
-          {isFree && (
-            <div className="free-ribbon big">
-              <Icon name="palette" size={20} />
-              <span>
-                무엇이든 <b>마음대로!</b>
-                <small>스텐실에 색을 섞어 채우거나 물레로 도자기를 빚어요.</small>
-              </span>
-            </div>
-          )}
-          <div className="flo-memo-card mg4-art-memo" data-testid="artist-memo-card">
-            {track === 'paint' ? (
-              <>
-                <b>{mixColorName}빛 물감</b>
-                <div className="mg4-mix-preview">
-                  <span className="mg4-pig-chip" style={{ background: ARTIST_PIGMENTS.find((p) => p.id === pigA)?.hex }} title="물감 A" />
-                  <span className="mg4-mix-plus">+</span>
-                  <span className="mg4-pig-chip" style={{ background: ARTIST_PIGMENTS.find((p) => p.id === pigB)?.hex }} title="물감 B" />
-                  <Icon name="arrowRight" size={13} />
-                  <span className="mg4-mix-swatch" data-testid="art-mix-swatch" style={{ background: mixHex }} />
-                  <small>{mix}%</small>
-                </div>
-                <small>
-                  스텐실 {stencils.length}개 · 파츠 {parts.length}개
-                </small>
-              </>
-            ) : (
-              <>
-                <b>
-                  {silhouetteName} · {POTTERY_FORM_BY_ID[pottery.form]?.name ?? '도자기'}
-                </b>
-                <div className="mg4-mix-preview">
-                  <span className="mg4-pig-chip" style={{ background: GLAZE_BY_ID[pottery.glaze]?.mid }} title="유약 1" />
-                  <span className="mg4-mix-plus">+</span>
-                  <span className="mg4-pig-chip" style={{ background: GLAZE_BY_ID[pottery.glaze2 ?? pottery.glaze]?.mid }} title="유약 2" />
-                  <Icon name="arrowRight" size={13} />
-                  <span className="mg4-mix-swatch" style={{ background: step === 3 && kilnOpen ? fired.mid : GLAZE_BY_ID[pottery.glaze]?.mid }} />
-                  <small>{step === 3 && kilnOpen ? fired.name : '굽기 전'}</small>
-                </div>
-                <small>
-                  높이 {Math.round(pottery.height * 100)} · 배 {Math.round(pottery.belly * 100)} · 입 {Math.round(pottery.rim * 100)}
-                </small>
-              </>
+      {moreOpen && (
+        <>
+          <button type="button" className="village-menu-backdrop" aria-label="더보기 닫기" onClick={() => setMoreOpen(false)} />
+          <div className="village-menu-panel v2-more-panel" data-testid="artist-more-panel" role="menu" aria-label="더보기">
+            <button type="button" className="village-menu-item" data-testid="artist-quick-btn" role="menuitem" onClick={() => { setMoreOpen(false); quickComplete(); }}>
+              <Icon name="sparkle" size={18} /> 빠르게 완성
+            </button>
+            <button type="button" className="village-menu-item" data-testid="artist-album-btn" role="menuitem" onClick={() => { setMoreOpen(false); openAlbum(); }}>
+              <Icon name="book" size={18} /> 앨범
+            </button>
+            {hasWork && (
+              <button type="button" className="village-menu-item" data-testid="artist-clear-btn" role="menuitem" onClick={clearWork}>
+                <Icon name="undo" size={18} /> 작품 비우기
+              </button>
             )}
           </div>
-          <div className="order-panel-foot">
-            <div className="baker-steps step-tabs" role="tablist" aria-label="화실 작업 순서 — 단계를 눌러 언제든 돌아가요">
-              {(
-                [
-                  { id: 1 as Step, label: track === 'paint' ? '도안' : '성형' },
-                  { id: 2 as Step, label: track === 'paint' ? '채우기' : '유약·문양' },
-                  { id: 3 as Step, label: '전시' },
-                ]
-              ).map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={step === s.id}
-                  className={`bstep step-tab ${step === s.id ? 'now' : ''} ${step > s.id ? 'done' : ''}`}
-                  data-testid={`artist-step-tab-${s.id}`}
-                  onClick={() => goStep(s.id)}
-                >
-                  <b>{step > s.id ? <Icon name="check" size={10} strokeWidth={2.4} /> : s.id}</b>
-                  {s.label}
-                </button>
-              ))}
-            </div>
-            {data.works.length >= 200 && (
-              <div className="works-limit-pill" data-testid="works-limit-pill">
-                <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 새 작품 저장 전에 하나를 정리해요
-              </div>
-            )}
-          </div>
-        </aside>
+        </>
+      )}
 
-        <div className="baker-stage-wrap">
+      <div className="baker-body v2-body">
+        <div className={`baker-stage-wrap v2-stage-wrap ${!isFree && mission ? 'has-order-chip' : ''}`}>
+          {!isFree && mission && (
+            <div className="v2-top-chips">
+              <button
+                type="button"
+                className="v2-order-chip"
+                data-testid="artist-order-chip"
+                aria-label="주문 조건 전체 보기"
+                onClick={() => {
+                  sound.play('tap');
+                  setOrderOpen(true);
+                }}
+              >
+                <Icon name={track === 'pottery' ? 'pot' : 'palette'} size={13} /> {orderChip} <Icon name="arrowRight" size={12} />
+              </button>
+            </div>
+          )}
+          {data.works.length >= 200 && (
+            <div className="v2-album-full" data-testid="works-limit-pill" role="alert">
+              <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 저장 전에 하나를 정리해요
+            </div>
+          )}
+
           <div
-            className={`activity-stage artist-stage mg4-art-stage track-${track} step-${step} ${step === 3 && track === 'pottery' && kilnOpen ? 'kiln-open' : ''}`}
+            className={`activity-stage artist-stage mg4-art-stage v2-stage track-${track} step-${step} ${step === 3 && track === 'pottery' && kilnOpen ? 'kiln-open' : ''}`}
             data-testid="artist-stage"
             style={{ backgroundImage: `url(${assetUrl('img/stage-artist.jpg')})` }}
           >
-            <div className="vet-speech" data-testid="artist-speech">
-              {speech}
+            <div className="v2-stage-top">
+              <span className="v2-stage-chip mg4-tool-badge" data-testid="artist-tool-badge">{toolBadge}</span>
+              {step === 3 && blockReason ? (
+                <span className="v2-block-pill" data-testid="artist-block-hint">{blockReason}</span>
+              ) : (
+                <span className="v2-speech" data-testid="artist-speech">{speech}</span>
+              )}
+              <span className="v2-stage-chip mg4-summary" data-testid="artist-summary">{summaryText}</span>
             </div>
             <ArtistScene>
               {track === 'paint' && (
@@ -1046,532 +1075,554 @@ export default function ArtistScreen() {
                 </div>
               )}
             </ArtistScene>
-
-            {step === 3 && track === 'pottery' && kilnOpen && (
-              <div className="flo-surprise mg4-surprise" data-testid="art-fired-card">
-                <b data-testid="art-fired-name">
-                  <Icon name="sparkle" size={14} /> 가마 반전! {fired.name}
-                </b>
-                <span data-testid="art-fired-line">{fired.line}</span>
-              </div>
-            )}
-            {step === 3 && track === 'paint' && (
-              <div className="flo-surprise mg4-surprise" data-testid="art-surprise-card">
-                <b data-testid="art-surprise-title">
-                  <Icon name="sparkle" size={14} /> {surprise.title}
-                </b>
-                <span data-testid="art-surprise-line">{surprise.line}</span>
-              </div>
-            )}
-            <span className="fashion-tool-badge farmer-tool-badge mg4-tool-badge" data-testid="artist-tool-badge">
-              {toolBadge}
-            </span>
-            <div className="fashion-summary farmer-summary mg4-summary" data-testid="artist-summary">
-              {summaryText}
-            </div>
           </div>
 
-          {/* ── 1단계 도구판 ── */}
-          {step === 1 && (
-            <div className="baker-tools activity-tools artist-tools mg4-tools" data-testid="artist-tools">
-              <div className="activity-tool-scroll">
-                <div className="tool-group scroll-x mg4-track-group">
-                  <span className="tool-label">
-                    만들기 트랙 <small>회화(스텐실 아트)와 도자기(물레·가마) 중 골라요</small>
-                  </span>
-                  <div className="chip-row">
-                    <button
-                      type="button"
-                      className={`tool-chip mg4-track-chip ${track === 'paint' ? 'on' : ''}`}
-                      data-testid="artist-track-paint"
-                      aria-pressed={track === 'paint'}
-                      onClick={() => switchTrack('paint')}
-                    >
-                      {track === 'paint' && <Icon name="check" size={13} strokeWidth={2.4} />}
-                      <Icon name="palette" size={14} /> 회화 · 스텐실 아트
-                    </button>
-                    <button
-                      type="button"
-                      className={`tool-chip mg4-track-chip ${track === 'pottery' ? 'on' : ''}`}
-                      data-testid="artist-track-pottery"
-                      aria-pressed={track === 'pottery'}
-                      onClick={() => switchTrack('pottery')}
-                    >
-                      {track === 'pottery' && <Icon name="check" size={13} strokeWidth={2.4} />}
-                      <Icon name="pot" size={14} /> 도자기 · 물레·가마
-                    </button>
-                  </div>
-                </div>
-                {track === 'paint' ? (
-                  <>
-                    <div className="tool-group scroll-x">
-                      <span className="tool-label">
-                        스텐실 모양 틀 <small>고르면 캔버스에 놓여요 (최대 3개)</small>
-                      </span>
-                      <div className="chip-row">
-                        {ARTIST_STENCILS.map((sh) => (
-                          <button
-                            key={sh.id}
-                            type="button"
-                            className="shape-card pick-card mg4-stencil-card"
-                            data-testid={`art-shape-${sh.id}`}
-                            title={sh.hint}
-                            onClick={() => addStencil(sh.id)}
-                          >
-                            <span className="pick-thumb">
-                              <img src={assetUrl(sh.asset)} alt="" draggable={false} />
-                            </span>
-                            <span className="shape-name">{sh.name}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="tool-group scroll-x">
-                      <span className="tool-label">
-                        선택한 스텐실 <small>{activeStencil ? `${STENCIL_BY_ID[activeStencil.shape]?.name} · 크기 ${Math.round(activeStencil.size * 100)}%` : '캔버스 위 스텐실을 누르면 선택돼요'}</small>
-                      </span>
-                      <div className="chip-row">
-                        <button type="button" className="tool-chip mg4-round-chip" data-testid="art-size-minus" onClick={() => resizeSelected(-0.04)}>
-                          <Icon name="minus" size={13} /> 작게
-                        </button>
-                        <button type="button" className="tool-chip mg4-round-chip" data-testid="art-size-plus" onClick={() => resizeSelected(0.04)}>
-                          <Icon name="plus" size={13} /> 크게
-                        </button>
-                        <button type="button" className="tool-chip mg4-round-chip" data-testid="art-stencil-remove" onClick={removeSelected}>
-                          <Icon name="trash" size={13} /> 스텐실 빼기
-                        </button>
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="tool-group scroll-x">
-                      <span className="tool-label">
-                        모양 <small>물레 위에서 빚을 그릇을 골라요</small>
-                      </span>
-                      <div className="chip-row">
-                        {ARTIST_POTTERY_FORMS.map((f) => (
-                          <button
-                            key={f.id}
-                            type="button"
-                            className={`tool-chip mg4-form-chip ${pottery.form === f.id ? 'on' : ''}`}
-                            data-testid={`art-form-${f.id}`}
-                            aria-pressed={pottery.form === f.id}
-                            title={f.hint}
-                            onClick={() => setPotteryField('form', f.id as ArtistPotteryFormId)}
-                          >
-                            {pottery.form === f.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                            {f.name}
-                          </button>
-                        ))}
-                        <span className="flo-chip-sep" aria-hidden="true" />
-                        {ARTIST_CLAYS.map((c) => (
-                          <button
-                            key={c.id}
-                            type="button"
-                            className={`tool-chip mg4-clay-chip ${pottery.clay === c.id ? 'on' : ''}`}
-                            data-testid={`art-clay-${c.id}`}
-                            aria-pressed={pottery.clay === c.id}
-                            title={`${c.name} 흙`}
-                            onClick={() => setPotteryField('clay', c.id)}
-                          >
-                            {pottery.clay === c.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                            <span className="mg4-pig-chip" style={{ background: c.mid }} /> {c.name}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="tool-group scroll-x">
-                      <span className="tool-label">
-                        정밀 성형 <small>높이 · 배 불룩함 · 입 벌림을 조절해 빚어요</small>
-                      </span>
-                      <div className="chip-row mg4-slider-row">
-                        {(
-                          [
-                            { key: 'height' as const, label: '높이', step: 0.05, min: 0.5, max: 1 },
-                            { key: 'belly' as const, label: '배', step: 0.1, min: 0, max: 1 },
-                            { key: 'rim' as const, label: '입', step: 0.1, min: 0, max: 1 },
-                          ]
-                        ).map((sl) => (
-                          <span key={sl.key} className="mg4-slider-group">
-                            <span className="mg4-slider-label">{sl.label}</span>
-                            <button type="button" className="tool-chip mg4-step-btn" data-testid={`art-${sl.key}-minus`} onClick={() => nudgePottery(sl.key, -sl.step)}>
-                              <Icon name="minus" size={13} />
-                            </button>
-                            <span className="mg4-slider-value" data-testid={`art-${sl.key}-value`}>
-                              {Math.round((pottery[sl.key] as number) * 100)}
-                            </span>
-                            <button type="button" className="tool-chip mg4-step-btn" data-testid={`art-${sl.key}-plus`} onClick={() => nudgePottery(sl.key, sl.step)}>
-                              <Icon name="plus" size={13} />
-                            </button>
-                          </span>
-                        ))}
-                        <span className="mg4-tip-chip ok" data-testid="art-silhouette">
-                          <Icon name="pot" size={13} /> {silhouetteName}
-                        </span>
-                      </div>
-                    </div>
-                  </>
-                )}
-              </div>
-              <div className="tool-actions mg4-actions">
-                {track === 'paint' && (
-                  <button className="btn btn-sm btn-ghost" data-testid="artist-undo-btn" disabled={history.length === 0} onClick={undo}>
-                    <Icon name="undo" size={14} /> 되돌리기
+          {/* 3단계 — 서프라이즈는 무대 밖 한 줄 띠로 */}
+          {step === 3 && track === 'pottery' && kilnOpen && (
+            <div className="v2-surprise-bar" data-testid="art-fired-card">
+              <b data-testid="art-fired-name">
+                <Icon name="sparkle" size={14} /> 가마 반전! {fired.name}
+              </b>
+              <span data-testid="art-fired-line">{fired.line}</span>
+            </div>
+          )}
+          {step === 3 && track === 'paint' && (
+            <div className="v2-surprise-bar" data-testid="art-surprise-card">
+              <b data-testid="art-surprise-title">
+                <Icon name="sparkle" size={14} /> {surprise.title}
+              </b>
+              <span data-testid="art-surprise-line">{surprise.line}</span>
+            </div>
+          )}
+
+          {/* ── v2.0 하단 떠 있는 크림 트레이 — 지금 단계에서 쓸 도구만 펼친다 ── */}
+          <div className="v2-tray artist-tray" data-testid="artist-tools" data-step={step} data-track={track}>
+            <div className="v2-tray-head">
+              <div className="v2-tray-tabs" role="tablist" aria-label="화실 도구">
+                {tabsNow.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    role="tab"
+                    aria-selected={tabNow === t}
+                    className={`v2-tray-tab ${tabNow === t ? 'on' : ''}`}
+                    data-testid={`artist-tab-${t}`}
+                    onClick={() => {
+                      sound.play('tap');
+                      setTab(t);
+                    }}
+                  >
+                    {ARTIST_TAB_LABEL[t]}
                   </button>
-                )}
-                <button className="btn btn-sm btn-ghost" data-testid="artist-quick-btn" onClick={quickComplete}>
-                  <Icon name="sparkle" size={14} /> 빠른 완성
-                </button>
-                <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="artist-step-next" onClick={() => goStep(2)}>
-                  다음: {track === 'paint' ? '색 섞기·채우기' : '유약·문양'} <Icon name="arrowRight" size={16} />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* ── 2단계 도구판 ── */}
-          {step === 2 && (
-            <div className="baker-tools activity-tools artist-tools mg4-tools" data-testid="artist-tools">
-              <div className="activity-tool-scroll">
-                {track === 'paint' ? (
-                  <>
-                    <div className="tool-group scroll-x">
-                      <span className="tool-label">
-                        팔레트 원색 <small>물감 A와 B를 섞어 새 색을 만들어요</small>
-                      </span>
-                      <div className="chip-row">
-                        {ARTIST_PIGMENTS.map((p) => (
-                          <button
-                            key={`pa-${p.id}`}
-                            type="button"
-                            className={`tool-chip mg4-pig-chip-btn ${pigA === p.id ? 'on' : ''}`}
-                            data-testid={`art-pig-a-${p.id}`}
-                            aria-pressed={pigA === p.id}
-                            onClick={() => {
-                              setPigA(p.id);
-                              sound.play('select');
-                            }}
-                          >
-                            <span className="mg4-pig-chip" style={{ background: p.hex }} /> A·{p.name}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="tool-group scroll-x">
-                      <span className="tool-label">물감 B & 섞기 비율</span>
-                      <div className="chip-row">
-                        {ARTIST_PIGMENTS.map((p) => (
-                          <button
-                            key={`pb-${p.id}`}
-                            type="button"
-                            className={`tool-chip mg4-pig-chip-btn b ${pigB === p.id ? 'on' : ''}`}
-                            data-testid={`art-pig-b-${p.id}`}
-                            aria-pressed={pigB === p.id}
-                            onClick={() => {
-                              setPigB(p.id);
-                              sound.play('select');
-                            }}
-                          >
-                            <span className="mg4-pig-chip" style={{ background: p.hex }} /> B·{p.name}
-                          </button>
-                        ))}
-                        <span className="flo-chip-sep" aria-hidden="true" />
-                        <button type="button" className="tool-chip mg4-step-btn" data-testid="art-mix-minus" onClick={() => { setMix((m) => clamp(m - 10, 0, 100)); sound.play('tap'); }}>
-                          <Icon name="minus" size={13} />
-                        </button>
-                        <span className="mg4-mix-readout" data-testid="art-mix-name">
-                          <span className="mg4-mix-swatch" style={{ background: mixHex }} /> {mixColorName} · B {mix}%
-                        </span>
-                        <button type="button" className="tool-chip mg4-step-btn" data-testid="art-mix-plus" onClick={() => { setMix((m) => clamp(m + 10, 0, 100)); sound.play('tap'); }}>
-                          <Icon name="plus" size={13} />
-                        </button>
-                      </div>
-                    </div>
-                    <div className="tool-group scroll-x">
-                      <span className="tool-label">
-                        질감 & 입체 파츠 <small>스텐실을 누르면 지금 색으로 채워져요</small>
-                      </span>
-                      <div className="chip-row">
-                        {ARTIST_TEXTURES.map((t) => (
-                          <button
-                            key={t.id}
-                            type="button"
-                            className={`tool-chip ${texture === t.id ? 'on' : ''}`}
-                            data-testid={`art-texture-${t.id}`}
-                            aria-pressed={texture === t.id}
-                            title={t.hint}
-                            onClick={() => {
-                              setTexture(t.id);
-                              sound.play('select');
-                            }}
-                          >
-                            {texture === t.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                            {t.name}
-                          </button>
-                        ))}
-                        <span className="flo-chip-sep" aria-hidden="true" />
-                        <button
-                          type="button"
-                          className={`tool-chip ${armedPart === null ? 'on' : ''}`}
-                          data-testid="art-mode-fill"
-                          aria-pressed={armedPart === null}
-                          onClick={() => {
-                            setArmedPart(null);
-                            sound.play('select');
-                          }}
-                        >
-                          <Icon name="brush" size={14} /> 물감 채우기
-                        </button>
-                        {ARTIST_CLAY_PARTS.map((p) => (
-                          <button
-                            key={p.id}
-                            type="button"
-                            className={`tool-chip mg4-part-chip ${armedPart === p.id ? 'on' : ''}`}
-                            data-testid={`art-part-${p.id}`}
-                            aria-pressed={armedPart === p.id}
-                            title={p.hint}
-                            onClick={() => {
-                              setArmedPart(armedPart === p.id ? null : p.id);
-                              sound.play('select');
-                            }}
-                          >
-                            <img src={assetUrl(p.asset)} alt="" draggable={false} />
-                            {p.name}
-                          </button>
-                        ))}
-                        <button type="button" className="tool-chip" data-testid="art-fill-all-btn" onClick={fillAllStencils}>
-                          <Icon name="palette" size={14} /> 모두 이 색으로 채우기
-                        </button>
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="tool-group scroll-x">
-                      <span className="tool-label">
-                        유약 색 1 · 2 <small>두 유약을 겹쳐 발라요 (굽기 전엔 차분한 흙빛)</small>
-                      </span>
-                      <div className="chip-row">
-                        {ARTIST_GLAZES.map((g) => (
-                          <button
-                            key={`g1-${g.id}`}
-                            type="button"
-                            className={`tool-chip mg4-glaze-chip ${pottery.glaze === g.id ? 'on' : ''}`}
-                            data-testid={`art-glaze-${g.id}`}
-                            aria-pressed={pottery.glaze === g.id}
-                            onClick={() => {
-                              setPottery((p) => ({ ...p, glaze: g.id as ArtistGlazeId }));
-                              sound.play('select');
-                            }}
-                          >
-                            {pottery.glaze === g.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                            <span className="mg4-pig-chip" style={{ background: g.mid }} /> {g.name}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="tool-group scroll-x">
-                      <span className="tool-label">유약 2 & 바르기 스타일</span>
-                      <div className="chip-row">
-                        {ARTIST_GLAZES.map((g) => (
-                          <button
-                            key={`g2-${g.id}`}
-                            type="button"
-                            className={`tool-chip mg4-glaze-chip b ${(pottery.glaze2 ?? pottery.glaze) === g.id ? 'on' : ''}`}
-                            data-testid={`art-glaze2-${g.id}`}
-                            aria-pressed={(pottery.glaze2 ?? pottery.glaze) === g.id}
-                            onClick={() => {
-                              setPottery((p) => ({ ...p, glaze2: g.id as ArtistGlazeId }));
-                              sound.play('select');
-                            }}
-                          >
-                            <span className="mg4-pig-chip" style={{ background: g.mid }} /> 2·{g.name}
-                          </button>
-                        ))}
-                        <span className="flo-chip-sep" aria-hidden="true" />
-                        {(
-                          [
-                            { id: 'solid' as ArtistGlazeStyleId, name: '한 가지 색' },
-                            { id: 'twotone' as ArtistGlazeStyleId, name: '투톤' },
-                            { id: 'gradient' as ArtistGlazeStyleId, name: '물들임' },
-                          ]
-                        ).map((st) => (
-                          <button
-                            key={st.id}
-                            type="button"
-                            className={`tool-chip ${(pottery.glazeStyle ?? 'solid') === st.id ? 'on' : ''}`}
-                            data-testid={`art-glazestyle-${st.id}`}
-                            aria-pressed={(pottery.glazeStyle ?? 'solid') === st.id}
-                            onClick={() => {
-                              setPottery((p) => ({ ...p, glazeStyle: st.id }));
-                              sound.play('snap');
-                            }}
-                          >
-                            {(pottery.glazeStyle ?? 'solid') === st.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                            {st.name}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="tool-group scroll-x">
-                      <span className="tool-label">
-                        문양 스탬프 <small>도자기 둘레에 찍어요</small>
-                      </span>
-                      <div className="chip-row">
-                        {ARTIST_POTTERY_PATTERNS.map((pt) => (
-                          <button
-                            key={pt.id}
-                            type="button"
-                            className={`tool-chip ${pottery.pattern === pt.id ? 'on' : ''}`}
-                            data-testid={`art-pattern-${pt.id}`}
-                            aria-pressed={pottery.pattern === pt.id}
-                            onClick={() => {
-                              setPottery((p) => ({ ...p, pattern: pt.id as ArtistPotteryPatternId }));
-                              sound.play('stamp');
-                            }}
-                          >
-                            {pottery.pattern === pt.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                            {pt.name}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </>
-                )}
-              </div>
-              <div className="tool-actions mg4-actions">
-                {track === 'paint' && (
-                  <button className="btn btn-sm btn-ghost" data-testid="artist-undo-btn" disabled={history.length === 0} onClick={undo}>
-                    <Icon name="undo" size={14} /> 되돌리기
-                  </button>
-                )}
-                <button className="btn btn-sm btn-ghost" data-testid="artist-prev-btn" onClick={() => goStep(1)}>
-                  <Icon name="arrowLeft" size={14} /> 이전
-                </button>
-                <button className="btn btn-sm btn-ghost" data-testid="artist-quick-btn" onClick={quickComplete}>
-                  <Icon name="sparkle" size={14} /> 빠른 완성
-                </button>
-                <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="artist-step-next-2" onClick={() => goStep(3)}>
-                  다음: {track === 'paint' ? '액자·전시' : '가마 굽기'} <Icon name="arrowRight" size={16} />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* ── 3단계 도구판 ── */}
-          {step === 3 && (
-            <div className="baker-tools activity-tools artist-tools mg4-tools" data-testid="artist-tools">
-              <div className="activity-tool-scroll">
-                {track === 'paint' && (
-                <div className="tool-group scroll-x">
-                    <>
-                      <span className="tool-label">
-                        액자 <small>그림을 담을 3D 액자를 골라요</small>
-                      </span>
-                      <div className="chip-row">
-                        {ARTIST_FRAMES.map((f) => (
-                          <button
-                            key={f.id}
-                            type="button"
-                            className={`tool-chip ${frame === f.id ? 'on' : ''}`}
-                            data-testid={`art-frame-${f.id}`}
-                            aria-pressed={frame === f.id}
-                            title={f.hint}
-                            onClick={() => {
-                              setFrame(f.id);
-                              sound.play('select');
-                            }}
-                          >
-                            {frame === f.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                            {f.name}
-                          </button>
-                        ))}
-                      </div>
-                    </>
-                </div>
-                )}
-                {track === 'pottery' && (
-                <div className="tool-group scroll-x">
-                    <>
-                      <span className="tool-label">
-                        가마 결과 <small>{step === 3 && kilnOpen ? `${fired.name} — ${fired.line}` : '굽는 중…'}</small>
-                      </span>
-                      <div className="chip-row">
-                        {ARTIST_FIRED.map((f) => (
-                          <button
-                            key={f.id}
-                            type="button"
-                            className={`tool-chip mg4-fired-chip ${fired.id === f.id ? 'on' : ''}`}
-                            data-testid={`art-fired-${f.id}`}
-                            disabled={fired.id !== f.id}
-                            title={f.name}
-                          >
-                            {fired.id === f.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                            <span className="mg4-pig-chip" style={{ background: f.mid }} /> {f.name.replace(' 유약', '')}
-                          </button>
-                        ))}
-                      </div>
-                    </>
-                </div>
-                )}
-                <div className="tool-group scroll-x">
-                  <span className="tool-label">사인 도장 <small>작품 모서리에 콕 찍어요</small></span>
-                  <div className="chip-row">
-                    {ARTIST_SEALS.map((sl) => (
-                      <button
-                        key={sl.id}
-                        type="button"
-                        className={`tool-chip ${seal === sl.id ? 'on' : ''}`}
-                        data-testid={`art-seal-${sl.id}`}
-                        aria-pressed={seal === sl.id}
-                        title={sl.hint}
-                        onClick={() => {
-                          setSeal(seal === sl.id ? null : sl.id);
-                          sound.play('stamp');
-                        }}
-                      >
-                        {seal === sl.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                        <span className="mg4-pig-chip" style={{ background: artistColorHex(sealColor) }} /> {sl.name}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-              <div className="tool-actions mg4-actions">
-                <button className="btn btn-sm btn-ghost" data-testid="artist-prev-btn" onClick={() => goStep(2)}>
-                  <Icon name="arrowLeft" size={14} /> 이전
-                </button>
-                <button className="btn btn-sm btn-ghost" data-testid="artist-quick-btn" onClick={quickComplete}>
-                  <Icon name="sparkle" size={14} /> 빠른 완성
-                </button>
-                <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="artist-complete-btn" onClick={onComplete}>
-                  작품 완성! <Icon name="sparkle" size={16} />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {missing && missing.length > 0 && (
-            <div className="missing-card" data-testid="missing-card">
-              <div className="missing-head">거의 다 됐어요!</div>
-              <ul className="missing-list">
-                {missing.map((m) => (
-                  <li key={m.key}>
-                    <Icon name={conditionIcon(m.key, condDefByKey.get(m.key)?.value)} size={15} /> <b>{m.label}</b> — {m.hint}
-                  </li>
                 ))}
-              </ul>
-              <div className="missing-note">나머지는 정말 마음대로 해도 돼요!</div>
-              <div className="modal-actions">
-                <button className="btn btn-primary btn-sm" onClick={() => setMissing(null)} data-testid="missing-ok-btn">
-                  알겠어요!
-                </button>
+              </div>
+              <div className="v2-tray-action">
+                {(step === 2 || step === 3) && (
+                  <button type="button" className="v2-ghost-btn" data-testid="artist-prev-btn" onClick={() => goStep((step - 1) as Step)}>
+                    <Icon name="arrowLeft" size={14} /> 이전
+                  </button>
+                )}
+                {step < 3 && blockReason && (
+                  <span className="v2-block-hint" data-testid="artist-block-hint">{blockReason}</span>
+                )}
+                {step === 1 && (
+                  <button
+                    type="button"
+                    className={`btn btn-primary btn-lg v2-next-btn ${blockReason ? 'is-blocked' : ''}`}
+                    data-testid="artist-step-next"
+                    onClick={() => goStep(2)}
+                  >
+                    다음: {track === 'paint' ? '색 섞기' : '유약·문양'} <Icon name="arrowRight" size={16} />
+                  </button>
+                )}
+                {step === 2 && (
+                  <button
+                    type="button"
+                    className={`btn btn-primary btn-lg v2-next-btn ${blockReason ? 'is-blocked' : ''}`}
+                    data-testid="artist-step-next-2"
+                    onClick={() => goStep(3)}
+                  >
+                    다음: {track === 'paint' ? '액자·전시' : '가마·전시'} <Icon name="arrowRight" size={16} />
+                  </button>
+                )}
+                {step === 3 && (
+                  <button
+                    type="button"
+                    className={`btn btn-primary btn-lg v2-next-btn v2-complete-btn ${blockReason ? 'is-blocked' : ''}`}
+                    data-testid="artist-complete-btn"
+                    onClick={onComplete}
+                  >
+                    {isFree ? '작품 완성!' : allConditionsMet(checks) ? '작품 완성!' : '한 번 더 확인'} <Icon name="sparkle" size={16} />
+                  </button>
+                )}
               </div>
             </div>
-          )}
+
+            <div className="v2-tray-row" role="tabpanel" data-tab={tabNow}>
+              {/* 1단계 · 만들기 종류 */}
+              {tabNow === 'track' && (
+                <div className="v2-tray-options">
+                  <span className="v2-tray-label">만들기</span>
+                  <button
+                    type="button"
+                    className={`v2-pick ${track === 'paint' ? 'on' : ''}`}
+                    data-testid="artist-track-paint"
+                    aria-pressed={track === 'paint'}
+                    onClick={() => switchTrack('paint')}
+                  >
+                    <Icon name="palette" size={15} /> 회화 · 스텐실 아트
+                  </button>
+                  <button
+                    type="button"
+                    className={`v2-pick ${track === 'pottery' ? 'on' : ''}`}
+                    data-testid="artist-track-pottery"
+                    aria-pressed={track === 'pottery'}
+                    onClick={() => switchTrack('pottery')}
+                  >
+                    <Icon name="pot" size={15} /> 도자기 · 물레·가마
+                  </button>
+                </div>
+              )}
+
+              {/* 1단계 · 회화: 스텐실 모양 틀 */}
+              {step === 1 && track === 'paint' && tabNow === 'shape' && (
+                <div className="v2-tray-options">
+                  <span className="v2-tray-label">모양 틀 {stencils.length}/3</span>
+                  {ARTIST_STENCILS.map((sh) => (
+                    <button
+                      key={sh.id}
+                      type="button"
+                      className="v2-pick v2-thumb-pick"
+                      data-testid={`art-shape-${sh.id}`}
+                      title={sh.hint}
+                      onClick={() => addStencil(sh.id)}
+                    >
+                      <img src={assetUrl(sh.asset)} alt="" draggable={false} />
+                      <span className="v2-pick-name">{sh.name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* 1단계 · 회화: 선택한 스텐실 크기 */}
+              {step === 1 && track === 'paint' && tabNow === 'size' && (
+                <div className="v2-tray-options">
+                  <span className="v2-tray-label">
+                    {activeStencil ? `${STENCIL_BY_ID[activeStencil.shape]?.name ?? ''} ${Math.round(activeStencil.size * 100)}%` : '스텐실을 골라요'}
+                  </span>
+                  <button type="button" className="v2-pick" data-testid="art-size-minus" onClick={() => resizeSelected(-0.04)}>
+                    <Icon name="minus" size={14} /> 작게
+                  </button>
+                  <button type="button" className="v2-pick" data-testid="art-size-plus" onClick={() => resizeSelected(0.04)}>
+                    <Icon name="plus" size={14} /> 크게
+                  </button>
+                  <button type="button" className="v2-pick" data-testid="art-stencil-remove" onClick={removeSelected}>
+                    <Icon name="trash" size={14} /> 빼기
+                  </button>
+                </div>
+              )}
+
+              {/* 1단계 · 도자기: 모양·흙 */}
+              {step === 1 && track === 'pottery' && tabNow === 'form' && (
+                <div className="v2-tray-options">
+                  <span className="v2-tray-label">모양</span>
+                  {ARTIST_POTTERY_FORMS.map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      className={`v2-pick ${pottery.form === f.id ? 'on' : ''}`}
+                      data-testid={`art-form-${f.id}`}
+                      aria-pressed={pottery.form === f.id}
+                      title={f.hint}
+                      onClick={() => setPotteryField('form', f.id as ArtistPotteryFormId)}
+                    >
+                      <span className="v2-pick-name">{f.name}</span>
+                    </button>
+                  ))}
+                  <span className="v2-tray-sep" aria-hidden="true" />
+                  <span className="v2-tray-label">흙</span>
+                  {ARTIST_CLAYS.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      className={`v2-pick v2-swatch-pick ${pottery.clay === c.id ? 'on' : ''}`}
+                      data-testid={`art-clay-${c.id}`}
+                      aria-pressed={pottery.clay === c.id}
+                      title={`${c.name} 흙`}
+                      onClick={() => setPotteryField('clay', c.id)}
+                    >
+                      <i className="v2-swatch" style={{ background: c.mid }} aria-hidden="true" />
+                      <span className="v2-pick-name">{c.name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* 1단계 · 도자기: 정밀 성형 */}
+              {step === 1 && track === 'pottery' && tabNow === 'shape' && (
+                <div className="v2-tray-options">
+                  {(
+                    [
+                      { key: 'height' as const, label: '높이', step: 0.05 },
+                      { key: 'belly' as const, label: '배', step: 0.1 },
+                      { key: 'rim' as const, label: '입', step: 0.1 },
+                    ]
+                  ).map((sl) => (
+                    <span key={sl.key} className="v2-stepper">
+                      <span className="v2-tray-label">{sl.label}</span>
+                      <button
+                        type="button"
+                        className="v2-round-btn"
+                        data-testid={`art-${sl.key}-minus`}
+                        aria-label={`${sl.label} 줄이기`}
+                        onClick={() => nudgePottery(sl.key, -sl.step)}
+                      >
+                        <Icon name="minus" size={15} />
+                      </button>
+                      <span className="v2-stepper-val" data-testid={`art-${sl.key}-value`}>
+                        {Math.round((pottery[sl.key] as number) * 100)}
+                      </span>
+                      <button
+                        type="button"
+                        className="v2-round-btn"
+                        data-testid={`art-${sl.key}-plus`}
+                        aria-label={`${sl.label} 늘리기`}
+                        onClick={() => nudgePottery(sl.key, sl.step)}
+                      >
+                        <Icon name="plus" size={15} />
+                      </button>
+                    </span>
+                  ))}
+                  <span className="v2-tray-note" data-testid="art-silhouette">
+                    <Icon name="pot" size={13} /> {silhouetteName}
+                  </span>
+                </div>
+              )}
+
+              {/* 2단계 · 회화: 물감 A */}
+              {step === 2 && track === 'paint' && tabNow === 'pigA' && (
+                <div className="v2-tray-options">
+                  <span className="v2-tray-label">물감 A</span>
+                  {ARTIST_PIGMENTS.map((p) => (
+                    <button
+                      key={`pa-${p.id}`}
+                      type="button"
+                      className={`v2-pick v2-swatch-pick ${pigA === p.id ? 'on' : ''}`}
+                      data-testid={`art-pig-a-${p.id}`}
+                      aria-pressed={pigA === p.id}
+                      onClick={() => {
+                        pushHistory();
+                        setPigA(p.id);
+                        sound.play('select');
+                      }}
+                    >
+                      <i className="v2-swatch" style={{ background: p.hex }} aria-hidden="true" />
+                      <span className="v2-pick-name">{p.name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* 2단계 · 회화: 물감 B & 섞기 비율 */}
+              {step === 2 && track === 'paint' && tabNow === 'pigB' && (
+                <div className="v2-tray-options">
+                  <span className="v2-tray-label">물감 B</span>
+                  {ARTIST_PIGMENTS.map((p) => (
+                    <button
+                      key={`pb-${p.id}`}
+                      type="button"
+                      className={`v2-pick v2-swatch-pick ${pigB === p.id ? 'on' : ''}`}
+                      data-testid={`art-pig-b-${p.id}`}
+                      aria-pressed={pigB === p.id}
+                      onClick={() => {
+                        pushHistory();
+                        setPigB(p.id);
+                        sound.play('select');
+                      }}
+                    >
+                      <i className="v2-swatch" style={{ background: p.hex }} aria-hidden="true" />
+                      <span className="v2-pick-name">{p.name}</span>
+                    </button>
+                  ))}
+                  <span className="v2-tray-sep" aria-hidden="true" />
+                  <button
+                    type="button"
+                    className="v2-round-btn"
+                    data-testid="art-mix-minus"
+                    aria-label="물감 B 조금 줄이기"
+                    onClick={() => {
+                      pushHistory();
+                      setMix((m) => clamp(m - 10, 0, 100));
+                      sound.play('tap');
+                    }}
+                  >
+                    <Icon name="minus" size={15} />
+                  </button>
+                  <span className="v2-tray-readout" data-testid="art-mix-name">
+                    <i className="v2-swatch" style={{ background: mixHex }} aria-hidden="true" /> {mixColorName} · B {mix}%
+                  </span>
+                  <button
+                    type="button"
+                    className="v2-round-btn"
+                    data-testid="art-mix-plus"
+                    aria-label="물감 B 조금 더 넣기"
+                    onClick={() => {
+                      pushHistory();
+                      setMix((m) => clamp(m + 10, 0, 100));
+                      sound.play('tap');
+                    }}
+                  >
+                    <Icon name="plus" size={15} />
+                  </button>
+                </div>
+              )}
+
+              {/* 2단계 · 회화: 질감 & 입체 파츠 */}
+              {step === 2 && track === 'paint' && tabNow === 'texture' && (
+                <div className="v2-tray-options">
+                  <span className="v2-tray-label">질감</span>
+                  {ARTIST_TEXTURES.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      className={`v2-pick ${texture === t.id ? 'on' : ''}`}
+                      data-testid={`art-texture-${t.id}`}
+                      aria-pressed={texture === t.id}
+                      title={t.hint}
+                      onClick={() => {
+                        pushHistory();
+                        setTexture(t.id);
+                        sound.play('select');
+                      }}
+                    >
+                      <span className="v2-pick-name">{t.name}</span>
+                    </button>
+                  ))}
+                  <span className="v2-tray-sep" aria-hidden="true" />
+                  <button
+                    type="button"
+                    className={`v2-pick ${armedPart === null ? 'on' : ''}`}
+                    data-testid="art-mode-fill"
+                    aria-pressed={armedPart === null}
+                    onClick={() => {
+                      if (armedPart !== null) pushHistory();
+                      setArmedPart(null);
+                      sound.play('select');
+                    }}
+                  >
+                    <Icon name="brush" size={14} /> <span className="v2-pick-name">물감 채우기</span>
+                  </button>
+                  {ARTIST_CLAY_PARTS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className={`v2-pick v2-thumb-pick ${armedPart === p.id ? 'on' : ''}`}
+                      data-testid={`art-part-${p.id}`}
+                      aria-pressed={armedPart === p.id}
+                      title={p.hint}
+                      onClick={() => {
+                        pushHistory();
+                        setArmedPart(armedPart === p.id ? null : p.id);
+                        sound.play('select');
+                      }}
+                    >
+                      <img src={assetUrl(p.asset)} alt="" draggable={false} />
+                      <span className="v2-pick-name">{p.name}</span>
+                    </button>
+                  ))}
+                  <button type="button" className="v2-ghost-btn" data-testid="art-fill-all-btn" onClick={fillAllStencils}>
+                    <Icon name="palette" size={14} /> 모두 채우기
+                  </button>
+                </div>
+              )}
+
+              {/* 2단계 · 도자기: 유약 1 */}
+              {step === 2 && track === 'pottery' && tabNow === 'glazeA' && (
+                <div className="v2-tray-options">
+                  <span className="v2-tray-label">유약 1</span>
+                  {ARTIST_GLAZES.map((g) => (
+                    <button
+                      key={`g1-${g.id}`}
+                      type="button"
+                      className={`v2-pick v2-swatch-pick ${pottery.glaze === g.id ? 'on' : ''}`}
+                      data-testid={`art-glaze-${g.id}`}
+                      aria-pressed={pottery.glaze === g.id}
+                      onClick={() => patchPottery({ glaze: g.id as ArtistGlazeId })}
+                    >
+                      <i className="v2-swatch" style={{ background: g.mid }} aria-hidden="true" />
+                      <span className="v2-pick-name">{g.name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* 2단계 · 도자기: 유약 2 & 바르기 스타일 */}
+              {step === 2 && track === 'pottery' && tabNow === 'glazeB' && (
+                <div className="v2-tray-options">
+                  <span className="v2-tray-label">유약 2</span>
+                  {ARTIST_GLAZES.map((g) => (
+                    <button
+                      key={`g2-${g.id}`}
+                      type="button"
+                      className={`v2-pick v2-swatch-pick ${(pottery.glaze2 ?? pottery.glaze) === g.id ? 'on' : ''}`}
+                      data-testid={`art-glaze2-${g.id}`}
+                      aria-pressed={(pottery.glaze2 ?? pottery.glaze) === g.id}
+                      onClick={() => patchPottery({ glaze2: g.id as ArtistGlazeId })}
+                    >
+                      <i className="v2-swatch" style={{ background: g.mid }} aria-hidden="true" />
+                      <span className="v2-pick-name">{g.name}</span>
+                    </button>
+                  ))}
+                  <span className="v2-tray-sep" aria-hidden="true" />
+                  {(
+                    [
+                      { id: 'solid' as ArtistGlazeStyleId, name: '한 가지 색' },
+                      { id: 'twotone' as ArtistGlazeStyleId, name: '투톤' },
+                      { id: 'gradient' as ArtistGlazeStyleId, name: '물들임' },
+                    ]
+                  ).map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      className={`v2-pick ${(pottery.glazeStyle ?? 'solid') === st.id ? 'on' : ''}`}
+                      data-testid={`art-glazestyle-${st.id}`}
+                      aria-pressed={(pottery.glazeStyle ?? 'solid') === st.id}
+                      onClick={() => patchPottery({ glazeStyle: st.id }, 'snap')}
+                    >
+                      <span className="v2-pick-name">{st.name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* 2단계 · 도자기: 문양 스탬프 */}
+              {step === 2 && track === 'pottery' && tabNow === 'pattern' && (
+                <div className="v2-tray-options">
+                  <span className="v2-tray-label">문양</span>
+                  {ARTIST_POTTERY_PATTERNS.map((pt) => (
+                    <button
+                      key={pt.id}
+                      type="button"
+                      className={`v2-pick ${pottery.pattern === pt.id ? 'on' : ''}`}
+                      data-testid={`art-pattern-${pt.id}`}
+                      aria-pressed={pottery.pattern === pt.id}
+                      onClick={() => patchPottery({ pattern: pt.id as ArtistPotteryPatternId }, 'stamp')}
+                    >
+                      <span className="v2-pick-name">{pt.name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* 3단계 · 회화: 액자 */}
+              {step === 3 && track === 'paint' && tabNow === 'frame' && (
+                <div className="v2-tray-options">
+                  <span className="v2-tray-label">액자</span>
+                  {ARTIST_FRAMES.map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      className={`v2-pick ${frame === f.id ? 'on' : ''}`}
+                      data-testid={`art-frame-${f.id}`}
+                      aria-pressed={frame === f.id}
+                      title={f.hint}
+                      onClick={() => {
+                        if (frame !== f.id) pushHistory();
+                        setFrame(f.id);
+                        sound.play('select');
+                      }}
+                    >
+                      <span className="v2-pick-name">{f.name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* 3단계 · 도자기: 가마 결과 */}
+              {step === 3 && track === 'pottery' && tabNow === 'fired' && (
+                <div className="v2-tray-options">
+                  <span className="v2-tray-label">가마 결과</span>
+                  {ARTIST_FIRED.map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      className={`v2-pick v2-swatch-pick ${fired.id === f.id ? 'on' : ''}`}
+                      data-testid={`art-fired-${f.id}`}
+                      disabled={fired.id !== f.id}
+                      title={f.name}
+                    >
+                      <i className="v2-swatch" style={{ background: f.mid }} aria-hidden="true" />
+                      <span className="v2-pick-name">{f.name.replace(' 유약', '')}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* 3단계 · 사인 도장 */}
+              {step === 3 && tabNow === 'seal' && (
+                <div className="v2-tray-options">
+                  <span className="v2-tray-label">사인</span>
+                  {ARTIST_SEALS.map((sl) => (
+                    <button
+                      key={sl.id}
+                      type="button"
+                      className={`v2-pick v2-swatch-pick ${seal === sl.id ? 'on' : ''}`}
+                      data-testid={`art-seal-${sl.id}`}
+                      aria-pressed={seal === sl.id}
+                      title={sl.hint}
+                      onClick={() => {
+                        pushHistory();
+                        setSeal(seal === sl.id ? null : sl.id);
+                        sound.play('stamp');
+                      }}
+                    >
+                      <i className="v2-swatch" style={{ background: artistColorHex(sealColor) }} aria-hidden="true" />
+                      <span className="v2-pick-name">{sl.name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       </div>
+
+      {orderOpen && mission && (
+        <Modal title={mission.orderTitle} icon="palette" onClose={() => setOrderOpen(false)} className="confirm-card v2-order-modal" testId="artist-order-modal">
+          <p className="modal-text soft">{mission.fromName}의 부탁 · {orderChip}</p>
+          <ul className="cond-list">
+            {checks.map((c) => (
+              <li key={c.key} className={`cond-item ${c.met ? 'ok' : ''}`} data-testid={`cond-${c.key}`} data-met={c.met ? 'true' : 'false'}>
+                <span className="cond-mark" aria-hidden="true">{c.met ? <Icon name="check" size={12} strokeWidth={2.2} /> : null}</span>
+                <span className="cond-ico" aria-hidden="true"><Icon name={conditionIcon(c.key, condDefByKey.get(c.key)?.value)} size={17} /></span>
+                <span className="cond-text"><b>{c.label}</b><small>{c.hint}</small></span>
+              </li>
+            ))}
+          </ul>
+          <div className="modal-actions">
+            <button type="button" className="btn btn-primary" onClick={() => setOrderOpen(false)} data-testid="artist-order-close">
+              알겠어요
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {missing && missing.length > 0 && (
+        <Modal title="거의 다 됐어요!" icon="palette" onClose={() => setMissing(null)} className="confirm-card v2-missing-modal" testId="missing-card">
+          <ul className="missing-list">
+            {missing.map((m) => (
+              <li key={m.key}>
+                <Icon name={conditionIcon(m.key, condDefByKey.get(m.key)?.value)} size={15} /> <b>{m.label}</b> — {m.hint}
+              </li>
+            ))}
+          </ul>
+          <div className="modal-actions">
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setMissing(null)} data-testid="missing-ok-btn">
+              알겠어요!
+            </button>
+          </div>
+        </Modal>
+      )}
 
       {exitConfirm && (
         <Modal
@@ -1636,7 +1687,7 @@ export default function ArtistScreen() {
 
       {limitOpen && (
         <WorksLimitModal
-          jobLabel="알록 화실"
+          jobLabel={shopName}
           onClose={limitClose}
           onContinue={limitContinue}
           onCleanup={limitCleanup}

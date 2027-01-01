@@ -1,21 +1,20 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useGame, activityDraftKey } from '../store/gameStore';
 import { serializeFarmerDraft } from '../domain/activityDrafts';
-import { CoinPill, Modal, XpPill, TopBar } from '../components/common';
+import { Modal } from '../components/common';
 import { Icon, conditionIcon } from '../components/Icon';
 import WorkResultModal from '../components/WorkResultModal';
-import OrderCondCompact from '../components/OrderCondCompact';
 import WorksLimitModal from '../components/WorksLimitModal';
 import FarmerCodexModal from '../components/FarmerCodexModal';
 import type {
   FarmerBaseCropId,
   FarmerBasketId,
-  FarmerCross,
   FarmerCropId,
   FarmerGridId,
   FarmerRibbonId,
   FarmerTagId,
   FarmerTileState,
+  FarmerCross,
   FarmerWorkPayload,
   OrderCheck,
   RewardResult,
@@ -47,11 +46,23 @@ import {
 import { allConditionsMet } from '../data/baker';
 import { getShopName } from '../domain/logic';
 import { josa } from '../domain/josa';
+import {
+  FARMER_HARVEST_TABS,
+  FARMER_HARVEST_TAB_LABEL,
+  FARMER_PLANT_TABS,
+  FARMER_PLANT_TAB_LABEL,
+  farmerNextBlockReason,
+  orderChipText,
+  visibleTab,
+  type FarmerHarvestTab,
+  type FarmerPlantTab,
+} from '../domain/v2';
 import { farmerCropAsset, farmerPestAsset, farmerPipeAsset, farmerStageAsset } from '../render/farmer';
 import { assetUrl } from '../assets';
 import { sound } from '../audio/sound';
 
 type Step = 1 | 2 | 3;
+type FarmerTab = FarmerPlantTab | FarmerHarvestTab;
 
 /** 무대 배경(stage-farmer.jpg) 비율 — 배경을 cover 로 깔았을 때의 좌표계(장면 프레임)를 맞춘다 */
 const FARMER_SCENE_ASPECT = 1344 / 756;
@@ -151,7 +162,6 @@ export default function FarmerScreen() {
   const leaveBaker = useGame((s) => s.leaveBaker);
   const openBaker = useGame((s) => s.openBaker);
   const openAlbum = useGame((s) => s.openAlbum);
-  const openModal = useGame((s) => s.openModal);
   const setToast = useGame((s) => s.setToast);
 
   const mission = useMemo(
@@ -234,7 +244,10 @@ export default function FarmerScreen() {
   const [limitOpen, setLimitOpen] = useState(false);
   const [, setLimitTried] = useState(false);
   const [codexOpen, setCodexOpen] = useState(false);
-  const [condOpen, setCondOpen] = useState(false);
+  // ── v2.0 작업대 정리: 한 번에 한 도구 그룹만 펼치고, 편집은 되돌리기로 되돌린다 ──
+  const [tab, setTab] = useState<FarmerTab>('seedA');
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [orderOpen, setOrderOpen] = useState(false);
 
   const growTimers = useRef<number[]>([]);
   /** 화면에 처음 들어왔을 때의 초안 스냅샷 — 1단계에서 씨앗·밭을 바꿨으면 이탈 확인을 띄운다 */
@@ -337,9 +350,6 @@ export default function FarmerScreen() {
   const freeXp = firstFree ? 5 : 0;
   const building = data.buildings.find((b) => b.jobId === 'farmer');
   const shopName = getShopName(building);
-  const jobProgress = data.jobProgress.find((p) => p.jobId === 'farmer');
-  const orderTitle = isFree ? '자유 창작' : mission?.orderTitle ?? '주문';
-  const orderFrom = isFree ? '나의 상상' : `${mission?.fromName ?? '친구'}의 부탁`;
   const codex = data.village.farmerCodex ?? [];
   const codexCount = codex.filter((e) => e.crop in HYBRID_BY_ID).length;
   const crossDef = CROP_BY_ID[cross.result];
@@ -638,12 +648,12 @@ export default function FarmerScreen() {
     }
     const pEntries = plotEntries(nextTiles);
     // 서로 다른 작물 조건(kinds)이 있으면 밭마다 다른 기본 작물도 심는다
-    const kindsCond = conditions.find((c) => c.key === 'kinds');
-    const wantKinds = kindsCond ? Math.max(1, Number(kindsCond.value) || 1) : 1;
+    const kindsCondQ = conditions.find((c) => c.key === 'kinds');
+    const wantKindsQ = kindsCondQ ? Math.max(1, Number(kindsCondQ.value) || 1) : 1;
     const extras = Object.keys(CROP_BY_ID).filter((id) => id !== targetCross.result) as FarmerCropId[];
     const crops: FarmerCropId[] = [];
     pEntries.forEach((p, k) => {
-      const crop = k === 0 ? targetCross.result : k < wantKinds ? extras[k - 1] ?? targetCross.result : targetCross.result;
+      const crop = k === 0 ? targetCross.result : k < wantKindsQ ? extras[k - 1] ?? targetCross.result : targetCross.result;
       nextTiles[p.idx] = { ...nextTiles[p.idx], crop };
       crops.push(crop);
     });
@@ -795,39 +805,51 @@ export default function FarmerScreen() {
     }
   };
 
-  // ── 표시 문구 ──
+  /** 더보기 — 밭을 처음 퍼즐 상태로 되돌린다 */
+  const clearField = () => {
+    setMoreOpen(false);
+    for (const id of growTimers.current) window.clearTimeout(id);
+    growTimers.current = [];
+    const pz = buildFarmerPuzzle(gridId, puzzleSeedFor(baseSeed, gridId));
+    setTiles(cloneTiles(pz.tiles));
+    setHarvested([]);
+    setHarvestedPlots([]);
+    setGrowth({});
+    setGrowthDone(false);
+    setPestsCleared(0);
+    setSelectedPlot(null);
+    setHistory([]);
+    setMissing(null);
+    sound.play('remove');
+  };
+
+  // ── 표시 문구 (짧은 안내) ──
   const speech =
     step === 1
       ? allPlanted
-        ? `${crossDef?.name ?? '작물'} 씨앗을 다 심었어요! 이제 물길을 이어 볼까요?`
-        : '부모 씨앗 두 개를 고르면 새 품종이 태어나요. 밭 칸을 눌러 심어요!'
+        ? `${crossDef?.name ?? '작물'} 다 심었어요!`
+        : '씨앗을 골라 밭에 심어요'
       : step === 2
         ? solved
-          ? '물이 모든 밭에 시원하게 흘렀어요! 다음은 개화·수확!'
+          ? '물길 완성! 개화하러 가요'
           : pestsRemaining > 0
-            ? `물길을 막은 해충·잡초가 ${pestsRemaining}개 있어요. 눌러서 정리해요!`
-            : '물이 든 관을 눌러 90°씩 돌려 수원에서 모든 밭까지 물길을 이어요!'
+            ? '해충을 먼저 정리해요'
+            : '관을 돌려 물길을 이어요'
         : growthDone
           ? harvestedPlots.length >= plots.length
-            ? '수확 완성! 바구니와 리본을 골라 볼까요?'
-            : '쑥쑥 자랐어요! 반짝이는 밭 칸을 눌러 톡톡 수확해요!'
-          : '씨앗이 쑥쑥 자라는 중이에요…';
+            ? '수확 끝! 바구니를 골라요'
+            : '밭을 눌러 톡톡 수확해요'
+          : '씨앗이 자라는 중…';
 
   const toolBadge =
-    step === 1
-      ? `1단계 · 씨앗 교배 & 밭 배치 — ${a === b ? '두 씨앗' : `${CROP_BY_ID[a]?.name} × ${CROP_BY_ID[b]?.name}`}`
-      : step === 2
-        ? `2단계 · 물길 회전 퍼즐 — 관을 눌러 회전, 해충은 눌러 정리`
-        : growthDone
-          ? `3단계 · 개화·수확 — 밭 칸을 눌러 수확하고 바구니를 완성!`
-          : '3단계 · 작물이 쑥쑥 자라는 중…';
+    step === 1 ? '1단계 교배·심기' : step === 2 ? '2단계 물길 퍼즐' : '3단계 수확·바구니';
 
   const summaryText =
     step === 1
-      ? `${gridDef.name} · 밭 ${plots.length}곳 · 심은 씨앗 ${plantedCount}개`
+      ? `${gridDef.name} · ${plantedCount}/${plots.length} 심음`
       : step === 2
-        ? `물길 ${water.wet.length}칸 · 물이 닿은 밭 ${water.wateredPlots.length}/${plots.length} · 남은 해충 ${pestsRemaining}`
-        : `수확 ${harvested.length}/${plots.length} · ${BASKET_BY_ID[basket]?.name ?? ''} · ${RIBBON_BY_ID[ribbon]?.name ?? ''} · ${TAG_BY_ID[tag]?.name ?? ''}`;
+        ? `물길 ${water.wateredPlots.length}/${plots.length} 밭`
+        : `수확 ${harvested.length}/${plots.length}`;
 
   const growthOf = (idx: number): number => {
     if (step < 3) return 0;
@@ -838,162 +860,144 @@ export default function FarmerScreen() {
   const isWetTile = (idx: number) => water.wet.includes(idx);
   const plotWatered = (idx: number) => water.wateredPlots.includes(idx);
 
+  // ── v2.0: 상단 바·트레이에 필요한 값 ──────────────────────────────
+  const unmetCount = checks.filter((c) => !c.met).length;
+  const orderChip = isFree ? '' : orderChipText(checks);
+  const blockReason = farmerNextBlockReason(step, {
+    unplanted: plots.length - plantedCount,
+    solved,
+    pestsLeft: pestsRemaining,
+    growthDone,
+    leftHarvest: plots.length - harvestedPlots.length,
+    unmet: unmetCount,
+  });
+  const plantTabs = [...FARMER_PLANT_TABS];
+  const harvestTabs = [...FARMER_HARVEST_TABS];
+  const tabNow: FarmerTab = step === 1 ? visibleTab<FarmerPlantTab>(tab as FarmerPlantTab, plantTabs as FarmerPlantTab[]) : visibleTab<FarmerHarvestTab>(tab as FarmerHarvestTab, harvestTabs as FarmerHarvestTab[]);
+  const openMore = () => {
+    sound.play('tap');
+    setMoreOpen((v) => !v);
+  };
+
   return (
     <div
-      className="screen baker-screen activity-screen farmer-screen mg4-farmer"
+      className="screen baker-screen activity-screen farmer-screen mg4-farmer farmer-v2"
       data-testid="farmer-screen"
       data-step={step}
       data-grid={gridId}
       data-cross={cross.result}
     >
-      <TopBar
-        left={
-          <>
-            <button className="btn btn-ghost btn-sm back-btn" data-testid="farmer-back-btn" onClick={onBack}>
-              <Icon name="arrowLeft" size={15} /> <span>{shopName}{josa(shopName, '으로/로')}</span>
-            </button>
-            <span className="hud-village">
-              <Icon name="sprout" size={16} /> {isFree ? '자유 창작' : '농부 주문'}
-            </span>
-          </>
-        }
-        center={
-          <>
-            <CoinPill coins={data.village.coins} />
-            <XpPill progress={jobProgress} />
-          </>
-        }
-        right={
-          <>
-            <button className="btn btn-hud btn-sage" data-testid="farmer-codex-btn" onClick={() => { sound.play('page'); setCodexOpen(true); }}>
-              <Icon name="book" size={18} />
-              <span className="hud-btn-label">도감 {codexCount}/4</span>
-            </button>
-            <button className="btn btn-hud btn-sage" data-testid="farmer-album-btn" onClick={() => openAlbum()}>
-              <Icon name="book" size={18} />
-              <span className="hud-btn-label">앨범</span>
-            </button>
-            <button className="btn btn-hud btn-ghost" onClick={() => openModal('settings')}>
-              <Icon name="settings" size={18} />
-              <span className="hud-btn-label">설정</span>
-            </button>
-          </>
-        }
-      />
+      <header className="hud hud-v13 v2-hud">
+        <div className="hud-left">
+          <button className="btn btn-ghost btn-sm back-btn" data-testid="farmer-back-btn" onClick={onBack}>
+            <Icon name="arrowLeft" size={15} /> <span>{shopName}</span>
+          </button>
+        </div>
+        <div className="hud-center">
+          <ol className="v2-steps" aria-label="농사 순서">
+            {(
+              [
+                { id: 1 as Step, label: '교배·심기' },
+                { id: 2 as Step, label: '물길' },
+                { id: 3 as Step, label: '수확' },
+              ]
+            ).map((s, i) => (
+              <li
+                key={s.id}
+                className={`v2-step ${step === s.id ? 'now' : ''} ${step > s.id ? 'done' : ''}`}
+                data-testid={`farmer-step-tab-${s.id}`}
+                aria-current={step === s.id ? 'step' : undefined}
+              >
+                <b>{i + 1}</b> {s.label}
+              </li>
+            ))}
+          </ol>
+        </div>
+        <div className="hud-right">
+          <button
+            type="button"
+            className="btn-hud-v13 v2-undo"
+            data-testid="farmer-undo-btn"
+            disabled={history.length === 0}
+            aria-label="되돌리기"
+            title="되돌리기"
+            onClick={undo}
+          >
+            <Icon name="undo" size={17} />
+            <span className="hud-btn-label">되돌리기</span>
+          </button>
+          <button
+            type="button"
+            className="btn-hud-v13 v2-more-btn"
+            data-testid="farmer-more-btn"
+            aria-label="더보기"
+            aria-expanded={moreOpen}
+            onClick={openMore}
+          >
+            <Icon name="menu" size={19} />
+          </button>
+        </div>
+      </header>
 
-      <div className="baker-body">
-        <aside className="order-panel farmer-order" data-testid="order-panel">
-          <div className="order-head">
-            <span className="order-icon" data-testid="order-icon">
-              <Icon name="sprout" size={26} strokeWidth={1.4} />
-            </span>
-            <div>
-              <div className="order-from">{orderFrom}</div>
-              <div className="order-title" data-testid="order-title">
-                {orderTitle}
-              </div>
-            </div>
-          </div>
-          {!isFree && (
-            <>
-              <div className="order-label">꼭 필요한 것 {conditions.length}가지</div>
-              <ul className="cond-list">
-                {checks.map((c) => (
-                  <li key={c.key} className={`cond-item ${c.met ? 'ok' : ''}`} data-testid={`cond-${c.key}`} data-met={c.met ? 'true' : 'false'}>
-                    <span className="cond-mark" aria-hidden="true">
-                      {c.met ? <Icon name="check" size={12} strokeWidth={2.2} /> : null}
-                    </span>
-                    <span className="cond-ico" aria-hidden="true">
-                      <Icon name={conditionIcon(c.key, condDefByKey.get(c.key)?.value)} size={17} />
-                    </span>
-                    <span className="cond-text">
-                      <b>{c.label}</b>
-                      <small>{c.met ? '했어요!' : c.hint}</small>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <OrderCondCompact checks={checks} open={condOpen} onOpen={() => setCondOpen(true)} onClose={() => setCondOpen(false)} testIdPrefix="farmer-cond" />
-              <div className="free-ribbon">
-                <Icon name="heart" size={16} />
-                <span>
-                  나머지는 <b>마음대로!</b>
-                  <small>밭 크기·교배 조합·물길 모양·바구니 모두 내 마음</small>
-                </span>
-              </div>
-            </>
-          )}
-          {isFree && (
-            <div className="free-ribbon big">
-              <Icon name="sprout" size={20} />
-              <span>
-                무엇이든 <b>마음대로!</b>
-                <small>씨앗을 교배하고 물길 퍼즐로 밭에 물을 대 새 품종을 키워요.</small>
-              </span>
-            </div>
-          )}
-          <div className="flo-memo-card mg4-farm-memo" data-testid="farmer-memo-card">
-            <div className="mg4-cross-mini">
-              <span className="mg4-cross-parent">
-                <i className="mg4-seed-num a" aria-hidden="true">①</i>
-                <img src={assetUrl(CROP_BY_ID[a]?.asset ?? '')} alt="" draggable={false} />
-              </span>
-              <Icon name="plus" size={13} />
-              <span className="mg4-cross-parent">
-                <i className="mg4-seed-num b" aria-hidden="true">②</i>
-                <img src={assetUrl(CROP_BY_ID[b]?.asset ?? '')} alt="" draggable={false} />
-              </span>
-              <Icon name="arrowRight" size={13} />
-              <span className={`mg4-cross-result ${cross.hybrid ? 'hybrid' : ''}`}>
-                <img src={assetUrl(crossDef?.asset ?? '')} alt="" draggable={false} />
-              </span>
-            </div>
-            <b data-testid="farmer-cross-name">
-              {crossDef?.name ?? '작물'} {cross.hybrid ? (crossHybrid?.rare ? '★ 희귀 품종!' : '· 새 품종!') : '(새 품종 아님)'}
-            </b>
-            <small>
-              {cross.hybrid ? crossHybrid?.desc : '두 씨앗이 서로 비슷해서 새 품종이 나오지 않았어요. 다른 조합을 찾아봐요!'}
-            </small>
-          </div>
-          <div className="order-panel-foot">
-            <div className="baker-steps step-tabs" role="tablist" aria-label="농사 순서 — 단계를 눌러 언제든 돌아가요">
-              {(
-                [
-                  { id: 1 as Step, label: '교배·심기' },
-                  { id: 2 as Step, label: '물길 퍼즐' },
-                  { id: 3 as Step, label: '개화·수확' },
-                ]
-              ).map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={step === s.id}
-                  className={`bstep step-tab ${step === s.id ? 'now' : ''} ${step > s.id ? 'done' : ''}`}
-                  data-testid={`farmer-step-tab-${s.id}`}
-                  onClick={() => goStep(s.id)}
-                >
-                  <b>{step > s.id ? <Icon name="check" size={10} strokeWidth={2.4} /> : s.id}</b>
-                  {s.label}
-                </button>
-              ))}
-            </div>
-            {data.works.length >= 200 && (
-              <div className="works-limit-pill" data-testid="works-limit-pill">
-                <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 새 작품 저장 전에 하나를 정리해요
-              </div>
+      {moreOpen && (
+        <>
+          <button type="button" className="village-menu-backdrop" aria-label="더보기 닫기" onClick={() => setMoreOpen(false)} />
+          <div className="village-menu-panel v2-more-panel" data-testid="farmer-more-panel" role="menu" aria-label="더보기">
+            <button type="button" className="village-menu-item" data-testid="farmer-codex-btn" role="menuitem" onClick={() => { setMoreOpen(false); sound.play('page'); setCodexOpen(true); }}>
+              <Icon name="book" size={18} /> 교배 도감 {codexCount}/4
+            </button>
+            <button type="button" className="village-menu-item" data-testid="farmer-album-btn" role="menuitem" onClick={() => { setMoreOpen(false); openAlbum(); }}>
+              <Icon name="book" size={18} /> 앨범
+            </button>
+            <button type="button" className="village-menu-item" data-testid="farmer-quick-btn" role="menuitem" onClick={() => { setMoreOpen(false); quickComplete(); }}>
+              <Icon name="sparkle" size={18} /> 빠르게 완성
+            </button>
+            {hasWork && (
+              <button type="button" className="village-menu-item" data-testid="farmer-clear-btn" role="menuitem" onClick={clearField}>
+                <Icon name="undo" size={18} /> 밭 비우기
+              </button>
             )}
           </div>
-        </aside>
+        </>
+      )}
 
-        <div className="baker-stage-wrap">
+      <div className="baker-body v2-body">
+        <div className={`baker-stage-wrap v2-stage-wrap ${!isFree && mission ? 'has-order-chip' : ''}`}>
+          {!isFree && mission && (
+            <div className="v2-top-chips">
+              <button
+                type="button"
+                className="v2-order-chip"
+                data-testid="farmer-order-chip"
+                aria-label="주문 조건 전체 보기"
+                onClick={() => {
+                  sound.play('tap');
+                  setOrderOpen(true);
+                }}
+              >
+                <Icon name="sprout" size={13} /> {orderChip} <Icon name="arrowRight" size={12} />
+              </button>
+            </div>
+          )}
+          {data.works.length >= 200 && (
+            <div className="v2-album-full" data-testid="works-limit-pill" role="alert">
+              <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 저장 전에 하나를 정리해요
+            </div>
+          )}
+
           <div
-            className={`activity-stage farmer-stage mg4-farm-stage step-${step}`}
+            className={`activity-stage farmer-stage mg4-farm-stage v2-stage step-${step}`}
             data-testid="farmer-stage"
             style={{ backgroundImage: `url(${assetUrl('img/stage-farmer.jpg')})` }}
           >
-            <div className="vet-speech" data-testid="farmer-speech">
-              {speech}
+            <div className="v2-stage-top">
+              <span className="v2-stage-chip mg4-tool-badge" data-testid="farmer-tool-badge">{toolBadge}</span>
+              {step === 3 && blockReason ? (
+                <span className="v2-block-pill" data-testid="farmer-block-hint">{blockReason}</span>
+              ) : (
+                <span className="v2-speech" data-testid="farmer-speech">{speech}</span>
+              )}
+              <span className="v2-stage-chip mg4-summary" data-testid="farmer-summary">{summaryText}</span>
             </div>
             <FarmerScene>
               <div
@@ -1124,17 +1128,11 @@ export default function FarmerScreen() {
                 <span className="mg4-board-shadow" aria-hidden="true" />
               </div>
             </FarmerScene>
-            <span className="fashion-tool-badge farmer-tool-badge mg4-tool-badge" data-testid="farmer-tool-badge">
-              {toolBadge}
-            </span>
-            <div className="fashion-summary farmer-summary mg4-summary" data-testid="farmer-summary">
-              {summaryText}
-            </div>
           </div>
 
-          {/* 3단계 새 품종 안내 — 완성품 무대 밖, 도구판 위 별도 슬롯 */}
+          {/* 3단계 새 품종 안내 — 완성품 무대 밖, 트레이 위 별도 슬롯 */}
           {step === 3 && growthDone && (
-            <div className="mg4-surprise-bar" data-testid="farmer-surprise">
+            <div className="v2-surprise-bar mg4-surprise-bar" data-testid="farmer-surprise">
               <b data-testid="farmer-surprise-title">
                 <Icon name="sparkle" size={14} /> {farmerSurpriseOf(cross, cross.hybrid).title}
               </b>
@@ -1142,311 +1140,376 @@ export default function FarmerScreen() {
             </div>
           )}
 
-          {/* ── 단계별 도구판 ── */}
-          {step === 1 && (
-            <div className="baker-tools activity-tools farmer-tools mg4-tools" data-testid="farmer-tools">
-              <div className="activity-tool-scroll">
+          {/* ── v2.0 하단 떠 있는 크림 트레이 — 지금 단계에서 쓸 도구만 펼친다 ── */}
+          <div className="v2-tray farmer-tray" data-testid="farmer-tools" data-step={step}>
+            {step === 1 && (
+              <>
+                <div className="v2-tray-head">
+                  <div className="v2-tray-tabs" role="tablist" aria-label="씨앗·밭 도구">
+                    {plantTabs.map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        role="tab"
+                        aria-selected={tabNow === t}
+                        className={`v2-tray-tab ${tabNow === t ? 'on' : ''}`}
+                        data-testid={`farmer-tab-${t}`}
+                        onClick={() => {
+                          sound.play('tap');
+                          setTab(t);
+                        }}
+                      >
+                        {FARMER_PLANT_TAB_LABEL[t]}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="v2-tray-action">
+                    <button type="button" className="v2-ghost-btn" data-testid="farmer-plant-all-btn" onClick={plantAll}>
+                      <Icon name="sprout" size={14} /> 모두 심기
+                    </button>
+                    {blockReason && <span className="v2-block-hint" data-testid="farmer-block-hint">{blockReason}</span>}
+                    <button
+                      type="button"
+                      className={`btn btn-primary btn-lg v2-next-btn ${blockReason ? 'is-blocked' : ''}`}
+                      data-testid="farmer-step-next"
+                      onClick={() => goStep(2)}
+                    >
+                      다음: 물길 <Icon name="arrowRight" size={16} />
+                    </button>
+                  </div>
+                </div>
                 {wantKinds > 0 && (
-                  <div className="tool-group mg4-kinds-tip" data-testid="farmer-kinds-tip">
-                    <Icon name="sprout" size={13} /> 서로 다른 작물 {wantKinds}가지가 필요해요 — 한 칸에 심고, 씨앗을 바꿔 다음 칸에 심어 봐!
+                  <div className="v2-tray-guide" data-testid="farmer-kinds-tip">
+                    <Icon name="sprout" size={13} /> 서로 다른 작물 {wantKinds}가지 — 한 칸에 심고, 씨앗을 바꿔 다음 칸에 심어 봐!
                   </div>
                 )}
-                <div className="tool-group scroll-x">
-                  <span className="tool-label">
-                    밭 크기 <small>주문·난이도에 맞게 골라요</small>
-                  </span>
-                  <div className="chip-row">
-                    {FARMER_GRIDS.map((g) => (
-                      <button
-                        key={g.id}
-                        type="button"
-                        className={`tool-chip mg4-grid-chip ${gridId === g.id ? 'on' : ''}`}
-                        data-testid={`farmer-grid-${g.id}`}
-                        aria-pressed={gridId === g.id}
-                        title={g.hint}
-                        onClick={() => applyGrid(g.id)}
-                      >
-                        {gridId === g.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                        {g.name}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="tool-group scroll-x">
-                  <span className="tool-label mg4-seed-label">
-                    <i className="mg4-seed-num a" aria-hidden="true">①</i> 씨앗 <small>첫 번째 씨앗</small>
-                  </span>
-                  <div className="chip-row">
-                    {FARMER_BASE_CROPS.map((c) => (
-                      <button
-                        key={`a-${c.id}`}
-                        type="button"
-                        className={`shape-card pick-card mg4-parent-card mg4-parent-a ${a === c.id ? 'on' : ''} ${b === c.id ? 'is-b' : ''}`}
-                        data-testid={`farmer-parentA-${c.id}`}
-                        aria-pressed={a === c.id}
-                        aria-label={`씨앗 ① ${c.name}`}
-                        title={c.hint}
-                        onClick={() => chooseParent('a', c.id as FarmerBaseCropId)}
-                      >
-                        <span className="pick-thumb">
+                <div className="v2-tray-row" role="tabpanel" data-tab={tabNow}>
+                  {tabNow === 'grid' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">밭 크기</span>
+                      {FARMER_GRIDS.map((g) => (
+                        <button
+                          key={g.id}
+                          type="button"
+                          className={`v2-pick ${gridId === g.id ? 'on' : ''}`}
+                          data-testid={`farmer-grid-${g.id}`}
+                          aria-pressed={gridId === g.id}
+                          title={g.hint}
+                          onClick={() => applyGrid(g.id)}
+                        >
+                          <span className="v2-pick-name">{g.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {tabNow === 'seedA' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label"><i className="mg4-seed-num a" aria-hidden="true">①</i> 씨앗</span>
+                      {FARMER_BASE_CROPS.map((c) => (
+                        <button
+                          key={`a-${c.id}`}
+                          type="button"
+                          className={`v2-pick v2-thumb-pick ${a === c.id ? 'on' : ''}`}
+                          data-testid={`farmer-parentA-${c.id}`}
+                          aria-pressed={a === c.id}
+                          aria-label={`씨앗 ① ${c.name}`}
+                          title={c.hint}
+                          onClick={() => chooseParent('a', c.id as FarmerBaseCropId)}
+                        >
                           <img src={assetUrl(c.asset)} alt="" draggable={false} />
-                        </span>
-                        <span className="shape-name">{c.name}</span>
-                        <span className="mg4-parent-tag a" aria-hidden="true">
-                          ①
-                        </span>
-                        {a === c.id && (
-                          <span className="thumb-check" aria-hidden="true">
-                            <Icon name="check" size={11} strokeWidth={2.4} />
-                          </span>
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="tool-group scroll-x">
-                  <span className="tool-label mg4-seed-label">
-                    <i className="mg4-seed-num b" aria-hidden="true">②</i> 씨앗 <small>두 번째 씨앗</small>
-                  </span>
-                  <div className="chip-row">
-                    {FARMER_BASE_CROPS.map((c) => (
-                      <button
-                        key={`b-${c.id}`}
-                        type="button"
-                        className={`shape-card pick-card mg4-parent-card mg4-parent-b ${b === c.id ? 'on' : ''} ${a === c.id ? 'is-a' : ''}`}
-                        data-testid={`farmer-parentB-${c.id}`}
-                        aria-pressed={b === c.id}
-                        aria-label={`씨앗 ② ${c.name}`}
-                        title={c.hint}
-                        onClick={() => chooseParent('b', c.id as FarmerBaseCropId)}
-                      >
-                        <span className="pick-thumb">
+                          <span className="v2-pick-name">{c.name}</span>
+                          <span className="mg4-parent-tag a" aria-hidden="true">①</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {tabNow === 'seedB' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label"><i className="mg4-seed-num b" aria-hidden="true">②</i> 씨앗</span>
+                      {FARMER_BASE_CROPS.map((c) => (
+                        <button
+                          key={`b-${c.id}`}
+                          type="button"
+                          className={`v2-pick v2-thumb-pick ${b === c.id ? 'on' : ''}`}
+                          data-testid={`farmer-parentB-${c.id}`}
+                          aria-pressed={b === c.id}
+                          aria-label={`씨앗 ② ${c.name}`}
+                          title={c.hint}
+                          onClick={() => chooseParent('b', c.id as FarmerBaseCropId)}
+                        >
                           <img src={assetUrl(c.asset)} alt="" draggable={false} />
-                        </span>
-                        <span className="shape-name">{c.name}</span>
-                        <span className="mg4-parent-tag b" aria-hidden="true">
-                          ②
-                        </span>
-                        {b === c.id && (
-                          <span className="thumb-check" aria-hidden="true">
-                            <Icon name="check" size={11} strokeWidth={2.4} />
+                          <span className="v2-pick-name">{c.name}</span>
+                          <span className="mg4-parent-tag b" aria-hidden="true">②</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {tabNow === 'cross' && (
+                    <div className="v2-tray-options">
+                      <div className="flo-memo-card mg4-farm-memo v2-cross-card" data-testid="farmer-memo-card">
+                        <div className="mg4-cross-mini">
+                          <span className="mg4-cross-parent">
+                            <i className="mg4-seed-num a" aria-hidden="true">①</i>
+                            <img src={assetUrl(CROP_BY_ID[a]?.asset ?? '')} alt="" draggable={false} />
                           </span>
-                        )}
-                      </button>
-                    ))}
-                  </div>
+                          <Icon name="plus" size={13} />
+                          <span className="mg4-cross-parent">
+                            <i className="mg4-seed-num b" aria-hidden="true">②</i>
+                            <img src={assetUrl(CROP_BY_ID[b]?.asset ?? '')} alt="" draggable={false} />
+                          </span>
+                          <Icon name="arrowRight" size={13} />
+                          <span className={`mg4-cross-result ${cross.hybrid ? 'hybrid' : ''}`}>
+                            <img src={assetUrl(crossDef?.asset ?? '')} alt="" draggable={false} />
+                          </span>
+                        </div>
+                        <b data-testid="farmer-cross-name">
+                          {crossDef?.name ?? '작물'} {cross.hybrid ? (crossHybrid?.rare ? <><Icon name="star" size={12} /> 희귀 품종!</> : '· 새 품종!') : '(새 품종 아님)'}
+                        </b>
+                        <small>
+                          {cross.hybrid ? crossHybrid?.desc : '두 씨앗이 닮아 새 품종이 안 나왔어요. 다른 조합을 찾아봐요!'}
+                        </small>
+                      </div>
+                    </div>
+                  )}
                 </div>
-              </div>
-              <div className="tool-actions mg4-actions">
-                <button className="btn btn-sm btn-ghost" data-testid="farmer-undo-btn" disabled={history.length === 0} onClick={undo}>
-                  <Icon name="undo" size={14} /> 되돌리기
-                </button>
-                <button className="btn btn-sm btn-ghost" data-testid="farmer-plant-all-btn" onClick={plantAll}>
-                  <Icon name="sprout" size={14} /> 밭에 모두 심기
-                </button>
-                <button className="btn btn-sm btn-ghost" data-testid="farmer-quick-btn" onClick={quickComplete}>
-                  <Icon name="sparkle" size={14} /> 빠른 완성
-                </button>
-                <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="farmer-step-next" onClick={() => goStep(2)}>
-                  다음: 물길 퍼즐 <Icon name="arrowRight" size={16} />
-                </button>
-              </div>
-            </div>
-          )}
+              </>
+            )}
 
-          {step === 2 && (
-            <div className="baker-tools activity-tools farmer-tools mg4-tools" data-testid="farmer-tools">
-              <div className="activity-tool-scroll">
-                <div className="tool-group scroll-x">
-                  <span className="tool-label">
-                    물길 퍼즐 <small>수원(우물)에서 모든 밭까지 물길을 이어요</small>
-                  </span>
-                  <div className="mg4-puzzle-tip">
-                    <span className="mg4-tip-chip">
-                      <Icon name="rotate" size={13} /> 관을 누르면 90° 회전
-                    </span>
-                    <span className="mg4-tip-chip">
-                      <Icon name="warn" size={13} /> 해충·잡초는 먼저 눌러 정리
-                    </span>
-                    <span className={`mg4-tip-chip ${solved ? 'ok' : ''}`} data-testid="farmer-water-status">
+            {step === 2 && (
+              <>
+                <div className="v2-tray-head">
+                  <div className="v2-tray-tabs v2-tray-static" aria-label="물길 퍼즐">
+                    <span className="v2-tray-label">물길 퍼즐</span>
+                  </div>
+                  <div className="v2-tray-action">
+                    {blockReason && <span className="v2-block-hint" data-testid="farmer-block-hint">{blockReason}</span>}
+                    <button type="button" className="v2-ghost-btn" data-testid="farmer-prev-btn" onClick={() => goStep(1)}>
+                      <Icon name="arrowLeft" size={14} /> 이전
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-primary btn-lg v2-next-btn ${blockReason ? 'is-blocked' : ''}`}
+                      data-testid="farmer-step-next-2"
+                      disabled={!solved}
+                      onClick={() => goStep(3)}
+                    >
+                      다음: 수확 <Icon name="arrowRight" size={16} />
+                    </button>
+                  </div>
+                </div>
+                <div className="v2-tray-row">
+                  <div className="v2-tray-options">
+                    <span className="v2-tray-note"><Icon name="rotate" size={13} /> 관을 누르면 90° 회전</span>
+                    <span className={`v2-tray-note ${solved ? 'ok' : ''}`} data-testid="farmer-water-status">
                       <Icon name="drop" size={13} /> 물이 닿은 밭 {water.wateredPlots.length}/{plots.length}
                     </span>
-                    <span className="mg4-tip-chip" data-testid="farmer-pest-status">
-                      <Icon name="sprout" size={13} /> 남은 해충 {pestsRemaining}
+                    <span className="v2-tray-note" data-testid="farmer-pest-status">
+                      <Icon name="warn" size={13} /> 남은 해충 {pestsRemaining}
                     </span>
+                    <button
+                      type="button"
+                      className="v2-ghost-btn"
+                      data-testid="farmer-shuffle-btn"
+                      onClick={() => {
+                        // 같은 밭 크기로 새 물길 판을 섞는다 (심어 둔 밭 작물은 그대로)
+                        const nextSeed = baseSeed + 7;
+                        const pz = buildFarmerPuzzle(gridId, puzzleSeedFor(nextSeed, gridId));
+                        const cur = stateRef.current;
+                        const merged = cloneTiles(pz.tiles).map((t, i) => {
+                          const oldT = cur.tiles[i];
+                          return t.kind === 'plot' && oldT && oldT.kind === 'plot' ? { ...t, crop: oldT.crop ?? cur.cross.result } : t;
+                        });
+                        setBaseSeed(nextSeed);
+                        setTiles(merged);
+                        setPestsCleared(0);
+                        setHistory([]);
+                        sound.play('whoosh');
+                        setToast('물길을 새로 섞었어요!', 'info', 'info');
+                      }}
+                    >
+                      <Icon name="refresh" size={14} /> 다시 섞기
+                    </button>
                   </div>
                 </div>
-              </div>
-              <div className="tool-actions mg4-actions">
-                <button className="btn btn-sm btn-ghost" data-testid="farmer-undo-btn" disabled={history.length === 0} onClick={undo}>
-                  <Icon name="undo" size={14} /> 되돌리기
-                </button>
-                <button className="btn btn-sm btn-ghost" data-testid="farmer-shuffle-btn" onClick={() => {
-                  // 같은 밭 크기로 새 물길 판을 섞는다 (심어 둔 밭 작물은 그대로)
-                  const nextSeed = baseSeed + 7;
-                  const pz = buildFarmerPuzzle(gridId, puzzleSeedFor(nextSeed, gridId));
-                  const cur = stateRef.current;
-                  const merged = cloneTiles(pz.tiles).map((t, i) => {
-                    const oldT = cur.tiles[i];
-                    return t.kind === 'plot' && oldT && oldT.kind === 'plot' ? { ...t, crop: oldT.crop ?? cur.cross.result } : t;
-                  });
-                  setBaseSeed(nextSeed);
-                  setTiles(merged);
-                  setPestsCleared(0);
-                  setHistory([]);
-                  sound.play('whoosh');
-                  setToast('물길을 새로 섞었어요!', 'info', 'info');
-                }}>
-                  <Icon name="refresh" size={14} /> 다시 섞기
-                </button>
-                <button className="btn btn-sm btn-ghost" data-testid="farmer-quick-btn" onClick={quickComplete}>
-                  <Icon name="sparkle" size={14} /> 빠른 완성
-                </button>
-                <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="farmer-step-next-2" disabled={!solved} onClick={() => goStep(3)}>
-                  다음: 개화·수확 <Icon name="arrowRight" size={16} />
-                </button>
-              </div>
-            </div>
-          )}
+              </>
+            )}
 
-          {step === 3 && (
-            <div className="baker-tools activity-tools farmer-tools mg4-tools" data-testid="farmer-tools">
-              <div className="activity-tool-scroll">
-                <div className="tool-group scroll-x mg4-species-group">
-                  <span className="tool-label">
-                    품종 카드 <small>수확한 작물의 새 품종 이야기</small>
-                  </span>
-                  <div className={`mg4-species-card ${cross.hybrid ? 'hybrid' : ''}`} data-testid="farmer-species-card">
-                    <span className="mg4-species-thumb">
-                      <img src={assetUrl(crossDef?.asset ?? '')} alt="" draggable={false} />
-                    </span>
-                    <span className="mg4-species-text">
-                      <b>
-                        {crossDef?.name ?? '작물'} {crossHybrid?.rare ? '★ 숨은 희귀 품종' : cross.hybrid ? '· 새 품종' : ''}
-                      </b>
-                      <small>{cross.hybrid ? crossHybrid?.desc : '두 씨앗이 서로 닮아 새 품종이 나오지 않았어요 — 다른 조합에 도전해 봐요!'}</small>
-                    </span>
-                  </div>
-                </div>
-                <div className="tool-group scroll-x">
-                  <span className="tool-label">
-                    완성 바구니 <small>수확한 작물을 담아요</small>
-                  </span>
-                  <div className="chip-row">
-                    {FARMER_BASKETS.map((bs) => (
+            {step === 3 && (
+              <>
+                <div className="v2-tray-head">
+                  <div className="v2-tray-tabs" role="tablist" aria-label="바구니 꾸미기 도구">
+                    {harvestTabs.map((t) => (
                       <button
-                        key={bs.id}
+                        key={t}
                         type="button"
-                        className={`pick-card farmer-basket-card ${basket === bs.id ? 'on' : ''}`}
-                        data-testid={`farmer-basket-${bs.id}`}
-                        aria-pressed={basket === bs.id}
-                        title={bs.hint}
+                        role="tab"
+                        aria-selected={tabNow === t}
+                        className={`v2-tray-tab ${tabNow === t ? 'on' : ''}`}
+                        data-testid={`farmer-tab-${t}`}
                         onClick={() => {
-                          setBasket(bs.id);
-                          sound.play('select');
+                          sound.play('tap');
+                          setTab(t);
                         }}
                       >
-                        <span className="pick-thumb">
+                        {FARMER_HARVEST_TAB_LABEL[t]}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="v2-tray-action">
+                    <button
+                      type="button"
+                      className="v2-ghost-btn"
+                      data-testid="farmer-harvest-all-btn"
+                      onClick={() => {
+                        const cur = stateRef.current;
+                        if (!cur.growthDone) return;
+                        const remaining = plotEntries(cur.tiles).filter((p) => p.crop && !cur.harvestedPlots.includes(p.idx));
+                        if (remaining.length === 0) return;
+                        setHarvestedPlots((h) => [...h, ...remaining.map((p) => p.idx)]);
+                        setHarvested((h) => [...h, ...remaining.map((p) => p.crop as FarmerCropId)]);
+                        sound.play('pop');
+                      }}
+                    >
+                      <Icon name="sprout" size={14} /> 모두 수확
+                    </button>
+                    <button type="button" className="v2-ghost-btn" data-testid="farmer-prev-btn" onClick={() => goStep(2)}>
+                      <Icon name="arrowLeft" size={14} /> 이전
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-primary btn-lg v2-next-btn v2-complete-btn ${blockReason ? 'is-blocked' : ''}`}
+                      data-testid="farmer-complete-btn"
+                      onClick={onComplete}
+                    >
+                      바구니 완성! <Icon name="sparkle" size={16} />
+                    </button>
+                  </div>
+                </div>
+                <div className="v2-tray-row" role="tabpanel" data-tab={tabNow}>
+                  {tabNow === 'basket' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">바구니</span>
+                      {FARMER_BASKETS.map((bs) => (
+                        <button
+                          key={bs.id}
+                          type="button"
+                          className={`v2-pick v2-thumb-pick ${basket === bs.id ? 'on' : ''}`}
+                          data-testid={`farmer-basket-${bs.id}`}
+                          aria-pressed={basket === bs.id}
+                          title={bs.hint}
+                          onClick={() => {
+                            setBasket(bs.id);
+                            sound.play('select');
+                          }}
+                        >
                           <img src={assetUrl(bs.asset)} alt="" draggable={false} />
+                          <span className="v2-pick-name">{bs.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {tabNow === 'ribbon' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">리본 색</span>
+                      {FARMER_RIBBONS.map((r) => (
+                        <button
+                          key={r.id}
+                          type="button"
+                          className={`v2-pick v2-swatch-pick ${ribbon === r.id ? 'on' : ''}`}
+                          data-testid={`farmer-ribbon-${r.id}`}
+                          aria-pressed={ribbon === r.id}
+                          title={r.hint}
+                          onClick={() => {
+                            setRibbon(r.id);
+                            sound.play('snap');
+                          }}
+                        >
+                          <i className="v2-swatch" style={{ background: r.hex }} aria-hidden="true" />
+                          <span className="v2-pick-name">{r.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {tabNow === 'tag' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">라벨 태그</span>
+                      {FARMER_TAGS.map((tg) => (
+                        <button
+                          key={tg.id}
+                          type="button"
+                          className={`v2-pick ${tag === tg.id ? 'on' : ''}`}
+                          data-testid={`farmer-tag-${tg.id}`}
+                          aria-pressed={tag === tg.id}
+                          title={tg.hint}
+                          onClick={() => {
+                            setTag(tg.id);
+                            sound.play('stamp');
+                          }}
+                        >
+                          <Icon name={tg.id === 'heart' ? 'heart' : tg.id === 'star' ? 'star' : tg.id === 'leaf' ? 'leaf' : 'sun'} size={15} />
+                          <span className="v2-pick-name">{tg.name.replace(' 라벨', '')}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {tabNow === 'species' && (
+                    <div className="v2-tray-options">
+                      <div className={`mg4-species-card v2-species-card ${cross.hybrid ? 'hybrid' : ''}`} data-testid="farmer-species-card">
+                        <span className="mg4-species-thumb">
+                          <img src={assetUrl(crossDef?.asset ?? '')} alt="" draggable={false} />
                         </span>
-                        <span className="shape-name">{bs.name}</span>
-                        {basket === bs.id && (
-                          <span className="thumb-check" aria-hidden="true">
-                            <Icon name="check" size={11} strokeWidth={2.4} />
-                          </span>
-                        )}
-                      </button>
-                    ))}
-                  </div>
+                        <span className="mg4-species-text">
+                          <b>
+                            {crossDef?.name ?? '작물'} {crossHybrid?.rare ? <><Icon name="star" size={12} /> 숨은 희귀 품종</> : cross.hybrid ? '· 새 품종' : ''}
+                          </b>
+                          <small>{cross.hybrid ? crossHybrid?.desc : '두 씨앗이 닮아 새 품종이 안 나왔어요 — 다른 조합에 도전해 봐요!'}</small>
+                        </span>
+                      </div>
+                    </div>
+                  )}
                 </div>
-                <div className="tool-group scroll-x">
-                  <span className="tool-label">리본 색</span>
-                  <div className="chip-row">
-                    {FARMER_RIBBONS.map((r) => (
-                      <button
-                        key={r.id}
-                        type="button"
-                        className={`tool-chip farmer-ribbon-chip ${ribbon === r.id ? 'on' : ''}`}
-                        data-testid={`farmer-ribbon-${r.id}`}
-                        aria-pressed={ribbon === r.id}
-                        title={r.hint}
-                        onClick={() => {
-                          setRibbon(r.id);
-                          sound.play('snap');
-                        }}
-                      >
-                        {ribbon === r.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                        <span className="farmer-ribbon-swatch" aria-hidden="true" style={{ background: r.hex }} />
-                        {r.name}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="tool-group scroll-x">
-                  <span className="tool-label">라벨 태그</span>
-                  <div className="chip-row">
-                    {FARMER_TAGS.map((tg) => (
-                      <button
-                        key={tg.id}
-                        type="button"
-                        className={`tool-chip farmer-tag-chip ${tag === tg.id ? 'on' : ''}`}
-                        data-testid={`farmer-tag-${tg.id}`}
-                        aria-pressed={tag === tg.id}
-                        title={tg.hint}
-                        onClick={() => {
-                          setTag(tg.id);
-                          sound.play('stamp');
-                        }}
-                      >
-                        {tag === tg.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                        <Icon name={tg.id === 'heart' ? 'heart' : tg.id === 'star' ? 'star' : tg.id === 'leaf' ? 'leaf' : 'sun'} size={15} /> {tg.name.replace(' 라벨', '')}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-              <div className="tool-actions mg4-actions">
-                <button className="btn btn-sm btn-ghost" data-testid="farmer-harvest-all-btn" onClick={() => {
-                  const cur = stateRef.current;
-                  if (!cur.growthDone) return;
-                  const remaining = plotEntries(cur.tiles).filter((p) => p.crop && !cur.harvestedPlots.includes(p.idx));
-                  if (remaining.length === 0) return;
-                  setHarvestedPlots((h) => [...h, ...remaining.map((p) => p.idx)]);
-                  setHarvested((h) => [...h, ...remaining.map((p) => p.crop as FarmerCropId)]);
-                  sound.play('pop');
-                }}>
-                  <Icon name="sprout" size={14} /> 모두 수확
-                </button>
-                <button className="btn btn-sm btn-ghost" data-testid="farmer-quick-btn" onClick={quickComplete}>
-                  <Icon name="sparkle" size={14} /> 빠른 완성
-                </button>
-                <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="farmer-complete-btn" onClick={onComplete}>
-                  바구니 완성! <Icon name="sparkle" size={16} />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {missing && missing.length > 0 && (
-            <div className="missing-card" data-testid="missing-card">
-              <div className="missing-head">거의 다 됐어요!</div>
-              <ul className="missing-list">
-                {missing.map((m) => (
-                  <li key={m.key}>
-                    <Icon name={conditionIcon(m.key, condDefByKey.get(m.key)?.value)} size={15} /> <b>{m.label}</b> — {m.hint}
-                  </li>
-                ))}
-              </ul>
-              <div className="missing-note">나머지는 정말 마음대로 해도 돼요!</div>
-              <div className="modal-actions">
-                <button className="btn btn-primary btn-sm" onClick={() => setMissing(null)} data-testid="missing-ok-btn">
-                  알겠어요!
-                </button>
-              </div>
-            </div>
-          )}
+              </>
+            )}
+          </div>
         </div>
       </div>
+
+      {orderOpen && mission && (
+        <Modal title={mission.orderTitle} icon="sprout" onClose={() => setOrderOpen(false)} className="confirm-card v2-order-modal" testId="farmer-order-modal">
+          <p className="modal-text soft">{mission.fromName}의 부탁 · {orderChip}</p>
+          <ul className="cond-list">
+            {checks.map((c) => (
+              <li key={c.key} className={`cond-item ${c.met ? 'ok' : ''}`} data-testid={`cond-${c.key}`} data-met={c.met ? 'true' : 'false'}>
+                <span className="cond-mark" aria-hidden="true">{c.met ? <Icon name="check" size={12} strokeWidth={2.2} /> : null}</span>
+                <span className="cond-ico" aria-hidden="true"><Icon name={conditionIcon(c.key, condDefByKey.get(c.key)?.value)} size={17} /></span>
+                <span className="cond-text"><b>{c.label}</b><small>{c.hint}</small></span>
+              </li>
+            ))}
+          </ul>
+          <div className="modal-actions">
+            <button type="button" className="btn btn-primary" onClick={() => setOrderOpen(false)} data-testid="farmer-order-close">
+              알겠어요
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {missing && missing.length > 0 && (
+        <Modal title="거의 다 됐어요!" icon="sprout" onClose={() => setMissing(null)} className="confirm-card v2-missing-modal" testId="missing-card">
+          <ul className="missing-list">
+            {missing.map((m) => (
+              <li key={m.key}>
+                <Icon name={conditionIcon(m.key, condDefByKey.get(m.key)?.value)} size={15} /> <b>{m.label}</b> — {m.hint}
+              </li>
+            ))}
+          </ul>
+          <div className="modal-actions">
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setMissing(null)} data-testid="missing-ok-btn">
+              알겠어요!
+            </button>
+          </div>
+        </Modal>
+      )}
 
       {plantAllConfirm && (
         <Modal
@@ -1501,7 +1564,6 @@ export default function FarmerScreen() {
         </Modal>
       )}
 
-
       <WorkResultModal
         open={checkOpen}
         jobId="farmer"
@@ -1536,7 +1598,7 @@ export default function FarmerScreen() {
 
       {limitOpen && (
         <WorksLimitModal
-          jobLabel="햇살 농장"
+          jobLabel={shopName}
           onClose={limitClose}
           onContinue={limitContinue}
           onCleanup={limitCleanup}
@@ -1547,4 +1609,3 @@ export default function FarmerScreen() {
     </div>
   );
 }
-

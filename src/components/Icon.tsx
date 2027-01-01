@@ -12,7 +12,7 @@ export type IconName =
   | 'gift' | 'theme' | 'plus' | 'minus' | 'map' | 'tap' | 'info' | 'warn' | 'celebrate' | 'dice' | 'cake' | 'cookie'
   | 'user' | 'play' | 'eye' | 'sprout' | 'timer' | 'search' | 'flame' | 'paw' | 'hanger' | 'hotel' | 'drop'
   | 'strawberry' | 'blueberry' | 'candle' | 'chocochip' | 'toast' | 'pot' | 'stars' | 'chef' | 'move' | 'mirror'
-  | 'brush' | 'frame' | 'telescope' | 'moon' | 'jar' | 'menu' | 'notebook' | 'caretDown' | 'snowflake';
+  | 'brush' | 'frame' | 'telescope' | 'moon' | 'jar' | 'menu' | 'notebook' | 'caretDown' | 'snowflake' | 'cloud';
 
 const ICONS: Record<IconName, ReactNode> = {
   home: <><path d="M4 11.5L12 4.5l8 7" /><path d="M6 10v9.5h12V10" /><path d="M10 19.5v-5h4v5" /></>,
@@ -88,6 +88,7 @@ const ICONS: Record<IconName, ReactNode> = {
   frame: <><rect x="3.5" y="4.5" width="17" height="15" rx="1.8" /><rect x="7" y="8" width="10" height="8" rx="0.8" /><path d="M8.2 14.2l2.8-2.8 1.8 1.8 1.4-1.4 1.6 1.6" /></>,
   telescope: <><path d="M4.5 13.5l9.5-7.5 2.4 3.2-9.5 7.5z" /><path d="M14.5 9.2l3.5-2.6 1.6 2.2-3.4 2.7" /><path d="M9.3 14.3l1.6 5.2M12.5 11.8l3.2 3.6" /><circle cx="6.6" cy="16.2" r="1.6" /></>,
   moon: <path d="M19.5 14.8A8 8 0 0 1 9.2 4.5a8 8 0 1 0 10.3 10.3z" />,
+  cloud: <path d="M7.5 18.5h9.6a3.9 3.9 0 0 0 .6-7.8A5.6 5.6 0 0 0 6.9 9.2a4.7 4.7 0 0 0 .6 9.3z" />,
   jar: <><path d="M9 3.5h6v2.5H9z" /><path d="M7.5 6h9c1.4 1.6 2.3 3.7 2.3 6.5 0 4-2.6 7.5-6.8 7.5s-6.8-3.5-6.8-7.5C5.2 9.7 6.1 7.6 7.5 6z" /><path d="M9.5 13.5l1.4 1.4 3.2-3.2" /></>,
 };
 

@@ -16232,3 +16232,610 @@ body,
     min-height: 44px;
   }
 }
+
+/* ══════════════════════════════════════════════════════════════
+   v2.0 화면 정리 배치2 — 화실(.artist-v2) · 농부(.farmer-v2) · 작곡가(.composer-v2)
+   2027-01-01 · 배치1과 같은 톤(크림 #FFFAF0 · 짙은 갈색 #443D33 · 딥 그린 #2C624C)
+   왼쪽 사이드 패널을 걷어내고, 하단 크림 트레이 한 장에 지금 단계 도구만 펼친다.
+   모든 규칙은 세 화면의 전용 클래스 안에서만 적용된다.
+   ══════════════════════════════════════════════════════════════ */
+.artist-v2,
+.farmer-v2,
+.composer-v2 {
+  background: var(--v13-bg);
+  font-size: 16px;
+  color: var(--v13-ink);
+}
+.artist-v2 .baker-body,
+.farmer-v2 .baker-body,
+.composer-v2 .baker-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.artist-v2 .baker-stage-wrap,
+.farmer-v2 .baker-stage-wrap,
+.composer-v2 .baker-stage-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+  background: #E9DFCB;
+  padding-bottom: 8px;
+}
+.artist-v2 .activity-stage,
+.farmer-v2 .activity-stage,
+.composer-v2 .activity-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  display: block;
+  margin: 6px 8px 0;
+  border-radius: 18px;
+  background-size: cover;
+  background-position: center;
+}
+.artist-v2 .btn-primary,
+.farmer-v2 .btn-primary,
+.composer-v2 .btn-primary {
+  background: var(--v13-green);
+  color: var(--v13-bg);
+  border: 0;
+}
+.artist-v2 .btn-primary:hover:not(:disabled),
+.farmer-v2 .btn-primary:hover:not(:disabled),
+.composer-v2 .btn-primary:hover:not(:disabled) {
+  background: var(--v13-green-deep);
+}
+
+/* ── 무대 위 한 줄: 단계 배지 · 짧은 안내 · 요약 (겹치지 않게 한 줄로) ── */
+.v2-stage-top {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  right: 10px;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  pointer-events: none;
+}
+.v2-stage-top > * {
+  min-width: 0;
+}
+.v2-stage-chip,
+.v2-speech {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 250, 240, 0.92);
+  color: var(--v13-ink);
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: clamp(12px, 1.9vh, 14px);
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(60, 48, 34, 0.14);
+}
+.v2-speech {
+  background: rgba(255, 250, 240, 0.95);
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.artist-v2 .v2-stage-top .mg4-tool-badge,
+.farmer-v2 .v2-stage-top .mg4-tool-badge,
+.composer-v2 .v2-stage-top .mg4-tool-badge,
+.artist-v2 .v2-stage-top .mg4-summary,
+.farmer-v2 .v2-stage-top .mg4-summary,
+.composer-v2 .v2-stage-top .mg4-summary {
+  position: static;
+  left: auto;
+  top: auto;
+  right: auto;
+  bottom: auto;
+  transform: none;
+  max-width: 38%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--v13-ink-soft);
+  font-size: clamp(11px, 1.75vh, 13px);
+  padding: 2px 8px;
+}
+.artist-v2 .v2-stage-wrap.has-order-chip .v2-speech,
+.farmer-v2 .v2-stage-wrap.has-order-chip .v2-speech,
+.composer-v2 .v2-stage-wrap.has-order-chip .v2-speech {
+  display: none;
+}
+
+/* ── 트레이 보조 요소 ─────────────────────────────────────── */
+.v2-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.v2-stepper-val {
+  min-width: 28px;
+  text-align: center;
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--v13-ink);
+}
+.artist-v2 .v2-tray-readout,
+.farmer-v2 .v2-tray-readout,
+.composer-v2 .v2-tray-readout {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--v13-ink);
+  white-space: nowrap;
+  flex: none;
+}
+.artist-v2 .v2-tray-note,
+.farmer-v2 .v2-tray-note,
+.composer-v2 .v2-tray-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--v13-ink);
+  font-size: clamp(12.5px, 1.8vh, 14px);
+}
+.farmer-v2 .v2-tray-note.ok {
+  color: var(--v13-green);
+}
+.artist-v2 .v2-tray .v2-swatch,
+.farmer-v2 .v2-tray .v2-swatch {
+  width: 20px;
+  height: 20px;
+}
+.farmer-v2 .v2-pick .mg4-parent-tag {
+  position: static;
+  left: auto;
+  top: auto;
+  margin-left: 1px;
+}
+.farmer-v2 .v2-tray-guide {
+  justify-content: flex-start;
+  font-size: 12.5px;
+  gap: 5px;
+  padding-top: 0;
+  border-top: 0;
+  color: #6b4f16;
+}
+.farmer-v2 .v2-tray-guide .icon {
+  flex: none;
+}
+
+/* 무대 밖 한 줄 띠(서프라이즈·가마 반전·새 품종) — 배치1 빵집과 같은 결 */
+.artist-v2 .v2-surprise-bar,
+.farmer-v2 .v2-surprise-bar,
+.composer-v2 .v2-surprise-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  margin: 6px auto 0;
+  width: min(96%, 980px);
+  padding: 4px 11px;
+  border-radius: 12px;
+  border: 1px solid #e7bc4a;
+  background: #fff7dd;
+  box-shadow: 0 2px 6px rgba(70, 55, 40, 0.12);
+  min-width: 0;
+  overflow: hidden;
+}
+.artist-v2 .v2-surprise-bar b,
+.farmer-v2 .v2-surprise-bar b,
+.composer-v2 .v2-surprise-bar b {
+  font-size: 13.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  flex: none;
+  color: #7d6020;
+}
+.artist-v2 .v2-surprise-bar span,
+.farmer-v2 .v2-surprise-bar span,
+.composer-v2 .v2-surprise-bar span {
+  font-size: 12.5px;
+  line-height: 1.25;
+  color: #5b4f44;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── 화실(.artist-v2) — 물레 크기 조절 · 유약 칩 ─────────────── */
+.artist-v2 .mg4-pottery-spot {
+  pointer-events: none;
+}
+.artist-v2 .mg4-pottery-canvas {
+  pointer-events: none;
+}
+
+/* ── 농부(.farmer-v2) — 교배 카드·품종 카드를 트레이 안에 ────── */
+.farmer-v2 .v2-cross-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: 14px;
+  background: #f4f7f0;
+  border: 1px solid #d9e3d2;
+  min-width: 0;
+}
+.farmer-v2 .v2-cross-card .mg4-cross-mini {
+  margin-bottom: 0;
+  flex: none;
+}
+.farmer-v2 .v2-cross-card b {
+  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+  flex: none;
+}
+.farmer-v2 .v2-cross-card small {
+  font-size: 12px;
+  color: #6f6254;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.farmer-v2 .v2-species-card {
+  max-width: 100%;
+  padding: 4px 10px;
+}
+.farmer-v2 .v2-species-card .mg4-species-text small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.farmer-v2 .v2-species-card .mg4-species-text b {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+
+/* ── 작곡가(.composer-v2) — 음계 버튼·표지 카드·재생 버튼 ────── */
+.composer-v2 .composer-pitch-btn {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 15px;
+}
+.composer-v2 .composer-cover-card {
+  flex-direction: row;
+  width: auto;
+  min-width: 58px;
+  min-height: 48px;
+  padding: 4px 10px 4px 6px;
+  gap: 5px;
+  border: 0;
+  border-radius: 14px;
+  background: #F6F0E4;
+  color: var(--v13-ink);
+}
+.composer-v2 .composer-cover-card.on {
+  background: #E3EFE2;
+  color: var(--v13-green);
+  box-shadow: inset 0 0 0 2px var(--v13-green);
+}
+.composer-v2 .composer-cover-card .work-img {
+  width: 34px !important;
+  height: 34px !important;
+  border-radius: 8px;
+}
+.composer-v2 .composer-cover-name {
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.composer-v2 .composer-cover-card .thumb-check {
+  position: static;
+  margin-left: 1px;
+}
+.composer-v2 .composer-play-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 15px;
+  white-space: nowrap;
+  flex: none;
+  background: #6c5fb8;
+  color: #fffdf8;
+  box-shadow: 0 3px 8px rgba(76, 60, 120, 0.22);
+}
+.composer-v2 .composer-play-btn.playing {
+  background: #e8757f;
+}
+.composer-v2 .composer-play-btn:disabled {
+  opacity: 0.45;
+}
+.composer-v2 .composer-seal-dot {
+  width: 16px;
+  height: 16px;
+}
+.composer-v2 .v2-stage-top {
+  left: 8px;
+  right: 8px;
+  top: 6px;
+}
+.composer-v2 .v2-stage-top .v2-stage-chip,
+.composer-v2 .v2-stage-top .v2-speech {
+  padding: 2px 8px;
+  font-size: clamp(11px, 1.75vh, 13px);
+}
+
+/* ── 낮은 가로 화면(667×320 · 844×390) 컴팩트 — 버튼 44px 는 유지 ── */
+@media (max-height: 420px) {
+  .artist-v2 .baker-stage-wrap,
+  .farmer-v2 .baker-stage-wrap,
+  .composer-v2 .baker-stage-wrap {
+    padding-bottom: 5px;
+  }
+  .artist-v2 .activity-stage,
+  .farmer-v2 .activity-stage,
+  .composer-v2 .activity-stage {
+    margin: 4px 6px 0;
+  }
+  .v2-stage-top {
+    top: 5px;
+    left: 8px;
+    right: 8px;
+  }
+  .v2-stage-chip,
+  .v2-speech {
+    padding: 2px 8px;
+    font-size: 12px;
+  }
+  .artist-v2 .v2-stage-top .mg4-tool-badge,
+  .farmer-v2 .v2-stage-top .mg4-tool-badge,
+  .composer-v2 .v2-stage-top .mg4-tool-badge,
+  .artist-v2 .v2-stage-top .mg4-summary,
+  .farmer-v2 .v2-stage-top .mg4-summary,
+  .composer-v2 .v2-stage-top .mg4-summary {
+    font-size: 11px;
+    padding: 2px 7px;
+  }
+  .artist-v2 .v2-tray,
+  .farmer-v2 .v2-tray,
+  .composer-v2 .v2-tray {
+    padding: 5px 10px;
+    gap: 4px;
+    border-radius: 18px;
+  }
+  .artist-v2 .v2-tray-tab,
+  .farmer-v2 .v2-tray-tab,
+  .composer-v2 .v2-tray-tab {
+    padding: 0 11px;
+    font-size: 15px;
+  }
+  .artist-v2 .v2-pick,
+  .farmer-v2 .v2-pick,
+  .composer-v2 .v2-pick,
+  .artist-v2 .v2-ghost-btn,
+  .farmer-v2 .v2-ghost-btn,
+  .composer-v2 .v2-ghost-btn {
+    font-size: 15px;
+    padding: 0 11px;
+  }
+  .artist-v2 .v2-next-btn,
+  .farmer-v2 .v2-next-btn,
+  .composer-v2 .v2-next-btn {
+    min-height: 44px;
+    padding: 6px 14px;
+    font-size: 16px;
+  }
+  .artist-v2 .v2-surprise-bar,
+  .farmer-v2 .v2-surprise-bar {
+    margin: 3px auto 0;
+    padding: 2px 9px;
+  }
+  .artist-v2 .v2-surprise-bar b,
+  .farmer-v2 .v2-surprise-bar b {
+    font-size: 12px;
+  }
+  .artist-v2 .v2-surprise-bar span,
+  .farmer-v2 .v2-surprise-bar span {
+    font-size: 11px;
+  }
+  .artist-v2 .v2-stepper-val {
+    font-size: 14px;
+  }
+  .composer-v2 .composer-cover-card {
+    min-height: 48px;
+  }
+  .composer-v2 .composer-cover-card .work-img {
+    width: 30px !important;
+    height: 30px !important;
+  }
+  .composer-v2 .composer-cover-name {
+    font-size: 13px;
+  }
+  .farmer-v2 .v2-cross-card b,
+  .farmer-v2 .v2-species-card .mg4-species-text b {
+    font-size: 13px;
+  }
+  .farmer-v2 .v2-cross-card small,
+  .farmer-v2 .v2-species-card .mg4-species-text small {
+    font-size: 11.5px;
+  }
+}
+
+/* 화실: 낮은 화면에서도 이젤·물레가 무대 위 안내 줄을 가리지 않게 */
+@media (max-height: 480px) {
+  .artist-v2 .mg4-easel-wrap {
+    bottom: 4%;
+    height: 32%;
+  }
+  .artist-v2 .mg4-easel-leg {
+    bottom: -12%;
+    height: 22%;
+  }
+  .artist-v2 .mg4-easel-ledge {
+    bottom: -3%;
+    height: 3.5%;
+  }
+  .artist-v2 .mg4-easel-shadow {
+    bottom: -15%;
+    height: 10%;
+  }
+  .artist-v2 .mg4-kiln {
+    bottom: 5%;
+    height: 24%;
+    right: 6%;
+  }
+  .artist-v2 .mg4-pottery-spot.on-wheel {
+    bottom: 4%;
+    height: 38%;
+  }
+  .artist-v2 .mg4-pottery-spot.on-pedestal {
+    bottom: 4%;
+    height: 44%;
+  }
+  .artist-v2 .mg4-pottery-spot {
+    left: 40%;
+  }
+}
+
+/* 농부: 낮은 화면에서 4×4 물길 퍼즐 보드를 무대 안에 꽉 차게 — 위 안내 줄과 겹치지 않게 */
+@media (max-height: 480px) {
+  .farmer-v2 .mg4-board-wrap {
+    left: 50%;
+    bottom: 1%;
+    height: clamp(112px, 42vh, 200px);
+  }
+}
+@media (max-height: 340px) {
+  .farmer-v2 .mg4-board-wrap {
+    height: 128px;
+  }
+}
+
+/* ── 배치2 보정: 주문 칩은 왼쪽 위로(무대 가운데를 가리지 않게) ──
+   주문 중에는 왼쪽 위에 조건 칩, 오른쪽 위에 요약만 남기고 단계 배지·안내 문장은 숨긴다 */
+.artist-v2 .v2-top-chips,
+.farmer-v2 .v2-top-chips,
+.composer-v2 .v2-top-chips {
+  left: 10px;
+  transform: none;
+  top: 6px;
+}
+.artist-v2 .v2-stage-wrap.has-order-chip .v2-stage-top,
+.farmer-v2 .v2-stage-wrap.has-order-chip .v2-stage-top,
+.composer-v2 .v2-stage-wrap.has-order-chip .v2-stage-top {
+  justify-content: flex-end;
+}
+.artist-v2 .v2-stage-wrap.has-order-chip .v2-stage-top .mg4-tool-badge,
+.farmer-v2 .v2-stage-wrap.has-order-chip .v2-stage-top .mg4-tool-badge,
+.composer-v2 .v2-stage-wrap.has-order-chip .v2-stage-top .mg4-tool-badge {
+  display: none;
+}
+.v2-block-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 246, 220, 0.96);
+  color: #86652F;
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: clamp(12px, 1.9vh, 14px);
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(60, 48, 34, 0.14);
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-height: 420px) {
+  .v2-block-pill {
+    padding: 2px 8px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 900px) {
+  .composer-v2 .v2-order-chip {
+    padding: 0 9px;
+    gap: 4px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 720px) {
+  .farmer-v2 .v2-tray-head {
+    gap: 5px;
+  }
+  .farmer-v2 .v2-tray-tab {
+    padding: 0 9px;
+  }
+  .artist-v2 .v2-order-chip,
+  .farmer-v2 .v2-order-chip {
+    padding: 0 10px;
+    gap: 4px;
+    font-size: 13.5px;
+  }
+}
+
+/* 화실: 낮은 화면에서도 이젤·물레가 위 안내 줄을 가리지 않게 (배치2 보정) */
+@media (max-height: 480px) {
+  .artist-v2 .mg4-easel-wrap {
+    bottom: 3%;
+    height: 34%;
+  }
+  .artist-v2 .mg4-pottery-spot {
+    left: 40%;
+  }
+  .artist-v2 .mg4-pottery-spot.on-wheel {
+    bottom: 1%;
+    height: 38%;
+  }
+  .artist-v2 .mg4-pottery-spot.on-pedestal {
+    bottom: 1%;
+    height: 40%;
+  }
+  .artist-v2 .mg4-kiln {
+    bottom: 3%;
+    height: 24%;
+    right: 6%;
+  }
+}
+@media (max-height: 340px) {
+  .artist-v2 .mg4-pottery-spot.on-wheel {
+    height: 35%;
+  }
+  .artist-v2 .mg4-pottery-spot.on-pedestal {
+    height: 34%;
+  }
+  .farmer-v2 .mg4-board-wrap {
+    height: 128px;
+  }
+}

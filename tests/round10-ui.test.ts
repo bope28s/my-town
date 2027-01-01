@@ -78,8 +78,11 @@ describe('라운드10 — 화면 겹침·잘림 수정이 소스에 반영돼 �
     expect(css).not.toContain('.composer-screen .baker-stage-wrap > .baker-tools.activity-tools {\n    max-height: 92px;');
     const composer = read('src/screens/ComposerScreen.tsx');
     const artist = read('src/screens/ArtistScreen.tsx');
-    expect(composer).toContain('<OrderCondCompact checks={checks}');
-    expect(artist).toContain('<OrderCondCompact checks={checks}');
+    // v2.0 화면 정리 배치2 — 화실·음악실도 왼쪽 패널의 압축 요약 대신 주문 조건 칩(탭하면 전체 주문 모달)을 쓴다
+    expect(composer).toContain('data-testid="composer-order-chip"');
+    expect(composer).toContain('testId="composer-order-modal"');
+    expect(artist).toContain('data-testid="artist-order-chip"');
+    expect(artist).toContain('testId="artist-order-modal"');
     const compact = read('src/components/OrderCondCompact.tsx');
     expect(compact).toContain('order-cond-compact');
     expect(compact).toContain("checks.map((c) => c.label).join(' · ')");
