@@ -108,7 +108,7 @@ export const TEACHER_STICKER_HIT_R = 0.085;
 /** 3단계 그림책 표지 상자 */
 export const TEACHER_COVER_BOX = { x: 58, y: 62, h: 440 };
 /** v2.0 — 낮은 가로 화면의 컴팩트 장면 상자 (위 안내 줄 아래에 들어오도록 조금 낮춘다) */
-export const TEACHER_COMPACT_BOX = { x: 239, y: 36, s: 522 };
+export const TEACHER_COMPACT_BOX = { x: 226, y: 6, s: 548 };
 
 /** 2단계 장면 상자 안 스티커 자리(0~5)의 논리 좌표 */
 export function teacherSlotPoint(box: { x: number; y: number; s: number }, slot: number): { x: number; y: number } {
@@ -541,7 +541,7 @@ export default function TeacherScreen() {
     }
 
     // ── 3단계: 그림책 표지 미리보기 + 요약 ──
-    const C = s.compact ? { x: 307, y: 30, h: 500 } : TEACHER_COVER_BOX;
+    const C = s.compact ? { x: 292, y: 8, h: 540 } : TEACHER_COVER_BOX;
     const bookW = C.h / 1.3;
     drawTeacherCover(ctx, p, C.x, C.y, bookW, C.h, { shadow: true });
     if (s.compact) return;

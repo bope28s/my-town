@@ -204,9 +204,9 @@ export function artistNextBlockReason(
   opts: { stencils: number; unfilled: number; unmet: number },
 ): string | null {
   if (track === 'paint') {
-    if (step === 1 && opts.stencils === 0) return '스텐실을 하나 놓아';
+    if (step === 1 && opts.stencils === 0) return '스텐실을 하나 놓아 줘';
     if (step === 2 && opts.unfilled > 0) {
-      return opts.unfilled === 1 ? '스텐실 하나 더 채워' : `스텐실 ${opts.unfilled}개 채워`;
+      return opts.unfilled === 1 ? '스텐실 하나 더 채워 줘' : `스텐실 ${opts.unfilled}개 더 채워 줘`;
     }
   }
   if (step === 3 && opts.unmet > 0) return `조건 ${opts.unmet}가지 남았어`;
@@ -323,7 +323,7 @@ export function stargazerNextBlockReason(
   step: 1 | 2 | 3,
   opts: { focused: boolean; edgesLeft: number; unmet: number },
 ): string | null {
-  if (step === 1) return opts.focused ? null : '선명도를 100%로 맞춰';
+  if (step === 1) return opts.focused ? null : '초점 다이얼을 맞춰 선명하게 해 줘';
   if (step === 2) return opts.edgesLeft > 0 ? '별을 이어 선을 완성해' : null;
   return opts.unmet > 0 ? `조건 ${opts.unmet}가지 남았어` : null;
 }

@@ -832,19 +832,26 @@ export function drawToppingAt(
   if (!def || !img) return;
   const w = baseSize * def.size * (t.scale ?? 1);
   const h = w * (img.height / Math.max(1, img.width));
+  // v2.1 — 토핑이 케이크 위에 떠 보이지 않게 바닥을 아이싱에 살짝 묻히고, 접지 그림자를 바닥 바로 밑에 붙인다
+  const footY = y + h * 0.17;
   ctx.save();
   // 토핑 접지 그림자 — 부드러운 타원 (닿는 곳은 진하고 바깥은 옅게)
-  const sh = ctx.createRadialGradient(x + w * 0.04, y + h * 0.24, w * 0.05, x + w * 0.04, y + h * 0.24, w * 0.46);
-  sh.addColorStop(0, 'rgba(60,38,22,0.36)');
-  sh.addColorStop(0.6, 'rgba(60,38,22,0.16)');
+  const sh = ctx.createRadialGradient(x + w * 0.03, footY, w * 0.04, x + w * 0.03, footY, w * 0.46);
+  sh.addColorStop(0, 'rgba(60,38,22,0.4)');
+  sh.addColorStop(0.6, 'rgba(60,38,22,0.17)');
   sh.addColorStop(1, 'rgba(60,38,22,0)');
   ctx.fillStyle = sh;
   ctx.beginPath();
-  ctx.ellipse(x + w * 0.04, y + h * 0.24, w * 0.46, w * 0.16, 0, 0, Math.PI * 2);
+  ctx.ellipse(x + w * 0.03, footY, w * 0.44, w * 0.15, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // 닿는 자리의 진한 접지 점
+  ctx.fillStyle = 'rgba(56,34,20,0.26)';
+  ctx.beginPath();
+  ctx.ellipse(x, footY - w * 0.01, w * 0.26, w * 0.07, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.translate(x, y);
   ctx.rotate(t.rot || 0);
-  ctx.drawImage(img, -w / 2, -h * 0.78, w, h);
+  ctx.drawImage(img, -w / 2, -h * 0.84, w, h);
   ctx.restore();
 }
 
@@ -1127,11 +1134,11 @@ function drawSlice(
   opts?: { scale?: number; ox?: number; oy?: number },
 ): { x: number; y: number; w: number; h: number } {
   const scale = opts?.scale ?? 1;
-  const w = g.rx * 1.04 * scale;
+  // v2.1 — 케이크에서 빠져나온 한 조각답게 폭을 줄이고, 접시 앞-오른쪽에 바닥을 딛게 놓는다
+  const w = g.rx * 0.78 * scale;
   const h = g.bodyH * 0.98 * scale;
-  // 앞-오른쪽 접시 위로 빼낸 조각 — 케이크 윗면 높이보다 살짝 내려와 자연스럽게 놓인다
-  const x = g.cx + g.rx * 0.22 + (opts?.ox ?? 0);
-  const y = g.bottomCy - h * 0.96 + g.ry * 1.02 + (opts?.oy ?? 0);
+  const x = g.cx + g.rx * 0.3 + (opts?.ox ?? 0);
+  const y = g.bottomCy - h * 0.99 + g.ry * 1.14 + (opts?.oy ?? 0);
   const icing: ClayTone = ICING_BY_ID[p.icing];
   const layers = p.layers;
   const layerH = h / layers.length;
@@ -1151,7 +1158,7 @@ function drawSlice(
 
   // 조각 왼쪽 옆면 — 단면 층이 그대로 보이는 얇은 3D 띠 (그늘진 면)
   ctx.save();
-  const lx = x - w * 0.09;
+  const lx = x - w * 0.08;
   ctx.beginPath();
   ctx.moveTo(x + 0.5, y + w * 0.02);
   ctx.lineTo(lx, y - topDepth * 0.5 + w * 0.02);
@@ -1183,20 +1190,19 @@ function drawSlice(
   ctx.restore();
   ctx.restore();
 
-  // 윗면(아이싱) — 둥근 모서리의 평행사변형
+  // 윗면(아이싱) — 앞면 위로 뒤쪽이 오른쪽으로 살짝 밀린 둥근 사각형(부채꼴 조각의 윗면)
   ctx.save();
-  const sk = w * 0.1;
+  const sk = w * 0.22;
   const topPath = () => {
     ctx.beginPath();
-    const r = w * 0.08;
+    const r = Math.min(w, topDepth) * 0.16;
     ctx.moveTo(x + r, y);
     ctx.lineTo(x + w - r, y);
-    ctx.quadraticCurveTo(x + w, y, x + w + sk * 0.35, y - topDepth * 0.38);
-    ctx.lineTo(x + w + sk, y - topDepth + r * 0.6);
+    ctx.quadraticCurveTo(x + w, y, x + w + sk * 0.5, y - topDepth * 0.5);
     ctx.quadraticCurveTo(x + w + sk, y - topDepth, x + w + sk - r, y - topDepth);
     ctx.lineTo(x + sk + r, y - topDepth);
-    ctx.quadraticCurveTo(x + sk, y - topDepth, x + sk * 0.55, y - topDepth * 0.6);
-    ctx.lineTo(x, y - r * 0.4);
+    ctx.quadraticCurveTo(x + sk, y - topDepth, x + sk - r * 0.6, y - topDepth * 0.55);
+    ctx.quadraticCurveTo(x + sk * 0.4, y - topDepth * 0.2, x, y - r * 0.5);
     ctx.quadraticCurveTo(x, y, x + r, y);
     ctx.closePath();
   };
@@ -1222,9 +1228,9 @@ function drawSlice(
   ctx.fillRect(x - 2, y - topDepth * 0.16, w + sk + 6, topDepth * 0.2);
   overlayGrain(ctx, x - 2, y - topDepth, w + sk + 8, topDepth + 2, 0.8);
   ctx.restore();
-  // 조각 윗면 토핑 — 조각 구역에 든 첫 토핑 하나
+  // 조각 윗면 토핑 — 조각 구역에 든 첫 토핑 하나 (조각 크기에 맞춰 놓는다)
   const onSlice = [...(p.toppings ?? [])].sort((a, b) => a.y - b.y).find(isInSliceZone);
-  if (onSlice) drawToppingAt(ctx, onSlice, x + w * 0.56, y - topDepth * 0.42, g.rx * 0.52 * scale);
+  if (onSlice) drawToppingAt(ctx, onSlice, x + sk + w * 0.5, y - topDepth * 0.48, g.rx * 0.4 * scale);
   ctx.restore();
 
   // 단면 얼굴
@@ -1463,19 +1469,25 @@ export function drawCake(ctx: CanvasRenderingContext2D, raw: BakerWorkPayload, s
     return;
   }
 
-  // 커팅 안내 — 잘라 낼 자리에 밝은 점선 표시
+  // 커팅 안내 — 잘라 낸 부채꼴 자리에 살짝 그늘을 들이고 밝은 점선으로 표시
   ctx.save();
+  const a1 = -0.25;
+  const a2 = 1.05;
+  const wedgePath = () => {
+    ctx.beginPath();
+    ctx.moveTo(g.cx, g.topCy);
+    ctx.lineTo(g.cx + Math.cos(a2) * g.rx * 0.96, g.topCy + Math.sin(a2) * g.ry * 0.96);
+    ctx.ellipse(g.cx, g.topCy, g.rx * 0.96, g.ry * 0.96, 0, a2, a1, true);
+    ctx.closePath();
+  };
+  wedgePath();
+  ctx.fillStyle = rgba(ICING_BY_ID[p.icing]?.dark ?? '#8a5a4a', 0.22);
+  ctx.fill();
   ctx.strokeStyle = 'rgba(255,255,255,0.9)';
   ctx.lineWidth = Math.max(2, size * 0.009);
   ctx.setLineDash([size * 0.022, size * 0.02]);
   ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(g.cx, g.topCy);
-  const a1 = -0.25;
-  const a2 = 1.05;
-  ctx.lineTo(g.cx + Math.cos(a2) * g.rx * 0.96, g.topCy + Math.sin(a2) * g.ry * 0.96);
-  ctx.ellipse(g.cx, g.topCy, g.rx * 0.96, g.ry * 0.96, 0, a2, a1, true);
-  ctx.closePath();
+  wedgePath();
   ctx.stroke();
   ctx.restore();
 

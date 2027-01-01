@@ -74,10 +74,10 @@ describe('v2.0 배치2 — 화실·농부·작곡가 단계별 도구 탭', () =
 
 describe('v2.0 배치2 — 막혔을 때 한 가지 행동 문장', () => {
   it('화실 — 스텐실 놓기·물감 채우기·주문 조건', () => {
-    expect(artistNextBlockReason('paint', 1, { stencils: 0, unfilled: 0, unmet: 2 })).toBe('스텐실을 하나 놓아');
+    expect(artistNextBlockReason('paint', 1, { stencils: 0, unfilled: 0, unmet: 2 })).toBe('스텐실을 하나 놓아 줘');
     expect(artistNextBlockReason('paint', 1, { stencils: 1, unfilled: 1, unmet: 2 })).toBeNull();
-    expect(artistNextBlockReason('paint', 2, { stencils: 2, unfilled: 1, unmet: 2 })).toBe('스텐실 하나 더 채워');
-    expect(artistNextBlockReason('paint', 2, { stencils: 2, unfilled: 2, unmet: 2 })).toBe('스텐실 2개 채워');
+    expect(artistNextBlockReason('paint', 2, { stencils: 2, unfilled: 1, unmet: 2 })).toBe('스텐실 하나 더 채워 줘');
+    expect(artistNextBlockReason('paint', 2, { stencils: 2, unfilled: 2, unmet: 2 })).toBe('스텐실 2개 더 채워 줘');
     expect(artistNextBlockReason('paint', 2, { stencils: 2, unfilled: 0, unmet: 2 })).toBeNull();
     expect(artistNextBlockReason('paint', 3, { stencils: 1, unfilled: 0, unmet: 2 })).toBe('조건 2가지 남았어');
     expect(artistNextBlockReason('paint', 3, { stencils: 1, unfilled: 0, unmet: 0 })).toBeNull();

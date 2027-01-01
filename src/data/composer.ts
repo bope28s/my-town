@@ -406,6 +406,36 @@ export function presetMelodyFor(mood: ComposerMoodId): ComposerNote[] {
   return (MOOD_PRESETS[mood] ?? MOOD_PRESETS.cozy).map((n) => ({ ...n }));
 }
 
+/**
+ * v2.1 — 주문 조건과 겹치지 않는 1단계 기본값.
+ * 기본 피아노·포근한 분위기·레코드판 표지가 주문 조건과 우연히 같으면 1단계에 들어가자마자
+ * 체크리스트가 미리 체크되어 보인다. 조건과 같은 기본값만 다른 값으로 비켜, 아이가 직접 골라야 체크되게 한다.
+ */
+export function defaultComposerStart(conditions: ReadonlyArray<MissionCondition>): {
+  instrument: ComposerInstrumentId;
+  mood: ComposerMoodId;
+  cover: ComposerCoverId;
+  sticker: ComposerStickerId;
+} {
+  const want = (key: string): string | undefined => {
+    for (const c of conditions) {
+      if (c.key === key) return String(c.value);
+      if (c.key.startsWith(`${key}:`)) return c.key.slice(key.length + 1);
+    }
+    return undefined;
+  };
+  const pickAvoid = <T extends string>(list: readonly T[], preferred: T, avoid?: string): T => {
+    if (avoid === undefined || String(preferred) !== avoid) return preferred;
+    return list.find((x) => String(x) !== avoid) ?? preferred;
+  };
+  return {
+    instrument: pickAvoid(COMPOSER_INSTRUMENTS.map((i) => i.id), 'piano', want('instrument')),
+    mood: pickAvoid(COMPOSER_MOODS.map((m) => m.id), 'cozy', want('mood')),
+    cover: pickAvoid(COMPOSER_COVERS.map((c) => c.id), 'record', want('cover')),
+    sticker: pickAvoid(['none', ...COMPOSER_STICKERS.map((st) => st.id)] as const, 'none', want('sticker')) as ComposerStickerId,
+  };
+}
+
 export function suggestComposerTitle(payload: ComposerWorkPayload): string {
   const inst = INSTRUMENT_BY_ID[payload.instrument] ?? COMPOSER_INSTRUMENTS[0];
   const mood = MOOD_BY_ID[payload.mood] ?? COMPOSER_MOODS[1];

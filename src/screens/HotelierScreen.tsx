@@ -112,7 +112,7 @@ export const HOTELIER_WELCOME_BOX = { x: 40, y: 40, W: 486, H: 484 };
 export const HOTELIER_SPOT_HIT_R = 0.09;
 /** 라운드13 — 낮은 가로 화면에서 캔버스 안 설명판을 빼고 객실 장면을 크게 놓는 상자
  *  v2.0 — 위 안내 줄 아래에 들어오도록 조금 낮췄다 */
-export const HOTELIER_COMPACT_BOX = { x: 239, y: 36, s: 522 };
+export const HOTELIER_COMPACT_BOX = { x: 226, y: 6, s: 548 };
 
 /** 객실 상자 안 진열 자리 중심의 논리 좌표 */
 export function hotelierSpotPoint(spot: HotelierSpotId, box = HOTELIER_ROOM_BOX): { x: number; y: number } {
@@ -631,7 +631,7 @@ export default function HotelierScreen() {
     }
 
     // ── 3단계: 웰컴 카드 + 룸서비스 키 미리보기 ──
-    const C = s.compact ? { x: 257, y: 38, W: 486, H: 484 } : HOTELIER_WELCOME_BOX;
+    const C = s.compact ? { x: 230, y: 8, W: 540, H: 538 } : HOTELIER_WELCOME_BOX;
     drawHotelierWelcome(ctx, p, C.x, C.y, C.W, C.H, { shadow: true });
     if (s.compact) return;
 

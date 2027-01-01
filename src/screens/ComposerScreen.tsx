@@ -31,6 +31,7 @@ import {
   SEAL_BY_ID,
   STICKER_BY_ID,
   completeComposerConditions,
+  defaultComposerStart,
   composerMidiOf,
   evaluateComposerOrder,
   presetMelodyFor,
@@ -231,12 +232,16 @@ export default function ComposerScreen() {
     const d = draftKey ? useGame.getState().activityDrafts[draftKey]?.data : undefined;
     return (d as ComposerDraftData | undefined) ?? null;
   });
+  // v2.1 — 기본 피아노·포근한 분위기·표지가 주문 조건과 겹치면 1/2 사전 체크되므로 조건을 피한 기본값으로 시작한다
+  const [initialStart] = useState(() =>
+    defaultComposerStart(!isFree && mission ? mission.concreteConditions : []),
+  );
   const [step, setStep] = useState<Step>(initialDraft?.step ?? (seedWork ? 2 : 1));
-  const [instrument, setInstrument] = useState<ComposerInstrumentId>(initialDraft?.instrument ?? seedWork?.instrument ?? 'piano');
-  const [mood, setMood] = useState<ComposerMoodId>(initialDraft?.mood ?? seedWork?.mood ?? 'cozy');
+  const [instrument, setInstrument] = useState<ComposerInstrumentId>(initialDraft?.instrument ?? seedWork?.instrument ?? initialStart.instrument);
+  const [mood, setMood] = useState<ComposerMoodId>(initialDraft?.mood ?? seedWork?.mood ?? initialStart.mood);
   const [notes, setNotes] = useState<ComposerNote[]>(initialDraft?.notes ?? seedWork?.notes ?? []);
-  const [cover, setCover] = useState<ComposerCoverId>(initialDraft?.cover ?? seedWork?.cover ?? 'record');
-  const [sticker, setSticker] = useState<ComposerStickerId>(initialDraft?.sticker ?? seedWork?.sticker ?? 'none');
+  const [cover, setCover] = useState<ComposerCoverId>(initialDraft?.cover ?? seedWork?.cover ?? initialStart.cover);
+  const [sticker, setSticker] = useState<ComposerStickerId>(initialDraft?.sticker ?? seedWork?.sticker ?? initialStart.sticker);
   const [stickerPos, setStickerPos] = useState<{ x: number; y: number } | undefined>(initialDraft?.stickerPos ?? seedWork?.stickerPos);
   const [seal, setSeal] = useState<ComposerSealId | null>(initialDraft?.seal ?? seedWork?.seal ?? null);
   const [sealColor, setSealColor] = useState<string | undefined>(initialDraft?.sealColor ?? seedWork?.sealColor);

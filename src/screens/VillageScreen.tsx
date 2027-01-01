@@ -41,6 +41,8 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
   const [legacyNotice, setLegacyNotice] = useState(false);
   const apiRef = useRef<VillageApi | null>(null);
   const [hintClosed, setHintClosed] = useState(false);
+  // v2.1 — Pixi 장면이 준비되기 전 빈 녹색 화면 대신 지도 썸네일 + 로딩 안내를 보여 준다
+  const [sceneReady, setSceneReady] = useState(false);
   // 전체 보기에서는 안내 배너를 잠시 감춘다 — 지도 전체가 화면을 꽉 채우고 간판과 겹치지 않게
   const [wholeView, setWholeView] = useState(false);
   // 건물 옮기기(마을 꾸미기) 모드 — 빈터로 가게를 옮기거나 서로 자리를 바꿀 수 있다
@@ -149,7 +151,7 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
       : !bought
         ? { text: '상점에서 새 가구를 열어 방을 꾸며 봐!', icon: 'shop', action: 'shop' }
         : workCount < 2
-          ? { text: '열려 있는 4개 가게에서 마음껏 만들어 볼까?', icon: 'flower', action: 'none' }
+          ? { text: `열려 있는 ${data.buildings.length}개 가게에서 마음껏 만들어 볼까?`, icon: 'flower', action: 'none' }
           : { text: '광장을 산책하거나 가게를 눌러 들어가 봐!', icon: 'flower', action: 'none' };
 
   // ── v1.3 단일 문장 우선순위 큐 ─────────────────────────────────────────────
@@ -420,8 +422,22 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
           onPlayerWalkChange={setPlayerWalking}
           bindApi={(api) => {
             apiRef.current = api;
+            setSceneReady(!!api);
           }}
         />
+
+        {!sceneReady && (
+          <div className="village-loading" data-testid="village-loading" role="status" aria-live="polite">
+            <div className="village-loading-card">
+              <span>마을을 불러오는 중이에요</span>
+              <span className="village-loading-dots" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </span>
+            </div>
+          </div>
+        )}
 
         {player && (
           <div className="village-player-bar" data-testid="village-player-bar">

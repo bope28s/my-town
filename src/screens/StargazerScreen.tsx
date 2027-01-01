@@ -93,10 +93,10 @@ export const STARGAZER_STAR_HIT = 36;
 /** 3단계 미리보기 작품 상자 */
 export const STARGAZER_ART_BOX = { x: 74, y: 88, s: 424 };
 /** v2.0 — 낮은 가로 화면의 컴팩트 하늘 원·상자 (위 안내 줄 아래에 들어오도록 조금 낮춘다) */
-export const STARGAZER_COMPACT_S1 = { cx: 500, cy: 296, r: 256 };
-export const STARGAZER_COMPACT_S2 = { cx: 500, cy: 296, r: 250 };
-export const STARGAZER_COMPACT_S2_BOX = 424;
-export const STARGAZER_COMPACT_ART_BOX = { x: 260, y: 44, s: 480 };
+export const STARGAZER_COMPACT_S1 = { cx: 500, cy: 280, r: 265 };
+export const STARGAZER_COMPACT_S2 = { cx: 500, cy: 280, r: 262 };
+export const STARGAZER_COMPACT_S2_BOX = 440;
+export const STARGAZER_COMPACT_ART_BOX = { x: 250, y: 20, s: 520 };
 
 function clamp01(n: number): number {
   return Math.max(0, Math.min(1, n));

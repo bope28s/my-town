@@ -808,7 +808,7 @@ export default function ArtistScreen() {
       ? track === 'paint'
         ? stencils.length === 0
           ? '모양 틀을 골라 놓아요'
-          : '눌러서 옮기고 크기를 조절'
+          : '눌러 옮기고 크기를 조절해요'
         : '물레 위에서 모양을 빚어요'
       : step === 2
         ? track === 'paint'

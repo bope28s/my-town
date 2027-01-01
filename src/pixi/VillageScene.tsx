@@ -936,8 +936,9 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       const def = b ? PLOT_LAYOUT[b.plotId] : undefined;
       const jobDef = r.jobId ? JOB_BY_ID[r.jobId] : undefined;
       const shopName = b ? getShopName(b) : jobDef?.buildingName ?? '가게';
-      const cx = def ? def.x : PLAYER_HOME.x + 80 * (i + 1);
-      const cy = def ? def.y + 66 : PLAYER_HOME.y;
+      // v2.1 — 가게 입구(문 앞 = def.y+42)에 서는 주인공과 겹치지 않게, 크루는 입구 오른쪽 앞마당을 오간다
+      const cx = def ? def.x + 74 : PLAYER_HOME.x + 80 * (i + 1);
+      const cy = def ? def.y + 62 : PLAYER_HOME.y;
       const a = makeActor(
         `res-${r.id}`,
         r.name,
@@ -951,13 +952,13 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         {
           residentId: r.id,
           jobId: r.jobId,
-          wander: { cx, cy, rx: 40, ry: 16, speed: 0.22 + (i % 3) * 0.05, startAngle: 0.7 + i * 1.9 },
+          wander: { cx, cy, rx: 24, ry: 11, speed: 0.22 + (i % 3) * 0.05, startAngle: 0.7 + i * 1.9 },
           autoTalk: false,
         },
         wornLookFor(d, r),
       );
-      a.x = cx + Math.cos(0.7 + i * 1.9) * 40;
-      a.y = cy + Math.sin(0.7 + i * 1.9) * 16;
+      a.x = cx + Math.cos(0.7 + i * 1.9) * 24;
+      a.y = cy + Math.sin(0.7 + i * 1.9) * 11;
       return a;
     };
     let shopResidentActors: Actor[] = otherResidents.map((r: Resident, i: number) => makeShopResidentActor(r, i, d0));
@@ -1734,16 +1735,31 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       const b = anchorJob ? d.buildings.find((x) => x.jobId === anchorJob) : undefined;
       const def = b ? PLOT_LAYOUT[b.plotId] : undefined;
       if (!def) {
-        // 빈 마을: 주인공과 첫 빈터(p1)가 함께 보이도록 — 둘 다 들어오면 둘 다, 아니면 가까운 거리 배율 하한
+        // v2.1 — 빈 마을 첫 화면: 주인공과 첫 빈터(p1)의 표지판·‘빈터’ 이름표가 상단 HUD(이름표 칩·안내 알약) 아래로
+        //   온전히 들어오도록 두 대상을 함께 담는 배율로 맞춘다(예전엔 fit×2.1 이 세로를 넘어 p1 이름표가 HUD 뒤에 가리고
+        //   주인공이 화면 아래로 잘렸다).
         const p1 = PLOT_LAYOUT.p1;
+        const topPad = 10; // 상단 HUD 아래 숨 쉴 여유
         const minX = Math.min(PLAYER_HOME.x - 90, p1.x - 190);
         const maxX = Math.max(PLAYER_HOME.x + 90, p1.x + 190);
-        const minY = Math.min(PLAYER_HOME.y - 200, p1.y - 300);
+        const minY = Math.min(PLAYER_HOME.y - 200, p1.y - 190);
         const maxY = Math.max(PLAYER_HOME.y + 50, p1.y + 90);
-        const scaleBoth = Math.min(availW / Math.max(420, maxX - minX), availH / Math.max(420, maxY - minY));
-        const scale = Math.min(1.0, Math.max(fit.scale * 2.1, scaleBoth));
+        const boxW = Math.max(420, maxX - minX);
+        const boxH = Math.max(420, maxY - minY);
+        const roomH = Math.max(60, view.vh - insets.top - insets.bottom - topPad);
+        const scaleBoth = Math.min(Math.max(60, view.vw - 12) / boxW, roomH / boxH);
+        // 지도가 화면 양옆에 빈 띠를 남기지 않도록 가로의 92% 이상을 채우는 배율을 하한으로 둔다
+        const gridFill = (view.vw * 0.92) / (MAP_BOUNDS.maxX - MAP_BOUNDS.minX);
+        const scale = Math.min(1.0, Math.max(fit.scale, scaleBoth, gridFill));
         const cx0 = (minX + maxX) / 2;
-        const cy0 = (minY + maxY) / 2 + (view.vh / 2 - targetY) / scale;
+        const targetYc = insets.top + topPad + roomH / 2;
+        let cy0 = (minY + maxY) / 2 + (view.vh / 2 - targetYc) / scale;
+        // p1 ‘빈터’ 이름표 윗변이 상단 HUD(플레이어 칩·안내 알약) 아래로 내려오도록 세로 중심을 제한한다
+        const p1BadgeWorldY = p1.y - PLOT_BADGE_OFFSET_Y;
+        const badgeHalf = 20 * scale; // 이름표 알약 반높이(논리 40px × 배율)
+        const targetBadgeStageY = insets.top + badgeHalf + 3;
+        const minCyForBadge = p1BadgeWorldY - (targetBadgeStageY - view.vh / 2) / scale;
+        cy0 = Math.min(cy0, minCyForBadge);
         const cam = clampFocusCam(cx0, cy0, scale);
         return { scale, cx: cam.cx, cy: cam.cy };
       }

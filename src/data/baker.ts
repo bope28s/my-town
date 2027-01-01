@@ -128,7 +128,7 @@ export interface ToppingDef {
 }
 
 export const TOPPINGS: ToppingDef[] = [
-  { id: 'strawberry', name: '딸기', emoji: '🍓', color: '#ff6b81', size: 1.15 },
+  { id: 'strawberry', name: '딸기', emoji: '🍓', color: '#ff6b81', size: 0.82 },
   { id: 'blueberry', name: '블루베리', emoji: '🫐', color: '#7b86e8', size: 0.8 },
   { id: 'candle', name: '생일 초', emoji: '🕯️', color: '#ffd166', size: 1.1 },
   { id: 'chocochip', name: '초코칩', emoji: '🍫', color: '#7a4a30', size: 0.7 },

@@ -627,7 +627,10 @@ function itemMetrics(p: Placement, item: ItemDefinition, canvas: HTMLCanvasEleme
   const aspect = canvas.width / Math.max(1, canvas.height);
   // 회전해도 같은 기준 스케일(원래 칸 item.size 로 높이를 정한다) · 발밑 접지 중심은 칸 정중앙 아래
   const m = floorSpriteMetrics(ROOM, item, p.x, p.y, fp, aspect);
-  return { cx: m.cx, bottom: m.bottom, w: m.w, h: m.h, rr: m.rr };
+  // v2.1 — 화분·식물 소품은 같은 1×1 기준 높이(118)를 그대로 받아 의자·스탠드만큼 커 보였다.
+  //   저장 좌표·칸 히트박스는 그대로 두고 그리는 크기만 살짝(86%) 줄여 가구와 비율을 맞춘다.
+  const visual = item.category === 'plant' ? 0.86 : 1;
+  return { cx: m.cx, bottom: m.bottom, w: m.w * visual, h: m.h * visual, rr: m.rr };
 }
 
 /** 탁자(상판) 받침 가구의 화면 상자 — renderItems 와 같은 itemMetrics 값에 선택 시 떠오름(lift 3px)을 맞춘다 */

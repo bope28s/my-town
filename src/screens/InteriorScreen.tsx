@@ -58,7 +58,7 @@ export const JOB_ORDER_CTA: Record<string, string> = {
 
 /** v1.3 — 평소 모드의 가장 눈에 띄는 버튼(자유 창작) 이름 */
 export const JOB_MAKE_CTA: Record<string, string> = {
-  baker: '빵 만들기',
+  baker: '케이크 만들기',
   florist: '꽃 만들기',
   vet: '진료 시작하기',
   fashion: '옷 만들기',
@@ -175,6 +175,7 @@ export default function InteriorScreen() {
     setZoom(1);
     setDecorMode(false);
     setMenuOpen(false);
+    setEventDismissedId(null);
   }, [building?.id]);
 
   // v1.3 — 크루 말풍선: 입장 직후 3.5초만 보였다가 사라진다. 탭하면 다시 3.5초
@@ -216,6 +217,27 @@ export default function InteriorScreen() {
         rects.push({ left: r.left - sr.left, top: r.top - sr.top, width: r.width, height: r.height });
       });
       setCrewBubbleAvoid((prev) => (JSON.stringify(prev) === JSON.stringify(rects) ? prev : rects));
+      // v2.1 — 부탁 카드가 길어져 오른쪽 [만들기] 패널을 가리면, 패널을 카드 아래로 내린다(좁은 화면은 CSS가 카드를 왼쪽으로 옮겨 겹치지 않는다)
+      const bannerEl = stage.querySelector<HTMLElement>('[data-testid=interior-event-banner]');
+      const panelEl = stage.querySelector<HTMLElement>('[data-testid=interior-play-panel]');
+      if (bannerEl && panelEl) {
+        const br = bannerEl.getBoundingClientRect();
+        const pr = panelEl.getBoundingClientRect();
+        // 이동 전(기본 50% 가운데) 패널 윗변과 비교해야 클래스를 켜고 끌 때 값이 흔들리지 않는다
+        const panelDefaultTop = sr.top + sr.height / 2 - pr.height / 2;
+        const xOverlap = br.right > pr.left + 4 && br.left < pr.right - 4;
+        const wouldOverlap = xOverlap && br.bottom > panelDefaultTop + 2;
+        if (wouldOverlap) {
+          stage.style.setProperty('--quest-banner-bottom', `${Math.round(br.bottom - sr.top)}px`);
+          stage.classList.add('has-quest-banner');
+        } else {
+          stage.style.removeProperty('--quest-banner-bottom');
+          stage.classList.remove('has-quest-banner');
+        }
+      } else {
+        stage.style.removeProperty('--quest-banner-bottom');
+        stage.classList.remove('has-quest-banner');
+      }
     };
     const schedule = () => {
       if (!raf) raf = window.requestAnimationFrame(measure);
@@ -225,7 +247,7 @@ export default function InteriorScreen() {
     ro.observe(stage);
     stage.querySelectorAll<HTMLElement>('[data-testid=growth-goal], [data-testid=interior-event-banner]').forEach((el) => ro.observe(el));
     const mo = new MutationObserver(schedule);
-    mo.observe(stage, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'data-phase'] });
+    mo.observe(stage, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'style', 'data-phase'] });
     window.addEventListener('resize', schedule);
     return () => {
       if (raf) window.cancelAnimationFrame(raf);
@@ -672,8 +694,8 @@ export default function InteriorScreen() {
             </div>
           )}
 
-          {/* 부탁 카드 — 크루가 말하는 동안(입장 직후·크루 탭 3.5초)에만 보인다 */}
-          {questHere && crewBubbleOn && !decorMode && (
+          {/* 부탁 카드 — v2.1: 일반 인사 말풍선(3.5초)과 분리해, 사용자가 수락·보고·‘나중에’ 닫기·이동하기 전까지 유지한다 */}
+          {questHere && !decorMode && (
             <div
               className="interior-event-banner"
               data-testid="interior-event-banner"

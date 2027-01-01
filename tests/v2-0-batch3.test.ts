@@ -75,7 +75,7 @@ describe('v2.0 배치3 — 별지기·교사·호텔리어 단계별 도구 탭'
 
 describe('v2.0 배치3 — 막혔을 때 한 가지 행동 문장', () => {
   it('별지기 — 초점 100% · 별 잇기 · 주문 조건', () => {
-    expect(stargazerNextBlockReason(1, { focused: false, edgesLeft: 5, unmet: 2 })).toBe('선명도를 100%로 맞춰');
+    expect(stargazerNextBlockReason(1, { focused: false, edgesLeft: 5, unmet: 2 })).toBe('초점 다이얼을 맞춰 선명하게 해 줘');
     expect(stargazerNextBlockReason(1, { focused: true, edgesLeft: 5, unmet: 2 })).toBeNull();
     expect(stargazerNextBlockReason(2, { focused: true, edgesLeft: 3, unmet: 2 })).toBe('별을 이어 선을 완성해');
     expect(stargazerNextBlockReason(2, { focused: true, edgesLeft: 0, unmet: 2 })).toBeNull();
@@ -235,12 +235,12 @@ describe('v2.0 배치3 — 별지기·교사·호텔리어 작업대 정리', ()
     expect(stargazer).toContain('completeStargazerConditions');
     expect(stargazer).toContain('stargazer-clear-edges-btn');
     // 컴팩트 하늘 원·작품 상자가 캔버스(1000×560) 밖으로 나가지 않는다
-    expect(stargazer).toContain('STARGAZER_COMPACT_S1 = { cx: 500, cy: 296, r: 256 }');
-    expect(stargazer).toContain('STARGAZER_COMPACT_S2 = { cx: 500, cy: 296, r: 250 }');
-    expect(stargazer).toContain('STARGAZER_COMPACT_ART_BOX = { x: 260, y: 44, s: 480 }');
-    expect(296 + 256).toBeLessThanOrEqual(560);
-    expect(296 + 250).toBeLessThanOrEqual(560);
-    expect(44 + 480).toBeLessThanOrEqual(560);
+    expect(stargazer).toContain('STARGAZER_COMPACT_S1 = { cx: 500, cy: 280, r: 265 }');
+    expect(stargazer).toContain('STARGAZER_COMPACT_S2 = { cx: 500, cy: 280, r: 262 }');
+    expect(stargazer).toContain('STARGAZER_COMPACT_ART_BOX = { x: 250, y: 20, s: 520 }');
+    expect(280 + 265 + 14).toBeLessThanOrEqual(560);
+    expect(280 + 262).toBeLessThanOrEqual(560);
+    expect(20 + 520).toBeLessThanOrEqual(560);
     // 참 '없음'은 글자 대신 미니 SVG 닫기 아이콘
     expect(stargazer).toContain('data-testid={`stargazer-charm-${c.id}`}');
     expect(stargazer).toContain('<Icon name="close" size={14} />');
@@ -269,9 +269,9 @@ describe('v2.0 배치3 — 별지기·교사·호텔리어 작업대 정리', ()
     expect(teacher).toContain('completeTeacherConditions');
     expect(teacher).toContain('teacherStickerCount(payload)');
     // 컴팩트 장면 상자가 캔버스(1000×560) 안에 들어온다
-    expect(teacher).toContain('TEACHER_COMPACT_BOX = { x: 239, y: 36, s: 522 }');
-    expect(36 + 522).toBeLessThanOrEqual(560);
-    expect(239 + 522).toBeLessThanOrEqual(1000);
+    expect(teacher).toContain('TEACHER_COMPACT_BOX = { x: 226, y: 6, s: 548 }');
+    expect(6 + 548).toBeLessThanOrEqual(560);
+    expect(226 + 548).toBeLessThanOrEqual(1000);
     for (const p of ['teacher-hero-', 'teacher-place-', 'teacher-event-', 'teacher-cut-', 'teacher-sticker-', 'teacher-bubble-', 'teacher-bubble-side-', 'teacher-cover-', 'teacher-title-', 'teacher-ribbon-', 'teacher-cover-sticker-', 'teacher-step-tab-']) {
       expect(teacher).toContain('data-testid={`' + p);
     }
@@ -297,9 +297,9 @@ describe('v2.0 배치3 — 별지기·교사·호텔리어 작업대 정리', ()
     expect(hotelier).toContain('drawHotelierWelcome(');
     expect(hotelier).toContain('completeHotelierConditions');
     // 컴팩트 객실 상자가 캔버스(1000×560) 안에 들어온다
-    expect(hotelier).toContain('HOTELIER_COMPACT_BOX = { x: 239, y: 36, s: 522 }');
-    expect(36 + 522).toBeLessThanOrEqual(560);
-    expect(239 + 522).toBeLessThanOrEqual(1000);
+    expect(hotelier).toContain('HOTELIER_COMPACT_BOX = { x: 226, y: 6, s: 548 }');
+    expect(6 + 548).toBeLessThanOrEqual(560);
+    expect(226 + 548).toBeLessThanOrEqual(1000);
     for (const p of ['hotelier-theme-', 'hotelier-bedding-', 'hotelier-light-', 'hotelier-spot-', 'hotelier-card-', 'hotelier-seal-', 'hotelier-gift-', 'hotelier-step-tab-']) {
       expect(hotelier).toContain('data-testid={`' + p);
     }

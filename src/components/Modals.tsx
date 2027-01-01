@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useGame } from '../store/gameStore';
 import { Modal, CoinPill } from './common';
 import { Icon, conditionIcon, jobIcon, type IconName } from './Icon';
@@ -300,22 +300,53 @@ export function ToastLayer() {
   const toast = useGame((s) => s.toast);
   const screen = useGame((s) => s.screen);
   const clearToast = useGame((s) => s.clearToast);
+  // v2.1 — 화실·농장 토스트가 하단 작업 도구 트레이를 가리지 않도록 트레이 바로 위로 띄운다
+  const [trayBottom, setTrayBottom] = useState<number | null>(null);
   // 화면을 옮기면 예전 화면의 '즉시 조치' 안내는 의미가 없어지므로 내려 둔다
   useEffect(() => {
     const cur = useGame.getState().toast;
     if (cur?.sticky) clearToast();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [screen]);
+  useEffect(() => {
+    if (!toast || !(screen === 'artist' || screen === 'farmer')) {
+      setTrayBottom(null);
+      return;
+    }
+    const measure = () => {
+      // 결과 모달이 열려 있으면 CSS가 모달 아래 띠로 내리므로 트레이 기준을 쓰지 않는다
+      if (document.querySelector('[data-testid=result-modal]')) {
+        setTrayBottom(null);
+        return;
+      }
+      const tray = document.querySelector('.v2-tray');
+      if (!tray) {
+        setTrayBottom(null);
+        return;
+      }
+      const r = tray.getBoundingClientRect();
+      setTrayBottom(Math.max(10, Math.round(window.innerHeight - r.top + 8)));
+    };
+    measure();
+    const raf = requestAnimationFrame(measure);
+    window.addEventListener('resize', measure);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', measure);
+    };
+  }, [toast, screen]);
   if (!toast) return null;
   const tone = toast.tone ?? 'info';
   const icon: IconName = tone === 'good' ? 'check' : tone === 'soft' ? 'info' : 'info';
   // 라운드13 — 화면별로 토스트 자리를 옮겨 부탁 카드·성장 HUD·보드 가운데를 가리지 않게 한다
   const placeCls =
     screen === 'interior' ? 'toast-interior' : screen === 'farmer' || screen === 'artist' ? 'toast-bottom' : screen === 'village' ? 'toast-village' : '';
+  const lifted = (screen === 'artist' || screen === 'farmer') && trayBottom !== null;
   return (
     <div
       key={toast.id}
-      className={`toast toast-${tone} ${toast.sticky ? 'toast-sticky' : ''} ${placeCls}`}
+      className={`toast toast-${tone} ${toast.sticky ? 'toast-sticky' : ''} ${placeCls} ${lifted ? 'toast-above-tray' : ''}`}
+      style={lifted ? { bottom: `${trayBottom}px` } : undefined}
       role="status"
       data-testid="toast"
       data-kind={toast.kind ?? 'direct'}
