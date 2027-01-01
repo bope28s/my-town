@@ -16839,3 +16839,330 @@ body,
     height: 128px;
   }
 }
+
+/* ══════════════════════════════════════════════════════════════
+   v2.0 화면 정리 배치3 — 별지기(.stargazer-v2) · 교사(.teacher-v2) · 호텔리어(.hotelier-v2)
+   2027-01-01 · 배치1·2와 같은 톤(크림 #FFFAF0 · 짙은 갈색 #443D33 · 딥 그린 #2C624C)
+   왼쪽 사이드 패널을 걷어내고, 하단 크림 트레이 한 장에 지금 단계 도구만 펼친다.
+   모든 규칙은 세 화면의 전용 클래스 안에서만 적용된다.
+   ══════════════════════════════════════════════════════════════ */
+.stargazer-v2,
+.teacher-v2,
+.hotelier-v2 {
+  background: var(--v13-bg);
+  font-size: 16px;
+  color: var(--v13-ink);
+}
+.stargazer-v2 .baker-body,
+.teacher-v2 .baker-body,
+.hotelier-v2 .baker-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.stargazer-v2 .baker-stage-wrap,
+.teacher-v2 .baker-stage-wrap,
+.hotelier-v2 .baker-stage-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+  background: #E9DFCB;
+  padding-bottom: 8px;
+}
+.stargazer-v2 .activity-stage,
+.teacher-v2 .activity-stage,
+.hotelier-v2 .activity-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  display: block;
+  margin: 6px 8px 0;
+  border-radius: 18px;
+  background-size: cover;
+  background-position: center;
+}
+.stargazer-v2 .btn-primary,
+.teacher-v2 .btn-primary,
+.hotelier-v2 .btn-primary {
+  background: var(--v13-green);
+  color: var(--v13-bg);
+  border: 0;
+}
+.stargazer-v2 .btn-primary:hover:not(:disabled),
+.teacher-v2 .btn-primary:hover:not(:disabled),
+.hotelier-v2 .btn-primary:hover:not(:disabled) {
+  background: var(--v13-green-deep);
+}
+
+/* ── 무대 위 한 줄: 단계 배지 · 짧은 안내 · 요약 ──────────────── */
+.stargazer-v2 .v2-stage-top,
+.teacher-v2 .v2-stage-top,
+.hotelier-v2 .v2-stage-top {
+  left: 8px;
+  right: 8px;
+  top: 6px;
+}
+.stargazer-v2 .v2-stage-top .mg4-tool-badge,
+.teacher-v2 .v2-stage-top .mg4-tool-badge,
+.hotelier-v2 .v2-stage-top .mg4-tool-badge,
+.stargazer-v2 .v2-stage-top .mg4-summary,
+.teacher-v2 .v2-stage-top .mg4-summary,
+.hotelier-v2 .v2-stage-top .mg4-summary {
+  position: static;
+  left: auto;
+  top: auto;
+  right: auto;
+  bottom: auto;
+  transform: none;
+  max-width: 38%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--v13-ink-soft);
+  font-size: clamp(11px, 1.75vh, 13px);
+  padding: 2px 8px;
+}
+.stargazer-v2 .v2-stage-wrap.has-order-chip .v2-speech,
+.teacher-v2 .v2-stage-wrap.has-order-chip .v2-speech,
+.hotelier-v2 .v2-stage-wrap.has-order-chip .v2-speech {
+  display: none;
+}
+.stargazer-v2 .v2-top-chips,
+.teacher-v2 .v2-top-chips,
+.hotelier-v2 .v2-top-chips {
+  left: 10px;
+  transform: none;
+  top: 6px;
+}
+.stargazer-v2 .v2-stage-wrap.has-order-chip .v2-stage-top,
+.teacher-v2 .v2-stage-wrap.has-order-chip .v2-stage-top,
+.hotelier-v2 .v2-stage-wrap.has-order-chip .v2-stage-top {
+  justify-content: flex-end;
+}
+.stargazer-v2 .v2-stage-wrap.has-order-chip .v2-stage-top .mg4-tool-badge,
+.teacher-v2 .v2-stage-wrap.has-order-chip .v2-stage-top .mg4-tool-badge,
+.hotelier-v2 .v2-stage-wrap.has-order-chip .v2-stage-top .mg4-tool-badge {
+  display: none;
+}
+
+/* ── 트레이 보조 요소 ─────────────────────────────────────── */
+.stargazer-v2 .v2-tray-readout,
+.teacher-v2 .v2-tray-readout,
+.hotelier-v2 .v2-tray-readout {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--v13-ink);
+  white-space: nowrap;
+  flex: none;
+}
+.stargazer-v2 .v2-tray-note,
+.teacher-v2 .v2-tray-note,
+.hotelier-v2 .v2-tray-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--v13-ink);
+  font-size: clamp(12.5px, 1.8vh, 14px);
+}
+.stargazer-v2 .v2-tray-note.ok {
+  color: var(--v13-green);
+}
+.stargazer-v2 .v2-pick .work-img,
+.teacher-v2 .v2-pick .work-img,
+.hotelier-v2 .v2-pick .work-img {
+  border-radius: 8px;
+  flex: none;
+}
+
+/* ── 별지기(.stargazer-v2) — 초점 다이얼 슬라이더 ─────────────── */
+.stargazer-v2 .stargazer-focus-slider {
+  flex: 1 1 110px;
+  min-width: 80px;
+  height: 44px;
+  accent-color: #7e78c8;
+  cursor: pointer;
+}
+.stargazer-v2 .stargazer-vessel-pick {
+  gap: 6px;
+}
+
+/* ── 교사(.teacher-v2) — 낮은 화면의 동화 본문 쪽지 ───────────── */
+@media (max-height: 480px) and (max-width: 900px) {
+  .teacher-v2 .teacher-story-line {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: absolute;
+    top: 30px;
+    right: 8px;
+    bottom: auto;
+    left: auto;
+    width: min(30%, 240px);
+    max-height: calc(100% - 38px);
+    padding: 6px 10px;
+    z-index: 9;
+    border-radius: 12px;
+    background: rgba(255, 250, 240, 0.94);
+    border: 1px solid #e7bc4a;
+    box-shadow: 0 2px 8px rgba(70, 55, 40, 0.12);
+    font-family: var(--font-body);
+    font-weight: 700;
+    font-size: 12.5px;
+    line-height: 1.35;
+    color: var(--v13-ink);
+    text-align: center;
+    white-space: normal;
+    overflow: hidden;
+  }
+}
+
+/* ── 호텔리어(.hotelier-v2) — 진열 칩의 점 표시 ────────────────── */
+.hotelier-v2 .v2-pick {
+  position: relative;
+}
+.hotelier-v2 .hotelier-spot-pick.filled {
+  background: #EAF6F3;
+}
+.hotelier-v2 .hotelier-elsewhere-dot {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+}
+.hotelier-v2 .hotelier-empty-note {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 2px 12px;
+  border-radius: 999px;
+  background: rgba(255, 253, 248, 0.75);
+  border: 1px dashed rgba(95, 191, 179, 0.6);
+  color: #4b6b66;
+  font-weight: 700;
+  font-size: 13px;
+  white-space: nowrap;
+  flex: none;
+}
+.hotelier-v2 .v2-pick-filled-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #5fbfb3;
+  flex: none;
+}
+
+/* ── 낮은 가로 화면(667×320 · 844×390): 캔버스가 위 안내 줄을 피하도록 살짝 내린다 ── */
+@media (max-height: 480px) and (max-width: 900px) {
+  .stargazer-v2 .stargazer-canvas-wrap,
+  .teacher-v2 .teacher-canvas-wrap,
+  .hotelier-v2 .hotelier-canvas-wrap {
+    top: 20px;
+    bottom: 2px;
+    left: 4px;
+    right: 4px;
+  }
+}
+
+/* ── 낮은 가로 화면 컴팩트 — 버튼 44px 는 유지 ── */
+@media (max-height: 420px) {
+  .stargazer-v2 .baker-stage-wrap,
+  .teacher-v2 .baker-stage-wrap,
+  .hotelier-v2 .baker-stage-wrap {
+    padding-bottom: 5px;
+  }
+  .stargazer-v2 .activity-stage,
+  .teacher-v2 .activity-stage,
+  .hotelier-v2 .activity-stage {
+    margin: 4px 6px 0;
+  }
+  .stargazer-v2 .v2-stage-top .mg4-tool-badge,
+  .teacher-v2 .v2-stage-top .mg4-tool-badge,
+  .hotelier-v2 .v2-stage-top .mg4-tool-badge,
+  .stargazer-v2 .v2-stage-top .mg4-summary,
+  .teacher-v2 .v2-stage-top .mg4-summary,
+  .hotelier-v2 .v2-stage-top .mg4-summary {
+    font-size: 11px;
+    padding: 2px 7px;
+  }
+  .stargazer-v2 .v2-tray,
+  .teacher-v2 .v2-tray,
+  .hotelier-v2 .v2-tray {
+    padding: 5px 10px;
+    gap: 4px;
+    border-radius: 18px;
+  }
+  .stargazer-v2 .v2-tray-tab,
+  .teacher-v2 .v2-tray-tab,
+  .hotelier-v2 .v2-tray-tab {
+    padding: 0 11px;
+    font-size: 15px;
+  }
+  .stargazer-v2 .v2-pick,
+  .teacher-v2 .v2-pick,
+  .hotelier-v2 .v2-pick,
+  .stargazer-v2 .v2-ghost-btn,
+  .teacher-v2 .v2-ghost-btn,
+  .hotelier-v2 .v2-ghost-btn {
+    font-size: 15px;
+    padding: 0 11px;
+  }
+  .stargazer-v2 .v2-next-btn,
+  .teacher-v2 .v2-next-btn,
+  .hotelier-v2 .v2-next-btn {
+    min-height: 44px;
+    padding: 6px 14px;
+    font-size: 16px;
+  }
+  .stargazer-v2 .v2-tray-readout,
+  .teacher-v2 .v2-tray-readout,
+  .hotelier-v2 .v2-tray-readout {
+    font-size: 13px;
+  }
+  .stargazer-v2 .v2-tray-note,
+  .teacher-v2 .v2-tray-note,
+  .hotelier-v2 .v2-tray-note {
+    font-size: 12.5px;
+  }
+  .stargazer-v2 .v2-pick img,
+  .teacher-v2 .v2-pick img,
+  .hotelier-v2 .v2-pick img {
+    height: 24px;
+  }
+  .stargazer-v2 .v2-pick .work-img,
+  .teacher-v2 .v2-pick .work-img,
+  .hotelier-v2 .v2-pick .work-img {
+    width: 30px !important;
+    height: 30px !important;
+  }
+  .teacher-v2 .v2-pick-sub {
+    font-size: 11.5px;
+  }
+}
+@media (max-width: 720px) {
+  .stargazer-v2 .v2-tray-head,
+  .teacher-v2 .v2-tray-head,
+  .hotelier-v2 .v2-tray-head {
+    gap: 5px;
+  }
+  .stargazer-v2 .v2-tray-tab,
+  .teacher-v2 .v2-tray-tab,
+  .hotelier-v2 .v2-tray-tab {
+    padding: 0 9px;
+  }
+  .stargazer-v2 .v2-order-chip,
+  .teacher-v2 .v2-order-chip,
+  .hotelier-v2 .v2-order-chip {
+    padding: 0 10px;
+    gap: 4px;
+    font-size: 13.5px;
+  }
+  .teacher-v2 .teacher-story-line {
+    font-size: 11.5px;
+  }
+}

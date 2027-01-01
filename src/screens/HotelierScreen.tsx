@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useGame, activityDraftKey } from '../store/gameStore';
 import { serializeHotelierDraft } from '../domain/activityDrafts';
-import { CoinPill, Modal, XpPill, TopBar, WorkImg } from '../components/common';
+import { Modal, WorkImg } from '../components/common';
 import { Icon, conditionIcon } from '../components/Icon';
 import WorkResultModal from '../components/WorkResultModal';
 import WorksLimitModal from '../components/WorksLimitModal';
-import OrderCondCompact from '../components/OrderCondCompact';
 import type {
   HotelierBeddingId,
   HotelierCardId,
@@ -54,7 +53,19 @@ import {
 } from '../data/hotelier';
 import { allConditionsMet } from '../data/baker';
 import { getShopName } from '../domain/logic';
-import { josa } from '../domain/josa';
+import {
+  HOTELIER_S1_TABS,
+  HOTELIER_S2_TABS,
+  HOTELIER_S3_TABS,
+  HOTELIER_TAB_LABEL,
+  hotelierNextBlockReason,
+  orderChipText,
+  visibleTab,
+  type HotelierS1Tab,
+  type HotelierS2Tab,
+  type HotelierS3Tab,
+  type HotelierTab,
+} from '../domain/v2';
 import { rrPath, starPath } from '../render/canvas';
 import {
   drawHotelierRoom,
@@ -99,8 +110,9 @@ export const HOTELIER_ROOM_BOX = { x: 56, y: 76, s: 440 };
 export const HOTELIER_WELCOME_BOX = { x: 40, y: 40, W: 486, H: 484 };
 /** 2단계 자리 판정 반지름 (논리 px, 객실 상자 한 변 대비) */
 export const HOTELIER_SPOT_HIT_R = 0.09;
-/** 라운드13 — 낮은 가로 화면에서 캔버스 안 설명판을 빼고 객실 장면을 크게 놓는 상자 */
-export const HOTELIER_COMPACT_BOX = { x: 226, y: 6, s: 548 };
+/** 라운드13 — 낮은 가로 화면에서 캔버스 안 설명판을 빼고 객실 장면을 크게 놓는 상자
+ *  v2.0 — 위 안내 줄 아래에 들어오도록 조금 낮췄다 */
+export const HOTELIER_COMPACT_BOX = { x: 239, y: 36, s: 522 };
 
 /** 객실 상자 안 진열 자리 중심의 논리 좌표 */
 export function hotelierSpotPoint(spot: HotelierSpotId, box = HOTELIER_ROOM_BOX): { x: number; y: number } {
@@ -122,52 +134,6 @@ export function hotelierSpotHit(lx: number, ly: number, box = HOTELIER_ROOM_BOX)
     }
   }
   return best;
-}
-
-/** 가로 스크롤 줄 — 내용이 넘칠 때만 양끝 화살표(스크롤 단서)를 보여 준다 */
-function HScroll({ className = '', testId, children }: { className?: string; testId: string; children: React.ReactNode }) {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const [ov, setOv] = useState({ left: false, right: false });
-  const update = () => {
-    const el = ref.current;
-    if (!el) return;
-    const max = el.scrollWidth - el.clientWidth;
-    const left = el.scrollLeft > 2;
-    const right = max > 2 && el.scrollLeft < max - 2;
-    setOv((cur) => (cur.left === left && cur.right === right ? cur : { left, right }));
-  };
-  useEffect(() => {
-    update();
-    const el = ref.current;
-    if (!el) return;
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [children]);
-  const nudge = (dir: -1 | 1) => {
-    const el = ref.current;
-    if (!el) return;
-    const step = Math.max(110, el.clientWidth - 8);
-    el.scrollLeft = Math.max(0, Math.min(el.scrollWidth - el.clientWidth, el.scrollLeft + dir * step));
-    update();
-  };
-  return (
-    <div className={`h-scroll-wrap ${ov.left ? 'more-left' : ''} ${ov.right ? 'more-right' : ''}`}>
-      {ov.left && (
-        <button type="button" className="h-scroll-arrow left" data-testid={`${testId}-left`} aria-label="왼쪽으로 더 보기" onClick={() => nudge(-1)}>
-          <Icon name="arrowLeft" size={14} />
-        </button>
-      )}
-      <div className={`h-scroll ${className}`} ref={ref} onScroll={update} data-testid={testId}>
-        {children}
-      </div>
-      {ov.right && (
-        <button type="button" className="h-scroll-arrow right" data-testid={`${testId}-right`} aria-label="오른쪽으로 더 보기" onClick={() => nudge(1)}>
-          <Icon name="arrowRight" size={14} />
-        </button>
-      )}
-    </div>
-  );
 }
 
 function drawPanel(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r = 30): void {
@@ -196,7 +162,6 @@ export default function HotelierScreen() {
   const leaveBaker = useGame((s) => s.leaveBaker);
   const openBaker = useGame((s) => s.openBaker);
   const openAlbum = useGame((s) => s.openAlbum);
-  const openModal = useGame((s) => s.openModal);
   const setToast = useGame((s) => s.setToast);
 
   const mission = useMemo(
@@ -305,8 +270,11 @@ export default function HotelierScreen() {
   const [savingNow, setSavingNow] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
   const [, setLimitTried] = useState(false);
-  const [condDetailOpen, setCondDetailOpen] = useState(false);
   const [clearConfirm, setClearConfirm] = useState(false);
+  // ── v2.0 작업대 정리: 지금 단계의 도구 탭만 펼치고, 보조 기능은 더보기로 수납 ──
+  const [tab, setTab] = useState<HotelierTab>('theme');
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [orderOpen, setOrderOpen] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   // 라운드13 — 667×320·844×390처럼 낮은 가로 화면: 캔버스 안 설명판(작은 글씨)을 줄이고 작업면을 크게 보여 준다
@@ -450,9 +418,11 @@ export default function HotelierScreen() {
         };
       },
       stageBox: HOTELIER_STAGE_BOX,
-      roomBox: HOTELIER_ROOM_BOX,
+      get roomBox() {
+        return stateRef.current.compact ? HOTELIER_COMPACT_BOX : HOTELIER_ROOM_BOX;
+      },
       welcomeBox: HOTELIER_WELCOME_BOX,
-      spotPoint: (id: HotelierSpotId) => hotelierSpotPoint(id, HOTELIER_ROOM_BOX),
+      spotPoint: (id: HotelierSpotId) => hotelierSpotPoint(id, stateRef.current.compact ? HOTELIER_COMPACT_BOX : HOTELIER_ROOM_BOX),
       fw: FW,
       fh: FH,
     };
@@ -749,9 +719,6 @@ export default function HotelierScreen() {
   const freeXp = firstFree ? 5 : 0;
   const building = data.buildings.find((b) => b.jobId === 'hotelier');
   const shopName = getShopName(building);
-  const jobProgress = data.jobProgress.find((p) => p.jobId === 'hotelier');
-  const orderTitle = isFree ? '자유 창작' : mission?.orderTitle ?? '주문';
-  const orderFrom = isFree ? '나의 상상' : `${mission?.fromName ?? '손님'}의 부탁`;
   const hasWork =
     placements.length > 0 ||
     card !== 'welcome' ||
@@ -1041,29 +1008,46 @@ export default function HotelierScreen() {
   };
 
   const currentPlacement = hotelierPlacementAt(payload, spot);
-  const sparkle = hotelierSparkleLevel(payload);
+  const spotFilled = (id: HotelierSpotId) => placements.some((q) => q.spot === id);
+  const canUndo = history.length > 0;
 
-  const toolBadge =
+  // ── 표시 문구 (12~15자 안쪽의 짧은 안내) ──
+  const speech =
     step === 1
-      ? `1단계 · ${HOTELIER_THEME_BY_ID[theme].name} · ${HOTELIER_BEDDING_BY_ID[bedding].name} 침구 · ${HOTELIER_LIGHT_BY_ID[light].name}`
+      ? '테마·침구·조명을 골라요'
       : step === 2
-        ? decorated
-          ? `2단계 · ${HOTELIER_SPOT_BY_ID[spot].name} 꾸미는 중 — 다음은 웰컴 카드`
-          : `2단계 · 진열 자리를 눌러 내 작품·소품을 놓아요`
-        : `3단계 · ${HOTELIER_CARD_BY_ID[card].name} 카드 · ${HOTELIER_SEAL_BY_ID[seal].name} · ${HOTELIER_GIFT_BY_ID[gift].name}`;
+        ? '빈 자리를 눌러 작품을 놓아요'
+        : '카드·리본·기프트를 골라요';
+
+  const toolBadge = step === 1 ? '1단계 객실' : step === 2 ? '2단계 진열' : '3단계 웰컴';
 
   const summaryText =
     step === 1
-      ? `${HOTELIER_THEME_BY_ID[theme].name} · ${HOTELIER_BEDDING_BY_ID[bedding].name} · ${HOTELIER_LIGHT_BY_ID[light].name}`
+      ? `${HOTELIER_THEME_BY_ID[theme].name} · ${HOTELIER_BEDDING_BY_ID[bedding].name}`
       : step === 2
-        ? `${HOTELIER_SPOT_BY_ID[spot].name} · 진열 ${placements.length}/${HOTELIER_SPOTS.length} · 내 작품 ${hotelierWorkCount(payload)}개 · 반짝 배지 Lv.${sparkle}`
-        : `“${HOTELIER_CARD_BY_ID[card].text}” · ${HOTELIER_SEAL_BY_ID[seal].name} · ${HOTELIER_GIFT_BY_ID[gift].name}`;
+        ? `${HOTELIER_SPOT_BY_ID[spot].name} · 진열 ${placements.length}/${HOTELIER_SPOTS.length}`
+        : `${HOTELIER_CARD_BY_ID[card].name} · ${HOTELIER_SEAL_BY_ID[seal].name.replace(' 리본', '')} · ${HOTELIER_GIFT_BY_ID[gift].name}`;
 
-  const spotFilled = (id: HotelierSpotId) => placements.some((q) => q.spot === id);
+  // ── v2.0: 상단 바·트레이에 필요한 값 ──────────────────────────────
+  const unmetCount = checks.filter((c) => !c.met).length;
+  const orderChip = isFree ? '' : orderChipText(checks);
+  const blockReason = hotelierNextBlockReason(step, { decorated, unmet: unmetCount });
+  const s1Tabs = [...HOTELIER_S1_TABS];
+  const s2Tabs = [...HOTELIER_S2_TABS];
+  const s3Tabs = [...HOTELIER_S3_TABS];
+  const tabNow: HotelierTab = step === 1
+    ? visibleTab<HotelierS1Tab>(tab as HotelierS1Tab, s1Tabs as HotelierS1Tab[])
+    : step === 2
+      ? visibleTab<HotelierS2Tab>(tab as HotelierS2Tab, s2Tabs as HotelierS2Tab[])
+      : visibleTab<HotelierS3Tab>(tab as HotelierS3Tab, s3Tabs as HotelierS3Tab[]);
+  const openMore = () => {
+    sound.play('tap');
+    setMoreOpen((v) => !v);
+  };
 
   return (
     <div
-      className="screen baker-screen activity-screen farmer-screen hotelier-screen"
+      className="screen baker-screen activity-screen farmer-screen hotelier-screen hotelier-v2"
       data-testid="hotelier-screen"
       data-step={step}
       data-theme={theme}
@@ -1074,120 +1058,121 @@ export default function HotelierScreen() {
       data-gift={gift}
       data-spot={spot}
     >
-      <TopBar
-        left={
-          <>
-            <button className="btn btn-ghost btn-sm back-btn" data-testid="hotelier-back-btn" onClick={onBack}>
-              <Icon name="arrowLeft" size={15} /> <span>{shopName}{josa(shopName, '으로/로')}</span>
-            </button>
-            <span className="hud-village">
-              <Icon name="hotel" size={16} /> {isFree ? '자유 창작' : '호텔리어 주문'}
-            </span>
-          </>
-        }
-        center={
-          <>
-            <CoinPill coins={data.village.coins} />
-            <XpPill progress={jobProgress} />
-          </>
-        }
-        right={
-          <>
-            <button className="btn btn-hud btn-sage" data-testid="hotelier-album-btn" onClick={() => openAlbum()}>
-              <Icon name="book" size={18} />
-              <span className="hud-btn-label">앨범</span>
-            </button>
-            <button className="btn btn-hud btn-ghost" onClick={() => openModal('settings')}>
-              <Icon name="settings" size={18} />
-              <span className="hud-btn-label">설정</span>
-            </button>
-          </>
-        }
-      />
-
-      <div className="baker-body">
-        <aside className="order-panel farmer-order hotelier-order" data-testid="order-panel">
-          <div className="order-head">
-            <span className="order-icon" data-testid="order-icon">
-              <Icon name="hotel" size={26} strokeWidth={1.4} />
-            </span>
-            <div>
-              <div className="order-from">{orderFrom}</div>
-              <div className="order-title" data-testid="order-title">
-                {orderTitle}
-              </div>
-            </div>
-          </div>
-          {!isFree && (
-            <>
-              <div className="order-label">꼭 필요한 것 {conditions.length}가지</div>
-              <ul className="cond-list">
-                {checks.map((c) => (
-                  <li key={c.key} className={`cond-item ${c.met ? 'ok' : ''}`} data-testid={`cond-${c.key}`} data-met={c.met ? 'true' : 'false'}>
-                    <span className="cond-mark" aria-hidden="true">
-                      {c.met ? <Icon name="check" size={12} strokeWidth={2.2} /> : null}
-                    </span>
-                    <span className="cond-ico" aria-hidden="true">
-                      <Icon name={conditionIcon(c.key, condDefByKey.get(c.key)?.value)} size={17} />
-                    </span>
-                    <span className="cond-text">
-                      <b>{c.label}</b>
-                      <small>{c.met ? '했어요!' : c.hint}</small>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <OrderCondCompact checks={checks} open={condDetailOpen} onOpen={() => setCondDetailOpen(true)} onClose={() => setCondDetailOpen(false)} testIdPrefix="hotelier-cond" />
-              <div className="free-ribbon">
-                <Icon name="heart" size={16} />
-                <span>
-                  나머지는 <b>마음대로!</b>
-                  <small>테마·침구·조명·진열·웰컴 카드 모두 내 마음</small>
-                </span>
-              </div>
-            </>
-          )}
-          {isFree && (
-            <div className="free-ribbon big">
-              <Icon name="hotel" size={20} />
-              <span>
-                무엇이든 <b>마음대로!</b>
-                <small>구름 호텔 객실을 테마·내 작품·웰컴 카드로 꾸며요.</small>
-              </span>
-            </div>
-          )}
-          <div className="baker-steps step-tabs" role="tablist" aria-label="호텔리어 순서 — 단계를 눌러 언제든 돌아가요">
+      <header className="hud hud-v13 v2-hud">
+        <div className="hud-left">
+          <button className="btn btn-ghost btn-sm back-btn" data-testid="hotelier-back-btn" onClick={onBack}>
+            <Icon name="arrowLeft" size={15} /> <span>{shopName}</span>
+          </button>
+        </div>
+        <div className="hud-center">
+          <ol className="v2-steps" aria-label="호텔리어 순서">
             {(
               [
-                { id: 1 as Step, label: '객실', full: '1단계 · 객실 테마 & 침구·조명' },
-                { id: 2 as Step, label: '진열', full: '2단계 · 마을 작품 & 소품으로 꾸미기' },
-                { id: 3 as Step, label: '웰컴', full: '3단계 · 웰컴 카드 & 룸서비스 키' },
+                { id: 1 as Step, label: '객실' },
+                { id: 2 as Step, label: '진열' },
+                { id: 3 as Step, label: '웰컴' },
               ]
-            ).map((s) => (
-              <button
+            ).map((s, i) => (
+              <li
                 key={s.id}
-                type="button"
-                role="tab"
-                aria-selected={step === s.id}
-                className={`bstep step-tab ${step === s.id ? 'now' : ''} ${step > s.id ? 'done' : ''}`}
+                className={`v2-step ${step === s.id ? 'now' : ''} ${step > s.id ? 'done' : ''}`}
                 data-testid={`hotelier-step-tab-${s.id}`}
-                title={s.full}
-                onClick={() => goStep(s.id)}
+                aria-current={step === s.id ? 'step' : undefined}
               >
-                <b>{step > s.id ? <Icon name="check" size={10} strokeWidth={2.4} /> : s.id}</b>
-                {s.label}
-              </button>
+                <b>{i + 1}</b> {s.label}
+              </li>
             ))}
+          </ol>
+        </div>
+        <div className="hud-right">
+          <button
+            type="button"
+            className="btn-hud-v13 v2-undo"
+            data-testid="hotelier-undo-btn"
+            disabled={!canUndo}
+            aria-label="되돌리기"
+            title="되돌리기"
+            onClick={undo}
+          >
+            <Icon name="undo" size={17} />
+            <span className="hud-btn-label">되돌리기</span>
+          </button>
+          <button
+            type="button"
+            className="btn-hud-v13 v2-more-btn"
+            data-testid="hotelier-more-btn"
+            aria-label="더보기"
+            aria-expanded={moreOpen}
+            onClick={openMore}
+          >
+            <Icon name="menu" size={19} />
+          </button>
+        </div>
+      </header>
+
+      {moreOpen && (
+        <>
+          <button type="button" className="village-menu-backdrop" aria-label="더보기 닫기" onClick={() => setMoreOpen(false)} />
+          <div className="village-menu-panel v2-more-panel" data-testid="hotelier-more-panel" role="menu" aria-label="더보기">
+            {step === 3 ? (
+              <button type="button" className="village-menu-item" data-testid="hotelier-quick-btn-3" role="menuitem" onClick={() => { setMoreOpen(false); quickCompleteStep3(); }}>
+                <Icon name="sparkle" size={18} /> 빠르게 완성
+              </button>
+            ) : (
+              <button type="button" className="village-menu-item" data-testid="hotelier-quick-btn" role="menuitem" onClick={() => { setMoreOpen(false); quickCompleteStep2(); }}>
+                <Icon name="sparkle" size={18} /> 빠르게 완성
+              </button>
+            )}
+            <button type="button" className="village-menu-item" data-testid="hotelier-album-btn" role="menuitem" onClick={() => { setMoreOpen(false); openAlbum(); }}>
+              <Icon name="book" size={18} /> 앨범
+            </button>
+            {hasWork && (
+              <button type="button" className="village-menu-item" data-testid="hotelier-clear-btn" role="menuitem" onClick={() => { setMoreOpen(false); clearAll(); }}>
+                <Icon name="trash" size={18} /> 객실 비우기
+              </button>
+            )}
           </div>
-          {data.works.length >= 200 && (
-            <div className="works-limit-pill" data-testid="works-limit-pill">
-              <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 새 작품 저장 전에 하나를 정리해요
+        </>
+      )}
+
+      <div className="baker-body v2-body">
+        <div className={`baker-stage-wrap v2-stage-wrap ${!isFree && mission ? 'has-order-chip' : ''}`}>
+          {!isFree && mission && (
+            <div className="v2-top-chips">
+              <button
+                type="button"
+                className="v2-order-chip"
+                data-testid="hotelier-order-chip"
+                aria-label="주문 조건 전체 보기"
+                onClick={() => {
+                  sound.play('tap');
+                  setOrderOpen(true);
+                }}
+              >
+                <Icon name="hotel" size={13} /> {orderChip} <Icon name="arrowRight" size={12} />
+              </button>
             </div>
           )}
-        </aside>
+          {data.works.length >= 200 && (
+            <div className="v2-album-full" data-testid="works-limit-pill" role="alert">
+              <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 저장 전에 하나를 정리해요
+            </div>
+          )}
 
-        <div className="baker-stage-wrap">
-          <div className="activity-stage farmer-stage hotelier-stage" style={{ backgroundImage: `url(${assetUrl('img/stage-hotelier.jpg')})` }}>
+          <div
+            className="activity-stage farmer-stage hotelier-stage v2-stage"
+            data-testid="hotelier-stage"
+            style={{ backgroundImage: `url(${assetUrl('img/stage-hotelier.jpg')})` }}
+          >
+            <div className="v2-stage-top">
+              <span className="v2-stage-chip mg4-tool-badge" data-testid="hotelier-tool-badge">{toolBadge}</span>
+              {step === 3 && blockReason ? (
+                <span className="v2-block-pill" data-testid="hotelier-block-hint">{blockReason}</span>
+              ) : (
+                <span className="v2-speech" data-testid="hotelier-speech">{speech}</span>
+              )}
+              <span className="v2-stage-chip mg4-summary" data-testid="hotelier-summary">{summaryText}</span>
+            </div>
             <div className="farmer-canvas-wrap hotelier-canvas-wrap">
               <canvas
                 ref={canvasRef}
@@ -1200,356 +1185,384 @@ export default function HotelierScreen() {
                 onPointerDown={onCanvasPointerDown}
               />
             </div>
-            <span className="fashion-tool-badge farmer-tool-badge hotelier-tool-badge" data-testid="hotelier-tool-badge">
-              {toolBadge}
-            </span>
-            <div className="fashion-summary farmer-summary hotelier-summary" data-testid="hotelier-summary">
-              {summaryText}
-            </div>
-            {compactStage && (
-              <div className="small-goal" data-testid="hotelier-small-goal">
-                {toolBadge}
-              </div>
+          </div>
+
+          {/* ── v2.0 하단 떠 있는 크림 트레이 — 지금 단계에서 쓸 도구만 펼친다 ── */}
+          <div className="v2-tray hotelier-tray" data-testid="hotelier-tools" data-step={step}>
+            {step === 1 && (
+              <>
+                <div className="v2-tray-head">
+                  <div className="v2-tray-tabs" role="tablist" aria-label="객실 꾸미기 도구">
+                    {s1Tabs.map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        role="tab"
+                        aria-selected={tabNow === t}
+                        className={`v2-tray-tab ${tabNow === t ? 'on' : ''}`}
+                        data-testid={`hotelier-tab-${t}`}
+                        onClick={() => {
+                          sound.play('tap');
+                          setTab(t);
+                        }}
+                      >
+                        {HOTELIER_TAB_LABEL[t]}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="v2-tray-action">
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-lg v2-next-btn"
+                      data-testid="hotelier-step-next"
+                      onClick={() => goStep(2)}
+                    >
+                      다음: 진열 꾸미기 <Icon name="arrowRight" size={16} />
+                    </button>
+                  </div>
+                </div>
+                <div className="v2-tray-row" role="tabpanel" data-tab={tabNow}>
+                  {tabNow === 'theme' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">테마</span>
+                      {HOTELIER_THEMES.map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          className={`v2-pick v2-thumb-pick hotelier-theme-pick ${theme === t.id ? 'on' : ''}`}
+                          data-testid={`hotelier-theme-${t.id}`}
+                          aria-pressed={theme === t.id}
+                          title={t.hint}
+                          onClick={() => applyTheme(t.id)}
+                        >
+                          <img src={assetUrl(t.asset)} alt="" draggable={false} />
+                          <span className="v2-pick-name">{t.name}</span>
+                        </button>
+                      ))}
+                      <button type="button" className="v2-ghost-btn" data-testid="hotelier-reroll" title="다른 객실 받기" onClick={reroll}>
+                        <Icon name="dice" size={14} /> 다른 객실
+                      </button>
+                    </div>
+                  )}
+                  {tabNow === 'bedding' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">침구</span>
+                      {HOTELIER_BEDDINGS.map((b) => (
+                        <button
+                          key={b.id}
+                          type="button"
+                          className={`v2-pick v2-swatch-pick ${bedding === b.id ? 'on' : ''}`}
+                          data-testid={`hotelier-bedding-${b.id}`}
+                          aria-pressed={bedding === b.id}
+                          title={b.hint}
+                          onClick={() => applyBedding(b.id)}
+                        >
+                          <i className="v2-swatch" style={{ background: b.swatch }} aria-hidden="true" />
+                          <span className="v2-pick-name">{b.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {tabNow === 'light' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">조명</span>
+                      {HOTELIER_LIGHTS.map((l) => (
+                        <button
+                          key={l.id}
+                          type="button"
+                          className={`v2-pick hotelier-light-pick ${light === l.id ? 'on' : ''}`}
+                          data-testid={`hotelier-light-${l.id}`}
+                          aria-pressed={light === l.id}
+                          title={l.hint}
+                          onClick={() => applyLight(l.id)}
+                        >
+                          <i
+                            className="v2-swatch"
+                            style={{ background: l.dark ? 'linear-gradient(135deg,#4A58A8,#232B60)' : l.top }}
+                            aria-hidden="true"
+                          />
+                          <span className="v2-pick-name">{l.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+
+            {step === 2 && (
+              <>
+                <div className="v2-tray-head">
+                  <div className="v2-tray-tabs" role="tablist" aria-label="진열 도구">
+                    {s2Tabs.map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        role="tab"
+                        aria-selected={tabNow === t}
+                        className={`v2-tray-tab ${tabNow === t ? 'on' : ''}`}
+                        data-testid={`hotelier-tab-${t}`}
+                        onClick={() => {
+                          sound.play('tap');
+                          setTab(t);
+                        }}
+                      >
+                        {HOTELIER_TAB_LABEL[t]}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="v2-tray-action">
+                    {blockReason && (
+                      <span className="v2-block-hint" data-testid="hotelier-block-hint">{blockReason}</span>
+                    )}
+                    <button type="button" className="v2-ghost-btn" data-testid="hotelier-prev-btn" onClick={() => goStep(1)}>
+                      <Icon name="arrowLeft" size={14} /> 이전
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-primary btn-lg v2-next-btn ${blockReason ? 'is-blocked' : ''}`}
+                      data-testid="hotelier-step-next-2"
+                      disabled={!decorated}
+                      onClick={() => goStep(3)}
+                    >
+                      다음: 웰컴 카드 <Icon name="arrowRight" size={16} />
+                    </button>
+                  </div>
+                </div>
+                <div className="v2-tray-row" role="tabpanel" data-tab={tabNow}>
+                  {tabNow === 'spot' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">자리</span>
+                      {HOTELIER_SPOTS.map((s) => (
+                        <button
+                          key={s.id}
+                          type="button"
+                          className={`v2-pick hotelier-spot-pick ${spot === s.id ? 'on' : ''} ${spotFilled(s.id) ? 'filled' : ''}`}
+                          data-testid={`hotelier-spot-${s.id}`}
+                          aria-pressed={spot === s.id}
+                          title={s.hint}
+                          onClick={() => {
+                            if (spot === s.id) return;
+                            setSpot(s.id);
+                            sound.play('tap');
+                          }}
+                        >
+                          <span className="v2-pick-name">{s.name}</span>
+                          {spotFilled(s.id) && <i className="hotelier-spot-dot" aria-hidden="true" />}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        className="v2-ghost-btn"
+                        data-testid="hotelier-clear-spot-btn"
+                        disabled={!currentPlacement}
+                        onClick={clearSpot}
+                      >
+                        <Icon name="trash" size={14} /> 자리 비우기
+                      </button>
+                    </div>
+                  )}
+                  {tabNow === 'work' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">내 작품</span>
+                      {albumWorks.length === 0 && (
+                        <span className="hotelier-empty-note" data-testid="hotelier-work-empty">
+                          앨범에 진열할 작품이 없어요 — 기본 소품으로 꾸며요
+                        </span>
+                      )}
+                      {albumWorks.map((w, i) => {
+                        const kd = HOTELIER_WORK_KIND_BY_ID[w.jobId];
+                        const on = currentPlacement?.kind === 'work' && currentPlacement.workId === w.id;
+                        const placedElsewhere = placements.some((q) => q.kind === 'work' && q.workId === w.id && q.spot !== spot);
+                        return (
+                          <button
+                            key={w.id}
+                            type="button"
+                            className={`v2-pick v2-thumb-pick hotelier-work-pick ${on ? 'on' : ''}`}
+                            data-testid={`hotelier-work-${i}`}
+                            data-job={w.jobId}
+                            data-work-id={w.id}
+                            aria-pressed={on}
+                            title={`${kd?.jobName} · ${w.title}`}
+                            onClick={() => applyWork(w)}
+                          >
+                            <WorkImg payload={workPayloadOf(w)!} size={34} />
+                            <span className="v2-pick-name">{kd?.noun ?? '작품'}</span>
+                            {placedElsewhere && !on && <i className="hotelier-elsewhere-dot" aria-hidden="true" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {tabNow === 'prop' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">소품</span>
+                      {HOTELIER_PROPS.map((pr) => (
+                        <button
+                          key={pr.id}
+                          type="button"
+                          className={`v2-pick v2-thumb-pick ${currentPlacement?.kind === 'prop' && currentPlacement.prop === pr.id ? 'on' : ''}`}
+                          data-testid={`hotelier-prop-${pr.id}`}
+                          title={pr.hint}
+                          onClick={() => applyProp(pr.id)}
+                        >
+                          <img src={assetUrl(pr.asset)} alt="" draggable={false} />
+                          <span className="v2-pick-name">{pr.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+
+            {step === 3 && (
+              <>
+                <div className="v2-tray-head">
+                  <div className="v2-tray-tabs" role="tablist" aria-label="웰컴 카드 도구">
+                    {s3Tabs.map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        role="tab"
+                        aria-selected={tabNow === t}
+                        className={`v2-tray-tab ${tabNow === t ? 'on' : ''}`}
+                        data-testid={`hotelier-tab-${t}`}
+                        onClick={() => {
+                          sound.play('tap');
+                          setTab(t);
+                        }}
+                      >
+                        {HOTELIER_TAB_LABEL[t]}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="v2-tray-action">
+                    <button type="button" className="v2-ghost-btn" data-testid="hotelier-prev-btn" onClick={() => goStep(2)}>
+                      <Icon name="arrowLeft" size={14} /> 이전
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-primary btn-lg v2-next-btn v2-complete-btn ${blockReason ? 'is-blocked' : ''}`}
+                      data-testid="hotelier-complete-btn"
+                      onClick={onComplete}
+                    >
+                      객실 완성! <Icon name="sparkle" size={16} />
+                    </button>
+                  </div>
+                </div>
+                <div className="v2-tray-row" role="tabpanel" data-tab={tabNow}>
+                  {tabNow === 'card' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">카드</span>
+                      {HOTELIER_CARDS.map((cd) => (
+                        <button
+                          key={cd.id}
+                          type="button"
+                          className={`v2-pick ${card === cd.id ? 'on' : ''}`}
+                          data-testid={`hotelier-card-${cd.id}`}
+                          aria-pressed={card === cd.id}
+                          title={`${cd.text} — ${cd.sub}`}
+                          onClick={() => {
+                            if (card === cd.id) return;
+                            setCard(cd.id);
+                            sound.play('select');
+                          }}
+                        >
+                          <span className="v2-pick-name">{cd.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {tabNow === 'seal' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">리본</span>
+                      {HOTELIER_SEALS.map((sl) => (
+                        <button
+                          key={sl.id}
+                          type="button"
+                          className={`v2-pick v2-swatch-pick ${seal === sl.id ? 'on' : ''}`}
+                          data-testid={`hotelier-seal-${sl.id}`}
+                          aria-pressed={seal === sl.id}
+                          title={sl.name}
+                          onClick={() => {
+                            if (seal === sl.id) return;
+                            setSeal(sl.id);
+                            sound.play('select');
+                          }}
+                        >
+                          <i className="v2-swatch" style={{ background: sl.hex }} aria-hidden="true" />
+                          <span className="v2-pick-name">{sl.name.replace(' 리본', '')}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {tabNow === 'gift' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">기프트</span>
+                      {HOTELIER_GIFTS.map((gf) => (
+                        <button
+                          key={gf.id}
+                          type="button"
+                          className={`v2-pick v2-thumb-pick ${gift === gf.id ? 'on' : ''}`}
+                          data-testid={`hotelier-gift-${gf.id}`}
+                          aria-pressed={gift === gf.id}
+                          title={gf.hint}
+                          onClick={() => {
+                            if (gift === gf.id) return;
+                            setGift(gf.id);
+                            sound.play('select');
+                          }}
+                        >
+                          <img src={assetUrl(gf.asset)} alt="" draggable={false} />
+                          <span className="v2-pick-name">{gf.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
             )}
           </div>
-
-          <div className="baker-tools activity-tools fashion-tools farmer-tools hotelier-tools" data-testid="hotelier-tools">
-            <div className="activity-tool-scroll farmer-tool-scroll hotelier-tool-scroll">
-              {step === 1 && (
-                <>
-                  <div className="tool-group fashion-row hotelier-row-full">
-                    <span className="tool-label">
-                      1단계 · 객실 테마 <small>어떤 분위기의 객실일까요?</small>
-                    </span>
-                    <HScroll className="fashion-tool-row" testId="hotelier-theme-row">
-                      <div className="hotelier-card-row" role="group" aria-label="객실 테마 고르기">
-                        {HOTELIER_THEMES.map((t) => (
-                          <button
-                            key={t.id}
-                            type="button"
-                            className={`hotelier-pick-card hotelier-theme-card ${theme === t.id ? 'on' : ''}`}
-                            data-testid={`hotelier-theme-${t.id}`}
-                            aria-pressed={theme === t.id}
-                            title={t.hint}
-                            onClick={() => applyTheme(t.id)}
-                          >
-                            <img src={assetUrl(t.asset)} alt="" className="hotelier-pick-thumb hotelier-theme-thumb" draggable={false} />
-                            <span className="hotelier-pick-name">{t.name}</span>
-                            {theme === t.id && (
-                              <span className="thumb-check" aria-hidden="true">
-                                <Icon name="check" size={11} strokeWidth={2.4} />
-                              </span>
-                            )}
-                          </button>
-                        ))}
-                      </div>
-                    </HScroll>
-                  </div>
-                  <div className="tool-group fashion-row hotelier-row-full">
-                    <span className="tool-label">
-                      1단계 · 침구 색 <small>이불에 스며드는 색</small>
-                    </span>
-                    <HScroll className="fashion-tool-row" testId="hotelier-bedding-row">
-                      <div className="hotelier-chip-row">
-                        {HOTELIER_BEDDINGS.map((b) => (
-                          <button
-                            key={b.id}
-                            type="button"
-                            className={`tool-chip hotelier-bedding-chip ${bedding === b.id ? 'on' : ''}`}
-                            data-testid={`hotelier-bedding-${b.id}`}
-                            aria-pressed={bedding === b.id}
-                            title={b.hint}
-                            onClick={() => applyBedding(b.id)}
-                          >
-                            {bedding === b.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                            <span className="hotelier-swatch" style={{ background: b.swatch }} aria-hidden="true" />
-                            {b.name}
-                          </button>
-                        ))}
-                      </div>
-                    </HScroll>
-                  </div>
-                  <div className="tool-group fashion-row hotelier-row-full">
-                    <span className="tool-label">
-                      1단계 · 조명 분위기 <small>방에 드는 빛</small>
-                    </span>
-                    <HScroll className="fashion-tool-row" testId="hotelier-light-row">
-                      <div className="hotelier-chip-row">
-                        {HOTELIER_LIGHTS.map((l) => (
-                          <button
-                            key={l.id}
-                            type="button"
-                            className={`tool-chip hotelier-light-chip ${light === l.id ? 'on' : ''}`}
-                            data-testid={`hotelier-light-${l.id}`}
-                            aria-pressed={light === l.id}
-                            title={l.hint}
-                            onClick={() => applyLight(l.id)}
-                          >
-                            {light === l.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                            <span className="hotelier-light-dot" style={{ background: l.dark ? 'linear-gradient(135deg,#4A58A8,#232B60)' : l.top }} aria-hidden="true" />
-                            {l.name}
-                          </button>
-                        ))}
-                        <button type="button" className="btn btn-ghost btn-sm hotelier-dice-btn" data-testid="hotelier-reroll" title="다른 객실 받기" onClick={reroll}>
-                          <Icon name="dice" size={14} /> 다른 객실
-                        </button>
-                      </div>
-                    </HScroll>
-                  </div>
-                </>
-              )}
-
-              {step === 2 && (
-                <>
-                  <div className="tool-group fashion-row hotelier-row-full">
-                    <span className="tool-label">
-                      2단계 · 진열 자리 <small>빈 자리를 누르거나 칩으로 골라요</small>
-                    </span>
-                    <HScroll className="fashion-tool-row" testId="hotelier-spot-row">
-                      <div className="hotelier-chip-row" role="tablist" aria-label="진열 자리 고르기">
-                        {HOTELIER_SPOTS.map((s) => (
-                          <button
-                            key={s.id}
-                            type="button"
-                            role="tab"
-                            aria-selected={spot === s.id}
-                            className={`tool-chip hotelier-spot-chip ${spot === s.id ? 'on' : ''} ${spotFilled(s.id) ? 'filled' : ''}`}
-                            data-testid={`hotelier-spot-${s.id}`}
-                            aria-pressed={spot === s.id}
-                            title={s.hint}
-                            onClick={() => {
-                              if (spot === s.id) return;
-                              setSpot(s.id);
-                              sound.play('tap');
-                            }}
-                          >
-                            {spot === s.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                            {s.name}
-                            {spotFilled(s.id) && <span className="hotelier-spot-dot" aria-hidden="true" />}
-                          </button>
-                        ))}
-                      </div>
-                    </HScroll>
-                  </div>
-                  <div className="tool-group fashion-row hotelier-row-full">
-                    <span className="tool-label">
-                      2단계 · 내 작품 (앨범) <small>다른 9개 직업에서 만든 작품을 진열해요</small>
-                    </span>
-                    <HScroll className="fashion-tool-row" testId="hotelier-work-row">
-                      <div className="hotelier-card-row">
-                        {albumWorks.length === 0 && (
-                          <span className="hotelier-empty-note" data-testid="hotelier-work-empty">
-                            아직 앨범에 진열할 작품이 없어요 — 기본 소품으로도 꾸밀 수 있어요!
-                          </span>
-                        )}
-                        {albumWorks.map((w, i) => {
-                          const kd = HOTELIER_WORK_KIND_BY_ID[w.jobId];
-                          const on = currentPlacement?.kind === 'work' && currentPlacement.workId === w.id;
-                          const placedElsewhere = placements.some((q) => q.kind === 'work' && q.workId === w.id && q.spot !== spot);
-                          return (
-                            <button
-                              key={w.id}
-                              type="button"
-                              className={`hotelier-pick-card hotelier-work-card ${on ? 'on' : ''} ${placedElsewhere ? 'elsewhere' : ''}`}
-                              data-testid={`hotelier-work-${i}`}
-                              data-job={w.jobId}
-                              data-work-id={w.id}
-                              aria-pressed={on}
-                              title={`${kd?.jobName} · ${w.title}`}
-                              onClick={() => applyWork(w)}
-                            >
-                              <WorkImg payload={workPayloadOf(w)!} size={40} />
-                              <span className="hotelier-pick-name">{kd?.noun ?? '작품'}</span>
-                              {on && (
-                                <span className="thumb-check" aria-hidden="true">
-                                  <Icon name="check" size={11} strokeWidth={2.4} />
-                                </span>
-                              )}
-                              {placedElsewhere && !on && <span className="hotelier-elsewhere-dot" aria-hidden="true" />}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </HScroll>
-                  </div>
-                  <div className="tool-group fashion-row hotelier-row-full">
-                    <span className="tool-label">
-                      2단계 · 기본 호텔 소품 <small>아직 작품이 없어도 꾸밀 수 있어요</small>
-                    </span>
-                    <HScroll className="fashion-tool-row" testId="hotelier-prop-row">
-                      <div className="hotelier-chip-row">
-                        {HOTELIER_PROPS.map((pr) => (
-                          <button
-                            key={pr.id}
-                            type="button"
-                            className={`tool-chip hotelier-prop-chip ${currentPlacement?.kind === 'prop' && currentPlacement.prop === pr.id ? 'on' : ''}`}
-                            data-testid={`hotelier-prop-${pr.id}`}
-                            title={pr.hint}
-                            onClick={() => applyProp(pr.id)}
-                          >
-                            <img src={assetUrl(pr.asset)} alt="" className="hotelier-prop-thumb" draggable={false} />
-                            {pr.name}
-                          </button>
-                        ))}
-                      </div>
-                    </HScroll>
-                  </div>
-                </>
-              )}
-
-              {step === 3 && (
-                <>
-                  <div className="tool-group fashion-row hotelier-row-full">
-                    <span className="tool-label">
-                      3단계 · 웰컴 카드 문구 <small>카드에 크게 쓰여요</small>
-                    </span>
-                    <HScroll className="fashion-tool-row" testId="hotelier-card-row">
-                      <div className="hotelier-chip-row">
-                        {HOTELIER_CARDS.map((cd) => (
-                          <button
-                            key={cd.id}
-                            type="button"
-                            className={`tool-chip hotelier-card-chip ${card === cd.id ? 'on' : ''}`}
-                            data-testid={`hotelier-card-${cd.id}`}
-                            aria-pressed={card === cd.id}
-                            title={`${cd.text} — ${cd.sub}`}
-                            onClick={() => {
-                              if (card === cd.id) return;
-                              setCard(cd.id);
-                              sound.play('select');
-                            }}
-                          >
-                            {card === cd.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                            {cd.name}
-                          </button>
-                        ))}
-                      </div>
-                    </HScroll>
-                  </div>
-                  <div className="tool-group fashion-row hotelier-row-full">
-                    <span className="tool-label">
-                      3단계 · 리본·실링 색 <small>열쇠 태그와 카드 봉인</small>
-                    </span>
-                    <HScroll className="fashion-tool-row" testId="hotelier-seal-row">
-                      <div className="hotelier-chip-row">
-                        {HOTELIER_SEALS.map((sl) => (
-                          <button
-                            key={sl.id}
-                            type="button"
-                            className={`tool-chip hotelier-seal-chip ${seal === sl.id ? 'on' : ''}`}
-                            data-testid={`hotelier-seal-${sl.id}`}
-                            aria-pressed={seal === sl.id}
-                            title={sl.name}
-                            onClick={() => {
-                              if (seal === sl.id) return;
-                              setSeal(sl.id);
-                              sound.play('select');
-                            }}
-                          >
-                            {seal === sl.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                            <span className="hotelier-swatch" style={{ background: sl.hex }} aria-hidden="true" />
-                            {sl.name.replace(' 리본', '')}
-                          </button>
-                        ))}
-                      </div>
-                    </HScroll>
-                  </div>
-                  <div className="tool-group fashion-row hotelier-row-full">
-                    <span className="tool-label">
-                      3단계 · 웰컴 기프트 <small>손님께 드리는 작은 선물</small>
-                    </span>
-                    <HScroll className="fashion-tool-row" testId="hotelier-gift-row">
-                      <div className="hotelier-card-row">
-                        {HOTELIER_GIFTS.map((gf) => (
-                          <button
-                            key={gf.id}
-                            type="button"
-                            className={`hotelier-pick-card hotelier-gift-card ${gift === gf.id ? 'on' : ''}`}
-                            data-testid={`hotelier-gift-${gf.id}`}
-                            aria-pressed={gift === gf.id}
-                            title={gf.hint}
-                            onClick={() => {
-                              if (gift === gf.id) return;
-                              setGift(gf.id);
-                              sound.play('select');
-                            }}
-                          >
-                            <img src={assetUrl(gf.asset)} alt="" className="hotelier-pick-thumb hotelier-gift-thumb" draggable={false} />
-                            <span className="hotelier-pick-name">{gf.name}</span>
-                            {gift === gf.id && (
-                              <span className="thumb-check" aria-hidden="true">
-                                <Icon name="check" size={11} strokeWidth={2.4} />
-                              </span>
-                            )}
-                          </button>
-                        ))}
-                      </div>
-                    </HScroll>
-                  </div>
-                </>
-              )}
-            </div>
-
-            <div className="tool-actions fashion-actions farmer-actions hotelier-actions">
-              {step === 1 && (
-                <>
-                  <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="hotelier-step-next" onClick={() => goStep(2)}>
-                    다음: 진열 꾸미기 <Icon name="arrowRight" size={16} />
-                  </button>
-                </>
-              )}
-              {step === 2 && (
-                <>
-                  <button className="btn btn-ghost btn-sm" data-testid="hotelier-undo-btn" disabled={history.length === 0} onClick={undo}>
-                    <Icon name="undo" size={14} /> 되돌리기
-                  </button>
-                  <button className="btn btn-ghost btn-sm" data-testid="hotelier-clear-spot-btn" disabled={!currentPlacement} onClick={clearSpot}>
-                    <Icon name="trash" size={14} /> 이 자리 비우기
-                  </button>
-                  <button className="btn btn-ghost btn-sm" data-testid="hotelier-quick-btn" onClick={quickCompleteStep2}>
-                    <Icon name="sparkle" size={14} /> 빠른 완성
-                  </button>
-                  <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="hotelier-step-next-2" disabled={!decorated} onClick={() => goStep(3)}>
-                    다음: 웰컴 카드 <Icon name="arrowRight" size={16} />
-                  </button>
-                </>
-              )}
-              {step === 3 && (
-                <>
-                  <button className="btn btn-ghost btn-sm" data-testid="hotelier-clear-btn" disabled={!hasWork} onClick={clearAll}>
-                    <Icon name="trash" size={14} /> 전체 되돌리기
-                  </button>
-                  <button className="btn btn-ghost btn-sm" data-testid="hotelier-quick-btn-3" onClick={quickCompleteStep3}>
-                    <Icon name="sparkle" size={14} /> 빠른 완성
-                  </button>
-                  <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="hotelier-complete-btn" onClick={onComplete}>
-                    구름 호텔 객실 완성! <Icon name="sparkle" size={16} />
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-
-          {missing && missing.length > 0 && (
-            <div className="missing-card" data-testid="missing-card">
-              <div className="missing-head">거의 다 됐어요!</div>
-              <ul className="missing-list">
-                {missing.map((m) => (
-                  <li key={m.key}>
-                    <Icon name={conditionIcon(m.key, condDefByKey.get(m.key)?.value)} size={15} /> <b>{m.label}</b> — {m.hint}
-                  </li>
-                ))}
-              </ul>
-              <div className="missing-note">나머지는 정말 마음대로 해도 돼요!</div>
-              <div className="modal-actions">
-                <button className="btn btn-primary btn-sm" onClick={() => setMissing(null)} data-testid="missing-ok-btn">
-                  알겠어요!
-                </button>
-              </div>
-            </div>
-          )}
         </div>
       </div>
+
+      {orderOpen && mission && (
+        <Modal title={mission.orderTitle} icon="hotel" onClose={() => setOrderOpen(false)} className="confirm-card v2-order-modal" testId="hotelier-order-modal">
+          <p className="modal-text soft">{mission.fromName}의 부탁 · {orderChip}</p>
+          <ul className="cond-list">
+            {checks.map((c) => (
+              <li key={c.key} className={`cond-item ${c.met ? 'ok' : ''}`} data-testid={`cond-${c.key}`} data-met={c.met ? 'true' : 'false'}>
+                <span className="cond-mark" aria-hidden="true">{c.met ? <Icon name="check" size={12} strokeWidth={2.2} /> : null}</span>
+                <span className="cond-ico" aria-hidden="true"><Icon name={conditionIcon(c.key, condDefByKey.get(c.key)?.value)} size={17} /></span>
+                <span className="cond-text"><b>{c.label}</b><small>{c.hint}</small></span>
+              </li>
+            ))}
+          </ul>
+          <div className="modal-actions">
+            <button type="button" className="btn btn-primary" onClick={() => setOrderOpen(false)} data-testid="hotelier-order-close">
+              알겠어요
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {missing && missing.length > 0 && (
+        <Modal title="거의 다 됐어요!" icon="hotel" onClose={() => setMissing(null)} className="confirm-card v2-missing-modal" testId="missing-card">
+          <ul className="missing-list">
+            {missing.map((m) => (
+              <li key={m.key}>
+                <Icon name={conditionIcon(m.key, condDefByKey.get(m.key)?.value)} size={15} /> <b>{m.label}</b> — {m.hint}
+              </li>
+            ))}
+          </ul>
+          <div className="modal-actions">
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setMissing(null)} data-testid="missing-ok-btn">
+              알겠어요!
+            </button>
+          </div>
+        </Modal>
+      )}
 
       {clearConfirm && (
         <Modal title="객실 꾸밈을 모두 처음 상태로 돌릴까요?" icon="trash" onClose={() => setClearConfirm(false)} className="confirm-card" testId="hotelier-clear-confirm">
@@ -1621,7 +1634,7 @@ export default function HotelierScreen() {
       />
 
       {limitOpen && (
-        <WorksLimitModal jobLabel="구름 호텔" onClose={limitClose} onContinue={limitContinue} onCleanup={limitCleanup} />
+        <WorksLimitModal jobLabel={shopName} onClose={limitClose} onContinue={limitContinue} onCleanup={limitCleanup} />
       )}
     </div>
   );

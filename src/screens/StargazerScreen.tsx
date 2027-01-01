@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useGame, activityDraftKey } from '../store/gameStore';
 import { serializeStargazerDraft } from '../domain/activityDrafts';
-import { CoinPill, Modal, XpPill, TopBar, WorkImg } from '../components/common';
+import { Modal, WorkImg } from '../components/common';
 import { Icon, conditionIcon } from '../components/Icon';
 import WorkResultModal from '../components/WorkResultModal';
 import WorksLimitModal from '../components/WorksLimitModal';
-import OrderCondCompact from '../components/OrderCondCompact';
 import type {
   OrderCheck,
   RewardResult,
@@ -41,7 +40,17 @@ import {
 } from '../data/stargazer';
 import { allConditionsMet } from '../data/baker';
 import { getShopName } from '../domain/logic';
-import { josa } from '../domain/josa';
+import {
+  STARGAZER_S1_TABS,
+  STARGAZER_S3_TABS,
+  STARGAZER_TAB_LABEL,
+  orderChipText,
+  stargazerNextBlockReason,
+  visibleTab,
+  type StargazerS1Tab,
+  type StargazerS3Tab,
+  type StargazerTab,
+} from '../domain/v2';
 import { mulberry32, rrPath, starPath } from '../render/canvas';
 import { constellationPoint, drawStargazerArt, drawStargazerConstellation } from '../render/stargazer';
 import { sound } from '../audio/sound';
@@ -83,6 +92,11 @@ export const STARGAZER_CONNECT_BOX = 392;
 export const STARGAZER_STAR_HIT = 36;
 /** 3단계 미리보기 작품 상자 */
 export const STARGAZER_ART_BOX = { x: 74, y: 88, s: 424 };
+/** v2.0 — 낮은 가로 화면의 컴팩트 하늘 원·상자 (위 안내 줄 아래에 들어오도록 조금 낮춘다) */
+export const STARGAZER_COMPACT_S1 = { cx: 500, cy: 296, r: 256 };
+export const STARGAZER_COMPACT_S2 = { cx: 500, cy: 296, r: 250 };
+export const STARGAZER_COMPACT_S2_BOX = 424;
+export const STARGAZER_COMPACT_ART_BOX = { x: 260, y: 44, s: 480 };
 
 function clamp01(n: number): number {
   return Math.max(0, Math.min(1, n));
@@ -117,52 +131,6 @@ export function stargazerStarAt(
     }
   }
   return best >= 0 ? best : null;
-}
-
-/** 가로 스크롤 줄 — 내용이 넘칠 때만 양끝 화살표(스크롤 단서)를 보여 준다 */
-function HScroll({ className = '', testId, children }: { className?: string; testId: string; children: React.ReactNode }) {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const [ov, setOv] = useState({ left: false, right: false });
-  const update = () => {
-    const el = ref.current;
-    if (!el) return;
-    const max = el.scrollWidth - el.clientWidth;
-    const left = el.scrollLeft > 2;
-    const right = max > 2 && el.scrollLeft < max - 2;
-    setOv((cur) => (cur.left === left && cur.right === right ? cur : { left, right }));
-  };
-  useEffect(() => {
-    update();
-    const el = ref.current;
-    if (!el) return;
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [children]);
-  const nudge = (dir: -1 | 1) => {
-    const el = ref.current;
-    if (!el) return;
-    const step = Math.max(110, el.clientWidth - 8);
-    el.scrollLeft = Math.max(0, Math.min(el.scrollWidth - el.clientWidth, el.scrollLeft + dir * step));
-    update();
-  };
-  return (
-    <div className={`h-scroll-wrap ${ov.left ? 'more-left' : ''} ${ov.right ? 'more-right' : ''}`}>
-      {ov.left && (
-        <button type="button" className="h-scroll-arrow left" data-testid={`${testId}-left`} aria-label="왼쪽으로 더 보기" onClick={() => nudge(-1)}>
-          <Icon name="arrowLeft" size={14} />
-        </button>
-      )}
-      <div className={`h-scroll ${className}`} ref={ref} onScroll={update} data-testid={testId}>
-        {children}
-      </div>
-      {ov.right && (
-        <button type="button" className="h-scroll-arrow right" data-testid={`${testId}-right`} aria-label="오른쪽으로 더 보기" onClick={() => nudge(1)}>
-          <Icon name="arrowRight" size={14} />
-        </button>
-      )}
-    </div>
-  );
 }
 
 /** 밤하늘 원(렌즈 뷰) — 색조 그라데이션 + 작은 배경 별 + 가장자리 비네트 */
@@ -239,7 +207,6 @@ export default function StargazerScreen() {
   const leaveBaker = useGame((s) => s.leaveBaker);
   const openBaker = useGame((s) => s.openBaker);
   const openAlbum = useGame((s) => s.openAlbum);
-  const openModal = useGame((s) => s.openModal);
   const setToast = useGame((s) => s.setToast);
 
   const mission = useMemo(
@@ -322,8 +289,11 @@ export default function StargazerScreen() {
   const [savingNow, setSavingNow] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
   const [, setLimitTried] = useState(false);
-  const [condDetailOpen, setCondDetailOpen] = useState(false);
   const [clearConfirm, setClearConfirm] = useState(false);
+  // ── v2.0 작업대 정리: 지금 단계의 도구 탭만 펼치고, 보조 기능은 더보기로 수납 ──
+  const [tab, setTab] = useState<StargazerTab>('focus');
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [orderOpen, setOrderOpen] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   // 라운드13 — 낮은 가로 화면(667×320·844×390): 캔버스 안 설명판을 빼고 밤하늘·그릇을 크게 보여 준다
@@ -416,12 +386,22 @@ export default function StargazerScreen() {
           selected: s.selectedStar,
         };
       },
-      /** 별 i 의 캔버스 논리 좌표 (1·2단계 하늘 원 기준) */
+      /** 별 i 의 캔버스 논리 좌표 (1·2단계 하늘 원 기준 — 컴팩트 화면은 컴팩트 원 기준) */
       starPoint: (i: number) => {
         const s = stateRef.current;
         const def = STARGAZER_CONSTELLATION_BY_ID[s.constellation];
-        if (s.step === 1) return constellationPoint(def, i, STARGAZER_DISC.cx, STARGAZER_DISC.cy, STARGAZER_FOCUS_BOX);
-        return constellationPoint(def, i, STARGAZER_CONNECT_DISC.cx, STARGAZER_CONNECT_DISC.cy, STARGAZER_CONNECT_BOX);
+        if (s.step === 1) {
+          const D = s.compact ? STARGAZER_COMPACT_S1 : STARGAZER_DISC;
+          return constellationPoint(def, i, D.cx, D.cy, STARGAZER_FOCUS_BOX);
+        }
+        const D = s.compact ? STARGAZER_COMPACT_S2 : STARGAZER_CONNECT_DISC;
+        return constellationPoint(def, i, D.cx, D.cy, s.compact ? STARGAZER_COMPACT_S2_BOX : STARGAZER_CONNECT_BOX);
+      },
+      /** 지금 그려지는 하늘 원과 별 상자 (검증 스크립트용) */
+      disc: () => {
+        const s = stateRef.current;
+        if (s.step === 1) return s.compact ? STARGAZER_COMPACT_S1 : STARGAZER_DISC;
+        return s.compact ? STARGAZER_COMPACT_S2 : STARGAZER_CONNECT_DISC;
       },
       fw: FW,
       fh: FH,
@@ -449,7 +429,7 @@ export default function StargazerScreen() {
 
     if (s.step === 1) {
       // ── 1단계: 망원경 렌즈 뷰 ──
-      const D = s.compact ? { cx: 500, cy: 256, r: 242 } : STARGAZER_DISC;
+      const D = s.compact ? STARGAZER_COMPACT_S1 : STARGAZER_DISC;
       ctx.save();
       // 렌즈 테두리(두툼한 황동 링)
       ctx.beginPath();
@@ -632,8 +612,8 @@ export default function StargazerScreen() {
 
     if (s.step === 2) {
       // ── 2단계: 별자리 선 잇기 ──
-      const D = s.compact ? { cx: 500, cy: 280, r: 262 } : STARGAZER_CONNECT_DISC;
-      const cruxBox = s.compact ? 430 : STARGAZER_CONNECT_BOX;
+      const D = s.compact ? STARGAZER_COMPACT_S2 : STARGAZER_CONNECT_DISC;
+      const cruxBox = s.compact ? STARGAZER_COMPACT_S2_BOX : STARGAZER_CONNECT_BOX;
       // 흔들림(잘못 이었을 때) — 하늘 원만 살짝 흔든다
       let shake = 0;
       if (shakeRef.current) {
@@ -718,7 +698,7 @@ export default function StargazerScreen() {
 
     // ── 3단계: 그릇에 담고 꾸미기 ──
     if (s.compact) {
-      drawStargazerArt(ctx, payload, 226, 6, 548, { background: true });
+      drawStargazerArt(ctx, payload, STARGAZER_COMPACT_ART_BOX.x, STARGAZER_COMPACT_ART_BOX.y, STARGAZER_COMPACT_ART_BOX.s, { background: true });
       return;
     }
     drawPanel(ctx, 40, 30, 512, 508, 32);
@@ -808,9 +788,6 @@ export default function StargazerScreen() {
   const freeXp = firstFree ? 5 : 0;
   const building = data.buildings.find((b) => b.jobId === 'stargazer');
   const shopName = getShopName(building);
-  const jobProgress = data.jobProgress.find((p) => p.jobId === 'stargazer');
-  const orderTitle = isFree ? '자유 창작' : mission?.orderTitle ?? '주문';
-  const orderFrom = isFree ? '나의 상상' : `${mission?.fromName ?? '친구'}의 부탁`;
   const hasWork = focused || edges.length > 0 || vessel !== 'jar' || bead !== 'gold' || ribbon !== 'pink' || charm !== 'none';
 
   const snapshot = (): number[] => [...edges];
@@ -906,8 +883,8 @@ export default function StargazerScreen() {
       return;
     }
     const res = connectStargazerStars(cdef, edges, selectedStar, i);
-    const cd = compactStage ? { cx: 500, cy: 280, r: 262 } : STARGAZER_CONNECT_DISC;
-    const cb = compactStage ? 430 : STARGAZER_CONNECT_BOX;
+    const cd = compactStage ? STARGAZER_COMPACT_S2 : STARGAZER_CONNECT_DISC;
+    const cb = compactStage ? STARGAZER_COMPACT_S2_BOX : STARGAZER_CONNECT_BOX;
     if (res.result === 'added') {
       setHistory((h) => [...h.slice(-39), snapshot()]);
       setEdges(res.edges);
@@ -972,7 +949,7 @@ export default function StargazerScreen() {
     const lx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * FW;
     const ly = ((e.clientY - rect.top) / Math.max(1, rect.height)) * FH;
     const star = st.compact
-      ? stargazerStarAt(lx, ly, st.constellation, STARGAZER_STAR_HIT, { cx: 500, cy: 280, r: 262 }, 430)
+      ? stargazerStarAt(lx, ly, st.constellation, STARGAZER_STAR_HIT, STARGAZER_COMPACT_S2, STARGAZER_COMPACT_S2_BOX)
       : stargazerStarAt(lx, ly, st.constellation);
     if (star !== null) onStarTap(star);
   };
@@ -1183,31 +1160,52 @@ export default function StargazerScreen() {
   };
 
   const remainCount = remainingEdges(cdef, edges).length;
-  const toolBadge =
+  const focusPct = Math.round(focus * 100);
+  const hasExtras = vessel !== 'jar' || bead !== 'gold' || ribbon !== 'pink' || charm !== 'none';
+  const canUndo = history.length > 0;
+
+  // ── 표시 문구 (12~15자 안쪽의 짧은 안내) ──
+  const speech =
     step === 1
       ? focused
-        ? `1단계 · ${cdef.noun} 발견! — 다음은 별자리 선 잇기`
-        : `1단계 · 선명도가 100%가 될 때까지 다이얼을 맞춰 ${cdef.noun} 찾기`
+        ? '별자리를 찾았어요! 별을 이어요'
+        : '다이얼을 돌려 초점을 맞춰요'
       : step === 2
         ? edgesComplete
-          ? `2단계 · ${cdef.noun} 완성! — 다음은 그릇에 담기`
+          ? '별자리 완성! 그릇에 담아요'
           : selectedStar === null
-            ? `2단계 · 별을 눌러 선을 이어요 (${edges.length}/${cdef.edges.length})`
-            : '2단계 · 이어지는 별을 눌러요!'
-        : '3단계 · 그릇·구슬·리본·참으로 내 별빛 작품을 완성해요';
+            ? '별 하나를 눌러 선을 이어요'
+            : '이어지는 별을 눌러요'
+        : '그릇·구슬·리본·참을 골라요';
+
+  const toolBadge = step === 1 ? '1단계 초점' : step === 2 ? '2단계 별 잇기' : '3단계 그릇';
 
   const summaryText =
     step === 1
-      ? `${STARGAZER_TONE_BY_ID[tone].name} · 초점 ${Math.round(focus * 100)}% · 선명도 ${Math.round(clarity * 100)}%`
+      ? `초점 ${focusPct}% · 선명도 ${Math.round(clarity * 100)}%`
       : step === 2
         ? `${cdef.noun} · 이은 선 ${edges.length}/${cdef.edges.length}`
-        : `${STARGAZER_VESSEL_BY_ID[vessel].name} · ${STARGAZER_BEADS.find((b) => b.id === bead)?.name} · ${STARGAZER_RIBBONS.find((r) => r.id === ribbon)?.name}`;
+        : `${STARGAZER_VESSEL_BY_ID[vessel].name} · ${(STARGAZER_BEADS.find((b) => b.id === bead)?.name ?? '').replace(' 구슬', '')} · ${(STARGAZER_RIBBONS.find((r) => r.id === ribbon)?.name ?? '').replace(' 리본', '')}`;
 
-  const focusPct = Math.round(focus * 100);
+  // ── v2.0: 상단 바·트레이에 필요한 값 ──────────────────────────────
+  const unmetCount = checks.filter((c) => !c.met).length;
+  const orderChip = isFree ? '' : orderChipText(checks);
+  const blockReason = stargazerNextBlockReason(step, { focused, edgesLeft: remainCount, unmet: unmetCount });
+  const s1Tabs = [...STARGAZER_S1_TABS];
+  const s3Tabs = [...STARGAZER_S3_TABS];
+  const tabNow: StargazerTab = step === 1
+    ? visibleTab<StargazerS1Tab>(tab as StargazerS1Tab, s1Tabs as StargazerS1Tab[])
+    : step === 3
+      ? visibleTab<StargazerS3Tab>(tab as StargazerS3Tab, s3Tabs as StargazerS3Tab[])
+      : tab;
+  const openMore = () => {
+    sound.play('tap');
+    setMoreOpen((v) => !v);
+  };
 
   return (
     <div
-      className="screen baker-screen activity-screen farmer-screen stargazer-screen"
+      className="screen baker-screen activity-screen farmer-screen stargazer-screen stargazer-v2"
       data-testid="stargazer-screen"
       data-step={step}
       data-tone={tone}
@@ -1218,120 +1216,115 @@ export default function StargazerScreen() {
       data-charm={charm}
       data-focused={focused ? 'true' : 'false'}
     >
-      <TopBar
-        left={
-          <>
-            <button className="btn btn-ghost btn-sm back-btn" data-testid="stargazer-back-btn" onClick={onBack}>
-              <Icon name="arrowLeft" size={15} /> <span>{shopName}{josa(shopName, '으로/로')}</span>
-            </button>
-            <span className="hud-village">
-              <Icon name="telescope" size={16} /> {isFree ? '자유 창작' : '별지기 주문'}
-            </span>
-          </>
-        }
-        center={
-          <>
-            <CoinPill coins={data.village.coins} />
-            <XpPill progress={jobProgress} />
-          </>
-        }
-        right={
-          <>
-            <button className="btn btn-hud btn-sage" data-testid="stargazer-album-btn" onClick={() => openAlbum()}>
-              <Icon name="book" size={18} />
-              <span className="hud-btn-label">앨범</span>
-            </button>
-            <button className="btn btn-hud btn-ghost" onClick={() => openModal('settings')}>
-              <Icon name="settings" size={18} />
-              <span className="hud-btn-label">설정</span>
-            </button>
-          </>
-        }
-      />
-
-      <div className="baker-body">
-        <aside className="order-panel farmer-order stargazer-order" data-testid="order-panel">
-          <div className="order-head">
-            <span className="order-icon" data-testid="order-icon">
-              <Icon name="telescope" size={26} strokeWidth={1.4} />
-            </span>
-            <div>
-              <div className="order-from">{orderFrom}</div>
-              <div className="order-title" data-testid="order-title">
-                {orderTitle}
-              </div>
-            </div>
-          </div>
-          {!isFree && (
-            <>
-              <div className="order-label">꼭 필요한 것 {conditions.length}가지</div>
-              <ul className="cond-list">
-                {checks.map((c) => (
-                  <li key={c.key} className={`cond-item ${c.met ? 'ok' : ''}`} data-testid={`cond-${c.key}`} data-met={c.met ? 'true' : 'false'}>
-                    <span className="cond-mark" aria-hidden="true">
-                      {c.met ? <Icon name="check" size={12} strokeWidth={2.2} /> : null}
-                    </span>
-                    <span className="cond-ico" aria-hidden="true">
-                      <Icon name={conditionIcon(c.key, condDefByKey.get(c.key)?.value)} size={17} />
-                    </span>
-                    <span className="cond-text">
-                      <b>{c.label}</b>
-                      <small>{c.met ? '했어요!' : c.hint}</small>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <OrderCondCompact checks={checks} open={condDetailOpen} onOpen={() => setCondDetailOpen(true)} onClose={() => setCondDetailOpen(false)} testIdPrefix="stargazer-cond" />
-              <div className="free-ribbon">
-                <Icon name="heart" size={16} />
-                <span>
-                  나머지는 <b>마음대로!</b>
-                  <small>별자리·그릇·구슬·리본 모두 내 마음</small>
-                </span>
-              </div>
-            </>
-          )}
-          {isFree && (
-            <div className="free-ribbon big">
-              <Icon name="telescope" size={20} />
-              <span>
-                무엇이든 <b>마음대로!</b>
-                <small>망원경으로 별자리를 찾고 별빛 그릇에 담아요.</small>
-              </span>
-            </div>
-          )}
-          <div className="baker-steps step-tabs" role="tablist" aria-label="별지기 순서 — 단계를 눌러 언제든 돌아가요">
+      <header className="hud hud-v13 v2-hud">
+        <div className="hud-left">
+          <button className="btn btn-ghost btn-sm back-btn" data-testid="stargazer-back-btn" onClick={onBack}>
+            <Icon name="arrowLeft" size={15} /> <span>{shopName}</span>
+          </button>
+        </div>
+        <div className="hud-center">
+          <ol className="v2-steps" aria-label="별지기 순서">
             {(
               [
-                { id: 1 as Step, label: '초점', full: '1단계 · 망원경 초점 맞추기' },
-                { id: 2 as Step, label: '잇기', full: '2단계 · 별자리 선 잇기' },
-                { id: 3 as Step, label: '그릇', full: '3단계 · 그릇에 담고 꾸미기' },
+                { id: 1 as Step, label: '초점' },
+                { id: 2 as Step, label: '잇기' },
+                { id: 3 as Step, label: '그릇' },
               ]
-            ).map((s) => (
-              <button
+            ).map((s, i) => (
+              <li
                 key={s.id}
-                type="button"
-                role="tab"
-                aria-selected={step === s.id}
-                className={`bstep step-tab ${step === s.id ? 'now' : ''} ${step > s.id ? 'done' : ''}`}
+                className={`v2-step ${step === s.id ? 'now' : ''} ${step > s.id ? 'done' : ''}`}
                 data-testid={`stargazer-step-tab-${s.id}`}
-                title={s.full}
-                onClick={() => goStep(s.id)}
+                aria-current={step === s.id ? 'step' : undefined}
               >
-                <b>{step > s.id ? <Icon name="check" size={10} strokeWidth={2.4} /> : s.id}</b>
-                {s.label}
-              </button>
+                <b>{i + 1}</b> {s.label}
+              </li>
             ))}
+          </ol>
+        </div>
+        <div className="hud-right">
+          <button
+            type="button"
+            className="btn-hud-v13 v2-undo"
+            data-testid="stargazer-undo-btn"
+            disabled={!canUndo}
+            aria-label="되돌리기"
+            title="되돌리기"
+            onClick={undo}
+          >
+            <Icon name="undo" size={17} />
+            <span className="hud-btn-label">되돌리기</span>
+          </button>
+          <button
+            type="button"
+            className="btn-hud-v13 v2-more-btn"
+            data-testid="stargazer-more-btn"
+            aria-label="더보기"
+            aria-expanded={moreOpen}
+            onClick={openMore}
+          >
+            <Icon name="menu" size={19} />
+          </button>
+        </div>
+      </header>
+
+      {moreOpen && (
+        <>
+          <button type="button" className="village-menu-backdrop" aria-label="더보기 닫기" onClick={() => setMoreOpen(false)} />
+          <div className="village-menu-panel v2-more-panel" data-testid="stargazer-more-panel" role="menu" aria-label="더보기">
+            <button type="button" className="village-menu-item" data-testid="stargazer-quick-btn" role="menuitem" onClick={() => { setMoreOpen(false); quickComplete(); }}>
+              <Icon name="sparkle" size={18} /> 빠르게 완성
+            </button>
+            <button type="button" className="village-menu-item" data-testid="stargazer-album-btn" role="menuitem" onClick={() => { setMoreOpen(false); openAlbum(); }}>
+              <Icon name="book" size={18} /> 앨범
+            </button>
+            {hasExtras && (
+              <button type="button" className="village-menu-item" data-testid="stargazer-clear-btn" role="menuitem" onClick={() => { setMoreOpen(false); clearAll(); }}>
+                <Icon name="trash" size={18} /> 꾸밈 비우기
+              </button>
+            )}
           </div>
-          {data.works.length >= 200 && (
-            <div className="works-limit-pill" data-testid="works-limit-pill">
-              <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 새 작품 저장 전에 하나를 정리해요
+        </>
+      )}
+
+      <div className="baker-body v2-body">
+        <div className={`baker-stage-wrap v2-stage-wrap ${!isFree && mission ? 'has-order-chip' : ''}`}>
+          {!isFree && mission && (
+            <div className="v2-top-chips">
+              <button
+                type="button"
+                className="v2-order-chip"
+                data-testid="stargazer-order-chip"
+                aria-label="주문 조건 전체 보기"
+                onClick={() => {
+                  sound.play('tap');
+                  setOrderOpen(true);
+                }}
+              >
+                <Icon name="telescope" size={13} /> {orderChip} <Icon name="arrowRight" size={12} />
+              </button>
             </div>
           )}
-        </aside>
+          {data.works.length >= 200 && (
+            <div className="v2-album-full" data-testid="works-limit-pill" role="alert">
+              <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 저장 전에 하나를 정리해요
+            </div>
+          )}
 
-        <div className="baker-stage-wrap">
-          <div className="activity-stage farmer-stage stargazer-stage" style={{ backgroundImage: `url(${assetUrl('img/stage-stargazer.jpg')})` }}>
+          <div
+            className="activity-stage farmer-stage stargazer-stage v2-stage"
+            data-testid="stargazer-stage"
+            style={{ backgroundImage: `url(${assetUrl('img/stage-stargazer.jpg')})` }}
+          >
+            <div className="v2-stage-top">
+              <span className="v2-stage-chip mg4-tool-badge" data-testid="stargazer-tool-badge">{toolBadge}</span>
+              {step === 3 && blockReason ? (
+                <span className="v2-block-pill" data-testid="stargazer-block-hint">{blockReason}</span>
+              ) : (
+                <span className="v2-speech" data-testid="stargazer-speech">{speech}</span>
+              )}
+              <span className="v2-stage-chip mg4-summary" data-testid="stargazer-summary">{summaryText}</span>
+            </div>
             <div className="farmer-canvas-wrap stargazer-canvas-wrap">
               <canvas
                 ref={canvasRef}
@@ -1344,60 +1337,58 @@ export default function StargazerScreen() {
                 onPointerDown={onCanvasPointerDown}
               />
             </div>
-            <span className="fashion-tool-badge farmer-tool-badge stargazer-tool-badge" data-testid="stargazer-tool-badge">
-              {toolBadge}
-            </span>
-            <div className="fashion-summary farmer-summary stargazer-summary" data-testid="stargazer-summary">
-              {summaryText}
-            </div>
-            {compactStage && (
-              <div className="small-goal" data-testid="stargazer-small-goal">
-                {step === 1 ? `초점 ${focusPct}% · 선명도 ${Math.round(clarity * 100)}% — ${focused ? `${cdef.noun} 발견!` : '선명도가 100%가 될 때까지 다이얼을 맞춰 주세요'}` : toolBadge}
-              </div>
-            )}
           </div>
 
-          <div className="baker-tools activity-tools fashion-tools farmer-tools stargazer-tools" data-testid="stargazer-tools">
-            <div className="activity-tool-scroll farmer-tool-scroll stargazer-tool-scroll">
-              {step === 1 && (
-                <>
-                  <div className="tool-group fashion-row stargazer-row-full">
-                    <span className="tool-label">
-                      1단계 · 밤하늘 색조 <small>· 다른 색으로 바꿔도 별자리는 그대로예요</small>
-                    </span>
-                    <HScroll className="fashion-tool-row" testId="stargazer-tone-row">
-                      <div className="stargazer-chip-row" role="group" aria-label="밤하늘 색조 고르기">
-                        {STARGAZER_TONES.map((t) => (
-                          <button
-                            key={t.id}
-                            type="button"
-                            className={`tool-chip stargazer-tone-chip ${tone === t.id ? 'on' : ''}`}
-                            data-testid={`stargazer-tone-${t.id}`}
-                            aria-pressed={tone === t.id}
-                            title={t.hint}
-                            onClick={() => applyTone(t.id)}
-                          >
-                            {tone === t.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                            <span className="stargazer-tone-swatch" style={{ background: `linear-gradient(180deg, ${t.deep}, ${t.light})` }} aria-hidden="true" />
-                            {t.noun}
-                          </button>
-                        ))}
-                      </div>
-                    </HScroll>
+          {/* ── v2.0 하단 떠 있는 크림 트레이 — 지금 단계에서 쓸 도구만 펼친다 ── */}
+          <div className="v2-tray stargazer-tray" data-testid="stargazer-tools" data-step={step}>
+            {step === 1 && (
+              <>
+                <div className="v2-tray-head">
+                  <div className="v2-tray-tabs" role="tablist" aria-label="초점 도구">
+                    {s1Tabs.map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        role="tab"
+                        aria-selected={tabNow === t}
+                        className={`v2-tray-tab ${tabNow === t ? 'on' : ''}`}
+                        data-testid={`stargazer-tab-${t}`}
+                        onClick={() => {
+                          sound.play('tap');
+                          setTab(t);
+                        }}
+                      >
+                        {STARGAZER_TAB_LABEL[t]}
+                      </button>
+                    ))}
                   </div>
-                  <div className="tool-group fashion-row stargazer-row-full">
-                    <span className="tool-label">
-                      초점 다이얼 <small>· {focused ? '딱 맞았어요!' : `지금 ${focusPct}% — 슬라이더·[−][+]·방향키`}</small>
-                    </span>
-                    <div className="stargazer-focus-row">
+                  <div className="v2-tray-action">
+                    {blockReason && (
+                      <span className="v2-block-hint" data-testid="stargazer-block-hint">{blockReason}</span>
+                    )}
+                    <button
+                      type="button"
+                      className={`btn btn-primary btn-lg v2-next-btn ${blockReason ? 'is-blocked' : ''}`}
+                      data-testid="stargazer-step-next"
+                      disabled={!focused}
+                      onClick={() => goStep(2)}
+                    >
+                      다음: 별 잇기 <Icon name="arrowRight" size={16} />
+                    </button>
+                  </div>
+                </div>
+                <div className="v2-tray-row" role="tabpanel" data-tab={tabNow}>
+                  {tabNow === 'focus' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">초점</span>
                       <button
                         type="button"
-                        className="btn btn-ghost btn-sm stargazer-focus-btn"
+                        className="v2-round-btn"
                         data-testid="stargazer-focus-minus"
                         aria-label="초점 줄이기"
                         onClick={() => applyFocus(focus - 0.02)}
                       >
-                        <Icon name="minus" size={14} />
+                        <Icon name="minus" size={15} />
                       </button>
                       <input
                         type="range"
@@ -1409,208 +1400,272 @@ export default function StargazerScreen() {
                         data-testid="stargazer-focus-slider"
                         aria-label="망원경 초점 다이얼"
                         aria-valuetext={`선명도 ${Math.round(clarity * 100)}%`}
+                        title={focused ? '초점이 딱 맞았어요!' : '선명도가 100%가 될 때까지 다이얼을 맞춰 주세요'}
                         onChange={(e) => applyFocus(Number(e.target.value) / 100)}
                       />
                       <button
                         type="button"
-                        className="btn btn-ghost btn-sm stargazer-focus-btn"
+                        className="v2-round-btn"
                         data-testid="stargazer-focus-plus"
                         aria-label="초점 키우기"
                         onClick={() => applyFocus(focus + 0.02)}
                       >
-                        <Icon name="plus" size={14} />
+                        <Icon name="plus" size={15} />
                       </button>
-                      <button type="button" className="btn btn-ghost btn-sm stargazer-dice-btn" data-testid="stargazer-reroll" title="다른 밤하늘·별자리 받기" onClick={rerollSky}>
+                      <span className="v2-tray-readout" data-testid="stargazer-clarity-readout">
+                        선명도 {Math.round(clarity * 100)}%
+                      </span>
+                    </div>
+                  )}
+                  {tabNow === 'tone' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">밤하늘</span>
+                      {STARGAZER_TONES.map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          className={`v2-pick v2-swatch-pick ${tone === t.id ? 'on' : ''}`}
+                          data-testid={`stargazer-tone-${t.id}`}
+                          aria-pressed={tone === t.id}
+                          title={t.hint}
+                          onClick={() => applyTone(t.id)}
+                        >
+                          <i className="v2-swatch" style={{ background: `linear-gradient(180deg, ${t.deep}, ${t.light})` }} aria-hidden="true" />
+                          <span className="v2-pick-name">{t.noun}</span>
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        className="v2-ghost-btn"
+                        data-testid="stargazer-reroll"
+                        title="다른 밤하늘·별자리 받기"
+                        onClick={rerollSky}
+                      >
                         <Icon name="dice" size={14} /> 다른 밤하늘
                       </button>
                     </div>
-                  </div>
-                </>
-              )}
+                  )}
+                </div>
+              </>
+            )}
 
-              {step === 2 && (
-                <>
-                  <div className="tool-group fashion-row stargazer-row-full">
-                    <span className="tool-label">
-                      2단계 · 별자리 선 잇기 <small>· 남은 선 {remainCount}개</small>
+            {step === 2 && (
+              <>
+                <div className="v2-tray-head">
+                  <div className="v2-tray-tabs v2-tray-static" aria-label="별자리 선 잇기">
+                    <span className="v2-tray-label">별자리 선 잇기</span>
+                  </div>
+                  <div className="v2-tray-action">
+                    {blockReason && (
+                      <span className="v2-block-hint" data-testid="stargazer-block-hint">{blockReason}</span>
+                    )}
+                    <button type="button" className="v2-ghost-btn" data-testid="stargazer-prev-btn" onClick={() => goStep(1)}>
+                      <Icon name="arrowLeft" size={14} /> 이전
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-primary btn-lg v2-next-btn ${blockReason ? 'is-blocked' : ''}`}
+                      data-testid="stargazer-step-next-2"
+                      disabled={!edgesComplete}
+                      onClick={() => goStep(3)}
+                    >
+                      다음: 그릇 꾸미기 <Icon name="arrowRight" size={16} />
+                    </button>
+                  </div>
+                </div>
+                <div className="v2-tray-row">
+                  <div className="v2-tray-options">
+                    <span className={`v2-tray-note ${edgesComplete ? 'ok' : ''}`}>
+                      <Icon name="stars" size={13} /> 남은 선 {remainCount}개 · 이은 선 {edges.length}/{cdef.edges.length}
                     </span>
-                    <div className="stargazer-tip">
-                      밤하늘 원 안의 <b>별 하나를 누르고</b>, 이어지는 <b>다른 별을 누르면</b> 반짝 선이 그어져요. 이어지지 않는 별을 누르면 부드럽게 알려 줘요. 모두 이으면 별자리 완성!
+                    <span className="v2-tray-note">
+                      <Icon name="tap" size={13} /> 별을 차례로 눌러 이어요
+                    </span>
+                    <button
+                      type="button"
+                      className="v2-ghost-btn"
+                      data-testid="stargazer-clear-edges-btn"
+                      disabled={edges.length === 0}
+                      onClick={clearEdges}
+                    >
+                      <Icon name="trash" size={14} /> 모두 풀기
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {step === 3 && (
+              <>
+                <div className="v2-tray-head">
+                  <div className="v2-tray-tabs" role="tablist" aria-label="그릇 꾸미기 도구">
+                    {s3Tabs.map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        role="tab"
+                        aria-selected={tabNow === t}
+                        className={`v2-tray-tab ${tabNow === t ? 'on' : ''}`}
+                        data-testid={`stargazer-tab-${t}`}
+                        onClick={() => {
+                          sound.play('tap');
+                          setTab(t);
+                        }}
+                      >
+                        {STARGAZER_TAB_LABEL[t]}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="v2-tray-action">
+                    <button type="button" className="v2-ghost-btn" data-testid="stargazer-prev-btn" onClick={() => goStep(2)}>
+                      <Icon name="arrowLeft" size={14} /> 이전
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-primary btn-lg v2-next-btn v2-complete-btn ${blockReason ? 'is-blocked' : ''}`}
+                      data-testid="stargazer-complete-btn"
+                      onClick={onComplete}
+                    >
+                      별빛 작품 완성! <Icon name="sparkle" size={16} />
+                    </button>
+                  </div>
+                </div>
+                <div className="v2-tray-row" role="tabpanel" data-tab={tabNow}>
+                  {tabNow === 'vessel' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">그릇</span>
+                      {STARGAZER_VESSELS.map((v) => (
+                        <button
+                          key={v.id}
+                          type="button"
+                          className={`v2-pick v2-thumb-pick stargazer-vessel-pick ${vessel === v.id ? 'on' : ''}`}
+                          data-testid={`stargazer-vessel-${v.id}`}
+                          aria-pressed={vessel === v.id}
+                          title={v.hint}
+                          onClick={() => {
+                            setVessel(v.id);
+                            sound.play('page');
+                          }}
+                        >
+                          <WorkImg payload={{ ...payload, vessel: v.id }} size={34} />
+                          <span className="v2-pick-name">{v.name}</span>
+                        </button>
+                      ))}
                     </div>
-                  </div>
-                </>
-              )}
-
-              {step === 3 && (
-                <>
-                  <div className="tool-group fashion-row stargazer-row-full">
-                    <span className="tool-label">3단계 · 그릇을 골라요 <small>· 별자리를 담을 그릇</small></span>
-                    <HScroll className="fashion-tool-row" testId="stargazer-vessel-row">
-                      <div className="stargazer-vessel-row">
-                        {STARGAZER_VESSELS.map((v) => (
-                          <button
-                            key={v.id}
-                            type="button"
-                            className={`stargazer-vessel-card ${vessel === v.id ? 'on' : ''}`}
-                            data-testid={`stargazer-vessel-${v.id}`}
-                            aria-pressed={vessel === v.id}
-                            title={v.hint}
-                            onClick={() => {
-                              setVessel(v.id);
-                              sound.play('page');
-                            }}
-                          >
-                            <WorkImg payload={{ ...payload, vessel: v.id }} size={46} />
-                            <span className="stargazer-vessel-name">{v.name}</span>
-                            {vessel === v.id && (
-                              <span className="thumb-check" aria-hidden="true">
-                                <Icon name="check" size={11} strokeWidth={2.4} />
-                              </span>
-                            )}
-                          </button>
-                        ))}
-                      </div>
-                    </HScroll>
-                  </div>
-                  <div className="tool-group fashion-row stargazer-row-full">
-                    <span className="tool-label">밤하늘 구슬 색</span>
-                    <HScroll className="fashion-tool-row" testId="stargazer-bead-row">
-                      <div className="stargazer-chip-row">
-                        {STARGAZER_BEADS.map((b) => (
-                          <button
-                            key={b.id}
-                            type="button"
-                            className={`tool-chip stargazer-bead-chip ${bead === b.id ? 'on' : ''}`}
-                            data-testid={`stargazer-bead-${b.id}`}
-                            aria-pressed={bead === b.id}
-                            title={b.hint}
-                            onClick={() => {
-                              setBead(b.id);
-                              sound.play('select');
-                            }}
-                          >
-                            {bead === b.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                            <span className="stargazer-bead-swatch" style={{ background: b.hex }} aria-hidden="true" />
-                            {b.name.replace(' 구슬', '')}
-                          </button>
-                        ))}
-                      </div>
-                    </HScroll>
-                  </div>
-                  <div className="tool-group fashion-row stargazer-row-full">
-                    <span className="tool-label">리본</span>
-                    <HScroll className="fashion-tool-row" testId="stargazer-ribbon-row">
-                      <div className="stargazer-chip-row">
-                        {STARGAZER_RIBBONS.map((r) => (
-                          <button
-                            key={r.id}
-                            type="button"
-                            className={`tool-chip stargazer-ribbon-chip ${ribbon === r.id ? 'on' : ''}`}
-                            data-testid={`stargazer-ribbon-${r.id}`}
-                            aria-pressed={ribbon === r.id}
-                            title={r.name}
-                            onClick={() => {
-                              setRibbon(r.id);
-                              sound.play('select');
-                            }}
-                          >
-                            {ribbon === r.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                            <span className="stargazer-ribbon-swatch" style={{ background: r.hex }} aria-hidden="true" />
-                            {r.name.replace(' 리본', '')}
-                          </button>
-                        ))}
-                      </div>
-                    </HScroll>
-                  </div>
-                  <div className="tool-group fashion-row stargazer-row-full">
-                    <span className="tool-label">장식 참</span>
-                    <HScroll className="fashion-tool-row" testId="stargazer-charm-row">
-                      <div className="stargazer-chip-row">
-                        {STARGAZER_CHARMS.map((c) => (
-                          <button
-                            key={c.id}
-                            type="button"
-                            className={`tool-chip stargazer-charm-chip ${charm === c.id ? 'on' : ''}`}
-                            data-testid={`stargazer-charm-${c.id}`}
-                            aria-pressed={charm === c.id}
-                            title={c.hint}
-                            onClick={() => {
-                              setCharm(c.id);
-                              sound.play('stamp');
-                            }}
-                          >
-                            {charm === c.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                            {c.asset ? <img src={assetUrl(c.asset)} alt="" className="stargazer-charm-thumb" draggable={false} /> : <span className="stargazer-charm-none" aria-hidden="true">✕</span>}
-                            {c.id === 'none' ? '없음' : c.name.replace(' 참', '')}
-                          </button>
-                        ))}
-                      </div>
-                    </HScroll>
-                  </div>
-                </>
-              )}
-            </div>
-
-            <div className="tool-actions fashion-actions farmer-actions stargazer-actions">
-              {step === 1 && (
-                <>
-                  <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="stargazer-step-next" disabled={!focused} onClick={() => goStep(2)}>
-                    다음: 별 잇기 <Icon name="arrowRight" size={16} />
-                  </button>
-                </>
-              )}
-              {step === 2 && (
-                <>
-                  <button className="btn btn-ghost btn-sm" data-testid="stargazer-undo-btn" disabled={history.length === 0} onClick={undo}>
-                    <Icon name="undo" size={14} /> 되돌리기
-                  </button>
-                  <button className="btn btn-ghost btn-sm" data-testid="stargazer-clear-edges-btn" disabled={edges.length === 0} onClick={clearEdges}>
-                    <Icon name="trash" size={14} /> 모두 풀기
-                  </button>
-                  <button className="btn btn-ghost btn-sm" data-testid="stargazer-quick-btn" onClick={quickComplete}>
-                    <Icon name="sparkle" size={14} /> 빠른 완성
-                  </button>
-                  <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="stargazer-step-next-2" disabled={!edgesComplete} onClick={() => goStep(3)}>
-                    다음: 그릇 꾸미기 <Icon name="arrowRight" size={16} />
-                  </button>
-                </>
-              )}
-              {step === 3 && (
-                <>
-                  <button className="btn btn-ghost btn-sm" data-testid="stargazer-clear-btn" disabled={!hasWork} onClick={clearAll}>
-                    <Icon name="trash" size={14} /> 전체 지우기
-                  </button>
-                  <button className="btn btn-ghost btn-sm" data-testid="stargazer-quick-btn-3" onClick={quickComplete}>
-                    <Icon name="sparkle" size={14} /> 빠른 완성
-                  </button>
-                  <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="stargazer-complete-btn" onClick={onComplete}>
-                    별빛 작품 완성! <Icon name="sparkle" size={16} />
-                  </button>
-                </>
-              )}
-            </div>
+                  )}
+                  {tabNow === 'bead' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">구슬</span>
+                      {STARGAZER_BEADS.map((b) => (
+                        <button
+                          key={b.id}
+                          type="button"
+                          className={`v2-pick v2-swatch-pick ${bead === b.id ? 'on' : ''}`}
+                          data-testid={`stargazer-bead-${b.id}`}
+                          aria-pressed={bead === b.id}
+                          title={b.hint}
+                          onClick={() => {
+                            setBead(b.id);
+                            sound.play('select');
+                          }}
+                        >
+                          <i className="v2-swatch" style={{ background: b.hex }} aria-hidden="true" />
+                          <span className="v2-pick-name">{b.name.replace(' 구슬', '')}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {tabNow === 'ribbon' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">리본</span>
+                      {STARGAZER_RIBBONS.map((r) => (
+                        <button
+                          key={r.id}
+                          type="button"
+                          className={`v2-pick v2-swatch-pick ${ribbon === r.id ? 'on' : ''}`}
+                          data-testid={`stargazer-ribbon-${r.id}`}
+                          aria-pressed={ribbon === r.id}
+                          title={r.name}
+                          onClick={() => {
+                            setRibbon(r.id);
+                            sound.play('select');
+                          }}
+                        >
+                          <i className="v2-swatch" style={{ background: r.hex }} aria-hidden="true" />
+                          <span className="v2-pick-name">{r.name.replace(' 리본', '')}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {tabNow === 'charm' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">참</span>
+                      {STARGAZER_CHARMS.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          className={`v2-pick v2-thumb-pick ${charm === c.id ? 'on' : ''}`}
+                          data-testid={`stargazer-charm-${c.id}`}
+                          aria-pressed={charm === c.id}
+                          title={c.hint}
+                          onClick={() => {
+                            setCharm(c.id);
+                            sound.play('stamp');
+                          }}
+                        >
+                          {c.asset ? (
+                            <img src={assetUrl(c.asset)} alt="" draggable={false} />
+                          ) : (
+                            <Icon name="close" size={14} />
+                          )}
+                          <span className="v2-pick-name">{c.name.replace(' 참', '')}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
           </div>
-
-          {missing && missing.length > 0 && (
-            <div className="missing-card" data-testid="missing-card">
-              <div className="missing-head">거의 다 됐어요!</div>
-              <ul className="missing-list">
-                {missing.map((m) => (
-                  <li key={m.key}>
-                    <Icon name={conditionIcon(m.key, condDefByKey.get(m.key)?.value)} size={15} /> <b>{m.label}</b> — {m.hint}
-                  </li>
-                ))}
-              </ul>
-              <div className="missing-note">나머지는 정말 마음대로 해도 돼요!</div>
-              <div className="modal-actions">
-                <button className="btn btn-primary btn-sm" onClick={() => setMissing(null)} data-testid="missing-ok-btn">
-                  알겠어요!
-                </button>
-              </div>
-            </div>
-          )}
         </div>
       </div>
+
+      {orderOpen && mission && (
+        <Modal title={mission.orderTitle} icon="telescope" onClose={() => setOrderOpen(false)} className="confirm-card v2-order-modal" testId="stargazer-order-modal">
+          <p className="modal-text soft">{mission.fromName}의 부탁 · {orderChip}</p>
+          <ul className="cond-list">
+            {checks.map((c) => (
+              <li key={c.key} className={`cond-item ${c.met ? 'ok' : ''}`} data-testid={`cond-${c.key}`} data-met={c.met ? 'true' : 'false'}>
+                <span className="cond-mark" aria-hidden="true">{c.met ? <Icon name="check" size={12} strokeWidth={2.2} /> : null}</span>
+                <span className="cond-ico" aria-hidden="true"><Icon name={conditionIcon(c.key, condDefByKey.get(c.key)?.value)} size={17} /></span>
+                <span className="cond-text"><b>{c.label}</b><small>{c.hint}</small></span>
+              </li>
+            ))}
+          </ul>
+          <div className="modal-actions">
+            <button type="button" className="btn btn-primary" onClick={() => setOrderOpen(false)} data-testid="stargazer-order-close">
+              알겠어요
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {missing && missing.length > 0 && (
+        <Modal title="거의 다 됐어요!" icon="telescope" onClose={() => setMissing(null)} className="confirm-card v2-missing-modal" testId="missing-card">
+          <ul className="missing-list">
+            {missing.map((m) => (
+              <li key={m.key}>
+                <Icon name={conditionIcon(m.key, condDefByKey.get(m.key)?.value)} size={15} /> <b>{m.label}</b> — {m.hint}
+              </li>
+            ))}
+          </ul>
+          <div className="modal-actions">
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setMissing(null)} data-testid="missing-ok-btn">
+              알겠어요!
+            </button>
+          </div>
+        </Modal>
+      )}
 
       {clearConfirm && (
         <Modal title="꾸민 것을 모두 처음 상태로 돌릴까요?" icon="trash" onClose={() => setClearConfirm(false)} className="confirm-card" testId="stargazer-clear-confirm">
@@ -1682,7 +1737,7 @@ export default function StargazerScreen() {
       />
 
       {limitOpen && (
-        <WorksLimitModal jobLabel="별빛 천문대" onClose={limitClose} onContinue={limitContinue} onCleanup={limitCleanup} />
+        <WorksLimitModal jobLabel={shopName} onClose={limitClose} onContinue={limitContinue} onCleanup={limitCleanup} />
       )}
     </div>
   );

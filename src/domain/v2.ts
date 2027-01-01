@@ -299,3 +299,112 @@ export function composerStickerIcon(id: string): V2bIconName {
 export function composerSealIcon(id: string): V2bIconName {
   return COMPOSER_SEAL_ICON[id] ?? 'star';
 }
+
+// ══════════════════════════════════════════════════════════════
+// v2.0 화면 정리 (배치 3) — 별지기 · 교사 · 호텔리어 작업대가 함께 쓰는 순수 규칙
+// ══════════════════════════════════════════════════════════════
+
+// ── 별지기(StargazerScreen) 단계별 도구 탭 ─────────────────────
+export const STARGAZER_S1_TABS = ['focus', 'tone'] as const;
+export type StargazerS1Tab = (typeof STARGAZER_S1_TABS)[number];
+export const STARGAZER_S3_TABS = ['vessel', 'bead', 'ribbon', 'charm'] as const;
+export type StargazerS3Tab = (typeof STARGAZER_S3_TABS)[number];
+export type StargazerTab = StargazerS1Tab | StargazerS3Tab;
+export const STARGAZER_TAB_LABEL: Record<StargazerTab, string> = {
+  focus: '초점',
+  tone: '밤하늘',
+  vessel: '그릇',
+  bead: '구슬',
+  ribbon: '리본',
+  charm: '참',
+};
+/** 별지기 — 막혔을 때 한 가지 행동 문장 (초점 · 별 잇기 · 주문 조건) */
+export function stargazerNextBlockReason(
+  step: 1 | 2 | 3,
+  opts: { focused: boolean; edgesLeft: number; unmet: number },
+): string | null {
+  if (step === 1) return opts.focused ? null : '선명도를 100%로 맞춰';
+  if (step === 2) return opts.edgesLeft > 0 ? '별을 이어 선을 완성해' : null;
+  return opts.unmet > 0 ? `조건 ${opts.unmet}가지 남았어` : null;
+}
+
+// ── 교사(TeacherScreen) 단계별 도구 탭 ─────────────────────────
+export const TEACHER_S1_TABS = ['hero', 'place', 'event'] as const;
+export type TeacherS1Tab = (typeof TEACHER_S1_TABS)[number];
+export const TEACHER_S2_TABS = ['cut', 'sticker', 'bubble'] as const;
+export type TeacherS2Tab = (typeof TEACHER_S2_TABS)[number];
+export const TEACHER_S3_TABS = ['cover', 'title', 'ribbon', 'coverSticker'] as const;
+export type TeacherS3Tab = (typeof TEACHER_S3_TABS)[number];
+export type TeacherTab = TeacherS1Tab | TeacherS2Tab | TeacherS3Tab;
+export const TEACHER_TAB_LABEL: Record<TeacherTab, string> = {
+  hero: '주인공',
+  place: '장소',
+  event: '사건',
+  cut: '컷',
+  sticker: '스티커',
+  bubble: '말풍선',
+  cover: '표지',
+  title: '제목',
+  ribbon: '리본',
+  coverSticker: '표지 스티커',
+};
+/** 교사 — 막혔을 때 한 가지 행동 문장 (스티커·말풍선 · 주문 조건) */
+export function teacherNextBlockReason(
+  step: 1 | 2 | 3,
+  opts: { decorated: boolean; unmet: number },
+): string | null {
+  if (step === 2 && !opts.decorated) return '스티커와 말풍선을 넣어';
+  if (step === 3) {
+    if (!opts.decorated) return '스티커와 말풍선을 넣어';
+    if (opts.unmet > 0) return `조건 ${opts.unmet}가지 남았어`;
+  }
+  return null;
+}
+
+// ── 호텔리어(HotelierScreen) 단계별 도구 탭 ────────────────────
+export const HOTELIER_S1_TABS = ['theme', 'bedding', 'light'] as const;
+export type HotelierS1Tab = (typeof HOTELIER_S1_TABS)[number];
+export const HOTELIER_S2_TABS = ['spot', 'work', 'prop'] as const;
+export type HotelierS2Tab = (typeof HOTELIER_S2_TABS)[number];
+export const HOTELIER_S3_TABS = ['card', 'seal', 'gift'] as const;
+export type HotelierS3Tab = (typeof HOTELIER_S3_TABS)[number];
+export type HotelierTab = HotelierS1Tab | HotelierS2Tab | HotelierS3Tab;
+export const HOTELIER_TAB_LABEL: Record<HotelierTab, string> = {
+  theme: '테마',
+  bedding: '침구',
+  light: '조명',
+  spot: '자리',
+  work: '내 작품',
+  prop: '소품',
+  card: '카드',
+  seal: '리본',
+  gift: '기프트',
+};
+/** 호텔리어 — 막혔을 때 한 가지 행동 문장 (진열 · 주문 조건) */
+export function hotelierNextBlockReason(
+  step: 1 | 2 | 3,
+  opts: { decorated: boolean; unmet: number },
+): string | null {
+  if (step === 2 && !opts.decorated) return '진열 자리에 하나 놓아';
+  if (step === 3) {
+    if (!opts.decorated) return '진열 자리에 하나 놓아';
+    if (opts.unmet > 0) return `조건 ${opts.unmet}가지 남았어`;
+  }
+  return null;
+}
+
+// ── 교사: 반짝 사건 그림 → 미니 SVG 아이콘 이름 ─────────────────
+/** Icon.tsx 의 IconName 중 배치3에서 쓰는 것들만 */
+export type V2cIconName = 'key' | 'footprint' | 'flower' | 'mail' | 'close' | 'sparkle';
+
+/** 반짝 사건 4종 (데이터의 이모지 아이콘을 대신한다) */
+export const TEACHER_EVENT_ICON: Record<string, V2cIconName> = {
+  lostkey: 'key',
+  footprint: 'footprint',
+  singingflower: 'flower',
+  windletter: 'mail',
+};
+
+export function teacherEventIcon(id: string): V2cIconName {
+  return TEACHER_EVENT_ICON[id] ?? 'sparkle';
+}

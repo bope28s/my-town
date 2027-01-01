@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useGame, activityDraftKey } from '../store/gameStore';
 import { serializeTeacherDraft } from '../domain/activityDrafts';
-import { CoinPill, Modal, XpPill, TopBar, WorkImg } from '../components/common';
+import { Modal, WorkImg } from '../components/common';
 import { Icon, conditionIcon } from '../components/Icon';
 import WorkResultModal from '../components/WorkResultModal';
 import WorksLimitModal from '../components/WorksLimitModal';
-import OrderCondCompact from '../components/OrderCondCompact';
 import type {
   OrderCheck,
   RewardResult,
@@ -51,7 +50,20 @@ import {
 } from '../data/teacher';
 import { allConditionsMet } from '../data/baker';
 import { getShopName } from '../domain/logic';
-import { josa } from '../domain/josa';
+import {
+  TEACHER_S1_TABS,
+  TEACHER_S2_TABS,
+  TEACHER_S3_TABS,
+  TEACHER_TAB_LABEL,
+  orderChipText,
+  teacherEventIcon,
+  teacherNextBlockReason,
+  visibleTab,
+  type TeacherS1Tab,
+  type TeacherS2Tab,
+  type TeacherS3Tab,
+  type TeacherTab,
+} from '../domain/v2';
 import { rrPath, starPath } from '../render/canvas';
 import { drawTeacherCover, drawTeacherCut, TEACHER_FONT, wrapTeacherText } from '../render/teacher';
 import { sound } from '../audio/sound';
@@ -95,6 +107,8 @@ export const TEACHER_MINI_BOX = { x: 540, y: 96, s: 122, gap: 16 };
 export const TEACHER_STICKER_HIT_R = 0.085;
 /** 3단계 그림책 표지 상자 */
 export const TEACHER_COVER_BOX = { x: 58, y: 62, h: 440 };
+/** v2.0 — 낮은 가로 화면의 컴팩트 장면 상자 (위 안내 줄 아래에 들어오도록 조금 낮춘다) */
+export const TEACHER_COMPACT_BOX = { x: 239, y: 36, s: 522 };
 
 /** 2단계 장면 상자 안 스티커 자리(0~5)의 논리 좌표 */
 export function teacherSlotPoint(box: { x: number; y: number; s: number }, slot: number): { x: number; y: number } {
@@ -129,52 +143,6 @@ export function teacherBubbleHit(lx: number, ly: number, side: 'left' | 'right',
   return lx >= bx0 && lx <= bx1 && ly >= by0 && ly <= by1;
 }
 
-/** 가로 스크롤 줄 — 내용이 넘칠 때만 양끝 화살표(스크롤 단서)를 보여 준다 */
-function HScroll({ className = '', testId, children }: { className?: string; testId: string; children: React.ReactNode }) {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const [ov, setOv] = useState({ left: false, right: false });
-  const update = () => {
-    const el = ref.current;
-    if (!el) return;
-    const max = el.scrollWidth - el.clientWidth;
-    const left = el.scrollLeft > 2;
-    const right = max > 2 && el.scrollLeft < max - 2;
-    setOv((cur) => (cur.left === left && cur.right === right ? cur : { left, right }));
-  };
-  useEffect(() => {
-    update();
-    const el = ref.current;
-    if (!el) return;
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [children]);
-  const nudge = (dir: -1 | 1) => {
-    const el = ref.current;
-    if (!el) return;
-    const step = Math.max(110, el.clientWidth - 8);
-    el.scrollLeft = Math.max(0, Math.min(el.scrollWidth - el.clientWidth, el.scrollLeft + dir * step));
-    update();
-  };
-  return (
-    <div className={`h-scroll-wrap ${ov.left ? 'more-left' : ''} ${ov.right ? 'more-right' : ''}`}>
-      {ov.left && (
-        <button type="button" className="h-scroll-arrow left" data-testid={`${testId}-left`} aria-label="왼쪽으로 더 보기" onClick={() => nudge(-1)}>
-          <Icon name="arrowLeft" size={14} />
-        </button>
-      )}
-      <div className={`h-scroll ${className}`} ref={ref} onScroll={update} data-testid={testId}>
-        {children}
-      </div>
-      {ov.right && (
-        <button type="button" className="h-scroll-arrow right" data-testid={`${testId}-right`} aria-label="오른쪽으로 더 보기" onClick={() => nudge(1)}>
-          <Icon name="arrowRight" size={14} />
-        </button>
-      )}
-    </div>
-  );
-}
-
 function drawPanel(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r = 30): void {
   ctx.save();
   rrPath(ctx, x, y, w, h, r);
@@ -201,7 +169,6 @@ export default function TeacherScreen() {
   const leaveBaker = useGame((s) => s.leaveBaker);
   const openBaker = useGame((s) => s.openBaker);
   const openAlbum = useGame((s) => s.openAlbum);
-  const openModal = useGame((s) => s.openModal);
   const setToast = useGame((s) => s.setToast);
 
   const mission = useMemo(
@@ -294,14 +261,11 @@ export default function TeacherScreen() {
   const [savingNow, setSavingNow] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
   const [, setLimitTried] = useState(false);
-  const [condDetailOpen, setCondDetailOpen] = useState(false);
   const [clearConfirm, setClearConfirm] = useState(false);
-  // v1.2 — 낮은 가로 화면(667×320 등)에서 2단계 도구를 「소품 스티커」·「말풍선」 탭으로 나눠 보여 준다
-  // (한 화면에 4줄을 모두 넣으면 말풍선 버튼이 윗부분만 걸쳐 보인다)
-  const [step2Tab, setStep2Tab] = useState<'sticker' | 'bubble'>('sticker');
-  useEffect(() => {
-    if (step !== 2) setStep2Tab('sticker');
-  }, [step]);
+  // ── v2.0 작업대 정리: 지금 단계의 도구 탭만 펼치고, 보조 기능은 더보기로 수납 ──
+  const [tab, setTab] = useState<TeacherTab>('hero');
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [orderOpen, setOrderOpen] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   // 라운드13 — 낮은 가로 화면(667×320·844×390): 캔버스 안 설명판을 빼고 동화 장면·표지를 크게 보여 준다
@@ -383,20 +347,22 @@ export default function TeacherScreen() {
           decorated: isTeacherDecorated(p),
         };
       },
-      cutBox: TEACHER_CUT_BOX,
+      get cutBox() {
+        return stateRef.current.compact ? TEACHER_COMPACT_BOX : TEACHER_CUT_BOX;
+      },
       stageBox: TEACHER_STAGE_BOX,
       coverBox: TEACHER_COVER_BOX,
-      slotPoint: (slot: number) => teacherSlotPoint(TEACHER_CUT_BOX, slot),
+      slotPoint: (slot: number) => teacherSlotPoint(stateRef.current.compact ? TEACHER_COMPACT_BOX : TEACHER_CUT_BOX, slot),
       stickerPoint: (index: number) => {
         const s = stateRef.current;
         const st = s.stickers[index];
         if (!st || st.cut !== s.cut) return null;
-        return teacherSlotPoint(TEACHER_CUT_BOX, st.slot);
+        return teacherSlotPoint(s.compact ? TEACHER_COMPACT_BOX : TEACHER_CUT_BOX, st.slot);
       },
       bubblePoint: () => {
         const s = stateRef.current;
         const side = s.bubbleSide[s.cut];
-        const box = TEACHER_CUT_BOX;
+        const box = s.compact ? TEACHER_COMPACT_BOX : TEACHER_CUT_BOX;
         return { x: box.x + box.s * (side === 'left' ? 0.3 : 0.7), y: box.y + box.s * 0.15 };
       },
       fw: FW,
@@ -426,7 +392,7 @@ export default function TeacherScreen() {
 
     if (s.step === 1) {
       // ── 1단계: 이야기 뼈대 미리보기 + 3줄 동화 ──
-      const B = s.compact ? { x: 226, y: 6, s: 548 } : TEACHER_STAGE_BOX;
+      const B = s.compact ? TEACHER_COMPACT_BOX : TEACHER_STAGE_BOX;
       drawTeacherCut(ctx, { ...p, stickers: [], bubbles: [null, null, null] }, 0, B.x, B.y, B.s, { label: false, frame: 'rgba(255, 253, 248, 0.95)' });
       if (s.compact) return;
       // 위쪽 이름표
@@ -454,7 +420,7 @@ export default function TeacherScreen() {
       ctx.fillText('반짝 3컷 동화 뼈대', 524, 68);
       ctx.font = `600 16px ${TEACHER_FONT}`;
       ctx.fillStyle = '#9A845F';
-      ctx.fillText(`${heroDef.name} · ${placeDef.name} · ${eventDef.icon} ${eventDef.name}`, 524, 98);
+      ctx.fillText(`${heroDef.name} · ${placeDef.name} · ${eventDef.name}`, 524, 98);
 
       const cutLabels = ['1컷 · 시작', '2컷 · 사건', '3컷 · 결말'];
       const cutColors = ['#8FC5A8', '#F2B84B', '#E8A0B5'];
@@ -501,7 +467,7 @@ export default function TeacherScreen() {
 
     if (s.step === 2) {
       // ── 2단계: 현재 컷 크게 + 오른쪽 3컷 미니 + 이야기 ──
-      const B = s.compact ? { x: 280, y: 8, s: 544 } : TEACHER_CUT_BOX;
+      const B = s.compact ? TEACHER_COMPACT_BOX : TEACHER_CUT_BOX;
       drawTeacherCut(ctx, p, s.cut, B.x, B.y, B.s, { label: !s.compact, frame: '#F2B84B' });
       if (s.compact) return;
 
@@ -672,9 +638,6 @@ export default function TeacherScreen() {
   const freeXp = firstFree ? 5 : 0;
   const building = data.buildings.find((b) => b.jobId === 'teacher');
   const shopName = getShopName(building);
-  const jobProgress = data.jobProgress.find((p) => p.jobId === 'teacher');
-  const orderTitle = isFree ? '자유 창작' : mission?.orderTitle ?? '주문';
-  const orderFrom = isFree ? '나의 상상' : `${mission?.fromName ?? '친구'}의 부탁`;
   const hasWork =
     stickers.length > 0 ||
     bubbles.some(Boolean) ||
@@ -725,7 +688,7 @@ export default function TeacherScreen() {
     setEvent(next.event);
     sound.play('page');
     setToast(
-      `새 이야기! ${TEACHER_HERO_BY_ID[next.hero].name} ${TEACHER_HERO_BY_ID[next.hero].call} · ${TEACHER_PLACE_BY_ID[next.place].name} · ${TEACHER_EVENT_BY_ID[next.event].icon} ${TEACHER_EVENT_BY_ID[next.event].name}`,
+      `새 이야기! ${TEACHER_HERO_BY_ID[next.hero].name} ${TEACHER_HERO_BY_ID[next.hero].call} · ${TEACHER_PLACE_BY_ID[next.place].name} · ${TEACHER_EVENT_BY_ID[next.event].name}`,
       'book',
       'info',
     );
@@ -813,7 +776,7 @@ export default function TeacherScreen() {
     const rect = e.currentTarget.getBoundingClientRect();
     const lx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * FW;
     const ly = ((e.clientY - rect.top) / Math.max(1, rect.height)) * FH;
-    const B = st.compact ? { x: 280, y: 8, s: 544 } : TEACHER_CUT_BOX;
+    const B = st.compact ? TEACHER_COMPACT_BOX : TEACHER_CUT_BOX;
     if (lx < B.x || lx > B.x + B.s || ly < B.y || ly > B.y + B.s) return;
     const hit = teacherStickerHit(lx, ly, st.stickers, st.cut, B);
     if (hit >= 0) {
@@ -1013,28 +976,52 @@ export default function TeacherScreen() {
   };
 
   const stickersInCut = stickers.filter((s) => s.cut === cut).length;
+  const cutBubbles = teacherBubblesForCut(cut);
+  const hasDecoWork =
+    stickers.length > 0 ||
+    bubbles.some(Boolean) ||
+    cover !== 'linen' ||
+    ribbon !== 'red' ||
+    coverSticker !== 'none' ||
+    titleIdx !== 0;
+  const canUndo = history.length > 0;
 
-  const toolBadge =
+  // ── 표시 문구 (12~15자 안쪽의 짧은 안내) ──
+  const speech =
     step === 1
-      ? `1단계 · ${TEACHER_HERO_BY_ID[hero].name} ${TEACHER_HERO_BY_ID[hero].call}의 ${TEACHER_EVENT_BY_ID[event].name} 이야기`
+      ? '주인공·장소·사건을 골라요'
       : step === 2
-        ? decorated
-          ? `2단계 · ${TEACHER_CUTS[cut].label} 꾸미는 중 — 다음은 표지 꾸미기`
-          : `2단계 · ${TEACHER_CUTS[cut].label}에 스티커와 말풍선을 넣어요`
-        : `3단계 · ${(TEACHER_COVERS.find((c) => c.id === cover) ?? TEACHER_COVERS[0]).name} 표지로 내 동화책을 완성해요`;
+        ? '컷을 골라 장면을 꾸며요'
+        : '표지·제목·리본을 골라요';
+
+  const toolBadge = step === 1 ? '1단계 카드' : step === 2 ? '2단계 꾸미기' : '3단계 표지';
 
   const summaryText =
     step === 1
-      ? `${TEACHER_HERO_BY_ID[hero].name} ${TEACHER_HERO_BY_ID[hero].call} · ${TEACHER_PLACE_BY_ID[place].name} · ${TEACHER_EVENT_BY_ID[event].name}`
+      ? `${TEACHER_HERO_BY_ID[hero].name} ${TEACHER_HERO_BY_ID[hero].call} · ${TEACHER_PLACE_BY_ID[place].name}`
       : step === 2
-        ? `${TEACHER_CUTS[cut].label} · 스티커 ${stickersInCut}/${TEACHER_SLOTS_PER_CUT} · 말풍선 ${bubbles[cut] ? '있음' : '없음'}`
-        : `${(TEACHER_COVERS.find((c) => c.id === cover) ?? TEACHER_COVERS[0]).name} · “${suggested}” · 스티커 ${teacherStickerCount(payload)}개`;
+        ? `${TEACHER_CUTS[cut].name} · 스티커 ${stickersInCut}/${TEACHER_SLOTS_PER_CUT} · 말풍선 ${bubbles[cut] ? '있음' : '없음'}`
+        : `${(TEACHER_COVERS.find((c) => c.id === cover) ?? TEACHER_COVERS[0]).name} · 스티커 ${teacherStickerCount(payload)}개`;
 
-  const cutBubbles = teacherBubblesForCut(cut);
+  // ── v2.0: 상단 바·트레이에 필요한 값 ──────────────────────────────
+  const unmetCount = checks.filter((c) => !c.met).length;
+  const orderChip = isFree ? '' : orderChipText(checks);
+  const blockReason = teacherNextBlockReason(step, { decorated, unmet: unmetCount });
+  const s1Tabs = [...TEACHER_S1_TABS];
+  const s3Tabs = [...TEACHER_S3_TABS];
+  const tabNow: TeacherTab = step === 1
+    ? visibleTab<TeacherS1Tab>(tab as TeacherS1Tab, s1Tabs as TeacherS1Tab[])
+    : step === 2
+      ? visibleTab<TeacherS2Tab>(tab as TeacherS2Tab, [...TEACHER_S2_TABS] as TeacherS2Tab[])
+      : visibleTab<TeacherS3Tab>(tab as TeacherS3Tab, s3Tabs as TeacherS3Tab[]);
+  const openMore = () => {
+    sound.play('tap');
+    setMoreOpen((v) => !v);
+  };
 
   return (
     <div
-      className="screen baker-screen activity-screen farmer-screen teacher-screen"
+      className="screen baker-screen activity-screen farmer-screen teacher-screen teacher-v2"
       data-testid="teacher-screen"
       data-step={step}
       data-hero={hero}
@@ -1046,120 +1033,121 @@ export default function TeacherScreen() {
       data-title-idx={titleIdx}
       data-cut={cut}
     >
-      <TopBar
-        left={
-          <>
-            <button className="btn btn-ghost btn-sm back-btn" data-testid="teacher-back-btn" onClick={onBack}>
-              <Icon name="arrowLeft" size={15} /> <span>{shopName}{josa(shopName, '으로/로')}</span>
-            </button>
-            <span className="hud-village">
-              <Icon name="book" size={16} /> {isFree ? '자유 창작' : '교사 주문'}
-            </span>
-          </>
-        }
-        center={
-          <>
-            <CoinPill coins={data.village.coins} />
-            <XpPill progress={jobProgress} />
-          </>
-        }
-        right={
-          <>
-            <button className="btn btn-hud btn-sage" data-testid="teacher-album-btn" onClick={() => openAlbum()}>
-              <Icon name="book" size={18} />
-              <span className="hud-btn-label">앨범</span>
-            </button>
-            <button className="btn btn-hud btn-ghost" onClick={() => openModal('settings')}>
-              <Icon name="settings" size={18} />
-              <span className="hud-btn-label">설정</span>
-            </button>
-          </>
-        }
-      />
-
-      <div className="baker-body">
-        <aside className="order-panel farmer-order teacher-order" data-testid="order-panel">
-          <div className="order-head">
-            <span className="order-icon" data-testid="order-icon">
-              <Icon name="book" size={26} strokeWidth={1.4} />
-            </span>
-            <div>
-              <div className="order-from">{orderFrom}</div>
-              <div className="order-title" data-testid="order-title">
-                {orderTitle}
-              </div>
-            </div>
-          </div>
-          {!isFree && (
-            <>
-              <div className="order-label">꼭 필요한 것 {conditions.length}가지</div>
-              <ul className="cond-list">
-                {checks.map((c) => (
-                  <li key={c.key} className={`cond-item ${c.met ? 'ok' : ''}`} data-testid={`cond-${c.key}`} data-met={c.met ? 'true' : 'false'}>
-                    <span className="cond-mark" aria-hidden="true">
-                      {c.met ? <Icon name="check" size={12} strokeWidth={2.2} /> : null}
-                    </span>
-                    <span className="cond-ico" aria-hidden="true">
-                      <Icon name={conditionIcon(c.key, condDefByKey.get(c.key)?.value)} size={17} />
-                    </span>
-                    <span className="cond-text">
-                      <b>{c.label}</b>
-                      <small>{c.met ? '했어요!' : c.hint}</small>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <OrderCondCompact checks={checks} open={condDetailOpen} onOpen={() => setCondDetailOpen(true)} onClose={() => setCondDetailOpen(false)} testIdPrefix="teacher-cond" />
-              <div className="free-ribbon">
-                <Icon name="heart" size={16} />
-                <span>
-                  나머지는 <b>마음대로!</b>
-                  <small>주인공·장소·사건·스티커·표지 모두 내 마음</small>
-                </span>
-              </div>
-            </>
-          )}
-          {isFree && (
-            <div className="free-ribbon big">
-              <Icon name="book" size={20} />
-              <span>
-                무엇이든 <b>마음대로!</b>
-                <small>동화 카드로 3컷 이야기를 만들고 그림책 표지를 꾸며요.</small>
-              </span>
-            </div>
-          )}
-          <div className="baker-steps step-tabs" role="tablist" aria-label="교사 순서 — 단계를 눌러 언제든 돌아가요">
+      <header className="hud hud-v13 v2-hud">
+        <div className="hud-left">
+          <button className="btn btn-ghost btn-sm back-btn" data-testid="teacher-back-btn" onClick={onBack}>
+            <Icon name="arrowLeft" size={15} /> <span>{shopName}</span>
+          </button>
+        </div>
+        <div className="hud-center">
+          <ol className="v2-steps" aria-label="동화 만들기 순서">
             {(
               [
-                { id: 1 as Step, label: '카드', full: '1단계 · 동화 카드 고르기' },
-                { id: 2 as Step, label: '꾸미기', full: '2단계 · 3컷 장면 꾸미기' },
-                { id: 3 as Step, label: '표지', full: '3단계 · 그림책 표지 & 제본' },
+                { id: 1 as Step, label: '카드' },
+                { id: 2 as Step, label: '꾸미기' },
+                { id: 3 as Step, label: '표지' },
               ]
-            ).map((s) => (
-              <button
+            ).map((s, i) => (
+              <li
                 key={s.id}
-                type="button"
-                role="tab"
-                aria-selected={step === s.id}
-                className={`bstep step-tab ${step === s.id ? 'now' : ''} ${step > s.id ? 'done' : ''}`}
+                className={`v2-step ${step === s.id ? 'now' : ''} ${step > s.id ? 'done' : ''}`}
                 data-testid={`teacher-step-tab-${s.id}`}
-                title={s.full}
-                onClick={() => goStep(s.id)}
+                aria-current={step === s.id ? 'step' : undefined}
               >
-                <b>{step > s.id ? <Icon name="check" size={10} strokeWidth={2.4} /> : s.id}</b>
-                {s.label}
-              </button>
+                <b>{i + 1}</b> {s.label}
+              </li>
             ))}
+          </ol>
+        </div>
+        <div className="hud-right">
+          <button
+            type="button"
+            className="btn-hud-v13 v2-undo"
+            data-testid="teacher-undo-btn"
+            disabled={!canUndo}
+            aria-label="되돌리기"
+            title="되돌리기"
+            onClick={undo}
+          >
+            <Icon name="undo" size={17} />
+            <span className="hud-btn-label">되돌리기</span>
+          </button>
+          <button
+            type="button"
+            className="btn-hud-v13 v2-more-btn"
+            data-testid="teacher-more-btn"
+            aria-label="더보기"
+            aria-expanded={moreOpen}
+            onClick={openMore}
+          >
+            <Icon name="menu" size={19} />
+          </button>
+        </div>
+      </header>
+
+      {moreOpen && (
+        <>
+          <button type="button" className="village-menu-backdrop" aria-label="더보기 닫기" onClick={() => setMoreOpen(false)} />
+          <div className="village-menu-panel v2-more-panel" data-testid="teacher-more-panel" role="menu" aria-label="더보기">
+            {step === 3 ? (
+              <button type="button" className="village-menu-item" data-testid="teacher-quick-btn-3" role="menuitem" onClick={() => { setMoreOpen(false); quickCompleteStep3(); }}>
+                <Icon name="sparkle" size={18} /> 빠르게 완성
+              </button>
+            ) : (
+              <button type="button" className="village-menu-item" data-testid="teacher-quick-btn" role="menuitem" onClick={() => { setMoreOpen(false); quickCompleteStep2(); }}>
+                <Icon name="sparkle" size={18} /> 빠르게 완성
+              </button>
+            )}
+            <button type="button" className="village-menu-item" data-testid="teacher-album-btn" role="menuitem" onClick={() => { setMoreOpen(false); openAlbum(); }}>
+              <Icon name="book" size={18} /> 앨범
+            </button>
+            {hasDecoWork && (
+              <button type="button" className="village-menu-item" data-testid="teacher-clear-btn" role="menuitem" onClick={() => { setMoreOpen(false); clearAll(); }}>
+                <Icon name="trash" size={18} /> 꾸밈 비우기
+              </button>
+            )}
           </div>
-          {data.works.length >= 200 && (
-            <div className="works-limit-pill" data-testid="works-limit-pill">
-              <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 새 작품 저장 전에 하나를 정리해요
+        </>
+      )}
+
+      <div className="baker-body v2-body">
+        <div className={`baker-stage-wrap v2-stage-wrap ${!isFree && mission ? 'has-order-chip' : ''}`}>
+          {!isFree && mission && (
+            <div className="v2-top-chips">
+              <button
+                type="button"
+                className="v2-order-chip"
+                data-testid="teacher-order-chip"
+                aria-label="주문 조건 전체 보기"
+                onClick={() => {
+                  sound.play('tap');
+                  setOrderOpen(true);
+                }}
+              >
+                <Icon name="book" size={13} /> {orderChip} <Icon name="arrowRight" size={12} />
+              </button>
             </div>
           )}
-        </aside>
+          {data.works.length >= 200 && (
+            <div className="v2-album-full" data-testid="works-limit-pill" role="alert">
+              <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 저장 전에 하나를 정리해요
+            </div>
+          )}
 
-        <div className="baker-stage-wrap">
-          <div className="activity-stage farmer-stage teacher-stage" style={{ backgroundImage: `url(${assetUrl('img/stage-teacher.jpg')})` }}>
+          <div
+            className="activity-stage farmer-stage teacher-stage v2-stage"
+            data-testid="teacher-stage"
+            style={{ backgroundImage: `url(${assetUrl('img/stage-teacher.jpg')})` }}
+          >
+            <div className="v2-stage-top">
+              <span className="v2-stage-chip mg4-tool-badge" data-testid="teacher-tool-badge">{toolBadge}</span>
+              {step === 3 && blockReason ? (
+                <span className="v2-block-pill" data-testid="teacher-block-hint">{blockReason}</span>
+              ) : (
+                <span className="v2-speech" data-testid="teacher-speech">{speech}</span>
+              )}
+              <span className="v2-stage-chip mg4-summary" data-testid="teacher-summary">{summaryText}</span>
+            </div>
             <div className="farmer-canvas-wrap teacher-canvas-wrap">
               <canvas
                 ref={canvasRef}
@@ -1172,17 +1160,6 @@ export default function TeacherScreen() {
                 onPointerDown={onCanvasPointerDown}
               />
             </div>
-            <span className="fashion-tool-badge farmer-tool-badge teacher-tool-badge" data-testid="teacher-tool-badge">
-              {toolBadge}
-            </span>
-            <div className="fashion-summary farmer-summary teacher-summary" data-testid="teacher-summary">
-              {summaryText}
-            </div>
-            {compactStage && (
-              <div className="small-goal" data-testid="teacher-small-goal">
-                {step === 1 ? `${TEACHER_HERO_BY_ID[hero].name} ${TEACHER_HERO_BY_ID[hero].call} · ${TEACHER_PLACE_BY_ID[place].name} · ${TEACHER_EVENT_BY_ID[event].name}` : toolBadge}
-              </div>
-            )}
             {compactStage && step === 2 && (
               // v1.2 — 현재 컷의 동화 본문 한 줄을 무대 아래에 바로 읽을 수 있게 보여 준다
               <div className="teacher-story-line" data-testid="teacher-story-line">
@@ -1191,426 +1168,447 @@ export default function TeacherScreen() {
             )}
           </div>
 
-          <div className="baker-tools activity-tools fashion-tools farmer-tools teacher-tools" data-testid="teacher-tools">
-            <div className="activity-tool-scroll farmer-tool-scroll teacher-tool-scroll" data-step2-tab={step2Tab}>
-              {step === 1 && (
-                <>
-                  <div className="tool-group fashion-row teacher-row-full">
-                    <span className="tool-label">
-                      1단계 · 주인공 인형 <small>누가 나올까요?</small>
-                    </span>
-                    <HScroll className="fashion-tool-row" testId="teacher-hero-row">
-                      <div className="teacher-card-row" role="group" aria-label="주인공 인형 고르기">
-                        {TEACHER_HEROES.map((h) => (
-                          <button
-                            key={h.id}
-                            type="button"
-                            className={`teacher-pick-card teacher-hero-card ${hero === h.id ? 'on' : ''}`}
-                            data-testid={`teacher-hero-${h.id}`}
-                            aria-pressed={hero === h.id}
-                            title={h.hint}
-                            onClick={() => applyHero(h.id)}
-                          >
-                            <img src={assetUrl(h.asset)} alt="" className="teacher-pick-thumb teacher-hero-thumb" draggable={false} />
-                            <span className="teacher-pick-name">{h.name}</span>
-                            {hero === h.id && (
-                              <span className="thumb-check" aria-hidden="true">
-                                <Icon name="check" size={11} strokeWidth={2.4} />
-                              </span>
-                            )}
-                          </button>
-                        ))}
-                      </div>
-                    </HScroll>
+          {/* ── v2.0 하단 떠 있는 크림 트레이 — 지금 단계에서 쓸 도구만 펼친다 ── */}
+          <div className="v2-tray teacher-tray" data-testid="teacher-tools" data-step={step}>
+            {step === 1 && (
+              <>
+                <div className="v2-tray-head">
+                  <div className="v2-tray-tabs" role="tablist" aria-label="동화 카드 도구">
+                    {s1Tabs.map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        role="tab"
+                        aria-selected={tabNow === t}
+                        className={`v2-tray-tab ${tabNow === t ? 'on' : ''}`}
+                        data-testid={`teacher-tab-${t}`}
+                        onClick={() => {
+                          sound.play('tap');
+                          setTab(t);
+                        }}
+                      >
+                        {TEACHER_TAB_LABEL[t]}
+                      </button>
+                    ))}
                   </div>
-                  <div className="tool-group fashion-row teacher-row-full">
-                    <span className="tool-label">
-                      1단계 · 장소 <small>어디에서 펼쳐질까요?</small>
-                    </span>
-                    <HScroll className="fashion-tool-row" testId="teacher-place-row">
-                      <div className="teacher-card-row">
-                        {TEACHER_PLACES.map((p) => (
-                          <button
-                            key={p.id}
-                            type="button"
-                            className={`teacher-pick-card teacher-place-card ${place === p.id ? 'on' : ''}`}
-                            data-testid={`teacher-place-${p.id}`}
-                            aria-pressed={place === p.id}
-                            title={p.hint}
-                            onClick={() => applyPlace(p.id)}
-                          >
-                            <img src={assetUrl(p.asset)} alt="" className="teacher-pick-thumb teacher-place-thumb" draggable={false} />
-                            <span className="teacher-pick-name">{p.name}</span>
-                            {place === p.id && (
-                              <span className="thumb-check" aria-hidden="true">
-                                <Icon name="check" size={11} strokeWidth={2.4} />
-                              </span>
-                            )}
-                          </button>
-                        ))}
-                      </div>
-                    </HScroll>
+                  <div className="v2-tray-action">
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-lg v2-next-btn"
+                      data-testid="teacher-step-next"
+                      onClick={() => goStep(2)}
+                    >
+                      다음: 꾸미기 <Icon name="arrowRight" size={16} />
+                    </button>
                   </div>
-                  <div className="tool-group fashion-row teacher-row-full">
-                    <span className="tool-label">
-                      1단계 · 반짝 사건 <small>무슨 일이 일어날까요?</small>
-                    </span>
-                    <HScroll className="fashion-tool-row" testId="teacher-event-row">
-                      <div className="teacher-chip-row">
-                        {TEACHER_EVENTS.map((e) => (
-                          <button
-                            key={e.id}
-                            type="button"
-                            className={`tool-chip teacher-event-chip ${event === e.id ? 'on' : ''}`}
-                            data-testid={`teacher-event-${e.id}`}
-                            aria-pressed={event === e.id}
-                            title={e.hint}
-                            onClick={() => applyEvent(e.id)}
-                          >
-                            {event === e.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                            <span className="teacher-event-emoji" aria-hidden="true">{e.icon}</span>
-                            {e.name}
-                          </button>
-                        ))}
-                        <button type="button" className="btn btn-ghost btn-sm teacher-dice-btn" data-testid="teacher-reroll" title="다른 이야기 받기" onClick={reroll}>
-                          <Icon name="dice" size={14} /> 다른 이야기
-                        </button>
-                      </div>
-                    </HScroll>
-                  </div>
-                </>
-              )}
-
-              {step === 2 && (
-                <>
-                  {compactStage && (
-                    <div className="tool-group teacher-step2-tabs">
-                      <div className="teacher-subtabs" role="tablist" aria-label="2단계 도구 고르기">
+                </div>
+                <div className="v2-tray-row" role="tabpanel" data-tab={tabNow}>
+                  {tabNow === 'hero' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">주인공</span>
+                      {TEACHER_HEROES.map((h) => (
                         <button
+                          key={h.id}
                           type="button"
-                          role="tab"
-                          aria-selected={step2Tab === 'sticker'}
-                          className={`tool-chip teacher-subtab ${step2Tab === 'sticker' ? 'on' : ''}`}
-                          data-testid="teacher-step2-tab-sticker"
-                          onClick={() => {
-                            setStep2Tab('sticker');
-                            sound.play('tap');
-                          }}
+                          className={`v2-pick v2-thumb-pick ${hero === h.id ? 'on' : ''}`}
+                          data-testid={`teacher-hero-${h.id}`}
+                          aria-pressed={hero === h.id}
+                          title={h.hint}
+                          onClick={() => applyHero(h.id)}
                         >
-                          <Icon name="stars" size={14} /> 소품 스티커
+                          <img src={assetUrl(h.asset)} alt="" draggable={false} />
+                          <span className="v2-pick-name">{h.name}</span>
                         </button>
-                        <button
-                          type="button"
-                          role="tab"
-                          aria-selected={step2Tab === 'bubble'}
-                          className={`tool-chip teacher-subtab ${step2Tab === 'bubble' ? 'on' : ''}`}
-                          data-testid="teacher-step2-tab-bubble"
-                          onClick={() => {
-                            setStep2Tab('bubble');
-                            sound.play('tap');
-                          }}
-                        >
-                          <Icon name="pencil" size={14} /> 말풍선
-                        </button>
-                      </div>
+                      ))}
                     </div>
                   )}
-                  <div className="tool-group fashion-row teacher-row-full" data-teacher-row="cut">
-                    <span className="tool-label">
-                      2단계 · 꾸밀 컷 <small>1컷 시작 · 2컷 사건 · 3컷 결말</small>
-                    </span>
-                    <HScroll className="fashion-tool-row" testId="teacher-cut-row">
-                      <div className="teacher-chip-row" role="tablist" aria-label="꾸밀 컷 고르기">
-                        {TEACHER_CUTS.map((c) => (
-                          <button
-                            key={c.index}
-                            type="button"
-                            role="tab"
-                            aria-selected={cut === c.index}
-                            className={`tool-chip teacher-cut-chip ${cut === c.index ? 'on' : ''}`}
-                            data-testid={`teacher-cut-${c.index}`}
-                            aria-pressed={cut === c.index}
-                            onClick={() => {
-                              if (cut === c.index) return;
-                              setCut(c.index);
-                              sound.play('page');
-                            }}
-                          >
-                            {cut === c.index && <Icon name="check" size={13} strokeWidth={2.4} />}
-                            {c.label}
-                          </button>
-                        ))}
-                      </div>
-                    </HScroll>
-                  </div>
-                  <div className="tool-group fashion-row teacher-row-full" data-teacher-tab="sticker">
-                    <span className="tool-label">
-                      2단계 · 소품 스티커 <small>누르면 이 컷에 톡 붙어요</small>
-                    </span>
-                    <HScroll className="fashion-tool-row" testId="teacher-sticker-row">
-                      <div className="teacher-chip-row">
-                        {TEACHER_STICKERS.map((st) => (
-                          <button
-                            key={st.id}
-                            type="button"
-                            className="tool-chip teacher-sticker-chip"
-                            data-testid={`teacher-sticker-${st.id}`}
-                            title={st.hint}
-                            onClick={() => addSticker(st.id)}
-                          >
-                            <img src={assetUrl(st.asset)} alt="" className="teacher-sticker-thumb" draggable={false} />
-                            {st.name}
-                          </button>
-                        ))}
-                      </div>
-                    </HScroll>
-                  </div>
-                  <div className="tool-group fashion-row teacher-row-full" data-teacher-tab="bubble" data-teacher-row="bubble-text">
-                    <span className="tool-label">
-                      2단계 · 말풍선 문구 <small>{TEACHER_CUTS[cut].label}에 넣을 한마디</small>
-                    </span>
-                    <HScroll className="fashion-tool-row" testId="teacher-bubble-row">
-                      <div className="teacher-chip-row">
+                  {tabNow === 'place' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">장소</span>
+                      {TEACHER_PLACES.map((p) => (
                         <button
+                          key={p.id}
                           type="button"
-                          className={`tool-chip teacher-bubble-chip ${bubbles[cut] === null ? 'on' : ''}`}
-                          data-testid="teacher-bubble-none"
-                          aria-pressed={bubbles[cut] === null}
-                          onClick={() => setBubble(null)}
+                          className={`v2-pick v2-thumb-pick ${place === p.id ? 'on' : ''}`}
+                          data-testid={`teacher-place-${p.id}`}
+                          aria-pressed={place === p.id}
+                          title={p.hint}
+                          onClick={() => applyPlace(p.id)}
                         >
-                          {bubbles[cut] === null && <Icon name="check" size={13} strokeWidth={2.4} />}
-                          없음
+                          <img src={assetUrl(p.asset)} alt="" draggable={false} />
+                          <span className="v2-pick-name">{p.name}</span>
                         </button>
-                        {cutBubbles.map((b) => (
-                          <button
-                            key={b.id}
-                            type="button"
-                            className={`tool-chip teacher-bubble-chip ${bubbles[cut] === b.id ? 'on' : ''}`}
-                            data-testid={`teacher-bubble-${b.id}`}
-                            aria-pressed={bubbles[cut] === b.id}
-                            onClick={() => setBubble(b.id)}
-                          >
-                            {bubbles[cut] === b.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                            “{b.text}”
-                          </button>
-                        ))}
-                      </div>
-                    </HScroll>
-                  </div>
-                  <div className="tool-group fashion-row teacher-row-full" data-teacher-tab="bubble" data-teacher-row="bubble-side">
-                    <span className="tool-label">말풍선 자리</span>
-                    <HScroll className="fashion-tool-row" testId="teacher-bubble-side-row">
-                      <div className="teacher-chip-row">
-                        {(['left', 'right'] as const).map((side) => (
-                          <button
-                            key={side}
-                            type="button"
-                            className={`tool-chip teacher-side-chip ${bubbleSide[cut] === side ? 'on' : ''}`}
-                            data-testid={`teacher-bubble-side-${side}`}
-                            aria-pressed={bubbleSide[cut] === side}
-                            onClick={() => toggleBubbleSide(side)}
-                          >
-                            {bubbleSide[cut] === side && <Icon name="check" size={13} strokeWidth={2.4} />}
-                            {side === 'left' ? '왼쪽 위' : '오른쪽 위'}
-                          </button>
-                        ))}
-                      </div>
-                    </HScroll>
-                  </div>
-                </>
-              )}
-
-              {step === 3 && (
-                <>
-                  <div className="tool-group fashion-row teacher-row-full">
-                    <span className="tool-label">
-                      3단계 · 표지 스타일 <small>그림책 겉장</small>
-                    </span>
-                    <HScroll className="fashion-tool-row" testId="teacher-cover-row">
-                      <div className="teacher-card-row">
-                        {TEACHER_COVERS.map((c) => (
-                          <button
-                            key={c.id}
-                            type="button"
-                            className={`teacher-pick-card teacher-cover-card ${cover === c.id ? 'on' : ''}`}
-                            data-testid={`teacher-cover-${c.id}`}
-                            aria-pressed={cover === c.id}
-                            title={c.hint}
-                            onClick={() => {
-                              if (cover === c.id) return;
-                              setCover(c.id);
-                              sound.play('page');
-                            }}
-                          >
-                            <WorkImg payload={{ ...payload, cover: c.id }} size={46} />
-                            <span className="teacher-pick-name">{c.name}</span>
-                            {cover === c.id && (
-                              <span className="thumb-check" aria-hidden="true">
-                                <Icon name="check" size={11} strokeWidth={2.4} />
-                              </span>
-                            )}
-                          </button>
-                        ))}
-                      </div>
-                    </HScroll>
-                  </div>
-                  <div className="tool-group fashion-row teacher-row-full">
-                    <span className="tool-label">
-                      3단계 · 제목 카드 <small>표지에 크게 쓰여요</small>
-                    </span>
-                    <HScroll className="fashion-tool-row" testId="teacher-title-row">
-                      <div className="teacher-chip-row">
-                        {titles.map((t, i) => (
-                          <button
-                            key={i}
-                            type="button"
-                            className={`tool-chip teacher-title-chip ${titleIdx === i ? 'on' : ''}`}
-                            data-testid={`teacher-title-${i}`}
-                            aria-pressed={titleIdx === i}
-                            onClick={() => {
-                              if (titleIdx === i) return;
-                              setTitleIdx(i);
-                              sound.play('select');
-                            }}
-                          >
-                            {titleIdx === i && <Icon name="check" size={13} strokeWidth={2.4} />}
-                            {t}
-                          </button>
-                        ))}
-                      </div>
-                    </HScroll>
-                  </div>
-                  <div className="tool-group fashion-row teacher-row-full">
-                    <span className="tool-label">책등 리본</span>
-                    <HScroll className="fashion-tool-row" testId="teacher-ribbon-row">
-                      <div className="teacher-chip-row">
-                        {TEACHER_RIBBONS.map((r) => (
-                          <button
-                            key={r.id}
-                            type="button"
-                            className={`tool-chip teacher-ribbon-chip ${ribbon === r.id ? 'on' : ''}`}
-                            data-testid={`teacher-ribbon-${r.id}`}
-                            aria-pressed={ribbon === r.id}
-                            title={r.name}
-                            onClick={() => {
-                              if (ribbon === r.id) return;
-                              setRibbon(r.id);
-                              sound.play('select');
-                            }}
-                          >
-                            {ribbon === r.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                            <span className="teacher-ribbon-swatch" style={{ background: r.hex }} aria-hidden="true" />
-                            {r.name.replace(' 리본', '')}
-                          </button>
-                        ))}
-                      </div>
-                    </HScroll>
-                  </div>
-                  <div className="tool-group fashion-row teacher-row-full">
-                    <span className="tool-label">표지 장식 스티커</span>
-                    <HScroll className="fashion-tool-row" testId="teacher-cover-sticker-row">
-                      <div className="teacher-chip-row">
+                      ))}
+                    </div>
+                  )}
+                  {tabNow === 'event' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">사건</span>
+                      {TEACHER_EVENTS.map((e) => (
                         <button
+                          key={e.id}
                           type="button"
-                          className={`tool-chip teacher-cover-sticker-chip ${coverSticker === 'none' ? 'on' : ''}`}
-                          data-testid="teacher-cover-sticker-none"
-                          aria-pressed={coverSticker === 'none'}
+                          className={`v2-pick ${event === e.id ? 'on' : ''}`}
+                          data-testid={`teacher-event-${e.id}`}
+                          aria-pressed={event === e.id}
+                          title={e.hint}
+                          onClick={() => applyEvent(e.id)}
+                        >
+                          <Icon name={teacherEventIcon(e.id)} size={15} />
+                          <span className="v2-pick-name">{e.name}</span>
+                        </button>
+                      ))}
+                      <button type="button" className="v2-ghost-btn" data-testid="teacher-reroll" title="다른 이야기 받기" onClick={reroll}>
+                        <Icon name="dice" size={14} /> 다른 이야기
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+
+            {step === 2 && (
+              <>
+                <div className="v2-tray-head">
+                  <div className="v2-tray-tabs" role="tablist" aria-label="3컷 꾸미기 도구">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={tabNow === 'cut'}
+                      className={`v2-tray-tab ${tabNow === 'cut' ? 'on' : ''}`}
+                      data-testid="teacher-step2-tab-cut"
+                      onClick={() => {
+                        sound.play('tap');
+                        setTab('cut');
+                      }}
+                    >
+                      컷
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={tabNow === 'sticker'}
+                      className={`v2-tray-tab ${tabNow === 'sticker' ? 'on' : ''}`}
+                      data-testid="teacher-step2-tab-sticker"
+                      onClick={() => {
+                        sound.play('tap');
+                        setTab('sticker');
+                      }}
+                    >
+                      스티커
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={tabNow === 'bubble'}
+                      className={`v2-tray-tab ${tabNow === 'bubble' ? 'on' : ''}`}
+                      data-testid="teacher-step2-tab-bubble"
+                      onClick={() => {
+                        sound.play('tap');
+                        setTab('bubble');
+                      }}
+                    >
+                      말풍선
+                    </button>
+                  </div>
+                  <div className="v2-tray-action">
+                    {blockReason && (
+                      <span className="v2-block-hint" data-testid="teacher-block-hint">{blockReason}</span>
+                    )}
+                    <button type="button" className="v2-ghost-btn" data-testid="teacher-prev-btn" onClick={() => goStep(1)}>
+                      <Icon name="arrowLeft" size={14} /> 이전
+                    </button>
+                    <button
+                      type="button"
+                      className="v2-ghost-btn"
+                      data-testid="teacher-clear-cut-btn"
+                      disabled={stickersInCut === 0 && !bubbles[cut]}
+                      onClick={clearCut}
+                    >
+                      <Icon name="trash" size={14} /> 컷 비우기
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-primary btn-lg v2-next-btn ${blockReason ? 'is-blocked' : ''}`}
+                      data-testid="teacher-step-next-2"
+                      disabled={!decorated}
+                      onClick={() => goStep(3)}
+                    >
+                      다음: 표지 <Icon name="arrowRight" size={16} />
+                    </button>
+                  </div>
+                </div>
+                <div className="v2-tray-row" role="tabpanel" data-tab={tabNow}>
+                  {tabNow === 'cut' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">꾸밀 컷</span>
+                      {TEACHER_CUTS.map((c) => (
+                        <button
+                          key={c.index}
+                          type="button"
+                          className={`v2-pick ${cut === c.index ? 'on' : ''}`}
+                          data-testid={`teacher-cut-${c.index}`}
+                          aria-pressed={cut === c.index}
                           onClick={() => {
-                            if (coverSticker === 'none') return;
-                            setCoverSticker('none');
-                            sound.play('remove');
+                            if (cut === c.index) return;
+                            setCut(c.index);
+                            sound.play('page');
                           }}
                         >
-                          {coverSticker === 'none' && <Icon name="check" size={13} strokeWidth={2.4} />}
-                          <span className="teacher-sticker-none" aria-hidden="true">✕</span>
-                          없음
+                          <span className="v2-pick-name">{c.label}</span>
+                          <small className="v2-pick-sub">
+                            스티커 {stickers.filter((s) => s.cut === c.index).length} · 말풍선 {bubbles[c.index] ? '있음' : '없음'}
+                          </small>
                         </button>
-                        {TEACHER_STICKERS.map((st) => (
-                          <button
-                            key={st.id}
-                            type="button"
-                            className={`tool-chip teacher-cover-sticker-chip ${coverSticker === st.id ? 'on' : ''}`}
-                            data-testid={`teacher-cover-sticker-${st.id}`}
-                            aria-pressed={coverSticker === st.id}
-                            title={st.hint}
-                            onClick={() => {
-                              if (coverSticker === st.id) return;
-                              setCoverSticker(st.id);
-                              sound.play('stamp');
-                            }}
-                          >
-                            {coverSticker === st.id && <Icon name="check" size={13} strokeWidth={2.4} />}
-                            <img src={assetUrl(st.asset)} alt="" className="teacher-sticker-thumb" draggable={false} />
-                            {st.name}
-                          </button>
-                        ))}
-                      </div>
-                    </HScroll>
+                      ))}
+                    </div>
+                  )}
+                  {tabNow === 'sticker' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">소품 스티커</span>
+                      {TEACHER_STICKERS.map((st) => (
+                        <button
+                          key={st.id}
+                          type="button"
+                          className="v2-pick v2-thumb-pick teacher-sticker-pick"
+                          data-testid={`teacher-sticker-${st.id}`}
+                          title={st.hint}
+                          onClick={() => addSticker(st.id)}
+                        >
+                          <img src={assetUrl(st.asset)} alt="" draggable={false} />
+                          <span className="v2-pick-name">{st.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {tabNow === 'bubble' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">말풍선</span>
+                      <button
+                        type="button"
+                        className={`v2-pick ${bubbles[cut] === null ? 'on' : ''}`}
+                        data-testid="teacher-bubble-none"
+                        aria-pressed={bubbles[cut] === null}
+                        onClick={() => setBubble(null)}
+                      >
+                        <Icon name="close" size={14} />
+                        <span className="v2-pick-name">없음</span>
+                      </button>
+                      {cutBubbles.map((b) => (
+                        <button
+                          key={b.id}
+                          type="button"
+                          className={`v2-pick ${bubbles[cut] === b.id ? 'on' : ''}`}
+                          data-testid={`teacher-bubble-${b.id}`}
+                          aria-pressed={bubbles[cut] === b.id}
+                          onClick={() => setBubble(b.id)}
+                        >
+                          <span className="v2-pick-name">“{b.text}”</span>
+                        </button>
+                      ))}
+                      <span className="v2-tray-sep" aria-hidden="true" />
+                      {(['left', 'right'] as const).map((side) => (
+                        <button
+                          key={side}
+                          type="button"
+                          className={`v2-pick ${bubbleSide[cut] === side ? 'on' : ''}`}
+                          data-testid={`teacher-bubble-side-${side}`}
+                          aria-pressed={bubbleSide[cut] === side}
+                          onClick={() => toggleBubbleSide(side)}
+                        >
+                          <Icon name={side === 'left' ? 'arrowLeft' : 'arrowRight'} size={13} />
+                          <span className="v2-pick-name">{side === 'left' ? '왼쪽 위' : '오른쪽 위'}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+
+            {step === 3 && (
+              <>
+                <div className="v2-tray-head">
+                  <div className="v2-tray-tabs" role="tablist" aria-label="표지 꾸미기 도구">
+                    {s3Tabs.map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        role="tab"
+                        aria-selected={tabNow === t}
+                        className={`v2-tray-tab ${tabNow === t ? 'on' : ''}`}
+                        data-testid={`teacher-tab-${t}`}
+                        onClick={() => {
+                          sound.play('tap');
+                          setTab(t);
+                        }}
+                      >
+                        {TEACHER_TAB_LABEL[t]}
+                      </button>
+                    ))}
                   </div>
-                </>
-              )}
-            </div>
-
-            <div className="tool-actions fashion-actions farmer-actions teacher-actions">
-              {step === 1 && (
-                <>
-                  <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="teacher-step-next" onClick={() => goStep(2)}>
-                    다음: 3컷 꾸미기 <Icon name="arrowRight" size={16} />
-                  </button>
-                </>
-              )}
-              {step === 2 && (
-                <>
-                  <button className="btn btn-ghost btn-sm" data-testid="teacher-undo-btn" disabled={history.length === 0} onClick={undo}>
-                    <Icon name="undo" size={14} /> 되돌리기
-                  </button>
-                  <button className="btn btn-ghost btn-sm" data-testid="teacher-clear-cut-btn" disabled={stickersInCut === 0 && !bubbles[cut]} onClick={clearCut}>
-                    <Icon name="trash" size={14} /> 이 컷 지우기
-                  </button>
-                  <button className="btn btn-ghost btn-sm" data-testid="teacher-quick-btn" onClick={quickCompleteStep2}>
-                    <Icon name="sparkle" size={14} /> 빠른 완성
-                  </button>
-                  <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="teacher-step-next-2" disabled={!decorated} onClick={() => goStep(3)}>
-                    다음: 표지 꾸미기 <Icon name="arrowRight" size={16} />
-                  </button>
-                </>
-              )}
-              {step === 3 && (
-                <>
-                  <button className="btn btn-ghost btn-sm" data-testid="teacher-clear-btn" disabled={!hasWork} onClick={clearAll}>
-                    <Icon name="trash" size={14} /> 전체 지우기
-                  </button>
-                  <button className="btn btn-ghost btn-sm" data-testid="teacher-quick-btn-3" onClick={quickCompleteStep3}>
-                    <Icon name="sparkle" size={14} /> 빠른 완성
-                  </button>
-                  <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="teacher-complete-btn" onClick={onComplete}>
-                    반짝 동화 완성! <Icon name="sparkle" size={16} />
-                  </button>
-                </>
-              )}
-            </div>
+                  <div className="v2-tray-action">
+                    <button type="button" className="v2-ghost-btn" data-testid="teacher-prev-btn" onClick={() => goStep(2)}>
+                      <Icon name="arrowLeft" size={14} /> 이전
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-primary btn-lg v2-next-btn v2-complete-btn ${blockReason ? 'is-blocked' : ''}`}
+                      data-testid="teacher-complete-btn"
+                      onClick={onComplete}
+                    >
+                      반짝 동화 완성! <Icon name="sparkle" size={16} />
+                    </button>
+                  </div>
+                </div>
+                <div className="v2-tray-row" role="tabpanel" data-tab={tabNow}>
+                  {tabNow === 'cover' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">표지</span>
+                      {TEACHER_COVERS.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          className={`v2-pick v2-thumb-pick teacher-cover-pick ${cover === c.id ? 'on' : ''}`}
+                          data-testid={`teacher-cover-${c.id}`}
+                          aria-pressed={cover === c.id}
+                          title={c.hint}
+                          onClick={() => {
+                            if (cover === c.id) return;
+                            setCover(c.id);
+                            sound.play('page');
+                          }}
+                        >
+                          <WorkImg payload={{ ...payload, cover: c.id }} size={36} />
+                          <span className="v2-pick-name">{c.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {tabNow === 'title' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">제목</span>
+                      {titles.map((t, i) => (
+                        <button
+                          key={i}
+                          type="button"
+                          className={`v2-pick ${titleIdx === i ? 'on' : ''}`}
+                          data-testid={`teacher-title-${i}`}
+                          aria-pressed={titleIdx === i}
+                          onClick={() => {
+                            if (titleIdx === i) return;
+                            setTitleIdx(i);
+                            sound.play('select');
+                          }}
+                        >
+                          <span className="v2-pick-name">{t}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {tabNow === 'ribbon' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">리본</span>
+                      {TEACHER_RIBBONS.map((r) => (
+                        <button
+                          key={r.id}
+                          type="button"
+                          className={`v2-pick v2-swatch-pick ${ribbon === r.id ? 'on' : ''}`}
+                          data-testid={`teacher-ribbon-${r.id}`}
+                          aria-pressed={ribbon === r.id}
+                          title={r.name}
+                          onClick={() => {
+                            if (ribbon === r.id) return;
+                            setRibbon(r.id);
+                            sound.play('select');
+                          }}
+                        >
+                          <i className="v2-swatch" style={{ background: r.hex }} aria-hidden="true" />
+                          <span className="v2-pick-name">{r.name.replace(' 리본', '')}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {tabNow === 'coverSticker' && (
+                    <div className="v2-tray-options">
+                      <span className="v2-tray-label">표지 스티커</span>
+                      <button
+                        type="button"
+                        className={`v2-pick ${coverSticker === 'none' ? 'on' : ''}`}
+                        data-testid="teacher-cover-sticker-none"
+                        aria-pressed={coverSticker === 'none'}
+                        onClick={() => {
+                          if (coverSticker === 'none') return;
+                          setCoverSticker('none');
+                          sound.play('remove');
+                        }}
+                      >
+                        <Icon name="close" size={14} />
+                        <span className="v2-pick-name">없음</span>
+                      </button>
+                      {TEACHER_STICKERS.map((st) => (
+                        <button
+                          key={st.id}
+                          type="button"
+                          className={`v2-pick v2-thumb-pick ${coverSticker === st.id ? 'on' : ''}`}
+                          data-testid={`teacher-cover-sticker-${st.id}`}
+                          aria-pressed={coverSticker === st.id}
+                          title={st.hint}
+                          onClick={() => {
+                            if (coverSticker === st.id) return;
+                            setCoverSticker(st.id);
+                            sound.play('stamp');
+                          }}
+                        >
+                          <img src={assetUrl(st.asset)} alt="" draggable={false} />
+                          <span className="v2-pick-name">{st.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
           </div>
-
-          {missing && missing.length > 0 && (
-            <div className="missing-card" data-testid="missing-card">
-              <div className="missing-head">거의 다 됐어요!</div>
-              <ul className="missing-list">
-                {missing.map((m) => (
-                  <li key={m.key}>
-                    <Icon name={conditionIcon(m.key, condDefByKey.get(m.key)?.value)} size={15} /> <b>{m.label}</b> — {m.hint}
-                  </li>
-                ))}
-              </ul>
-              <div className="missing-note">나머지는 정말 마음대로 해도 돼요!</div>
-              <div className="modal-actions">
-                <button className="btn btn-primary btn-sm" onClick={() => setMissing(null)} data-testid="missing-ok-btn">
-                  알겠어요!
-                </button>
-              </div>
-            </div>
-          )}
         </div>
       </div>
+
+      {orderOpen && mission && (
+        <Modal title={mission.orderTitle} icon="book" onClose={() => setOrderOpen(false)} className="confirm-card v2-order-modal" testId="teacher-order-modal">
+          <p className="modal-text soft">{mission.fromName}의 부탁 · {orderChip}</p>
+          <ul className="cond-list">
+            {checks.map((c) => (
+              <li key={c.key} className={`cond-item ${c.met ? 'ok' : ''}`} data-testid={`cond-${c.key}`} data-met={c.met ? 'true' : 'false'}>
+                <span className="cond-mark" aria-hidden="true">{c.met ? <Icon name="check" size={12} strokeWidth={2.2} /> : null}</span>
+                <span className="cond-ico" aria-hidden="true"><Icon name={conditionIcon(c.key, condDefByKey.get(c.key)?.value)} size={17} /></span>
+                <span className="cond-text"><b>{c.label}</b><small>{c.hint}</small></span>
+              </li>
+            ))}
+          </ul>
+          <div className="modal-actions">
+            <button type="button" className="btn btn-primary" onClick={() => setOrderOpen(false)} data-testid="teacher-order-close">
+              알겠어요
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {missing && missing.length > 0 && (
+        <Modal title="거의 다 됐어요!" icon="book" onClose={() => setMissing(null)} className="confirm-card v2-missing-modal" testId="missing-card">
+          <ul className="missing-list">
+            {missing.map((m) => (
+              <li key={m.key}>
+                <Icon name={conditionIcon(m.key, condDefByKey.get(m.key)?.value)} size={15} /> <b>{m.label}</b> — {m.hint}
+              </li>
+            ))}
+          </ul>
+          <div className="modal-actions">
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setMissing(null)} data-testid="missing-ok-btn">
+              알겠어요!
+            </button>
+          </div>
+        </Modal>
+      )}
 
       {clearConfirm && (
         <Modal title="꾸민 것을 모두 처음 상태로 돌릴까요?" icon="trash" onClose={() => setClearConfirm(false)} className="confirm-card" testId="teacher-clear-confirm">
@@ -1682,7 +1680,7 @@ export default function TeacherScreen() {
       />
 
       {limitOpen && (
-        <WorksLimitModal jobLabel="무지개 학교" onClose={limitClose} onContinue={limitContinue} onCleanup={limitCleanup} />
+        <WorksLimitModal jobLabel={shopName} onClose={limitClose} onContinue={limitContinue} onCleanup={limitCleanup} />
       )}
     </div>
   );
