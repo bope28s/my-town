@@ -13960,8 +13960,9 @@ body,
   gap: 8px;
 }
 /* v2.1 — 부탁 카드가 길어져 패널과 겹치면(InteriorScreen 이 측정해 클래스 부여) 카드 아래로 내린다 */
+/* v2.1-fix2 — InteriorScreen 이 패널 전체 높이(제목 포함)를 재서 '카드 하단 + 12px'를 패널 윗변으로 하는 중심값을 넘겨준다 */
 .interior-stage.has-quest-banner .interior-play-panel {
-  top: max(50%, calc(var(--quest-banner-bottom, 0px) + 78px));
+  top: max(50%, var(--quest-panel-top, 50%));
 }
 .interior-shop-name {
   text-align: right;

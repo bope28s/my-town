@@ -161,8 +161,10 @@ describe('v2.1 — 제빵사 딸기 크기·토핑 접지·실내 화분 비율'
   });
   it('토핑 그림은 바닥을 아이싱에 살짝 묻히고 접지 그림자를 발밑에 그린다', () => {
     const cake = read('src/render/cake.ts');
-    expect(cake).toContain('const footY = y + h * 0.17;');
-    expect(cake).toContain('ctx.drawImage(img, -w / 2, -h * 0.84, w, h);');
+    // v2.1-fix2 — 고정 오프셋이 아니라 PNG 의 실제 불투명 하단(발)에 그림자 중심을 붙인다
+    expect(cake).toContain('function toppingFootFrac(img: HTMLCanvasElement): number {');
+    expect(cake).toContain('const footY = drawTop + h * toppingFootFrac(img);');
+    expect(cake).toContain('ctx.drawImage(img, -w / 2, drawTop, w, h);');
     // 잘린 조각 윗면은 둥근 사각형·나뉜 폭으로 정리
     expect(cake).toContain('const w = g.rx * 0.78 * scale;');
     expect(cake).toContain('const wedgePath = () => {');

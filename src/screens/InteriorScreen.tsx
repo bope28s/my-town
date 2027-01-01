@@ -218,6 +218,8 @@ export default function InteriorScreen() {
       });
       setCrewBubbleAvoid((prev) => (JSON.stringify(prev) === JSON.stringify(rects) ? prev : rects));
       // v2.1 — 부탁 카드가 길어져 오른쪽 [만들기] 패널을 가리면, 패널을 카드 아래로 내린다(좁은 화면은 CSS가 카드를 왼쪽으로 옮겨 겹치지 않는다)
+      // v2.1-fix2 — 고정 78px 대신 패널(가게 제목 + 버튼)의 실제 높이를 재서, 제목 윗부분까지 포함한 패널 전체가
+      //   카드 하단 + 여백(12px) 아래에서 시작하도록 중심(top)을 계산한다.
       const bannerEl = stage.querySelector<HTMLElement>('[data-testid=interior-event-banner]');
       const panelEl = stage.querySelector<HTMLElement>('[data-testid=interior-play-panel]');
       if (bannerEl && panelEl) {
@@ -226,15 +228,21 @@ export default function InteriorScreen() {
         // 이동 전(기본 50% 가운데) 패널 윗변과 비교해야 클래스를 켜고 끌 때 값이 흔들리지 않는다
         const panelDefaultTop = sr.top + sr.height / 2 - pr.height / 2;
         const xOverlap = br.right > pr.left + 4 && br.left < pr.right - 4;
-        const wouldOverlap = xOverlap && br.bottom > panelDefaultTop + 2;
+        const gap = 12;
+        // translateY(-50%) 이므로 top 에는 패널 '중심'을 넣는다 = 패널 윗변(카드 하단 + gap) + 높이/2
+        const panelCenter = Math.round(br.bottom - sr.top + gap + pr.height / 2);
+        const wouldOverlap = xOverlap && br.bottom + gap > panelDefaultTop;
         if (wouldOverlap) {
+          stage.style.setProperty('--quest-panel-top', `${panelCenter}px`);
           stage.style.setProperty('--quest-banner-bottom', `${Math.round(br.bottom - sr.top)}px`);
           stage.classList.add('has-quest-banner');
         } else {
+          stage.style.removeProperty('--quest-panel-top');
           stage.style.removeProperty('--quest-banner-bottom');
           stage.classList.remove('has-quest-banner');
         }
       } else {
+        stage.style.removeProperty('--quest-panel-top');
         stage.style.removeProperty('--quest-banner-bottom');
         stage.classList.remove('has-quest-banner');
       }

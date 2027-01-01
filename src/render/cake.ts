@@ -230,6 +230,41 @@ export function getCakeToppingCanvas(id: string): HTMLCanvasElement | null {
   return c;
 }
 
+// v2.1-fix2 — 토핑 PNG 는 아래쪽에 투명 여백이 있어(딸기 ~14%, 사탕류 ~12%) 그만큼 접지 그림자가
+// 실제 바닥보다 아래에 떠 보였다. 이미지의 실제 불투명 하단(알파 기준)을 재서 '발' 위치로 쓴다.
+const toppingFootCache = new WeakMap<HTMLCanvasElement, number>();
+/** 이미지 높이 대비 불투명 바닥의 아래 모서리 비율(0..1) */
+function toppingFootFrac(img: HTMLCanvasElement): number {
+  const hit = toppingFootCache.get(img);
+  if (hit !== undefined) return hit;
+  let frac = 1;
+  try {
+    const c = document.createElement('canvas');
+    c.width = img.width;
+    c.height = img.height;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    if (g) {
+      g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height).data;
+      // 행마다 불투명 알파 합(가로 폭 기준 픽셀 수)을 구해, 바닥에서부터 3% 이상 차 있는 첫 행을 찾는다.
+      // → 안티에일리어스로 흩어진 한두 픽셀은 무시하고 실제 몸체가 닿는 하단을 얻는다.
+      const minMass = Math.max(1.5, c.width * 0.03);
+      for (let y = c.height - 1; y >= 0; y--) {
+        let mass = 0;
+        for (let x = 0; x < c.width; x++) mass += d[(y * c.width + x) * 4 + 3] / 255;
+        if (mass >= minMass) {
+          frac = (y + 1) / c.height;
+          break;
+        }
+      }
+    }
+  } catch {
+    // 캔버스를 읽을 수 없는 환경에서는 이미지 전체 높이를 바닥으로 본다
+  }
+  toppingFootCache.set(img, frac);
+  return frac;
+}
+
 // ── 케이크 기하 ───────────────────────────────────────────────
 export interface CakeGeom {
   cx: number;
@@ -833,25 +868,29 @@ export function drawToppingAt(
   const w = baseSize * def.size * (t.scale ?? 1);
   const h = w * (img.height / Math.max(1, img.width));
   // v2.1 — 토핑이 케이크 위에 떠 보이지 않게 바닥을 아이싱에 살짝 묻히고, 접지 그림자를 바닥 바로 밑에 붙인다
-  const footY = y + h * 0.17;
+  // v2.1-fix2 — 그림자 자리를 고정 오프셋(h*0.17)이 아니라 PNG 의 실제 불투명 바닥(발)에 맞춘다.
+  //   회전이 있으면 발도 같이 돌므로, 토핑과 같은 회전 틀 안에서 그림자를 그린다.
+  const rot = t.rot || 0;
+  const drawTop = -h * 0.84;
+  const footY = drawTop + h * toppingFootFrac(img);
   ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
   // 토핑 접지 그림자 — 부드러운 타원 (닿는 곳은 진하고 바깥은 옅게)
-  const sh = ctx.createRadialGradient(x + w * 0.03, footY, w * 0.04, x + w * 0.03, footY, w * 0.46);
+  const sh = ctx.createRadialGradient(w * 0.03, footY, w * 0.04, w * 0.03, footY, w * 0.46);
   sh.addColorStop(0, 'rgba(60,38,22,0.4)');
   sh.addColorStop(0.6, 'rgba(60,38,22,0.17)');
   sh.addColorStop(1, 'rgba(60,38,22,0)');
   ctx.fillStyle = sh;
   ctx.beginPath();
-  ctx.ellipse(x + w * 0.03, footY, w * 0.44, w * 0.15, 0, 0, Math.PI * 2);
+  ctx.ellipse(w * 0.03, footY, w * 0.44, w * 0.15, 0, 0, Math.PI * 2);
   ctx.fill();
   // 닿는 자리의 진한 접지 점
   ctx.fillStyle = 'rgba(56,34,20,0.26)';
   ctx.beginPath();
-  ctx.ellipse(x, footY - w * 0.01, w * 0.26, w * 0.07, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, footY - w * 0.01, w * 0.26, w * 0.07, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.translate(x, y);
-  ctx.rotate(t.rot || 0);
-  ctx.drawImage(img, -w / 2, -h * 0.84, w, h);
+  ctx.drawImage(img, -w / 2, drawTop, w, h);
   ctx.restore();
 }
 
