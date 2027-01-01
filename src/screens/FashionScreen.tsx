@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useGame, activityDraftKey } from '../store/gameStore';
 import { serializeFashionDraft } from '../domain/activityDrafts';
-import { AvatarImg, CoinPill, Modal, XpPill, TopBar } from '../components/common';
+import { AvatarImg, Modal } from '../components/common';
 import { Icon, conditionIcon } from '../components/Icon';
 import WorkResultModal from '../components/WorkResultModal';
 import WorksLimitModal from '../components/WorksLimitModal';
@@ -17,7 +17,6 @@ import type {
   RewardResult,
 } from '../domain/types';
 import {
-  DECO_BY_ID,
   DYE_BY_ID,
   FABRIC_BY_ID,
   FASHION_BASES,
@@ -39,6 +38,13 @@ import {
 } from '../data/fashion';
 import { allConditionsMet } from '../data/baker';
 import { getShopName } from '../domain/logic';
+import {
+  BOUTIQUE_DYE_TABS,
+  boutiqueNextBlockReason,
+  orderChipText,
+  visibleTab,
+  type BoutiqueDyeTab,
+} from '../domain/v2';
 import { fashionPointOnGarment, renderFashionTransparentCanvas } from '../render/fashion';
 import { tintClaySprite } from '../render/florist';
 import { assetUrl } from '../assets';
@@ -121,7 +127,6 @@ export default function FashionScreen() {
   const leaveBaker = useGame((s) => s.leaveBaker);
   const openBaker = useGame((s) => s.openBaker);
   const openAlbum = useGame((s) => s.openAlbum);
-  const openModal = useGame((s) => s.openModal);
   const setToast = useGame((s) => s.setToast);
   const clearToast = useGame((s) => s.clearToast);
 
@@ -176,6 +181,35 @@ export default function FashionScreen() {
   const [workName, setWorkName] = useState(() => initialDraft?.workName ?? '');
   const [savingNow, setSavingNow] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
+  // ── v2.0 작업대 정리: 한 번에 한 도구 그룹만 펼치고, 편집은 되돌리기로 되돌린다 ──
+  const [dyeTab, setDyeTab] = useState<BoutiqueDyeTab>('base');
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [orderOpen, setOrderOpen] = useState(false);
+  type UndoSnap = {
+    base: FashionBaseId; fabric: FashionFabricId; dyeA: FashionDyeId; dyeB: FashionDyeId;
+    mix: number; dyeStyle: FashionDyeStyleId; decos: FashionDecoPlacement[];
+  };
+  const [undoStack, setUndoStack] = useState<UndoSnap[]>([]);
+  const pushUndo = () => {
+    setUndoStack((prev) => [
+      ...prev.slice(-29),
+      { base, fabric, dyeA, dyeB, mix, dyeStyle, decos: decos.map((d) => ({ ...d })) },
+    ]);
+  };
+  const undoLast = () => {
+    const last = undoStack[undoStack.length - 1];
+    if (!last) return;
+    setBase(last.base);
+    setFabric(last.fabric);
+    setDyeA(last.dyeA);
+    setDyeB(last.dyeB);
+    setMix(last.mix);
+    setDyeStyle(last.dyeStyle);
+    setDecos(last.decos.map((d) => ({ ...d })));
+    setMissing(null);
+    setUndoStack((prev) => prev.slice(0, -1));
+    sound.play('page');
+  };
 
   /** 단계별 경고 토스트 — 무대 안 하단 중앙에만 띄워 상단 안내 말풍선·런웨이 이름표와 겹치지 않게 한다 */
   const [stageToast, setStageToast] = useState<{ id: number; text: string; tone: 'soft' | 'info' } | null>(null);
@@ -270,9 +304,6 @@ export default function FashionScreen() {
   const freeXp = firstFree ? 5 : 0;
   const building = data.buildings.find((b) => b.jobId === 'fashion');
   const shopName = getShopName(building);
-  const jobProgress = data.jobProgress.find((p) => p.jobId === 'fashion');
-  const orderTitle = isFree ? '자유 창작' : mission?.orderTitle ?? '주문';
-  const orderFrom = isFree ? '나의 상상' : `${mission?.fromName ?? '친구'}의 부탁`;
   const colorCond = conditions.find((c) => c.key === 'color');
   const colorTarget = colorCond ? TARGET_COLOR_BY_ID[String(colorCond.value)] ?? null : null;
   const colorCondMet = colorTarget ? nearest.distance <= FASHION_COLOR_TOLERANCE : false;
@@ -325,16 +356,17 @@ export default function FashionScreen() {
 
   // ── 1단계: 실루엣·원단·염색 ──────────────────────────────────────
   const stepMix = (delta: number) => {
-    setMix((m) => {
-      const next = Math.max(0, Math.min(100, m + delta));
-      if (next !== m) sound.play('water');
-      return next;
-    });
+    const next = Math.max(0, Math.min(100, mix + delta));
+    if (next === mix) return;
+    pushUndo();
+    setMix(next);
+    sound.play('water');
   };
   const swapDyes = () => {
+    pushUndo();
     setDyeA(dyeB);
     setDyeB(dyeA);
-    setMix((m) => 100 - m);
+    setMix(100 - mix);
     sound.play('snap');
   };
 
@@ -376,6 +408,7 @@ export default function FashionScreen() {
     const [nx, ny] = normFromPointer(e);
     const hit = hitDecoIndex(nx, ny);
     if (hit >= 0) {
+      pushUndo();
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
       } catch {
@@ -394,6 +427,7 @@ export default function FashionScreen() {
       showStageToast(`장식은 ${FASHION_V2_MAX_DECOS}개까지 달 수 있어요! 하나를 빼고 달아요.`);
       return;
     }
+    pushUndo();
     setDecos((prev) => [...prev, { id: selectedDeco, x: nx, y: ny, scale: 1, rot: 0 }]);
     sound.play('place');
   };
@@ -410,7 +444,7 @@ export default function FashionScreen() {
     dragRef.current = null;
     if (!drag) return;
     if (!drag.moved) {
-      // 콕 누르면 빼기
+      // 콕 누르면 빼기 (pointerdown 에서 이미 되돌리기 지점을 저장했다)
       setDecos((prev) => prev.filter((_, i) => i !== drag.index));
       sound.play('remove');
     } else {
@@ -438,11 +472,13 @@ export default function FashionScreen() {
   };
   const undoDeco = () => {
     if (decos.length === 0) return;
-    setDecos((prev) => prev.slice(0, -1));
+    pushUndo();
+    setDecos(decos.slice(0, -1));
     sound.play('remove');
   };
   const clearDecos = () => {
     if (decos.length === 0) return;
+    pushUndo();
     setDecos([]);
     sound.play('remove');
   };
@@ -463,6 +499,8 @@ export default function FashionScreen() {
 
   /** 자유 창작 — 빠르게 예쁜 조합을 채워 준다 */
   const quickFill = () => {
+    setMoreOpen(false);
+    pushUndo();
     if (stage === 'dye') {
       setFabric('velvet');
       setDyeStyle('gradient');
@@ -480,6 +518,20 @@ export default function FashionScreen() {
       return;
     }
     onComplete();
+  };
+
+  /** 더보기 — 옷을 처음 상태로 비운다 */
+  const clearDesign = () => {
+    setMoreOpen(false);
+    pushUndo();
+    setBase('dress');
+    setFabric('cotton');
+    setDyeA('berry');
+    setDyeB('cream');
+    setMix(55);
+    setDyeStyle('solid');
+    setDecos([]);
+    sound.play('remove');
   };
 
   const doSave = async () => {
@@ -568,153 +620,125 @@ export default function FashionScreen() {
     leaveBaker();
   };
 
-  const decoDef = DECO_BY_ID[selectedDeco];
   const protagonist = data.residents.find((r) => r.id === data.village.protagonistId && !r.isGuide) ?? data.residents.find((r) => !r.isGuide) ?? data.residents[0];
   const crew = data.residents.find((r) => r.jobId === 'fashion' && !r.isGuide) ?? null;
   const audience = [protagonist, crew].filter(Boolean) as typeof data.residents;
 
+  // v2.0 — 무대 위 안내도 짧은 한마디만 (12~15자 내외)
   const speech =
     stage === 'dye'
-      ? `물감 A·B를 골라 섞어 봐요! 지금 색은 「${nearest.target.name}」${nearest.distance <= 25 ? ' — 딱 좋아요!' : ''}`
+      ? `지금 색은 ${nearest.target.name}${nearest.distance <= 25 ? ' — 딱 좋아!' : ''}`
       : stage === 'deco'
         ? decos.length === 0
-          ? '옷 위를 누르면 패치가 붙어요! 붙은 패치는 끌어서 옮기고, 콕 누르면 빠져요.'
-          : `패치 ${decos.length}개 — 끌어서 옮기고, 콕 누르면 빠져요`
-        : '런웨이 조명이 켜졌어요! 완성한 옷을 무대에 뽐내 볼까요?';
+          ? '옷 위를 눌러 패치를 붙여'
+          : `패치 ${decos.length}개 — 콕 누르면 빼요`
+        : '런웨이 조명이 켜졌어!';
+
+  const unmetCount = checks.filter((c) => !c.met).length;
+  const orderChip = isFree ? '' : orderChipText(checks);
+  const blockReason = boutiqueNextBlockReason(stage, { decos: decos.length, maxDecos: FASHION_V2_MAX_DECOS, unmet: unmetCount });
+  const dyeTabNow = visibleTab<BoutiqueDyeTab>(dyeTab, BOUTIQUE_DYE_TABS, 'base');
+  const quickLabel = stage === 'dye' ? '빠르게 염색' : stage === 'deco' ? '빠르게 달기' : '빠르게 완성';
+  const activeDye = dyeTabNow === 'dyeB' ? dyeB : dyeA;
+  const openMore = () => {
+    sound.play('tap');
+    setMoreOpen((v) => !v);
+  };
 
   return (
-    <div className="screen baker-screen activity-screen fashion-screen fashion-lab" data-testid="fashion-screen" data-stage={stage}>
-      <TopBar
-        left={
-          <>
-            <button className="btn btn-ghost btn-sm back-btn" data-testid="fashion-back-btn" onClick={onBack}>
-              <Icon name="arrowLeft" size={15} /> <span>{shopName}{josa(shopName, '으로/로')}</span>
+    <div className="screen baker-screen activity-screen fashion-screen fashion-lab boutique-v2" data-testid="fashion-screen" data-stage={stage}>
+      <header className="hud hud-v13 v2-hud">
+        <div className="hud-left">
+          <button className="btn btn-ghost btn-sm back-btn" data-testid="fashion-back-btn" onClick={onBack}>
+            <Icon name="arrowLeft" size={15} /> <span>{shopName}</span>
+          </button>
+        </div>
+        <div className="hud-center">
+          <ol className="v2-steps" aria-label="부티크 순서">
+            {STAGES.map((s, i) => (
+              <li
+                key={s.id}
+                className={`v2-step ${stage === s.id ? 'now' : ''} ${STAGES.findIndex((x) => x.id === stage) > i ? 'done' : ''}`}
+                data-testid={`fashion-stage-${s.id}`}
+                aria-current={stage === s.id ? 'step' : undefined}
+              >
+                <b>{i + 1}</b> {s.label}
+              </li>
+            ))}
+          </ol>
+        </div>
+        <div className="hud-right">
+          <button
+            type="button"
+            className="btn-hud-v13 v2-undo"
+            data-testid="fashion-undo-btn"
+            disabled={undoStack.length === 0}
+            aria-label="되돌리기"
+            title="되돌리기"
+            onClick={undoLast}
+          >
+            <Icon name="undo" size={17} />
+            <span className="hud-btn-label">되돌리기</span>
+          </button>
+          {(isFree || hasWork) && (
+            <button
+              type="button"
+              className="btn-hud-v13 v2-more-btn"
+              data-testid="fashion-more-btn"
+              aria-label="더보기"
+              aria-expanded={moreOpen}
+              onClick={openMore}
+            >
+              <Icon name="menu" size={19} />
             </button>
-            <span className="hud-village">
-              <Icon name={isFree ? 'palette' : 'hanger'} size={16} /> {isFree ? '자유 창작' : '별빛 부티크 · 원단·염색·패치'}
-            </span>
-          </>
-        }
-        center={
-          <>
-            <CoinPill coins={data.village.coins} />
-            <XpPill progress={jobProgress} />
-          </>
-        }
-        right={
-          <>
-            <button className="btn btn-hud btn-sage" data-testid="fashion-album-btn" onClick={() => openAlbum()}>
-              <Icon name="book" size={18} />
-              <span className="hud-btn-label">앨범</span>
-            </button>
-            <button className="btn btn-hud btn-ghost" onClick={() => openModal('settings')}>
-              <Icon name="settings" size={18} />
-              <span className="hud-btn-label">설정</span>
-            </button>
-          </>
-        }
-      />
+          )}
+        </div>
+      </header>
 
-      <div className="baker-body">
-        <aside className="order-panel florist-order fashion-order" data-testid="order-panel">
-          <div className="order-panel-scroll">
-            <div className="order-head">
-              <span className="order-icon" data-testid="order-icon">
-                <Icon name={isFree ? 'palette' : 'hanger'} size={26} strokeWidth={1.4} />
-              </span>
-              <div>
-                <div className="order-from">{orderFrom}</div>
-                <div className="order-title" data-testid="order-title">
-                  {orderTitle}
-                </div>
-              </div>
-            </div>
-            {!isFree && (
-              <>
-                <div className="order-label">꼭 필요한 것 {conditions.length}가지</div>
-                <ul className="cond-list">
-                  {checks.map((c) => (
-                    <li key={c.key} className={`cond-item ${c.met ? 'ok' : ''}`} data-testid={`cond-${c.key}`} data-met={c.met ? 'true' : 'false'}>
-                      <span className="cond-mark" aria-hidden="true">
-                        {c.met ? <Icon name="check" size={12} strokeWidth={2.2} /> : null}
-                      </span>
-                      <span className="cond-ico" aria-hidden="true">
-                        <Icon name={conditionIcon(c.key, condDefByKey.get(c.key)?.value)} size={17} />
-                      </span>
-                      <span className="cond-text">
-                        <b>{c.label}</b>
-                        <small>{c.met ? '했어요!' : c.hint}</small>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <div className="free-ribbon">
-                  <Icon name="heart" size={16} />
-                  <span>
-                    나머지는 <b>마음대로!</b>
-                    <small>원단 · 색 비율 · 염색 스타일 · 패치를 자유롭게</small>
-                  </span>
-                </div>
-              </>
-            )}
+      {moreOpen && (
+        <>
+          <button type="button" className="village-menu-backdrop" aria-label="더보기 닫기" onClick={() => setMoreOpen(false)} />
+          <div className="village-menu-panel v2-more-panel" data-testid="fashion-more-panel" role="menu" aria-label="더보기">
             {isFree && (
-              <div className="free-ribbon big">
-                <Icon name="palette" size={20} />
-                <span>
-                  무엇이든 <b>마음대로!</b>
-                  <small>옷 모양·원단·물감·패치를 내 마음껏 꾸며요.</small>
-                </span>
-              </div>
+              <button type="button" className="village-menu-item" data-testid="fa-quick-btn" role="menuitem" onClick={quickFill}>
+                <Icon name="sparkle" size={18} /> {quickLabel}
+              </button>
             )}
-            {/* 부티크 메모 — 지금 디자인 */}
-            <div className="fa-memo-card" data-testid="fa-memo-card">
-              <div className="fa-memo-head">
-                <img src={garmentUrl} alt="" draggable={false} />
-                <div>
-                  <b>{FASHION_BASES.find((b) => b.id === base)?.name} · {FABRIC_BY_ID[fabric]?.name} 원단</b>
-                  <small>
-                    <i className="fa-swatch" style={{ background: mixedHex }} /> {nearest.target.name} · 패치 {decos.length}개
-                  </small>
-                </div>
-              </div>
-              {colorTarget && (
-                <div className="fa-target-row" data-testid="fa-target-row" data-met={colorCondMet ? 'true' : 'false'}>
-                  <span className="fa-target-label">주문 색</span>
-                  <i className="fa-swatch big" style={{ background: colorTarget.hex }} />
-                  <b>{colorTarget.name}</b>
-                  <span className="fa-target-now">
-                    지금 <i className="fa-swatch" style={{ background: mixedHex }} /> {nearest.target.name}
-                  </span>
-                  <span className={`fa-match ${colorCondMet ? 'ok' : ''}`}>{colorCondMet ? '딱 맞아요!' : nearest.distance < 60 ? '거의 다 됐어요' : '더 비슷하게!'}</span>
-                  {colorGuide && (
-                    <span className="fa-color-guide" data-testid="fa-color-guide">
-                      <Icon name="info" size={12} /> {colorGuide}
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-          <div className="order-panel-foot">
-            <div className="baker-steps" aria-label="부티크 순서">
-              {STAGES.map((s, i) => (
-                <span key={s.id} className={`bstep ${stage === s.id ? 'now' : ''} ${STAGES.findIndex((x) => x.id === stage) > i ? 'done' : ''}`} data-testid={`fashion-stage-${s.id}`}>
-                  <b>{i + 1}</b>
-                  {s.label}
-                </span>
-              ))}
-            </div>
-            {data.works.length >= 200 && (
-              <div className="works-limit-pill" data-testid="works-limit-pill">
-                <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 새 작품 저장 전에 하나를 정리해요
-              </div>
+            {hasWork && (
+              <button type="button" className="village-menu-item" data-testid="fa-clear-btn" role="menuitem" onClick={clearDesign}>
+                <Icon name="undo" size={18} /> 디자인 비우기
+              </button>
             )}
           </div>
-        </aside>
+        </>
+      )}
 
-        <div className="baker-stage-wrap">
+      <div className="baker-body v2-body">
+        <div className={`baker-stage-wrap v2-stage-wrap ${!isFree && mission ? 'has-order-chip' : ''}`}>
+          {!isFree && mission && (
+            <div className="v2-top-chips">
+              <button
+                type="button"
+                className="v2-order-chip"
+                data-testid="fa-order-chip"
+                aria-label="주문 조건 전체 보기"
+                onClick={() => {
+                  sound.play('tap');
+                  setOrderOpen(true);
+                }}
+              >
+                <Icon name="hanger" size={13} /> {orderChip} <Icon name="arrowRight" size={12} />
+              </button>
+            </div>
+          )}
+          {data.works.length >= 200 && (
+            <div className="v2-album-full" data-testid="works-limit-pill" role="alert">
+              <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 저장 전에 하나를 정리해요
+            </div>
+          )}
+
           <div
-            className={`activity-stage fa-stage fa-stage-${stage}`}
+            className={`activity-stage fa-stage fa-stage-${stage} v2-stage`}
             data-testid="fa-stage"
             style={{ backgroundImage: `url(${assetUrl('img/stage-fashion.jpg')})` }}
           >
@@ -817,157 +841,169 @@ export default function FashionScreen() {
             )}
           </div>
 
-          {/* ── 단계별 도구판 ── */}
-          {stage === 'dye' && (
-            <div className="baker-tools activity-tools fa-tools fa-dye-tools" data-testid="fa-dye-tools">
-              <div className="activity-tool-scroll">
-                <div className="tool-group scroll-x">
-                  <span className="tool-label">
-                    옷 모양 <small>실루엣을 골라요</small>
-                  </span>
-                  <div className="chip-row">
-                    {FASHION_BASES.map((b) => (
-                      <button
-                        key={b.id}
-                        className={`shape-card pick-card fa-base-btn ${base === b.id ? 'on' : ''}`}
-                        data-testid={`fa-base-${b.id}`}
-                        aria-pressed={base === b.id}
-                        title={b.hint}
-                        onClick={() => {
-                          setBase(b.id);
-                          sound.play('select');
-                        }}
-                      >
-                        <span className="pick-thumb">
-                          <img src={assetUrl(`fashion/base-${b.id}.png`)} alt="" draggable={false} />
-                        </span>
-                        <span className="shape-name">{b.name}</span>
-                      </button>
-                    ))}
-                    <span className="fa-chip-sep" aria-hidden="true" />
-                    {FASHION_FABRICS.map((f) => (
-                      <button
-                        key={f.id}
-                        className={`fa-fabric-chip fabric-${f.id} ${fabric === f.id ? 'on' : ''}`}
-                        data-testid={`fa-fabric-${f.id}`}
-                        aria-pressed={fabric === f.id}
-                        title={f.hint}
-                        onClick={() => {
-                          setFabric(f.id);
-                          sound.play('snap');
-                        }}
-                      >
-                        <i className={`fa-fabric-sw fabric-${f.id}`} /> {f.name}
-                      </button>
-                    ))}
+          {/* ── v2.0 하단 떠 있는 크림 트레이 — 지금 단계에서 쓸 도구만 펼친다 ── */}
+          <div className="v2-tray" data-testid="fa-tray" data-stage={stage}>
+            {stage === 'dye' && (
+              <>
+                <div className="v2-tray-head">
+                  <div className="v2-tray-tabs" role="tablist" aria-label="염색 도구">
+                    <button type="button" role="tab" aria-selected={dyeTabNow === 'base'} className={`v2-tray-tab ${dyeTabNow === 'base' ? 'on' : ''}`} data-testid="fa-tab-base" onClick={() => { sound.play('tap'); setDyeTab('base'); }}>모양</button>
+                    <button type="button" role="tab" aria-selected={dyeTabNow === 'fabric'} className={`v2-tray-tab ${dyeTabNow === 'fabric' ? 'on' : ''}`} data-testid="fa-tab-fabric" onClick={() => { sound.play('tap'); setDyeTab('fabric'); }}>원단</button>
+                    <button type="button" role="tab" aria-selected={dyeTabNow === 'dyeA'} className={`v2-tray-tab ${dyeTabNow === 'dyeA' ? 'on' : ''}`} data-testid="fa-tab-dyeA" onClick={() => { sound.play('tap'); setDyeTab('dyeA'); }}>물감 A</button>
+                    <button type="button" role="tab" aria-selected={dyeTabNow === 'dyeB'} className={`v2-tray-tab ${dyeTabNow === 'dyeB' ? 'on' : ''}`} data-testid="fa-tab-dyeB" onClick={() => { sound.play('tap'); setDyeTab('dyeB'); }}>물감 B</button>
+                    <button type="button" role="tab" aria-selected={dyeTabNow === 'mix'} className={`v2-tray-tab ${dyeTabNow === 'mix' ? 'on' : ''}`} data-testid="fa-tab-mix" onClick={() => { sound.play('tap'); setDyeTab('mix'); }}>섞기</button>
                   </div>
-                </div>
-                <div className="tool-group scroll-x">
-                  <span className="tool-label">
-                    물감 A · B <small>두 물감을 골라요 — A와 B를 바꿔도 돼요</small>
-                  </span>
-                  <div className="chip-row">
-                    {FASHION_DYES.map((d) => (
-                      <button
-                        key={`a-${d.id}`}
-                        className={`fa-dye-chip ${dyeA === d.id ? 'on' : ''}`}
-                        data-testid={`fa-dye-a-${d.id}`}
-                        aria-pressed={dyeA === d.id}
-                        title={`물감 A: ${d.name}`}
-                        onClick={() => {
-                          setDyeA(d.id);
-                          sound.play('snap');
-                        }}
-                      >
-                        <i style={{ background: d.hex }} /> A {d.name}
-                      </button>
-                    ))}
-                    <button className="fa-swap-btn" data-testid="fa-swap-dyes" aria-label="물감 A와 B 바꾸기" title="물감 A와 B 바꾸기" onClick={swapDyes}>
-                      <Icon name="refresh" size={14} />
+                  <div className="v2-tray-action">
+                    <button type="button" className="btn btn-primary btn-lg v2-next-btn" data-testid="fa-next-btn" data-step="dye" onClick={goDeco}>
+                      패치 달기 <Icon name="arrowRight" size={16} />
                     </button>
-                    {FASHION_DYES.map((d) => (
-                      <button
-                        key={`b-${d.id}`}
-                        className={`fa-dye-chip ${dyeB === d.id ? 'on' : ''}`}
-                        data-testid={`fa-dye-b-${d.id}`}
-                        aria-pressed={dyeB === d.id}
-                        title={`물감 B: ${d.name}`}
-                        onClick={() => {
-                          setDyeB(d.id);
-                          sound.play('snap');
-                        }}
-                      >
-                        <i style={{ background: d.hex }} /> B {d.name}
-                      </button>
-                    ))}
                   </div>
                 </div>
-                <div className="tool-group scroll-x">
-                  <span className="tool-label">
-                    섞기 <small>B 물감을 얼마나 넣을까?</small>
-                  </span>
-                  <div className="chip-row">
-                    <div className="fa-mix-ctrl" data-testid="fa-mix-ctrl">
-                      <button className="btn btn-ghost btn-sm" data-testid="fa-mix-minus" aria-label="물감 B 조금 줄이기" title="물감 B를 10% 줄여요" onClick={() => stepMix(-10)}>
-                        <Icon name="minus" size={14} />
-                      </button>
-                      <div className="fa-mix-bar" aria-hidden="true">
-                        <span className="fa-mix-fill" style={{ width: `${mix}%`, background: mixedHex }} />
-                        <span className="fa-mix-knob" style={{ left: `${mix}%` }} />
-                      </div>
-                      <button className="btn btn-wood btn-sm" data-testid="fa-mix-plus" aria-label="물감 B 조금 더 넣기" title="물감 B를 10% 더 넣어요" onClick={() => stepMix(10)}>
-                        <Icon name="plus" size={14} />
-                      </button>
-                      <span className="fa-mix-val" data-testid="fa-mix-val">
-                        A {100 - mix}% · B {mix}%
-                      </span>
-                      <i className="fa-swatch big" style={{ background: mixedHex }} />
-                      <b className="fa-mix-name" data-testid="fa-mix-name">{nearest.target.name}</b>
+                <div className="v2-tray-row" role="tabpanel" data-tab={dyeTabNow}>
+                  {dyeTabNow === 'base' && (
+                    <div className="v2-tray-options" data-testid="fa-dye-tools">
+                      {FASHION_BASES.map((b) => (
+                        <button
+                          key={b.id}
+                          type="button"
+                          className={`v2-pick v2-thumb-pick ${base === b.id ? 'on' : ''}`}
+                          data-testid={`fa-base-${b.id}`}
+                          aria-pressed={base === b.id}
+                          title={b.hint}
+                          onClick={() => {
+                            if (base !== b.id) pushUndo();
+                            setBase(b.id);
+                            sound.play('select');
+                          }}
+                        >
+                          <img src={assetUrl(`fashion/base-${b.id}.png`)} alt="" draggable={false} />
+                          <span className="v2-pick-name">{b.name}</span>
+                        </button>
+                      ))}
                     </div>
-                    <span className="fa-chip-sep" aria-hidden="true" />
-                    {FASHION_DYE_STYLES.map((s) => (
-                      <button
-                        key={s.id}
-                        className={`cake-chip ${dyeStyle === s.id ? 'on' : ''}`}
-                        data-testid={`fa-style-${s.id}`}
-                        aria-pressed={dyeStyle === s.id}
-                        title={s.hint}
-                        onClick={() => {
-                          setDyeStyle(s.id);
-                          sound.play('snap');
-                        }}
-                      >
-                        {s.name}
+                  )}
+                  {dyeTabNow === 'fabric' && (
+                    <div className="v2-tray-options" data-testid="fa-fabric-group">
+                      {FASHION_FABRICS.map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          className={`v2-pick v2-fabric-pick ${fabric === f.id ? 'on' : ''}`}
+                          data-testid={`fa-fabric-${f.id}`}
+                          aria-pressed={fabric === f.id}
+                          title={f.hint}
+                          onClick={() => {
+                            if (fabric !== f.id) pushUndo();
+                            setFabric(f.id);
+                            sound.play('snap');
+                          }}
+                        >
+                          <i className={`fa-fabric-sw fabric-${f.id}`} aria-hidden="true" /> <span className="v2-pick-name">{f.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {(dyeTabNow === 'dyeA' || dyeTabNow === 'dyeB') && (
+                    <div className="v2-tray-options" data-testid="fa-dye-group">
+                      <span className="v2-tray-label">{dyeTabNow === 'dyeA' ? '물감 A' : '물감 B'}</span>
+                      {FASHION_DYES.map((d) => (
+                        <button
+                          key={d.id}
+                          type="button"
+                          className={`v2-pick v2-dye-pick ${activeDye === d.id ? 'on' : ''}`}
+                          data-testid={dyeTabNow === 'dyeA' ? `fa-dye-a-${d.id}` : `fa-dye-b-${d.id}`}
+                          aria-pressed={activeDye === d.id}
+                          title={`${dyeTabNow === 'dyeA' ? '물감 A' : '물감 B'}: ${d.name}`}
+                          onClick={() => {
+                            if (dyeTabNow === 'dyeA') {
+                              if (dyeA !== d.id) pushUndo();
+                              setDyeA(d.id);
+                            } else {
+                              if (dyeB !== d.id) pushUndo();
+                              setDyeB(d.id);
+                            }
+                            sound.play('snap');
+                          }}
+                        >
+                          <i className="v2-swatch" style={{ background: d.hex }} aria-hidden="true" />
+                          <span className="v2-pick-name">{d.name}</span>
+                        </button>
+                      ))}
+                      <span className="v2-tray-sep" aria-hidden="true" />
+                      <button type="button" className="v2-ghost-btn" data-testid="fa-swap-dyes" aria-label="물감 A와 B 바꾸기" title="물감 A와 B 바꾸기" onClick={swapDyes}>
+                        <Icon name="refresh" size={14} /> A↔B
                       </button>
-                    ))}
-                  </div>
+                    </div>
+                  )}
+                  {dyeTabNow === 'mix' && (
+                    <div className="v2-tray-options" data-testid="fa-mix-group">
+                      <div className="fa-mix-ctrl" data-testid="fa-mix-ctrl">
+                        <button type="button" className="v2-round-btn" data-testid="fa-mix-minus" aria-label="물감 B 조금 줄이기" title="물감 B를 10% 줄여요" onClick={() => stepMix(-10)}>
+                          <Icon name="minus" size={14} />
+                        </button>
+                        <div className="fa-mix-bar" aria-hidden="true">
+                          <span className="fa-mix-fill" style={{ width: `${mix}%`, background: mixedHex }} />
+                          <span className="fa-mix-knob" style={{ left: `${mix}%` }} />
+                        </div>
+                        <button type="button" className="v2-round-btn wood" data-testid="fa-mix-plus" aria-label="물감 B 조금 더 넣기" title="물감 B를 10% 더 넣어요" onClick={() => stepMix(10)}>
+                          <Icon name="plus" size={14} />
+                        </button>
+                        <span className="fa-mix-val" data-testid="fa-mix-val">
+                          A {100 - mix}% · B {mix}%
+                        </span>
+                        <i className="fa-swatch big" style={{ background: mixedHex }} aria-hidden="true" />
+                        <b className="fa-mix-name" data-testid="fa-mix-name">{nearest.target.name}</b>
+                      </div>
+                      <span className="v2-tray-sep" aria-hidden="true" />
+                      {FASHION_DYE_STYLES.map((s) => (
+                        <button
+                          key={s.id}
+                          type="button"
+                          className={`v2-pick ${dyeStyle === s.id ? 'on' : ''}`}
+                          data-testid={`fa-style-${s.id}`}
+                          aria-pressed={dyeStyle === s.id}
+                          title={s.hint}
+                          onClick={() => {
+                            if (dyeStyle !== s.id) pushUndo();
+                            setDyeStyle(s.id);
+                            sound.play('snap');
+                          }}
+                        >
+                          <span className="v2-pick-name">{s.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              </div>
-              <div className="tool-actions">
-                {isFree && (
-                  <button className="btn btn-ghost" data-testid="fa-quick-btn" onClick={quickFill}>
-                    <Icon name="sparkle" size={15} /> 빠르게 염색
-                  </button>
+                {dyeTabNow === 'mix' && colorTarget && (
+                  <div className="v2-tray-guide" data-testid="fa-target-row" data-met={colorCondMet ? 'true' : 'false'}>
+                    <span className="fa-target-label">주문 색</span>
+                    <i className="fa-swatch" style={{ background: colorTarget.hex }} aria-hidden="true" />
+                    <b>{colorTarget.name}</b>
+                    <span className="fa-target-now">
+                      지금 <i className="fa-swatch" style={{ background: mixedHex }} aria-hidden="true" /> {nearest.target.name}
+                    </span>
+                    <span className={`fa-match ${colorCondMet ? 'ok' : ''}`}>{colorCondMet ? '딱 맞아요!' : nearest.distance < 60 ? '거의 다 됐어요' : '더 비슷하게!'}</span>
+                    {colorGuide && (
+                      <span className="fa-color-guide" data-testid="fa-color-guide">
+                        <Icon name="info" size={12} /> {colorGuide}
+                      </span>
+                    )}
+                  </div>
                 )}
-                <button className="btn btn-primary btn-lg tool-next" data-testid="fa-next-btn" data-step="dye" onClick={goDeco}>
-                  패치 달기 <Icon name="arrowRight" size={16} />
-                </button>
-              </div>
-            </div>
-          )}
+              </>
+            )}
 
-          {stage === 'deco' && (
-            <div className="baker-tools activity-tools fa-tools fa-deco-tools" data-testid="fa-deco-tools">
-              <div className="activity-tool-scroll">
-                <div className="tool-group scroll-x">
-                  <span className="tool-label">
-                    패치·단추·리본 <small>{decoDef?.hint} — 고르고 옷 위를 누르면 붙어요 ({decos.length}/{FASHION_V2_MAX_DECOS})</small>
-                  </span>
-                  <div className="chip-row">
+            {stage === 'deco' && (
+              <>
+                <div className="v2-tray-row">
+                  <div className="v2-tray-options" data-testid="fa-deco-tools">
+                    <span className="v2-tray-label">패치 {decos.length}/{FASHION_V2_MAX_DECOS}</span>
                     {FASHION_DECOS.map((d) => (
                       <button
                         key={d.id}
-                        className={`shape-card pick-card deco-card ${selectedDeco === d.id ? 'on' : ''}`}
+                        type="button"
+                        className={`v2-pick v2-thumb-pick deco ${selectedDeco === d.id ? 'on' : ''}`}
                         data-testid={`fa-deco-${d.id}`}
                         aria-pressed={selectedDeco === d.id}
                         title={d.hint}
@@ -976,100 +1012,110 @@ export default function FashionScreen() {
                           sound.play('select');
                         }}
                       >
-                        <span className="pick-thumb">
-                          <img src={assetUrl(`fashion/deco-${d.id}.png`)} alt="" draggable={false} />
-                        </span>
-                        <span className="shape-name">{d.name}</span>
+                        <img src={assetUrl(`fashion/deco-${d.id}.png`)} alt="" draggable={false} />
+                        <span className="v2-pick-name">{d.name}</span>
                       </button>
                     ))}
-                    <button className="cake-chip" data-testid="fa-deco-undo" onClick={undoDeco} disabled={decos.length === 0}>
-                      <Icon name="undo" size={13} /> 되돌리기
+                    <span className="v2-tray-sep" aria-hidden="true" />
+                    <button type="button" className="v2-ghost-btn" data-testid="fa-deco-undo" onClick={undoDeco} disabled={decos.length === 0}>
+                      <Icon name="undo" size={13} /> 하나 빼기
                     </button>
-                    <button className="cake-chip" data-testid="fa-deco-clear" onClick={clearDecos} disabled={decos.length === 0}>
+                    <button type="button" className="v2-ghost-btn" data-testid="fa-deco-clear" onClick={clearDecos} disabled={decos.length === 0}>
                       <Icon name="trash" size={13} /> 모두 빼기
                     </button>
                   </div>
                 </div>
-              </div>
-              <div className="tool-actions">
-                <button className="btn btn-ghost btn-sm" data-testid="fa-prev-btn" onClick={goDye}>
-                  <Icon name="arrowLeft" size={14} /> 염색으로
-                </button>
-                {isFree && (
-                  <button className="btn btn-ghost" data-testid="fa-quick-btn" onClick={quickFill}>
-                    <Icon name="sparkle" size={15} /> 빠르게 달기
+                <div className="v2-tray-foot">
+                  {blockReason && <span className="v2-block-hint" data-testid="fa-block-hint">{blockReason}</span>}
+                  <button type="button" className="v2-ghost-btn" data-testid="fa-prev-btn" onClick={goDye}>
+                    <Icon name="arrowLeft" size={14} /> 염색
                   </button>
-                )}
-                <button className="btn btn-primary btn-lg tool-next" data-testid="fa-next-btn" data-step="deco" onClick={goRunway}>
-                  런웨이로 <Icon name="arrowRight" size={16} />
-                </button>
-              </div>
-            </div>
-          )}
+                  <button type="button" className="btn btn-primary btn-lg v2-next-btn" data-testid="fa-next-btn" data-step="deco" onClick={goRunway}>
+                    런웨이로 <Icon name="arrowRight" size={16} />
+                  </button>
+                </div>
+              </>
+            )}
 
-          {stage === 'runway' && (
-            <div className="baker-tools activity-tools fa-tools fa-runway-tools" data-testid="fa-runway-tools">
-              <div className="activity-tool-scroll">
-                <div className="tool-group scroll-x">
-                  <span className="tool-label">
-                    완성 의상 <small>{suggested} — 저장하면 주인공이 이 옷을 입고 마을을 걸어 다녀요!</small>
-                  </span>
-                  <div className="chip-row">
+            {stage === 'runway' && (
+              <>
+                <div className="v2-tray-row">
+                  <div className="v2-tray-options" data-testid="fa-runway-tools">
                     {!isFree &&
                       checks.map((c) => (
-                        <span key={c.key} className={`vet-cover-chip ${c.met ? 'ok' : 'no'}`} data-testid={`fa-check-${c.key}`} data-met={c.met ? 'true' : 'false'}>
+                        <span key={c.key} className={`v2-cover-chip ${c.met ? 'ok' : 'no'}`} data-testid={`fa-check-${c.key}`} data-met={c.met ? 'true' : 'false'}>
                           <Icon name={c.met ? 'check' : 'close'} size={12} strokeWidth={2.2} /> {c.label}
                         </span>
                       ))}
-                    {isFree && <span className="fa-free-note">자유롭게 만든 옷이에요. 어떤 모습도 멋져요!</span>}
+                    {isFree && <span className="v2-tray-note">자유롭게 만든 옷이야. 어떤 모습도 멋져!</span>}
                   </div>
                 </div>
-              </div>
-              <div className="tool-actions">
-                <button className="btn btn-ghost btn-sm" data-testid="fa-edit-btn" onClick={goDecoBack}>
-                  <Icon name="arrowLeft" size={14} /> 패치로
-                </button>
-                {isFree && (
-                  <button className="btn btn-ghost" data-testid="fa-quick-btn" onClick={quickFill}>
-                    <Icon name="sparkle" size={15} /> 빠르게 완성
+                <div className="v2-tray-foot">
+                  {blockReason && <span className="v2-block-hint" data-testid="fa-block-hint">{blockReason}</span>}
+                  <button type="button" className="v2-ghost-btn" data-testid="fa-edit-btn" onClick={goDecoBack}>
+                    <Icon name="arrowLeft" size={14} /> 패치
                   </button>
-                )}
-                <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="fa-complete-btn" onClick={onComplete}>
-                  {isFree ? '작품 완성!' : '런웨이 완성!'} <Icon name="sparkle" size={16} />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {missing && missing.length > 0 && (
-            <div className="missing-card" data-testid="missing-card">
-              <div className="missing-head">거의 다 됐어요!</div>
-              <ul className="missing-list">
-                {missing.map((m) => (
-                  <li key={m.key}>
-                    <Icon name={conditionIcon(m.key, condDefByKey.get(m.key)?.value)} size={15} /> <b>{m.label}</b> — {m.hint}
-                  </li>
-                ))}
-              </ul>
-              <div className="missing-note">나머지는 정말 마음대로 해도 돼요!</div>
-              <div className="modal-actions">
-                <button
-                  className="btn btn-info btn-sm"
-                  onClick={() => {
-                    setMissing(null);
-                    setStage(missing.some((m) => m.key === 'color' || m.key === 'fabric' || m.key === 'base' || m.key === 'dyeStyle') ? 'dye' : 'deco');
-                  }}
-                >
-                  <Icon name="palette" size={14} /> 고치러 가기
-                </button>
-                <button className="btn btn-primary btn-sm" onClick={() => setMissing(null)} data-testid="missing-ok-btn">
-                  알겠어요!
-                </button>
-              </div>
-            </div>
-          )}
+                  <button
+                    type="button"
+                    className={`btn btn-primary btn-lg v2-next-btn v2-complete-btn ${blockReason ? 'is-blocked' : ''}`}
+                    data-testid="fa-complete-btn"
+                    onClick={onComplete}
+                  >
+                    {isFree ? '작품 완성!' : '런웨이 완성!'} <Icon name="sparkle" size={16} />
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </div>
+
+      {orderOpen && mission && (
+        <Modal title={mission.orderTitle} icon="hanger" onClose={() => setOrderOpen(false)} className="confirm-card v2-order-modal" testId="fa-order-modal">
+          <p className="modal-text soft">{mission.fromName}의 부탁 · {orderChip}</p>
+          <ul className="cond-list">
+            {checks.map((c) => (
+              <li key={c.key} className={`cond-item ${c.met ? 'ok' : ''}`} data-testid={`cond-${c.key}`} data-met={c.met ? 'true' : 'false'}>
+                <span className="cond-mark" aria-hidden="true">{c.met ? <Icon name="check" size={12} strokeWidth={2.2} /> : null}</span>
+                <span className="cond-ico" aria-hidden="true"><Icon name={conditionIcon(c.key, condDefByKey.get(c.key)?.value)} size={17} /></span>
+                <span className="cond-text"><b>{c.label}</b><small>{c.hint}</small></span>
+              </li>
+            ))}
+          </ul>
+          <div className="modal-actions">
+            <button type="button" className="btn btn-primary" onClick={() => setOrderOpen(false)} data-testid="fa-order-close">
+              알겠어요
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {missing && missing.length > 0 && (
+        <Modal title="거의 다 됐어요!" icon="hanger" onClose={() => setMissing(null)} className="confirm-card v2-missing-modal" testId="missing-card">
+          <ul className="missing-list">
+            {missing.map((m) => (
+              <li key={m.key}>
+                <Icon name={conditionIcon(m.key, condDefByKey.get(m.key)?.value)} size={15} /> <b>{m.label}</b> — {m.hint}
+              </li>
+            ))}
+          </ul>
+          <div className="modal-actions">
+            <button
+              type="button"
+              className="btn btn-info btn-sm"
+              onClick={() => {
+                setMissing(null);
+                setStage(missing.some((m) => m.key === 'color' || m.key === 'fabric' || m.key === 'base' || m.key === 'dyeStyle') ? 'dye' : 'deco');
+              }}
+            >
+              <Icon name="palette" size={14} /> 고치러 가기
+            </button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setMissing(null)} data-testid="missing-ok-btn">
+              알겠어요!
+            </button>
+          </div>
+        </Modal>
+      )}
 
       <WorkResultModal
         open={checkOpen}
@@ -1105,7 +1151,7 @@ export default function FashionScreen() {
 
       {limitOpen && (
         <WorksLimitModal
-          jobLabel="별빛 부티크"
+          jobLabel={shopName}
           onClose={() => setLimitOpen(false)}
           onContinue={() => setLimitOpen(false)}
           onCleanup={limitCleanup}

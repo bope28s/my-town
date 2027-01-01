@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useGame, activityDraftKey } from '../store/gameStore';
 import { serializeVetDraft } from '../domain/activityDrafts';
-import { CoinPill, Modal, XpPill, TopBar } from '../components/common';
+import { Modal } from '../components/common';
 import { Icon, conditionIcon } from '../components/Icon';
 import WorkResultModal from '../components/WorkResultModal';
 import WorksLimitModal from '../components/WorksLimitModal';
@@ -31,7 +31,6 @@ import {
   VET_GRIND_LEVELS,
   VET_GRIND_MAX,
   VET_HEATS,
-  VET_HEAT_BY_ID,
   VET_INGREDIENTS,
   VET_INGREDIENTS as VET_INGREDIENT_LIST,
   VET_MAX_INGREDIENTS,
@@ -46,6 +45,15 @@ import {
 } from '../data/vet';
 import { allConditionsMet } from '../data/baker';
 import { getShopName } from '../domain/logic';
+import {
+  orderChipText,
+  vetIconName,
+  vetMixTabs,
+  vetNextBlockReason,
+  visibleTab,
+  VET_HEAT_FLAMES,
+  type VetMixTab,
+} from '../domain/v2';
 import { potionSpriteUrl } from '../render/vet';
 import { assetUrl } from '../assets';
 import { sound } from '../audio/sound';
@@ -128,7 +136,6 @@ export default function VetScreen() {
   const leaveBaker = useGame((s) => s.leaveBaker);
   const openBaker = useGame((s) => s.openBaker);
   const openAlbum = useGame((s) => s.openAlbum);
-  const openModal = useGame((s) => s.openModal);
   const setToast = useGame((s) => s.setToast);
 
   const mission = useMemo(
@@ -176,6 +183,27 @@ export default function VetScreen() {
   const [workName, setWorkName] = useState(() => initialDraft?.workName ?? '');
   const [savingNow, setSavingNow] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
+  // ── v2.0 작업대 정리: 한 번에 한 도구 그룹만 펼치고, 편집은 되돌리기로 되돌린다 ──
+  const [mixTab, setMixTab] = useState<VetMixTab>('ingredient');
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [orderOpen, setOrderOpen] = useState(false);
+  type UndoSnap = { ingredients: VetIngredientId[]; main: VetIngredientId | null; grind: number; heat: VetHeatId; card: VetCardId };
+  const [undoStack, setUndoStack] = useState<UndoSnap[]>([]);
+  const pushUndo = () => {
+    setUndoStack((prev) => [...prev.slice(-29), { ingredients: [...ingredients], main, grind, heat, card }]);
+  };
+  const undoLast = () => {
+    const last = undoStack[undoStack.length - 1];
+    if (!last) return;
+    setIngredients([...last.ingredients]);
+    setMain(last.main);
+    setGrind(last.grind);
+    setHeat(last.heat);
+    setCard(last.card);
+    setMissing(null);
+    setUndoStack((prev) => prev.slice(0, -1));
+    sound.play('page');
+  };
 
   const scanTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -284,10 +312,7 @@ export default function VetScreen() {
   const freeXp = firstFree ? 5 : 0;
   const building = data.buildings.find((b) => b.jobId === 'vet');
   const shopName = getShopName(building);
-  const jobProgress = data.jobProgress.find((p) => p.jobId === 'vet');
   const codex = data.village.vetCodex ?? [];
-  const orderTitle = isFree ? '자유 창작' : mission?.orderTitle ?? '주문';
-  const orderFrom = isFree ? '나의 상상' : `${mission?.fromName ?? '친구'}의 부탁`;
   const canPickAnimal = isFree;
   const animalName = animalDisplayName(patientAnimal);
 
@@ -323,48 +348,55 @@ export default function VetScreen() {
 
   // ── 조제 (재료 · 절구 · 플라스크) ──
   const toggleIngredient = (id: VetIngredientId) => {
-    setIngredients((prev) => {
-      if (prev.includes(id)) {
-        sound.play('remove');
-        const next = prev.filter((x) => x !== id);
-        if (main === id) setMain(next[0] ?? null);
-        return next;
-      }
-      if (prev.length >= VET_MAX_INGREDIENTS) {
-        sound.play('softError');
-        setToast('재료는 세 가지까지! 하나를 빼고 넣어 봐요.', 'info', 'soft');
-        return prev;
-      }
-      sound.play('pop');
-      const next = [...prev, id];
-      if (!main) setMain(id);
-      return next;
-    });
+    if (ingredients.includes(id)) {
+      pushUndo();
+      const next = ingredients.filter((x) => x !== id);
+      setIngredients(next);
+      if (main === id) setMain(next[0] ?? null);
+      sound.play('remove');
+      return;
+    }
+    if (ingredients.length >= VET_MAX_INGREDIENTS) {
+      sound.play('softError');
+      setToast('재료는 세 가지까지! 하나를 빼고 넣어 봐요.', 'info', 'soft');
+      return;
+    }
+    pushUndo();
+    setIngredients([...ingredients, id]);
+    if (!main) setMain(id);
+    sound.play('pop');
   };
   const pickMain = (id: VetIngredientId) => {
+    if (main === id) return;
+    pushUndo();
     setMain(id);
     sound.play('snap');
   };
   const poundMortar = () => {
     if (ingredients.length === 0) {
       sound.play('softError');
-      setToast('먼저 절구에 재료를 넣어요! 위에서 재료를 골라 주세요.', 'info', 'soft');
+      setToast('먼저 절구에 재료를 넣어 봐! 위 재료 칩을 눌러 골라.', 'info', 'soft');
       return;
     }
     if (grind >= VET_GRIND_MAX) {
       sound.play('softError');
-      setToast('이미 보송보송 곱게 빻았어요! 더 빻으려면 절구를 비워요.', 'info', 'soft');
+      setToast('이미 곱게 빻았어! 더 빻으려면 절구를 비워.', 'info', 'soft');
       return;
     }
-    setGrind((g) => Math.min(VET_GRIND_MAX, g + 1));
+    pushUndo();
+    setGrind(Math.min(VET_GRIND_MAX, grind + 1));
     setGrindPulse((n) => n + 1);
     sound.play('stamp');
   };
   const clearMortar = () => {
+    if (grind === 0) return;
+    pushUndo();
     setGrind(0);
     sound.play('remove');
   };
   const chooseHeat = (id: VetHeatId) => {
+    if (id === heat) return;
+    pushUndo();
     setHeat(id);
     sound.play(id === 'high' ? 'ovenStart' : id === 'none' ? 'tap' : 'water');
   };
@@ -403,6 +435,8 @@ export default function VetScreen() {
   };
 
   const quickFill = () => {
+    setMoreOpen(false);
+    pushUndo();
     if (stage === 'scan') {
       const allZones = VET_ZONES.map((z) => z.id);
       setScanned(allZones);
@@ -434,6 +468,18 @@ export default function VetScreen() {
       return;
     }
     onComplete();
+  };
+
+  /** 더보기 — 조제한 재료를 모두 비운다 */
+  const clearMix = () => {
+    setMoreOpen(false);
+    pushUndo();
+    setIngredients([]);
+    setMain(null);
+    setGrind(0);
+    setHeat('none');
+    setMixTab('ingredient');
+    sound.play('remove');
   };
 
   const doSave = async () => {
@@ -531,259 +577,349 @@ export default function VetScreen() {
   });
   const effectTags = summary.tags;
 
+  const cluesLeft = patientClues.length - cluesFoundCount;
+  const unmetCount = checks.filter((c) => !c.met).length;
+  const orderChip = isFree ? '' : orderChipText(sidebarChecks);
+  const blockReason = vetNextBlockReason(stage, { cluesLeft, ingredients: ingredients.length, unmet: unmetCount });
+  const vetTabs = vetMixTabs(ingredients.length);
+  const mixTabNow = visibleTab<VetMixTab>(mixTab, vetTabs, 'ingredient');
+  const quickLabel = stage === 'scan' ? '빠르게 스캔' : stage === 'mix' ? '빠르게 조제' : '빠르게 완성';
+  const formName = VET_FORMS[summary.form].name;
+  const speech =
+    stage === 'scan'
+      ? allCluesFound
+        ? `${animalName} 단서를 다 찾았어!`
+        : '몸 5곳을 눌러 단서를 찾아'
+      : stage === 'mix'
+        ? ingredients.length === 0
+          ? '재료를 2~3가지 골라 봐'
+          : `${formName}${josa(formName, '이/가')} 될 거야`
+        : '';
+  const openMore = () => {
+    sound.play('tap');
+    setMoreOpen((v) => !v);
+  };
+
   return (
-    <div className="screen baker-screen activity-screen vet-screen vet-lab" data-testid="vet-screen" data-stage={stage}>
-      <TopBar
-        left={
-          <>
-            <button className="btn btn-ghost btn-sm back-btn" data-testid="vet-back-btn" onClick={onBack}>
-              <Icon name="arrowLeft" size={15} /> <span>{shopName}{josa(shopName, '으로/로')}</span>
-            </button>
-            <span className="hud-village">
-              <Icon name={isFree ? 'palette' : 'paw'} size={16} /> {isFree ? '자유 창작' : '몽글 약국 · 맞춤 영양제'}
-            </span>
-          </>
-        }
-        center={
-          <>
-            <CoinPill coins={data.village.coins} />
-            <XpPill progress={jobProgress} />
-          </>
-        }
-        right={
-          <>
-            <button className="btn btn-hud btn-wood" data-testid="vet-codex-btn" onClick={() => { sound.play('page'); setCodexOpen(true); }}>
-              <Icon name="book" size={18} />
-              <span className="hud-btn-label">도감 {codex.length}</span>
-            </button>
-            <button className="btn btn-hud btn-sage" data-testid="vet-album-btn" onClick={() => openAlbum()}>
-              <Icon name="book" size={18} />
-              <span className="hud-btn-label">앨범</span>
-            </button>
-            <button className="btn btn-hud btn-ghost" onClick={() => openModal('settings')}>
-              <Icon name="settings" size={18} />
-              <span className="hud-btn-label">설정</span>
-            </button>
-          </>
-        }
-      />
+    <div className="screen baker-screen activity-screen vet-screen vet-lab vet-v2" data-testid="vet-screen" data-stage={stage}>
+      <header className="hud hud-v13 v2-hud">
+        <div className="hud-left">
+          <button className="btn btn-ghost btn-sm back-btn" data-testid="vet-back-btn" onClick={onBack}>
+            <Icon name="arrowLeft" size={15} /> <span>{shopName}</span>
+          </button>
+        </div>
+        <div className="hud-center">
+          <ol className="v2-steps" aria-label="약국 순서">
+            {STAGES.map((s, i) => (
+              <li
+                key={s.id}
+                className={`v2-step ${stage === s.id ? 'now' : ''} ${STAGES.findIndex((x) => x.id === stage) > i ? 'done' : ''}`}
+                data-testid={`vet-stage-${s.id}`}
+                aria-current={stage === s.id ? 'step' : undefined}
+              >
+                <b>{i + 1}</b> {s.label}
+              </li>
+            ))}
+          </ol>
+        </div>
+        <div className="hud-right">
+          <button
+            type="button"
+            className="btn-hud-v13 v2-undo"
+            data-testid="vet-undo-btn"
+            disabled={undoStack.length === 0}
+            aria-label="되돌리기"
+            title="되돌리기"
+            onClick={undoLast}
+          >
+            <Icon name="undo" size={17} />
+            <span className="hud-btn-label">되돌리기</span>
+          </button>
+          <button
+            type="button"
+            className="btn-hud-v13 v2-more-btn"
+            data-testid="vet-more-btn"
+            aria-label="더보기"
+            aria-expanded={moreOpen}
+            onClick={openMore}
+          >
+            <Icon name="menu" size={19} />
+          </button>
+        </div>
+      </header>
 
-      <div className="baker-body">
-        <aside className="order-panel florist-order vet-order" data-testid="order-panel">
-          <div className="order-panel-scroll">
-            <div className="order-head">
-              <span className="order-icon" data-testid="order-icon">
-                <Icon name={isFree ? 'palette' : 'paw'} size={26} strokeWidth={1.4} />
-              </span>
-              <div>
-                <div className="order-from">{orderFrom}</div>
-                <div className="order-title" data-testid="order-title">
-                  <span className="order-title-full">{orderTitle}</span>
-                  <span className="order-title-short" data-testid="order-title-short">
-                    {isFree ? '자유 진료' : `${animalName} 진료`}
-                  </span>
-                </div>
-              </div>
-            </div>
-            {!isFree && (
-              <>
-                <div className="order-label">꼭 필요한 것 {conditions.length}가지</div>
-                <ul className="cond-list">
-                  {sidebarChecks.map((c) => (
-                    <li key={c.key} className={`cond-item ${c.met ? 'ok' : ''}`} data-testid={`cond-${c.key}`} data-met={c.met ? 'true' : 'false'}>
-                      <span className="cond-mark" aria-hidden="true">
-                        {c.met ? <Icon name="check" size={12} strokeWidth={2.2} /> : null}
-                      </span>
-                      <span className="cond-ico" aria-hidden="true">
-                        <Icon name={conditionIcon(c.key, condDefByKey.get(c.key)?.value)} size={17} />
-                      </span>
-                      <span className="cond-text">
-                        <b>{c.label}</b>
-                        <small>{c.met ? '했어요!' : c.hint}</small>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <div className="free-ribbon">
-                  <Icon name="heart" size={16} />
-                  <span>
-                    나머지는 <b>마음대로!</b>
-                    <small>재료 · 주 재료 · 빻기 · 불 세기 · 기념 카드를 자유롭게</small>
-                  </span>
-                </div>
-              </>
-            )}
+      {moreOpen && (
+        <>
+          <button type="button" className="village-menu-backdrop" aria-label="더보기 닫기" onClick={() => setMoreOpen(false)} />
+          <div className="village-menu-panel v2-more-panel" data-testid="vet-more-panel" role="menu" aria-label="더보기">
+            <button type="button" className="village-menu-item" data-testid="vet-codex-btn" role="menuitem" onClick={() => { setMoreOpen(false); sound.play('page'); setCodexOpen(true); }}>
+              <Icon name="book" size={18} /> 도감 {codex.length}
+            </button>
             {isFree && (
-              <div className="free-ribbon big">
-                <Icon name="palette" size={20} />
-                <span>
-                  무엇이든 <b>마음대로!</b>
-                  <small>동물과 재료·조제법·카드를 내 마음껏 만들어요.</small>
-                </span>
-              </div>
+              <button type="button" className="village-menu-item" data-testid="vet-quick-btn" role="menuitem" onClick={quickFill}>
+                <Icon name="sparkle" size={18} /> {quickLabel}
+              </button>
             )}
-            {/* 환자 단서 요약 */}
-            <div className="vet-patient-card" data-testid="vet-patient-card">
-              <div className="vet-patient-head">
-                <img src={assetUrl(`vet/animal-${patientAnimal}.png`)} alt="" draggable={false} />
-                <div>
-                  <b>{animalName}</b>
-                  <small>찾은 단서 {cluesFoundCount}/{patientClues.length}</small>
-                </div>
-              </div>
-              <div className="vet-clue-chips">
-                {patientClues.map((c) => {
-                  const sym = SYMPTOM_BY_ID[c];
-                  const found = foundClues.includes(c);
-                  return (
-                    <span key={c} className={`vet-clue-chip ${found ? 'found' : ''}`} data-testid={`clue-chip-${c}`} data-found={found ? 'true' : 'false'}>
-                      {found ? sym?.short : '???'}
-                    </span>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-          <div className="order-panel-foot">
-            <div className="baker-steps" aria-label="약국 순서">
-              {STAGES.map((s, i) => (
-                <span key={s.id} className={`bstep ${stage === s.id ? 'now' : ''} ${STAGES.findIndex((x) => x.id === stage) > i ? 'done' : ''}`} data-testid={`vet-stage-${s.id}`}>
-                  <b>{i + 1}</b>
-                  {s.label}
-                </span>
-              ))}
-            </div>
-            {data.works.length >= 200 && (
-              <div className="works-limit-pill" data-testid="works-limit-pill">
-                <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 새 작품 저장 전에 하나를 정리해요
-              </div>
+            {ingredients.length > 0 && (
+              <button type="button" className="village-menu-item" data-testid="vet-clear-btn" role="menuitem" onClick={clearMix}>
+                <Icon name="undo" size={18} /> 재료 비우기
+              </button>
             )}
           </div>
-        </aside>
+        </>
+      )}
 
-        <div className="baker-stage-wrap">
+      <div className="baker-body v2-body">
+        <div className={`baker-stage-wrap v2-stage-wrap ${!isFree && mission && stage !== 'result' ? 'has-order-chip' : ''}`}>
+          {!isFree && mission && stage !== 'result' && (
+            <div className="v2-top-chips">
+              <button
+                type="button"
+                className="v2-order-chip"
+                data-testid="vet-order-chip"
+                aria-label="주문 조건 전체 보기"
+                onClick={() => {
+                  sound.play('tap');
+                  setOrderOpen(true);
+                }}
+              >
+                <Icon name="paw" size={13} /> {orderChip} <Icon name="arrowRight" size={12} />
+              </button>
+            </div>
+          )}
+          {data.works.length >= 200 && (
+            <div className="v2-album-full" data-testid="works-limit-pill" role="alert">
+              <Icon name="warn" size={13} /> 앨범 가득 참 ({data.works.length}/200) — 저장 전에 하나를 정리해요
+            </div>
+          )}
+
           {/* ── 1단계: X-레이 스캐너 관찰 ── */}
           {stage === 'scan' && (
-            <>
-              <div className="activity-stage vet-stage xray-stage" data-scanning={scanningZone ? 'true' : 'false'} style={{ backgroundImage: `url(${assetUrl('img/stage-vet.jpg')})` }}>
-                <div className="vet-speech" data-testid="vet-speech">
-                  {allCluesFound
-                    ? `${animalName}의 단서를 모두 찾았어요! 조제실로 가 볼까요?`
-                    : `마법 X-레이 스캐너로 ${animalName}의 몸 5곳을 비춰 단서를 찾아요!`}
+            <div className="activity-stage vet-stage xray-stage v2-stage" data-scanning={scanningZone ? 'true' : 'false'} style={{ backgroundImage: `url(${assetUrl('img/stage-vet.jpg')})` }}>
+              <div className="vet-speech" data-testid="vet-speech">
+                {speech}
+              </div>
+              <VetScene>
+                {/* 작업대 상판 위에 앉은 동물 친구 — 접지 그림자 포함 */}
+                <div className="vet-animal vet-animal-scan">
+                  <span className="vet-contact-shadow" aria-hidden="true" />
+                  <img src={assetUrl(`vet/animal-${patientAnimal}.png`)} alt={animalName} className="vet-animal-img" data-testid="vet-animal-img" draggable={false} />
+                  <div className="xray-scanline" aria-hidden="true" />
                 </div>
-                <VetScene>
-                  {/* 작업대 상판 위에 앉은 동물 친구 — 접지 그림자 포함 */}
-                  <div className="vet-animal vet-animal-scan">
-                    <span className="vet-contact-shadow" aria-hidden="true" />
-                    <img src={assetUrl(`vet/animal-${patientAnimal}.png`)} alt={animalName} className="vet-animal-img" data-testid="vet-animal-img" draggable={false} />
-                    <div className="xray-scanline" aria-hidden="true" />
-                  </div>
-                  {/* 스캔 부위 핀 — 몸 밖에 두고 점선으로 몸의 부위를 가리킨다 */}
-                  <svg className="xray-links" viewBox="0 0 160 90" preserveAspectRatio="none" aria-hidden="true">
-                    {VET_ZONES.map((z) => {
-                      const isScanned = scanned.includes(z.id);
-                      const clue = zoneClue(z.id);
-                      return (
-                        <line
-                          key={z.id}
-                          x1={z.x * 1.6}
-                          y1={z.y * 0.9}
-                          x2={z.ax * 1.6}
-                          y2={z.ay * 0.9}
-                          className={`xray-link ${isScanned ? 'done' : ''} ${isScanned && clue ? 'has-clue' : ''}`}
-                        />
-                      );
-                    })}
-                  </svg>
+                {/* 스캔 부위 핀 — 몸 밖에 두고 점선으로 몸의 부위를 가리킨다 */}
+                <svg className="xray-links" viewBox="0 0 160 90" preserveAspectRatio="none" aria-hidden="true">
                   {VET_ZONES.map((z) => {
                     const isScanned = scanned.includes(z.id);
-                    return <span key={`dot-${z.id}`} className={`xray-dot ${isScanned ? 'scanned' : ''}`} style={{ left: `${z.ax}%`, top: `${z.ay}%` }} aria-hidden="true" />;
-                  })}
-                  {VET_ZONES.map((z) => {
-                    const isScanned = scanned.includes(z.id);
-                    const isScanning = scanningZone === z.id;
                     const clue = zoneClue(z.id);
-                    const sym = clue ? SYMPTOM_BY_ID[clue] : null;
                     return (
-                      <button
+                      <line
                         key={z.id}
-                        className={`xray-zone ${isScanned ? 'scanned' : ''} ${isScanning ? 'scanning' : ''} ${isScanned && clue ? 'has-clue' : ''} ${isScanned && !clue ? 'clean' : ''}`}
-                        style={{ left: `${z.x}%`, top: `${z.y}%` }}
-                        data-testid={`xray-zone-${z.id}`}
-                        data-scanned={isScanned ? 'true' : 'false'}
-                        data-clue={isScanned && clue ? clue : ''}
-                        disabled={isScanned || !!scanningZone}
-                        onClick={() => scanZone(z.id)}
-                        aria-label={`${z.label} 부위 스캔`}
-                      >
-                        {isScanning ? (
-                          <span className="xray-zone-ico">🔍</span>
-                        ) : isScanned && sym ? (
-                          <span className="xray-zone-ico clue">{sym.asset ? <img src={assetUrl(`vet/${sym.asset}.png`)} alt="" draggable={false} /> : sym.emoji}</span>
-                        ) : isScanned ? (
-                          <span className="xray-zone-ico ok">
-                            <Icon name="check" size={13} strokeWidth={2.4} />
-                          </span>
-                        ) : (
-                          <span className="xray-zone-ico">🔍</span>
-                        )}
-                        <span className="xray-zone-label">{isScanned && sym ? sym.short : isScanned ? '이상 없음' : z.label}</span>
-                      </button>
+                        x1={z.x * 1.6}
+                        y1={z.y * 0.9}
+                        x2={z.ax * 1.6}
+                        y2={z.ay * 0.9}
+                        className={`xray-link ${isScanned ? 'done' : ''} ${isScanned && clue ? 'has-clue' : ''}`}
+                      />
                     );
                   })}
-                </VetScene>
-                {foundClues.length > 0 && (
-                  <div className="xray-findings" data-testid="xray-findings">
-                    {foundClues.map((c) => {
-                      const sym = SYMPTOM_BY_ID[c];
-                      return (
-                        <span key={c} className="xray-finding" data-testid={`xray-finding-${c}`}>
-                          <b>{sym.emoji} {sym.label}</b>
-                          <small>{sym.finding}</small>
+                </svg>
+                {VET_ZONES.map((z) => {
+                  const isScanned = scanned.includes(z.id);
+                  return <span key={`dot-${z.id}`} className={`xray-dot ${isScanned ? 'scanned' : ''}`} style={{ left: `${z.ax}%`, top: `${z.ay}%` }} aria-hidden="true" />;
+                })}
+                {VET_ZONES.map((z) => {
+                  const isScanned = scanned.includes(z.id);
+                  const isScanning = scanningZone === z.id;
+                  const clue = zoneClue(z.id);
+                  const sym = clue ? SYMPTOM_BY_ID[clue] : null;
+                  return (
+                    <button
+                      key={z.id}
+                      className={`xray-zone ${isScanned ? 'scanned' : ''} ${isScanning ? 'scanning' : ''} ${isScanned && clue ? 'has-clue' : ''} ${isScanned && !clue ? 'clean' : ''}`}
+                      style={{ left: `${z.x}%`, top: `${z.y}%` }}
+                      data-testid={`xray-zone-${z.id}`}
+                      data-scanned={isScanned ? 'true' : 'false'}
+                      data-clue={isScanned && clue ? clue : ''}
+                      disabled={isScanned || !!scanningZone}
+                      onClick={() => scanZone(z.id)}
+                      aria-label={`${z.label} 부위 스캔`}
+                    >
+                      {isScanning ? (
+                        <span className="xray-zone-ico"><Icon name="search" size={14} /></span>
+                      ) : isScanned && sym ? (
+                        <span className="xray-zone-ico clue">{sym.asset ? <img src={assetUrl(`vet/${sym.asset}.png`)} alt="" draggable={false} /> : <Icon name={vetIconName('symptom', sym.id)} size={16} />}</span>
+                      ) : isScanned ? (
+                        <span className="xray-zone-ico ok">
+                          <Icon name="check" size={13} strokeWidth={2.4} />
                         </span>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+                      ) : (
+                        <span className="xray-zone-ico"><Icon name="search" size={14} /></span>
+                      )}
+                      <span className="xray-zone-label">{isScanned && sym ? sym.short : isScanned ? '이상 없음' : z.label}</span>
+                    </button>
+                  );
+                })}
+              </VetScene>
+              {foundClues.length > 0 && (
+                <div className="xray-findings" data-testid="xray-findings">
+                  {foundClues.map((c) => {
+                    const sym = SYMPTOM_BY_ID[c];
+                    return (
+                      <span key={c} className="xray-finding" data-testid={`xray-finding-${c}`}>
+                        <b>
+                          {sym.asset ? <img className="xray-finding-ico" src={assetUrl(`vet/${sym.asset}.png`)} alt="" draggable={false} /> : <Icon name={vetIconName('symptom', sym.id)} size={14} />} {sym.label}
+                        </b>
+                        <small>{sym.finding}</small>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
 
-              <div className="baker-tools activity-tools vet-scan-tools" data-testid="vet-scan-tools">
-                <div className="activity-tool-scroll">
-                  {canPickAnimal && (
-                    <div className="tool-group scroll-x">
-                      <span className="tool-label">돌볼 동물 친구</span>
-                      <div className="shape-row">
+          {/* ── 2단계: 약국 조제 (재료 · 절구 · 플라스크) ── */}
+          {stage === 'mix' && (
+            <div className="activity-stage vet-stage potion-stage v2-stage" style={{ backgroundImage: `url(${assetUrl('img/stage-vet.jpg')})` }}>
+              <div className="vet-speech" data-testid="vet-speech">
+                {speech}
+              </div>
+              <VetScene>
+                {/* 작업대 위 세 주인공 — 동물 · 영양제(빈 플라스크) · 절구 */}
+                <div className="vet-animal vet-animal-mix">
+                  <span className="vet-contact-shadow" aria-hidden="true" />
+                  <img src={assetUrl(`vet/animal-${patientAnimal}.png`)} alt={animalName} className="vet-animal-img" draggable={false} />
+                </div>
+                <div className={`vet-potion ${ingredients.length === 0 ? 'is-empty' : ''}`}>
+                  <span className="vet-contact-shadow" aria-hidden="true" />
+                  <img src={ingredients.length === 0 ? emptyFlaskUrl : previewUrl} alt="조제 중인 영양제" data-testid="vet-potion-preview" draggable={false} />
+                </div>
+                <div className="vet-mortar" data-testid="vet-mortar" data-grind={grind}>
+                  <span className="vet-contact-shadow" aria-hidden="true" />
+                  <img
+                    key={grindPulse}
+                    src={assetUrl('vet2/mortar.png')}
+                    alt="절구"
+                    className={`vet-mortar-img ${grindPulse ? 'pounded' : ''}`}
+                    draggable={false}
+                  />
+                </div>
+                {/* 재료를 골랐을 때만 이름표 — 빈 상태 배지는 두지 않는다 */}
+                {ingredients.length > 0 && (
+                  <>
+                    <div className="vet-stage-label potion-label" data-testid="vet-remedy-name">{summary.name}</div>
+                    <div className="vet-stage-label mortar-label">
+                      <span className="mortar-dots" aria-hidden="true">
+                        {[1, 2, 3].map((n) => (
+                          <i key={n} className={grind >= n ? 'on' : ''} />
+                        ))}
+                      </span>
+                      절구 {VET_GRIND_LEVELS[grind]?.name}
+                    </div>
+                  </>
+                )}
+              </VetScene>
+              <div className="potion-clue-mini">
+                {clueCoverage.map((c) => (
+                  <span key={c.clue} className={`potion-clue-dot ${c.covered ? 'ok' : ''}`} title={c.sym?.short}>
+                    {c.covered ? <Icon name="check" size={11} strokeWidth={2.4} /> : <Icon name="close" size={11} strokeWidth={2.2} />} {c.sym?.short}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* ── 3단계: 결과 · 코믹 반전 리액션 · 기념 카드 ── */}
+          {stage === 'result' && (
+            <div className="activity-stage vet-stage potion-stage result-stage v2-stage" style={{ backgroundImage: `url(${assetUrl('img/stage-vet.jpg')})` }}>
+              <VetScene>
+                <div className="vet-animal vet-animal-result">
+                  <span className="vet-contact-shadow" aria-hidden="true" />
+                  <img src={assetUrl(`vet/animal-${patientAnimal}.png`)} alt={animalName} className="vet-animal-img vet-result-animal" draggable={false} />
+                </div>
+                <div className="vet-potion vet-potion-result">
+                  <span className="vet-contact-shadow" aria-hidden="true" />
+                  <img src={previewUrl} alt="완성한 영양제" data-testid="vet-result-potion" draggable={false} />
+                </div>
+              </VetScene>
+              <div className={`vet-reaction-card ${outcome.matched ? 'great' : 'oops'}`} data-testid="vet-reaction" data-mood={outcome.matched ? 'great' : 'oops'}>
+                <b data-testid="vet-reaction-title">{outcome.reactionTitle}</b>
+                <span data-testid="vet-reaction-line">{outcome.reactionLine}</span>
+              </div>
+              <div className="vet-potion-meta">
+                <b data-testid="vet-result-name">{outcome.remedyName}</b>
+                <div className="vet-effect-chips">
+                  <span className="vet-effect-chip form">
+                    <Icon name={vetIconName('form', summary.form)} size={14} /> {formName}
+                  </span>
+                  {effectTags.map((t) => (
+                    <span key={t} className="vet-effect-chip" style={{ background: `${VET_EFFECTS[t].color}33` }}>
+                      <Icon name={vetIconName('tag', t)} size={14} /> {VET_EFFECTS[t].label}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 완성 화면 — 위쪽에 반전 리액션 카드·영양제 이름표가 있어 주문 칩은 무대 아래 한 줄 띠로 */}
+          {!isFree && mission && stage === 'result' && (
+            <div className="v2-order-bar">
+              <button
+                type="button"
+                className="v2-order-chip"
+                data-testid="vet-order-chip"
+                aria-label="주문 조건 전체 보기"
+                onClick={() => {
+                  sound.play('tap');
+                  setOrderOpen(true);
+                }}
+              >
+                <Icon name="paw" size={13} /> {orderChip} <Icon name="arrowRight" size={12} />
+              </button>
+            </div>
+          )}
+
+          {/* ── v2.0 하단 떠 있는 크림 트레이 — 지금 단계에서 쓸 도구만 펼친다 ── */}
+          <div className="v2-tray" data-testid="vet-tray" data-stage={stage}>
+            {stage === 'scan' && (
+              <div className="v2-tray-row">
+                <div className="v2-tray-options" data-testid="vet-scan-tools">
+                    {canPickAnimal && (
+                      <>
+                        <span className="v2-tray-label">돌볼 동물</span>
                         {VET_ANIMALS.map((a) => (
                           <button
                             key={a.id}
-                            className={`shape-card pick-card wide ${patientAnimal === a.id ? 'on' : ''}`}
+                            type="button"
+                            className={`v2-pick v2-animal-pick ${patientAnimal === a.id ? 'on' : ''}`}
                             data-testid={`vet-animal-${a.id}`}
                             aria-pressed={patientAnimal === a.id}
                             onClick={() => chooseAnimal(a.id)}
                           >
-                            <span className="pick-thumb">
-                              <img src={assetUrl(`vet/animal-${a.id}.png`)} alt="" draggable={false} />
-                            </span>
-                            <span className="shape-name">
-                              {a.kind} {a.name}
-                            </span>
+                            <img src={assetUrl(`vet/animal-${a.id}.png`)} alt="" draggable={false} />
+                            <span className="v2-pick-name">{a.kind} {a.name}</span>
                           </button>
                         ))}
-                      </div>
-                    </div>
-                  )}
-                  <div className="vet-clue-guide">
-                    <Icon name="search" size={15} /> 몸의 5곳(머리·목·가슴·배·등)을 하나씩 눌러 스캔해요. 단서 3가지를 모두 찾아야 조제할 수 있어요!
-                  </div>
+                        <span className="v2-tray-sep" aria-hidden="true" />
+                      </>
+                    )}
+                    <span className="v2-tray-label">찾은 단서 {cluesFoundCount}/{patientClues.length}</span>
+                    {patientClues.map((c) => {
+                      const sym = SYMPTOM_BY_ID[c];
+                      const found = foundClues.includes(c);
+                      return (
+                        <span key={c} className={`v2-clue-chip ${found ? 'found' : ''}`} data-testid={`clue-chip-${c}`} data-found={found ? 'true' : 'false'}>
+                          {found ? sym?.short : '???'}
+                        </span>
+                      );
+                    })}
                 </div>
-                <div className="tool-actions">
-                  {isFree && (
-                    <button className="btn btn-ghost" data-testid="vet-quick-btn" onClick={quickFill}>
-                      <Icon name="sparkle" size={15} /> 빠르게 스캔
-                    </button>
-                  )}
+                <div className="v2-tray-action v2-scan-action">
+                  {blockReason && <span className="v2-block-hint" data-testid="vet-block-hint">{blockReason}</span>}
                   <button
-                    className={`btn btn-primary btn-lg tool-next ${allCluesFound ? '' : 'is-locked'}`}
+                    type="button"
+                    className={`btn btn-primary btn-lg v2-next-btn ${blockReason ? 'is-blocked' : ''}`}
                     data-testid="vet-next-btn"
                     data-step="scan"
                     onClick={goMix}
@@ -792,278 +928,227 @@ export default function VetScreen() {
                   </button>
                 </div>
               </div>
-            </>
-          )}
+            )}
 
-          {/* ── 2단계: 약국 조제 (재료 · 절구 · 플라스크) ── */}
-          {stage === 'mix' && (
-            <>
-              <div className="activity-stage vet-stage potion-stage" style={{ backgroundImage: `url(${assetUrl('img/stage-vet.jpg')})` }}>
-                <div className="vet-speech" data-testid="vet-speech">
-                  {ingredients.length === 0
-                    ? '약초·열매·꿀을 2~3가지 골라 주세요!'
-                    : `${summary.name} 조제 중 · ${VET_FORMS[summary.form].name}${josa(VET_FORMS[summary.form].name, '이/가')} 될 거예요`}
+            {stage === 'mix' && (
+              <>
+                <div className="v2-tray-head">
+                  <div className="v2-tray-tabs" role="tablist" aria-label="조제 도구">
+                    {vetTabs.map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        role="tab"
+                        aria-selected={mixTabNow === t}
+                        className={`v2-tray-tab ${mixTabNow === t ? 'on' : ''}`}
+                        data-testid={`vet-tab-${t}`}
+                        onClick={() => { sound.play('tap'); setMixTab(t); }}
+                      >
+                        {t === 'ingredient' ? '재료' : t === 'main' ? '주 재료' : t === 'grind' ? '빻기' : '불'}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="v2-tray-action">
+                    {blockReason && <span className="v2-block-hint" data-testid="vet-block-hint">{blockReason}</span>}
+                    <button type="button" className="v2-ghost-btn" data-testid="vet-prev-btn" onClick={() => { sound.play('page'); setStage('scan'); }}>
+                      <Icon name="arrowLeft" size={14} /> 관찰
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-primary btn-lg v2-next-btn ${blockReason ? 'is-blocked' : ''}`}
+                      data-testid="vet-next-btn"
+                      data-step="mix"
+                      onClick={goResult}
+                    >
+                      영양제 완성 <Icon name="sparkle" size={16} />
+                    </button>
+                  </div>
                 </div>
-                <VetScene>
-                  {/* 작업대 위 세 주인공 — 동물 · 영양제(빈 플라스크) · 절구 */}
-                  <div className="vet-animal vet-animal-mix">
-                    <span className="vet-contact-shadow" aria-hidden="true" />
-                    <img src={assetUrl(`vet/animal-${patientAnimal}.png`)} alt={animalName} className="vet-animal-img" draggable={false} />
-                  </div>
-                  <div className={`vet-potion ${ingredients.length === 0 ? 'is-empty' : ''}`}>
-                    <span className="vet-contact-shadow" aria-hidden="true" />
-                    <img src={ingredients.length === 0 ? emptyFlaskUrl : previewUrl} alt="조제 중인 영양제" data-testid="vet-potion-preview" draggable={false} />
-                  </div>
-                  <div className="vet-mortar" data-testid="vet-mortar" data-grind={grind}>
-                    <span className="vet-contact-shadow" aria-hidden="true" />
-                    <img
-                      key={grindPulse}
-                      src={assetUrl('vet2/mortar.png')}
-                      alt="절구"
-                      className={`vet-mortar-img ${grindPulse ? 'pounded' : ''}`}
-                      draggable={false}
-                    />
-                  </div>
-                  <div className="vet-stage-label potion-label" data-testid="vet-remedy-name">
-                    {ingredients.length === 0 ? '아직 텅 빈 플라스크' : summary.name}
-                  </div>
-                  <div className="vet-stage-label mortar-label">
-                    <span className="mortar-dots" aria-hidden="true">
-                      {[1, 2, 3].map((n) => (
-                        <i key={n} className={grind >= n ? 'on' : ''} />
-                      ))}
-                    </span>
-                    절구 {VET_GRIND_LEVELS[grind]?.name}
-                  </div>
-                </VetScene>
-                <div className="potion-clue-mini">
-                  {clueCoverage.map((c) => (
-                    <span key={c.clue} className={`potion-clue-dot ${c.covered ? 'ok' : ''}`} title={c.sym?.short}>
-                      {c.covered ? <Icon name="check" size={11} strokeWidth={2.4} /> : <Icon name="close" size={11} strokeWidth={2.2} />} {c.sym?.short}
-                    </span>
-                  ))}
-                </div>
-              </div>
-
-              <div className="baker-tools activity-tools vet-mix-tools" data-testid="vet-mix-tools">
-                <div className="activity-tool-scroll">
-                  <div className="tool-group scroll-x vet-ing-group">
-                    <span className="tool-label">
-                      약초·열매 재료 <small>2~3가지 ({ingredients.length}/{VET_MAX_INGREDIENTS}) · 다시 누르면 빠져요</small>
-                    </span>
-                    <div className="ing-row scroll-x">
+                <div className="v2-tray-row" role="tabpanel" data-tab={mixTabNow}>
+                  {mixTabNow === 'ingredient' && (
+                    <div className="v2-tray-options" data-testid="vet-mix-tools">
+                      <span className="v2-tray-label">재료 {ingredients.length}/{VET_MAX_INGREDIENTS}</span>
                       {VET_INGREDIENTS.map((ing) => {
                         const on = ingredients.includes(ing.id);
                         return (
                           <button
                             key={ing.id}
-                            className={`ing-btn ${on ? 'on' : ''}`}
+                            type="button"
+                            className={`v2-pick v2-ing-pick ${on ? 'on' : ''}`}
                             data-testid={`vet-ing-${ing.id}`}
                             aria-pressed={on}
                             title={ing.hint}
                             onClick={() => toggleIngredient(ing.id)}
                           >
-                            <span className="ing-emoji">{ing.emoji}</span>
-                            <span className="ing-name">{ing.name}</span>
-                            <small className="ing-tag">{VET_EFFECTS[ing.tag].label}</small>
+                            <Icon name={vetIconName('ingredient', ing.id)} size={18} />
+                            <span className="v2-pick-name">{ing.name}</span>
+                            <small className="v2-pick-sub">{VET_EFFECTS[ing.tag].label}</small>
                           </button>
                         );
                       })}
                     </div>
-                  </div>
-                  {ingredients.length > 0 && (
-                    <div className="tool-group scroll-x vet-main-group">
-                      <span className="tool-label">
-                        주 재료 <small>색·이름·대표 효과를 정해요</small>
-                      </span>
-                      <div className="chip-row">
-                        {ingredients.map((id) => {
-                          const def = INGREDIENT_BY_ID[id];
-                          return (
-                            <button
-                              key={id}
-                              className={`cake-chip main-chip ${safeMain === id ? 'on' : ''}`}
-                              data-testid={`vet-main-${id}`}
-                              aria-pressed={safeMain === id}
-                              onClick={() => pickMain(id)}
-                            >
-                              {def.emoji} {def.name} <small>주 재료</small>
-                            </button>
-                          );
-                        })}
-                      </div>
+                  )}
+                  {mixTabNow === 'main' && (
+                    <div className="v2-tray-options" data-testid="vet-main-group">
+                      <span className="v2-tray-label">주 재료</span>
+                      {ingredients.map((id) => {
+                        const def = INGREDIENT_BY_ID[id];
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            className={`v2-pick ${safeMain === id ? 'on' : ''}`}
+                            data-testid={`vet-main-${id}`}
+                            aria-pressed={safeMain === id}
+                            onClick={() => pickMain(id)}
+                          >
+                            <Icon name={vetIconName('ingredient', id)} size={18} />
+                            <span className="v2-pick-name">{def.name}</span>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
-                  <div className="tool-group scroll-x vet-pound-group">
-                    <span className="tool-label">
-                      절구 빻기 <small>{VET_GRIND_LEVELS[grind]?.name} — {VET_GRIND_LEVELS[grind]?.desc}</small>
-                    </span>
-                    <div className="chip-row">
-                      <button className="btn btn-wood btn-sm" data-testid="vet-grind-btn" onClick={poundMortar}>
-                        🥣 쿵! 빻기 ({grind}/{VET_GRIND_MAX})
+                  {mixTabNow === 'grind' && (
+                    <div className="v2-tray-options" data-testid="vet-grind-group">
+                      <button type="button" className="v2-pick v2-grind-btn" data-testid="vet-grind-btn" onClick={poundMortar}>
+                        <Icon name="jar" size={18} />
+                        <span className="v2-pick-name">쿵! 빻기 {grind}/{VET_GRIND_MAX}</span>
                       </button>
-                      <button className="cake-chip" data-testid="vet-grind-clear-btn" onClick={clearMortar} disabled={grind === 0}>
+                      <button type="button" className="v2-ghost-btn" data-testid="vet-grind-clear-btn" onClick={clearMortar} disabled={grind === 0}>
                         <Icon name="undo" size={13} /> 절구 비우기
                       </button>
+                      <span className="v2-tray-note">{VET_GRIND_LEVELS[grind]?.name} — {VET_GRIND_LEVELS[grind]?.desc}</span>
                     </div>
-                  </div>
-                  <div className="tool-group scroll-x vet-heat-group">
-                    <span className="tool-label">
-                      플라스크 불 세기 <small>{VET_HEAT_BY_ID[heat]?.hint} → {VET_FORMS[summary.form].name}</small>
-                    </span>
-                    <div className="chip-row">
+                  )}
+                  {mixTabNow === 'heat' && (
+                    <div className="v2-tray-options" data-testid="vet-heat-group">
                       {VET_HEATS.map((h) => (
                         <button
                           key={h.id}
-                          className={`cake-chip heat ${heat === h.id ? 'on' : ''}`}
+                          type="button"
+                          className={`v2-pick v2-heat-pick ${heat === h.id ? 'on' : ''}`}
                           data-testid={`vet-heat-${h.id}`}
                           aria-pressed={heat === h.id}
                           title={h.hint}
                           onClick={() => chooseHeat(h.id)}
                         >
-                          <b>{h.emoji} {h.name}</b> <small>{h.temp}</small>
+                          <span className="v2-heat-ico" aria-hidden="true">
+                            {h.id === 'none' ? (
+                              <Icon name="snowflake" size={16} />
+                            ) : (
+                              Array.from({ length: VET_HEAT_FLAMES[h.id] ?? 1 }).map((_, i) => <Icon key={i} name="flame" size={14} />)
+                            )}
+                          </span>
+                          <b>{h.name}</b> <small>{h.temp}</small>
                         </button>
                       ))}
                     </div>
-                  </div>
-                </div>
-                <div className="tool-actions">
-                  <button className="btn btn-ghost btn-sm" data-testid="vet-prev-btn" onClick={() => { sound.play('page'); setStage('scan'); }}>
-                    <Icon name="arrowLeft" size={14} /> 다시 관찰
-                  </button>
-                  {isFree && (
-                    <button className="btn btn-ghost" data-testid="vet-quick-btn" onClick={quickFill}>
-                      <Icon name="sparkle" size={15} /> 빠르게 조제
-                    </button>
                   )}
-                  <button
-                    className={`btn btn-primary btn-lg tool-next ${ingredients.length >= VET_MIN_INGREDIENTS ? '' : 'is-locked'}`}
-                    data-testid="vet-next-btn"
-                    data-step="mix"
-                    onClick={goResult}
-                  >
-                    영양제 완성! <Icon name="sparkle" size={16} />
-                  </button>
                 </div>
-              </div>
-            </>
-          )}
+              </>
+            )}
 
-          {/* ── 3단계: 결과 · 코믹 반전 리액션 · 기념 카드 ── */}
-          {stage === 'result' && (
-            <>
-              <div className="activity-stage vet-stage potion-stage result-stage" style={{ backgroundImage: `url(${assetUrl('img/stage-vet.jpg')})` }}>
-                <VetScene>
-                  <div className="vet-animal vet-animal-result">
-                    <span className="vet-contact-shadow" aria-hidden="true" />
-                    <img src={assetUrl(`vet/animal-${patientAnimal}.png`)} alt={animalName} className="vet-animal-img vet-result-animal" draggable={false} />
-                  </div>
-                  <div className="vet-potion vet-potion-result">
-                    <span className="vet-contact-shadow" aria-hidden="true" />
-                    <img src={previewUrl} alt="완성한 영양제" data-testid="vet-result-potion" draggable={false} />
-                  </div>
-                </VetScene>
-                <div className={`vet-reaction-card ${outcome.matched ? 'great' : 'oops'}`} data-testid="vet-reaction" data-mood={outcome.matched ? 'great' : 'oops'}>
-                  <b data-testid="vet-reaction-title">{outcome.reactionTitle}</b>
-                  <span data-testid="vet-reaction-line">{outcome.reactionLine}</span>
-                </div>
-                <div className="vet-potion-meta">
-                  <b data-testid="vet-result-name">{outcome.remedyName}</b>
-                  <div className="vet-effect-chips">
-                    <span className="vet-effect-chip form">{VET_FORMS[summary.form].emoji} {VET_FORMS[summary.form].name}</span>
-                    {effectTags.map((t) => (
-                      <span key={t} className="vet-effect-chip" style={{ background: `${VET_EFFECTS[t].color}33` }}>
-                        {VET_EFFECTS[t].emoji} {VET_EFFECTS[t].label}
+            {stage === 'result' && (
+              <>
+                <div className="v2-tray-row">
+                  <div className="v2-tray-options" data-testid="vet-result-tools">
+                    <span className="v2-tray-label">단서 맞춤</span>
+                    {clueCoverage.map((c) => (
+                      <span key={c.clue} className={`v2-cover-chip ${c.covered ? 'ok' : 'no'}`} data-testid={`vet-cover-${c.clue}`} data-covered={c.covered ? 'true' : 'false'}>
+                        <Icon name={c.covered ? 'check' : 'close'} size={12} strokeWidth={2.2} /> {c.sym?.short} → <Icon name={vetIconName('tag', c.effect.id)} size={14} /> {c.effect.label}
                       </span>
+                    ))}
+                    <span className="v2-tray-sep" aria-hidden="true" />
+                    <span className="v2-tray-label">기념 카드</span>
+                    {VET_CARDS.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        className={`v2-pick v2-card-pick ${card === c.id ? 'on' : ''}`}
+                        data-testid={`vet-card-${c.id}`}
+                        aria-pressed={card === c.id}
+                        title={c.hint}
+                        onClick={() => {
+                          if (card !== c.id) pushUndo();
+                          setCard(c.id);
+                          sound.play('snap');
+                        }}
+                      >
+                        <img src={assetUrl(`vet/card-${c.id}.png`)} alt="" draggable={false} />
+                        <span className="v2-pick-name">{c.name}</span>
+                      </button>
                     ))}
                   </div>
                 </div>
-              </div>
-
-              <div className="baker-tools activity-tools vet-result-tools" data-testid="vet-result-tools">
-                <div className="activity-tool-scroll">
-                  <div className="tool-group scroll-x">
-                    <span className="tool-label">
-                      단서 맞춤 확인 <small>{outcome.matched ? '모든 단서에 딱 맞는 효과예요!' : '아직 맞지 않는 단서가 있어요 — 재료를 바꿔 볼까요?'}</small>
-                    </span>
-                    <div className="chip-row">
-                      {clueCoverage.map((c) => (
-                        <span key={c.clue} className={`vet-cover-chip ${c.covered ? 'ok' : 'no'}`} data-testid={`vet-cover-${c.clue}`} data-covered={c.covered ? 'true' : 'false'}>
-                          <Icon name={c.covered ? 'check' : 'close'} size={12} strokeWidth={2.2} /> {c.sym?.short} → {c.effect.emoji} {c.effect.label}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="tool-group scroll-x">
-                    <span className="tool-label">기념 카드</span>
-                    <div className="shape-row">
-                      {VET_CARDS.map((c) => (
-                        <button
-                          key={c.id}
-                          className={`shape-card pick-card ${card === c.id ? 'on' : ''}`}
-                          data-testid={`vet-card-${c.id}`}
-                          aria-pressed={card === c.id}
-                          title={c.hint}
-                          onClick={() => {
-                            setCard(c.id);
-                            sound.play('snap');
-                          }}
-                        >
-                          <span className="pick-thumb">
-                            <img src={assetUrl(`vet/card-${c.id}.png`)} alt="" draggable={false} />
-                          </span>
-                          <span className="shape-name">{c.name}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-                <div className="tool-actions">
-                  <button className="btn btn-ghost btn-sm" data-testid="vet-edit-btn" onClick={() => { sound.play('page'); setStage('mix'); }}>
+                <div className="v2-tray-foot">
+                  {blockReason && <span className="v2-block-hint" data-testid="vet-block-hint">{blockReason}</span>}
+                  <button type="button" className="v2-ghost-btn" data-testid="vet-edit-btn" onClick={() => { sound.play('page'); setStage('mix'); }}>
                     <Icon name="pencil" size={14} /> 다시 조제
                   </button>
-                  {isFree && (
-                    <button className="btn btn-ghost" data-testid="vet-quick-btn" onClick={quickFill}>
-                      <Icon name="sparkle" size={15} /> 빠르게 완성
-                    </button>
-                  )}
-                  <button className="btn btn-primary btn-lg tool-next complete-btn" data-testid="vet-complete-btn" onClick={onComplete}>
-                    {isFree ? '작품 완성!' : '영양제 처방 완성!'} <Icon name="sparkle" size={16} />
+                  <button
+                    type="button"
+                    className={`btn btn-primary btn-lg v2-next-btn v2-complete-btn ${blockReason ? 'is-blocked' : ''}`}
+                    data-testid="vet-complete-btn"
+                    onClick={onComplete}
+                  >
+                    {isFree ? '작품 완성!' : '처방 완성!'} <Icon name="sparkle" size={16} />
                   </button>
                 </div>
-              </div>
-            </>
-          )}
-
-          {missing && missing.length > 0 && (
-            <div className="missing-card" data-testid="missing-card">
-              <div className="missing-head">거의 다 됐어요!</div>
-              <ul className="missing-list">
-                {missing.map((m) => (
-                  <li key={m.key}>
-                    <Icon name={conditionIcon(m.key, condDefByKey.get(m.key)?.value)} size={15} /> <b>{m.label}</b> — {m.hint}
-                  </li>
-                ))}
-              </ul>
-              <div className="missing-note">나머지는 정말 마음대로 해도 돼요!</div>
-              <div className="modal-actions">
-                <button
-                  className="btn btn-info btn-sm"
-                  onClick={() => {
-                    setMissing(null);
-                    setStage('mix');
-                  }}
-                >
-                  <Icon name="search" size={14} /> 조제실로 돌아가기
-                </button>
-                <button className="btn btn-primary btn-sm" onClick={() => setMissing(null)} data-testid="missing-ok-btn">
-                  알겠어요!
-                </button>
-              </div>
-            </div>
-          )}
+              </>
+            )}
+          </div>
         </div>
       </div>
+
+      {orderOpen && mission && (
+        <Modal title={mission.orderTitle} icon="paw" onClose={() => setOrderOpen(false)} className="confirm-card v2-order-modal" testId="vet-order-modal">
+          <p className="modal-text soft">
+            {mission.fromName}의 부탁 · <span data-testid="order-title-short">{`${animalName} 진료`}</span>
+          </p>
+          <ul className="cond-list">
+            {sidebarChecks.map((c) => (
+              <li key={c.key} className={`cond-item ${c.met ? 'ok' : ''}`} data-testid={`cond-${c.key}`} data-met={c.met ? 'true' : 'false'}>
+                <span className="cond-mark" aria-hidden="true">{c.met ? <Icon name="check" size={12} strokeWidth={2.2} /> : null}</span>
+                <span className="cond-ico" aria-hidden="true"><Icon name={conditionIcon(c.key, condDefByKey.get(c.key)?.value)} size={17} /></span>
+                <span className="cond-text"><b>{c.label}</b><small>{c.hint}</small></span>
+              </li>
+            ))}
+          </ul>
+          <div className="modal-actions">
+            <button type="button" className="btn btn-primary" onClick={() => setOrderOpen(false)} data-testid="vet-order-close">
+              알겠어요
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {missing && missing.length > 0 && (
+        <Modal title="거의 다 됐어요!" icon="paw" onClose={() => setMissing(null)} className="confirm-card v2-missing-modal" testId="missing-card">
+          <ul className="missing-list">
+            {missing.map((m) => (
+              <li key={m.key}>
+                <Icon name={conditionIcon(m.key, condDefByKey.get(m.key)?.value)} size={15} /> <b>{m.label}</b> — {m.hint}
+              </li>
+            ))}
+          </ul>
+          <div className="modal-actions">
+            <button
+              type="button"
+              className="btn btn-info btn-sm"
+              onClick={() => {
+                setMissing(null);
+                setStage('mix');
+              }}
+            >
+              <Icon name="search" size={14} /> 조제실로 돌아가기
+            </button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setMissing(null)} data-testid="missing-ok-btn">
+              알겠어요!
+            </button>
+          </div>
+        </Modal>
+      )}
 
       <WorkResultModal
         open={checkOpen}
@@ -1097,11 +1182,11 @@ export default function VetScreen() {
         onEditClose={() => setCheckOpen(false)}
       />
 
-      <CodexModal open={codexOpen} codex={codex} onClose={() => setCodexOpen(false)} />
+      <CodexModal open={codexOpen} codex={codex} onClose={() => setCodexOpen(false)} shopName={shopName} />
 
       {limitOpen && (
         <WorksLimitModal
-          jobLabel="몽글 약국"
+          jobLabel={shopName}
           onClose={() => setLimitOpen(false)}
           onContinue={() => setLimitOpen(false)}
           onCleanup={limitCleanup}

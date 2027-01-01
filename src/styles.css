@@ -14295,9 +14295,29 @@ body,
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
   padding-top: 6px;
   border-top: 1px dashed var(--v13-line);
+}
+.flo-tint-palette::-webkit-scrollbar {
+  display: none;
+}
+/* v2.0 보정 — 색 토글 '색 · 분홍 ▾' 색상 선택 버튼 */
+.flo-current-tint .flo-tint-kicker {
+  color: var(--v13-ink-soft);
+  font-weight: 700;
+}
+.flo-tint-caret {
+  flex: none;
+  transition: transform 0.15s ease;
+}
+.flo-tint-caret.up {
+  transform: rotate(180deg);
+}
+.flo-tint-kicker + i {
+  margin-left: 2px;
 }
 .flo-tray-action {
   display: flex;
@@ -15205,5 +15225,1010 @@ body,
     min-height: 44px;
     padding: 6px 16px;
     font-size: 17px;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   v2.0 화면 정리 배치1 — 빵집(.baker-v2) · 동물병원(.vet-v2) · 부티크(.boutique-v2)
+   2027-01-01 · v1.3 꽃집 파일럿과 같은 톤(크림 #FFFAF0 · 짙은 갈색 #443D33 · 딥 그린 #2C624C)
+   왼쪽 사이드 패널을 걷어내고, 하단 크림 트레이 한 장에 지금 단계 도구만 펼친다.
+   모든 규칙은 세 화면의 전용 클래스 안에서만 적용된다.
+   ══════════════════════════════════════════════════════════════ */
+.baker-v2,
+.vet-v2,
+.boutique-v2 {
+  background: var(--v13-bg);
+  font-size: 16px;
+  color: var(--v13-ink);
+}
+.baker-v2 .baker-body,
+.vet-v2 .baker-body,
+.boutique-v2 .baker-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.baker-v2 .baker-stage-wrap,
+.vet-v2 .baker-stage-wrap,
+.boutique-v2 .baker-stage-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+  background: #E9DFCB;
+  padding-bottom: 8px;
+}
+.baker-v2 .activity-stage,
+.vet-v2 .activity-stage,
+.boutique-v2 .activity-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  background-size: cover;
+  background-position: center;
+  display: block;
+}
+
+/* ── 상단 단계 표시 1 ○ › 2 ○ › 3 ○ ─────────────────────── */
+.v2-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.v2-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: clamp(14px, 1.8vh, 16px);
+  color: var(--v13-ink-soft);
+  white-space: nowrap;
+  line-height: 1;
+}
+.v2-step b {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #EFE7D6;
+  color: var(--v13-ink-soft);
+  display: inline-grid;
+  place-items: center;
+  font-size: 11.5px;
+}
+.v2-step + .v2-step::before {
+  content: '›';
+  margin-right: 2px;
+  color: #C9BFAE;
+  font-size: 15px;
+}
+.v2-step.now {
+  background: #E3EFE2;
+  color: var(--v13-green);
+}
+.v2-step.now b {
+  background: var(--v13-green);
+  color: var(--v13-bg);
+}
+.v2-step.done {
+  color: var(--v13-green);
+}
+.v2-step.done b {
+  background: #CFE0CB;
+  color: var(--v13-green);
+}
+
+/* ── 상단 칩: 주문 조건 · 앨범 가득 참 ─────────────────── */
+.v2-top-chips {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  display: flex;
+  gap: 6px;
+  max-width: calc(100% - 20px);
+}
+.v2-order-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 250, 240, 0.95);
+  color: var(--v13-ink);
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 15px;
+  box-shadow: 0 4px 12px rgba(70, 56, 40, 0.16);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.v2-album-full {
+  position: absolute;
+  top: 54px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #FFF3EE;
+  color: #8a4d4a;
+  font-weight: 700;
+  font-size: 14px;
+  box-shadow: 0 4px 12px rgba(70, 56, 40, 0.14);
+  white-space: nowrap;
+}
+/* 주문 조건 칩이 무대 위 가운데에 떠 있을 때, 안내 한 줄은 왼쪽 위로 나란히 놓아
+   칩 아래로 내려 무대(케이크·옷)를 가리지 않게 한다 */
+.baker-v2 .v2-stage-wrap.has-order-chip .cake-stage-pill,
+.boutique-v2 .v2-stage-wrap.has-order-chip .fa-stage > .vet-speech {
+  top: 14px;
+  left: 12px;
+  transform: none;
+  max-width: 46%;
+}
+/* 완성 화면의 주문 조건 칩 — 무대 아래 한 줄 띠 */
+.v2-order-bar {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  padding: 6px 0 0;
+}
+/* 동물병원은 머리 스캔 지점(무대 위 가운데)을 가리지 않게 주문 조건 칩을 왼쪽 위에 둔다.
+   관찰 단계에서는 안내 문장 대신 트레이의 막힘 문장이 같은 안내를 한다 */
+.vet-v2 .v2-top-chips {
+  left: 10px;
+  transform: none;
+}
+.vet-v2 .v2-stage-wrap.has-order-chip .xray-stage > .vet-speech {
+  display: none;
+}
+/* 부티크 런웨이 — 완성 의상 이름표가 주문 칩에 가리지 않게 아래로 */
+.boutique-v2 .v2-stage-wrap.has-order-chip .fa-runway-caption {
+  top: 58px;
+}
+
+/* ── 무대 위 안내 한 줄 (흰 크림 알약) ──────────────────── */
+.vet-v2 .vet-stage > .vet-speech,
+.boutique-v2 .fa-stage > .vet-speech {
+  z-index: 8;
+  max-width: calc(100% - 20px);
+  background: rgba(255, 250, 240, 0.9);
+  border: 0;
+  border-radius: 999px;
+  padding: 5px 14px;
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: clamp(14px, 1.9vh, 16px);
+  color: var(--v13-ink);
+  box-shadow: 0 3px 10px rgba(60, 48, 34, 0.14);
+  white-space: nowrap;
+}
+.vet-v2 .vet-stage > .vet-speech[hidden] {
+  display: none;
+}
+.baker-v2 .cake-stage-pill {
+  left: 50%;
+  transform: translateX(-50%);
+  top: 8px;
+  max-width: calc(100% - 20px);
+  padding: 5px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 250, 240, 0.9);
+  color: var(--v13-ink);
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: clamp(14px, 1.9vh, 16px);
+  box-shadow: 0 3px 10px rgba(60, 48, 34, 0.14);
+  z-index: 6;
+}
+.baker-v2[data-phase='oven'] .cake-stage-pill {
+  background: rgba(255, 238, 214, 0.94);
+  color: #7a5325;
+}
+.baker-v2[data-step='3'] .cake-stage-pill {
+  background: rgba(255, 246, 214, 0.94);
+  color: #7d6020;
+}
+
+/* ── 하단 떠 있는 크림 트레이 1장 ───────────────────────── */
+.v2-tray {
+  position: relative;
+  flex: none;
+  width: min(96%, 980px);
+  margin: 0 auto;
+  padding: 8px 12px;
+  background: var(--v13-card);
+  border-radius: 22px;
+  box-shadow: 0 10px 28px rgba(80, 62, 42, 0.2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 9;
+}
+.v2-tray-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.v2-tray-tabs {
+  display: flex;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.v2-tray-tabs::-webkit-scrollbar {
+  display: none;
+}
+.v2-tray-tabs.v2-tray-static {
+  overflow: visible;
+  padding: 0 4px;
+}
+.v2-tray-tab {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: #F1EADB;
+  color: var(--v13-ink);
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 16px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: none;
+}
+.v2-tray-tab.on {
+  background: #E3EFE2;
+  color: var(--v13-green);
+  box-shadow: inset 0 0 0 2px var(--v13-green);
+}
+.v2-tray-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.v2-tray-options {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 0;
+}
+.v2-tray-options::-webkit-scrollbar {
+  display: none;
+}
+.v2-tray-label {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--v13-ink-soft);
+  flex: none;
+  white-space: nowrap;
+}
+.v2-tray-note {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--v13-ink-soft);
+  white-space: nowrap;
+  flex: none;
+}
+.v2-tray-sep {
+  width: 1px;
+  align-self: stretch;
+  background: var(--v13-line);
+  flex: none;
+  margin: 4px 2px;
+}
+.v2-tray-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex: none;
+}
+.v2-tray-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.v2-tray-foot .v2-block-hint {
+  margin-right: auto;
+}
+.v2-tray-guide {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-top: 6px;
+  border-top: 1px dashed var(--v13-line);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--v13-ink);
+  white-space: nowrap;
+}
+.v2-tray-guide::-webkit-scrollbar {
+  display: none;
+}
+.v2-block-hint {
+  font-size: clamp(13px, 1.8vh, 15px);
+  font-weight: 700;
+  color: #86652F;
+  white-space: nowrap;
+}
+.v2-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 14px;
+  background: #F6F0E4;
+  color: var(--v13-ink);
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 16px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: none;
+}
+.v2-pick.on {
+  background: #E3EFE2;
+  color: var(--v13-green);
+  box-shadow: inset 0 0 0 2px var(--v13-green);
+}
+.v2-pick:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.v2-pick b {
+  white-space: nowrap;
+}
+.v2-pick small {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--v13-ink-soft);
+  white-space: nowrap;
+}
+.v2-pick.on small {
+  color: var(--v13-green);
+}
+.v2-pick img {
+  height: 28px;
+  width: auto;
+  display: block;
+  flex: none;
+}
+.v2-pick-name {
+  white-space: nowrap;
+}
+.v2-pick-sub {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--v13-ink-soft);
+  white-space: nowrap;
+}
+.v2-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  flex: none;
+  border: 1px solid rgba(60, 48, 34, 0.1);
+  display: inline-block;
+}
+.v2-swatch-pick {
+  padding: 0 12px;
+}
+.v2-thumb-pick {
+  padding: 0 10px;
+  gap: 5px;
+}
+.v2-dish-pick {
+  padding: 0 8px;
+}
+.v2-dish-pick img {
+  height: 30px;
+  width: auto;
+}
+.v2-dish-color {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(60, 48, 34, 0.14);
+  display: inline-grid;
+  place-items: center;
+  color: #fff;
+  cursor: pointer;
+  flex: none;
+  padding: 0;
+}
+.v2-dish-color.on {
+  box-shadow: 0 0 0 3px var(--v13-green);
+}
+.v2-ghost-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: #F1EADB;
+  color: var(--v13-ink);
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 15px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: none;
+}
+.v2-ghost-btn:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+.v2-round-btn {
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #FFFDF7;
+  color: var(--v13-ink);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex: none;
+  box-shadow: 0 2px 6px rgba(70, 56, 40, 0.1);
+}
+.v2-round-btn.wood {
+  background: #EFE3CF;
+}
+.baker-v2 .btn-primary,
+.vet-v2 .btn-primary,
+.boutique-v2 .btn-primary {
+  background: var(--v13-green);
+  color: var(--v13-bg);
+  border: 0;
+}
+.baker-v2 .btn-primary:hover:not(:disabled),
+.vet-v2 .btn-primary:hover:not(:disabled),
+.boutique-v2 .btn-primary:hover:not(:disabled) {
+  background: var(--v13-green-deep);
+}
+.v2-next-btn,
+.v2-complete-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 46px;
+  padding: 8px 22px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--v13-green);
+  color: var(--v13-bg);
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: clamp(17px, 2.3vh, 20px);
+  box-shadow: 0 6px 16px rgba(44, 98, 76, 0.28);
+  cursor: pointer;
+  white-space: nowrap;
+  flex: none;
+}
+.v2-next-btn:hover:not(:disabled),
+.v2-complete-btn:hover:not(:disabled) {
+  background: var(--v13-green-deep);
+}
+.v2-next-btn.is-blocked,
+.v2-next-btn.is-blocked:hover:not(:disabled) {
+  background: var(--v13-green);
+  opacity: 0.55;
+  box-shadow: none;
+}
+.v2-next-btn.is-blocked:hover:not(:disabled) {
+  opacity: 0.7;
+}
+.v2-more-panel {
+  z-index: 64;
+}
+
+/* 주문 · 거의 다 됐어요 공통 모달 (v1.3 꽃집 주문 모달과 같은 결) */
+.v2-order-modal .cond-list,
+.v2-order-modal .cond-item {
+  text-align: left;
+}
+.v2-order-modal .cond-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  background: #F6F0E4;
+  margin-bottom: 6px;
+  list-style: none;
+}
+.v2-order-modal .cond-item.ok {
+  background: #E8F2E4;
+}
+.v2-order-modal .cond-mark {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #E3D8C4;
+  color: #fff;
+  flex: none;
+}
+.v2-order-modal .cond-item.ok .cond-mark {
+  background: var(--v13-green);
+}
+.v2-order-modal .cond-ico {
+  color: var(--v13-green);
+  display: inline-flex;
+}
+.v2-order-modal .cond-text {
+  display: flex;
+  flex-direction: column;
+  font-size: 15px;
+}
+.v2-order-modal .cond-text small {
+  color: var(--v13-ink-soft);
+  font-size: 12.5px;
+}
+.v2-missing-modal .missing-list {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 15px;
+}
+.v2-missing-modal .missing-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: #F6F0E4;
+}
+
+/* ── 빵집(.baker-v2) — 오븐 계기 · 구운 결과 · 단면 정보 ── */
+.baker-v2 .v2-oven-gauges {
+  flex: 1 1 auto;
+  gap: 4px;
+}
+.baker-v2 .meter-bar {
+  height: 16px;
+  border: 0;
+  background: #E5DBC8;
+}
+.baker-v2 .meter-name {
+  width: 50px;
+  color: var(--v13-ink);
+}
+.baker-v2 .meter-val {
+  width: 40px;
+  font-size: 13px;
+  color: var(--v13-ink-soft);
+}
+.baker-v2 .meter-legend {
+  margin-left: 57px;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--v13-ink-soft);
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+.baker-v2 .meter-zone.z-soft { background: #f3ead9; }
+.baker-v2 .meter-zone.z-gold { background: #f0cf86; }
+.baker-v2 .meter-zone.z-crisp { background: #d59d58; }
+.baker-v2 .meter-zone.z-burn { background: #7c5a48; }
+.baker-v2 .meter-target { background: #2C624C; }
+.baker-v2 .v2-heat-options {
+  gap: 6px;
+}
+.baker-v2 .v2-heat-pick {
+  padding: 0 12px;
+  gap: 5px;
+}
+.baker-v2 .v2-heat-pick small {
+  font-size: 12.5px;
+}
+.baker-v2 .v2-steam-pick.used {
+  opacity: 0.62;
+}
+.baker-v2 .v2-bake-card {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 12px;
+  border-radius: 16px;
+  border: 0;
+  background: #F6F0E4;
+}
+.baker-v2 .v2-bake-card.soft { background: #EEF3F8; }
+.baker-v2 .v2-bake-card.perfect { background: #FFF4DC; }
+.baker-v2 .v2-bake-card.toasty { background: #FBE8D4; }
+.baker-v2 .v2-bake-card.burnt { background: #F8E2DC; }
+.baker-v2 .v2-bake-card b {
+  font-size: 15px;
+  white-space: nowrap;
+}
+.baker-v2 .v2-bake-card small {
+  font-size: 12.5px;
+  color: var(--v13-ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.baker-v2 .v2-bake-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.baker-v2 .v2-bake-card .bake-emoji {
+  color: var(--v13-green);
+}
+.baker-v2 .v2-surprise-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  margin: 6px auto 0;
+  width: min(96%, 980px);
+  padding: 4px 11px;
+  border-radius: 12px;
+  border: 1px solid #e7bc4a;
+  background: #fff7dd;
+  box-shadow: 0 2px 6px rgba(70, 55, 40, 0.12);
+  min-width: 0;
+  overflow: hidden;
+}
+.baker-v2 .v2-surprise-bar b {
+  font-size: 13.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  flex: none;
+  color: #7d6020;
+}
+.baker-v2 .v2-surprise-bar span {
+  font-size: 12.5px;
+  line-height: 1.25;
+  color: #5b4f44;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.baker-v2 .v2-cut-options {
+  gap: 6px;
+}
+.baker-v2 .v2-cut-fact {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: #F6F0E4;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--v13-ink);
+  white-space: nowrap;
+}
+.baker-v2 .v2-cut-fact.bake {
+  background: #FFF4DC;
+  color: #7d6020;
+}
+.baker-v2 .v2-cut-checks {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.baker-v2 .v2-cut-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  background: #FBEAE4;
+  color: #8a4d4a;
+}
+.baker-v2 .v2-cut-check.ok {
+  background: #E8F2E4;
+  color: var(--v13-green);
+}
+.baker-v2 .v2-cut-check span {
+  white-space: nowrap;
+}
+
+/* ── 동물병원(.vet-v2) — 무대 위 작은 이름표·단서·효과 칩 ── */
+.vet-v2 .xray-finding b {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.vet-v2 .xray-finding-ico {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  border-radius: 5px;
+  vertical-align: -4px;
+}
+.vet-v2 .xray-zone-ico {
+  color: #7C7264;
+}
+.vet-v2 .xray-zone:not(.scanned) .xray-zone-ico {
+  color: #6a5a48;
+}
+.vet-v2 .vet-effect-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 253, 248, 0.9);
+  border: 1px solid var(--v13-line);
+  white-space: nowrap;
+}
+.vet-v2 .v2-clue-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: #F1EADB;
+  color: var(--v13-ink-soft);
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex: none;
+}
+.vet-v2 .v2-clue-chip.found {
+  background: #E3EFE2;
+  color: var(--v13-green);
+  box-shadow: inset 0 0 0 2px var(--v13-green);
+}
+.vet-v2 .v2-animal-pick img {
+  height: 30px;
+  width: auto;
+}
+.vet-v2 .v2-ing-pick {
+  flex-direction: row;
+  gap: 5px;
+  padding: 0 12px;
+  color: var(--v13-ink);
+}
+.vet-v2 .v2-ing-pick .icon {
+  color: var(--v13-green);
+}
+.vet-v2 .v2-ing-pick .v2-pick-sub {
+  font-size: 12px;
+}
+.vet-v2 .v2-heat-pick {
+  padding: 0 12px;
+  gap: 5px;
+}
+.vet-v2 .v2-heat-ico {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  color: #D9772B;
+}
+.vet-v2 .v2-heat-pick small {
+  font-size: 12.5px;
+}
+.vet-v2 .v2-card-pick img {
+  height: 26px;
+  width: auto;
+}
+.vet-v2 .v2-cover-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  background: #FBEAE4;
+  color: #8a4d4a;
+}
+.vet-v2 .v2-cover-chip.ok {
+  background: #E8F2E4;
+  color: var(--v13-green);
+}
+.vet-v2 .v2-grind-btn {
+  background: #EFE3CF;
+}
+.vet-v2 .v2-grind-btn .icon {
+  color: #8a6a42;
+}
+.vet-v2 .potion-clue-dot {
+  font-size: 11.5px;
+}
+.vet-v2 .vet-stage-label {
+  border: 0;
+  box-shadow: 0 2px 6px rgba(70, 55, 40, 0.14);
+  color: var(--v13-ink);
+  background: rgba(255, 250, 240, 0.94);
+}
+
+/* ── 부티크(.boutique-v2) — 염색 조절·원단·물감 칩 ──────── */
+.boutique-v2 .fa-mix-ctrl {
+  gap: 6px;
+}
+.boutique-v2 .fa-mix-bar {
+  border: 0;
+  background: #E5DBC8;
+}
+.boutique-v2 .fa-mix-val {
+  font-size: 13px;
+  color: var(--v13-ink);
+}
+.boutique-v2 .fa-mix-name {
+  font-size: 14px;
+  color: var(--v13-ink);
+}
+.boutique-v2 .fa-swatch {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.boutique-v2 .fa-swatch.big {
+  width: 22px;
+  height: 22px;
+}
+.boutique-v2 .fa-fabric-sw {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+}
+.boutique-v2 .v2-dye-pick {
+  padding: 0 12px;
+}
+.boutique-v2 .v2-tray-guide .fa-target-label {
+  color: #7a5a20;
+  font-weight: 700;
+}
+.boutique-v2 .v2-tray-guide .fa-target-now {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--v13-ink-soft);
+  font-weight: 700;
+}
+.boutique-v2 .v2-tray-guide .fa-match {
+  margin-left: 0;
+  font-weight: 700;
+  color: #a2682c;
+}
+.boutique-v2 .v2-tray-guide .fa-match.ok {
+  color: var(--v13-green);
+}
+.boutique-v2 .v2-tray-guide .fa-color-guide {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #9a5a1c;
+  white-space: nowrap;
+}
+.boutique-v2 .v2-cover-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  background: #FBEAE4;
+  color: #8a4d4a;
+}
+.boutique-v2 .v2-cover-chip.ok {
+  background: #E8F2E4;
+  color: var(--v13-green);
+}
+.boutique-v2 .fa-stage-toast {
+  z-index: 9;
+}
+
+/* ── 낮은 가로 화면(667×320 · 844×390) 컴팩트 — 버튼 44px 는 유지 ── */
+@media (max-height: 420px) {
+  .baker-v2 .baker-stage-wrap,
+  .vet-v2 .baker-stage-wrap,
+  .boutique-v2 .baker-stage-wrap {
+    padding-bottom: 5px;
+  }
+  .v2-tray {
+    padding: 5px 10px;
+    gap: 4px;
+    border-radius: 18px;
+  }
+  .v2-tray-tab {
+    padding: 0 12px;
+    font-size: 15px;
+  }
+  .v2-pick,
+  .v2-ghost-btn {
+    font-size: 15px;
+    padding: 0 11px;
+  }
+  .v2-next-btn,
+  .v2-complete-btn {
+    min-height: 44px;
+    padding: 6px 16px;
+    font-size: 17px;
+  }
+  .v2-step {
+    padding: 4px 8px;
+  }
+}
+@media (max-width: 720px) {
+  .v2-tray-tab {
+    padding: 0 11px;
+    font-size: 15px;
+  }
+}
+
+/* v2.0 보정 — 꽃집 트레이 버튼도 낮은 화면에서 44×44 이상 유지 */
+@media (max-height: 420px) {
+  .florist-v13 .flo-tray-tab,
+  .florist-v13 .flo-pick,
+  .florist-v13 .flo-tint,
+  .florist-v13 .flo-current-tint {
+    min-height: 44px;
+  }
+  .florist-v13 .flo-step-btn {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
   }
 }

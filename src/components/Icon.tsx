@@ -12,7 +12,7 @@ export type IconName =
   | 'gift' | 'theme' | 'plus' | 'minus' | 'map' | 'tap' | 'info' | 'warn' | 'celebrate' | 'dice' | 'cake' | 'cookie'
   | 'user' | 'play' | 'eye' | 'sprout' | 'timer' | 'search' | 'flame' | 'paw' | 'hanger' | 'hotel' | 'drop'
   | 'strawberry' | 'blueberry' | 'candle' | 'chocochip' | 'toast' | 'pot' | 'stars' | 'chef' | 'move' | 'mirror'
-  | 'brush' | 'frame' | 'telescope' | 'moon' | 'jar' | 'menu' | 'notebook';
+  | 'brush' | 'frame' | 'telescope' | 'moon' | 'jar' | 'menu' | 'notebook' | 'caretDown' | 'snowflake';
 
 const ICONS: Record<IconName, ReactNode> = {
   home: <><path d="M4 11.5L12 4.5l8 7" /><path d="M6 10v9.5h12V10" /><path d="M10 19.5v-5h4v5" /></>,
@@ -83,6 +83,8 @@ const ICONS: Record<IconName, ReactNode> = {
   brush: <><path d="M14.5 4.5l5 5-8.2 8.2-5-5z" /><path d="M6.3 12.7c-1.5.4-2.3 1.7-2.3 3.3 0 .8-.2 1.4-.8 1.9 1.9.6 4 .3 5.3-1 .9-.9 1-2 1-2.7z" /></>,
   menu: <><path d="M5 7.5h14M5 12h14M5 16.5h14" /></>,
   notebook: <><rect x="6" y="4" width="12" height="16" rx="2" /><path d="M9.5 4v16" /><path d="M12.5 9h3M12.5 12.5h3" /></>,
+  caretDown: <path d="M6 9.5l6 6 6-6" />,
+  snowflake: <><path d="M12 3.5v17M4.6 7.8l14.8 8.4M19.4 7.8L4.6 16.2" /><path d="M12 6.5l-2 1.6M12 6.5l2 1.6M12 17.5l-2-1.6M12 17.5l2-1.6" /></>,
   frame: <><rect x="3.5" y="4.5" width="17" height="15" rx="1.8" /><rect x="7" y="8" width="10" height="8" rx="0.8" /><path d="M8.2 14.2l2.8-2.8 1.8 1.8 1.4-1.4 1.6 1.6" /></>,
   telescope: <><path d="M4.5 13.5l9.5-7.5 2.4 3.2-9.5 7.5z" /><path d="M14.5 9.2l3.5-2.6 1.6 2.2-3.4 2.7" /><path d="M9.3 14.3l1.6 5.2M12.5 11.8l3.2 3.6" /><circle cx="6.6" cy="16.2" r="1.6" /></>,
   moon: <path d="M19.5 14.8A8 8 0 0 1 9.2 4.5a8 8 0 1 0 10.3 10.3z" />,

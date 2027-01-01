@@ -1020,14 +1020,18 @@ export default function FloristScreen() {
                     <div className="flo-tray-options" data-testid="flo-tray-flower">
                       {FLORIST_FLOWERS.map((f) => (
                         <button key={f.id} type="button" className={`flo-pick flo-flower-btn ${selectedFlower === f.id ? 'on' : ''}`} data-testid={`flo-flower-${f.id}`} aria-pressed={selectedFlower === f.id} title={f.hint} onClick={() => { setSelectedFlower(f.id); sound.play('select'); }}>
-                          <i className="flo-flower-dot" style={{ background: TINT_BY_ID[selectedTint]?.hex ?? '#F2B4C6' }} aria-hidden="true" />
+                          {/* v2.0 보정 — 모두 같은 분홍 점이 아니라, 고른 색이 입혀진 그 꽃의 실제 모습(활짝 핀 썸네일)을 보여 준다 */}
+                          <img className="flo-flower-thumb" src={floristFlowerSpriteUrl('bloom', f.id, selectedTint)} alt="" aria-hidden="true" draggable={false} />
                           <span className="flo-pick-name">{f.name}</span>
                         </button>
                       ))}
                       <span className="flo-tray-sep" aria-hidden="true" />
-                      <button type="button" className={`flo-current-tint ${tintPaletteOpen ? 'open' : ''}`} data-testid="flo-tint-toggle" aria-expanded={tintPaletteOpen} aria-label={`꽃 색 ${TINT_BY_ID[selectedTint]?.name ?? ''}`} onClick={() => { sound.play('tap'); setTintPaletteOpen((v) => !v); }}>
-                        <i style={{ background: TINT_BY_ID[selectedTint]?.hex ?? '#F2B4C6' }} />
-                        <span>{TINT_BY_ID[selectedTint]?.name ?? '색'}</span>
+                      <button type="button" className={`flo-current-tint ${tintPaletteOpen ? 'open' : ''}`} data-testid="flo-tint-toggle" aria-expanded={tintPaletteOpen} aria-label={`꽃 색 고르기 — 지금 ${TINT_BY_ID[selectedTint]?.name ?? ''}`} onClick={() => { sound.play('tap'); setTintPaletteOpen((v) => !v); }}>
+                        {/* v2.0 보정 — 다섯 번째 꽃처럼 보이지 않게 '색 · 분홍 ▾' 색상 선택 버튼으로 */}
+                        <span className="flo-tint-kicker">색 ·</span>
+                        <i style={{ background: TINT_BY_ID[selectedTint]?.hex ?? '#F2B4C6' }} aria-hidden="true" />
+                        <span className="flo-tint-name">{TINT_BY_ID[selectedTint]?.name ?? '색'}</span>
+                        <Icon name="caretDown" size={14} className={`flo-tint-caret ${tintPaletteOpen ? 'up' : ''}`} />
                       </button>
                     </div>
                   )}

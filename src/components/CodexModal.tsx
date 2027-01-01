@@ -28,16 +28,19 @@ export default function CodexModal({
   open,
   codex,
   onClose,
+  shopName,
 }: {
   open: boolean;
   codex: VetCodexEntry[];
   onClose: () => void;
+  /** v2.0 — 사용자 가게 이름을 도감 제목에도 쓴다 */
+  shopName?: string;
 }) {
   const entries = useMemo(() => codex ?? [], [codex]);
   if (!open) return null;
   const matchedCount = entries.filter((e) => e.matched).length;
   return (
-    <Modal title="몽글 약국 도감" icon="book" onClose={onClose} className="codex-card" testId="vet-codex-modal">
+    <Modal title={`${shopName || "몽글 동물병원"} 도감`} icon="book" onClose={onClose} className="codex-card" testId="vet-codex-modal">
       <div className="codex-summary" data-testid="vet-codex-summary">
         <span className="codex-badge found">
           <Icon name="book" size={14} /> 발견한 영양제 <b>{entries.length}</b>가지
