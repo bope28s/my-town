@@ -342,6 +342,6 @@ describe('v1.3 — 타이틀 · 마을 · 실내 화면 정리', () => {
   });
 
   it('버전 — package.json 은 두 자리 2.0 (v2.0 화면 정리)', () => {
-    expect(JSON.parse(read('package.json')).version).toBe('2.3');
+    expect(JSON.parse(read('package.json')).version).toBe('2.4');
   });
 });

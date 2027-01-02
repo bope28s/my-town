@@ -70,6 +70,7 @@ import { dayPhaseOf } from '../domain/dayPhase';
 import { offerMarkersOf } from '../domain/lifeStories';
 import { crewLines } from '../domain/crewMemory';
 import {
+  curedBubbleStateOf,
   curedWalkOf,
   hotelWelcomeGuestOf,
   stargazerTraceOf,
@@ -78,6 +79,10 @@ import {
   traceWorkOf,
   traceWornWorkFor,
 } from '../domain/villageTraces';
+import { HOME_ANCHOR, HOME_FOOTPRINT, HOME_SCALE, HOME_SPRITE } from '../data/home';
+import { lightingOf, lightingSignatureOf } from '../data/lighting';
+import { glowTileCanvas, renderLongShadowSprite } from '../render/lighting';
+import { renderHomeExteriorCanvas } from '../render/home';
 import {
   SKY_TRACE_H,
   SKY_TRACE_W,
@@ -137,6 +142,11 @@ export interface VillageApi {
   walkPlayerTo(lx: number, ly: number): boolean;
   /** 라운드9: 그 가게 문 앞까지 길/다리를 따라 걸어간 뒤 도착하면 onArriveBuilding 으로 알린다 */
   walkToBuilding(jobId: string): boolean;
+  /** v2.4: 주인공의 집 문 앞까지 걸어간 뒤 도착하면 onEnterHome 으로 알린다 */
+  walkToHome(): boolean;
+  /** v2.4: 집 외관(문 앞)의 화면 좌표 — 누르기 검증용 */
+  getHomeClientPoint(): { x: number; y: number } | null;
+  lightDebug(which: { tint?: boolean; glow?: boolean; sky?: boolean }): void;
   /** 라운드9: 그 빈터 표지판 앞까지 걸어간 뒤 onArrivePlot 으로 알린다 */
   walkToPlot(plotId: string): boolean;
   /** 라운드9: 걷던 주인공을 그 자리에 멈춘다 */
@@ -170,7 +180,7 @@ export interface VillageApi {
       target: { x: number; y: number } | null;
       ringVisible: boolean;
       /** 라운드9: 도착하면 알릴 목적지(가게 입장 확인 · 빈터 짓기) */
-      pendingArrive?: { kind: 'building' | 'plot'; jobId?: string; plotId?: string } | null;
+      pendingArrive?: { kind: 'building' | 'plot' | 'home'; jobId?: string; plotId?: string } | null;
     };
     /** 라운드9: 가게 위 부탁 표시(노란 느낌표 ! · 초록 체크 ✓) 위치 */
     questMarkers?: Array<{ eventId: string; jobId: JobId | null; marker: 'available' | 'ready_to_report'; x: number; y: number; client?: { l: number; t: number; r: number; b: number } }>;
@@ -198,8 +208,30 @@ export interface VillageApi {
       extra?: Record<string, unknown> | null;
       client?: { l: number; t: number; r: number; b: number };
     }>;
-    /** v2.3: 별지기 별자리 하늘 띠 — 저것(dayPhase evening)에만 visible */
+    /** v2.3: 별지기 별자리 하늘 띠 — 저장된 저녁(dayPhase evening)에만 visible */
     tracesSky?: { visible: boolean; constellation: string; constellationId: string; edges: number[]; x: number; y: number; w: number; h: number } | null;
+    /** v2.4: 주인공의 집 외관 — 월드 좌표·화면 사각형·저녁 불빛 여부 */
+    home?: { x: number; y: number; lit: boolean; client: { l: number; t: number; r: number; b: number } };
+    /** v2.4: 3단 조명 상태(검증용) */
+    lighting?: {
+      phase: 'morning' | 'afternoon' | 'evening';
+      tintColor: number;
+      tintAlpha: number;
+      glowCount: number;
+      glowKinds: string[];
+      longShadowCount: number;
+      constellationBlend: 'plain' | 'soft';
+      transitionMs: number;
+      animating: boolean;
+      tintAlphaActual?: number;
+      tintParent?: string;
+      tintChildren?: number;
+      glowParent?: string;
+      glowLayerVisible?: boolean;
+      glowAlpha?: number;
+    };
+    /** v2.4: 완치 동물 ‘다 나았어요!’ 말풍선 — 한 번에 한 마리만 보인다(검증용) */
+    curedBubbles?: Array<{ animal: string; visible: boolean; x: number; y: number; client: { l: number; t: number; r: number; b: number } }>;
     /** v2.3: 수의사 완치 동물 산책(오후) */
     curedWalk?: { animal: string; x: number; y: number; moving: boolean; afternoon: boolean } | null;
     bakery: { x: number; y: number } | null;
@@ -248,6 +280,8 @@ interface Props {
   onOpenStoryBoard?: (workId: string) => void;
   /** v2.3: 마을 오르골이 울릴 때마다 1씩 오르는 값 — 음악실·광장 위 음표 반짝임을 띄운다 */
   composerPulse?: number;
+  /** v2.4: 주인공의 집을 누르거나 문 앞에 도착했을 때 — 집 안 화면으로 들어간다 */
+  onEnterHome?: () => void;
   /** 라운드9: 주인공이 가게 문 앞에 도착 — 화면이 "OO에 들어갈까요?" 가벼운 확인 바를 띄운다 */
   onArriveBuilding?: (jobId: JobId) => void;
   /** 라운드9: 주인공이 빈터 앞에 도착 — 화면이 새 가게 짓기(또는 구형 마을 안내)를 연다 */
@@ -341,10 +375,10 @@ interface Rect {
 }
 const overlaps = (a: Rect, b: Rect): boolean => !(a.r <= b.l || a.l >= b.r || a.b <= b.t || a.t >= b.b);
 
-export default function VillageScene({ data, reducedMotion, layoutMode = false, onEnterBuilding, onPlotTap, onNpcTalk, onCrewTalk, onMoveBuilding, onEmptyPlotTap, bindApi, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onOpenStoryBoard, composerPulse = 0, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap, assetTick = 0, ambientAllowed = true, highlightShopJobId = null, suppressBubbles = false }: Props) {
+export default function VillageScene({ data, reducedMotion, layoutMode = false, onEnterBuilding, onPlotTap, onNpcTalk, onCrewTalk, onMoveBuilding, onEmptyPlotTap, bindApi, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onOpenStoryBoard, composerPulse = 0, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap, assetTick = 0, ambientAllowed = true, highlightShopJobId = null, suppressBubbles = false, onEnterHome }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const latest = useRef({ data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onCrewTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onOpenStoryBoard, composerPulse, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap, assetTick, ambientAllowed, highlightShopJobId, suppressBubbles });
-  latest.current = { data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onCrewTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onOpenStoryBoard, composerPulse, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap, assetTick, ambientAllowed, highlightShopJobId, suppressBubbles };
+  const latest = useRef({ data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onCrewTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onOpenStoryBoard, composerPulse, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap, assetTick, ambientAllowed, highlightShopJobId, suppressBubbles, onEnterHome });
+  latest.current = { data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onCrewTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onOpenStoryBoard, composerPulse, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap, assetTick, ambientAllowed, highlightShopJobId, suppressBubbles, onEnterHome };
   const bindApiRef = useRef(bindApi);
   bindApiRef.current = bindApi;
   const signSyncRef = useRef<(() => void) | null>(null);
@@ -361,6 +395,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
   const offerDotSyncRef = useRef<(() => void) | null>(null);
   const traceSyncRef = useRef<(() => void) | null>(null);
   const tracePulseRef = useRef<(() => void) | null>(null);
+  const lightingSyncRef = useRef<(() => void) | null>(null);
   const signKey = data.buildings.map((b) => `${b.id}:${b.customName ?? ''}:${b.facade.signText}`).join('|');
   // 라운드13 — 가게 크루(주민)가 늘거나 이름·모습이 바뀌면 장면을 리마운트하지 않고 배우만 다시 만든다
   const crewKey = data.residents
@@ -394,6 +429,8 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     .join('|');
   // v2.3: 마을 흔적(10개 직업의 최신 작품·대표 착용자) 또는 시간대·성장 단계가 바뀌면 흔적을 다시 그린다
   const traceKey = `${traceSignatureOf(data)}|${dayPhaseOf(data)}|${growthKey}`;
+  // v2.4: 3단 조명 — 시간대·불빛 자리·긴 그림자가 바뀔 때만 조명 레이어를 다시 그린다
+  const lightingKey = lightingSignatureOf(data);
 
   // 가게 이름이 바뀌면 마을 간판·이름표를 즉시 다시 그린다
   useEffect(() => {
@@ -443,6 +480,10 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
   useEffect(() => {
     tracePulseRef.current?.();
   }, [composerPulse]);
+
+  useEffect(() => {
+    lightingSyncRef.current?.();
+  }, [lightingKey]);
 
   useEffect(() => {
     scheduleSyncRef.current?.();
@@ -610,12 +651,19 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     }
 
     // ── 빈 부지 표지판 · 건물 · 주민을 한 깊이 레이어에 넣어 앞뒤(Y-sort)를 맞춘다 ──
+    // v2.4: 오후 긴 그림자 레이어 — 지면 위, 깊이 레이어 아래
+    const shadowLayer = makeLayer('light-shadows');
+    world.addChild(shadowLayer);
     const depthLayer = makeLayer('depth-sorted');
     depthLayer.sortableChildren = true;
     world.addChild(depthLayer);
     // v2.3: 별지기 저녁 별자리 하늘 띠 — 깊이 레이어 바로 위, 간판·이름표보다 아래
     const skyLayer = makeLayer('sky-traces');
     world.addChild(skyLayer);
+    // v2.4: 3단 조명 — 틴트(깊이·하늘 위) → 불빛 glow(add) → 그 위에 간판·이름표·말풍선을 올려 글자는 밝게 유지
+    const tintLayer = makeLayer('light-tint');
+    const glowLayer = makeLayer('light-glow');
+    world.addChild(tintLayer, glowLayer);
     const plotLabelLayer = makeLayer('plot-labels');
     // 주민 이름표는 부지 배지(2~4챕터 배지)보다 위 레이어에 그린다 — 토토가 4챕터 배지 앞을 지날 때 이름표가 배지 뒤로 숨지 않는다
     const actorTagLayer = makeLayer('actor-tags');
@@ -671,6 +719,8 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     let pulseRingJobId: JobId = playerJobIdOf(d0);
     let pulseRing: Graphics | null = null;
     let bakeryPos: { x: number; y: number } | null = null;
+    /** v2.4 — 주인공의 집 외관 스프라이트(깊이 레이어 · 발밑 zIndex) */
+    let homeView: { sprite: Sprite; x: number; y: number } | null = null;
     const buildingById = new Map<string, Sprite>();
     const signOverlayById = new Map<string, Sprite>();
     let selectedPlot: string | null = null;
@@ -714,6 +764,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       signOverlayById.clear();
       pulseRing = null;
       bakeryPos = null;
+      homeView = null;
 
       const data = latest.current.data;
       pulseRingJobId = playerJobIdOf(data);
@@ -861,6 +912,24 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           iconH: icon.h,
         });
         dynSprites.push(sp, signSp, layoutRing, layoutPill, labelSp, iconSp);
+      }
+      // 3) v2.4 — 주인공의 집 외관(광장 남동쪽 · D1 A안). 가게가 아니므로 간판·이름표 없이 그림만·발밑 그림자와 함께.
+      {
+        const hSp = canvasSprite(renderHomeExteriorCanvas(), 2);
+        hSp.anchor.set(0.5, HOME_SPRITE.GROUND_Y / HOME_SPRITE.H);
+        hSp.scale.set(HOME_SCALE / HOME_SPRITE.TEX_DPR);
+        hSp.position.set(HOME_ANCHOR.x, HOME_ANCHOR.y);
+        hSp.zIndex = HOME_ANCHOR.y;
+        hSp.label = 'home';
+        depthLayer.addChild(hSp);
+        homeView = { sprite: hSp, x: HOME_ANCHOR.x, y: HOME_ANCHOR.y };
+        dynSprites.push(hSp);
+        // 현관 앞 부드러운 접지 그림자(가게 접지 그림자와 같이 지면 레이어에 둔다 — 조명 긴 그림자 레이어와 분리)
+        const hsh = new Graphics();
+        hsh.ellipse(HOME_ANCHOR.x + 10, HOME_ANCHOR.y + 6, 132, 20).fill({ color: 0x3a3528, alpha: 0.18 });
+        hsh.label = 'home-ground-shadow';
+        groundLayer.addChild(hsh);
+        dynSprites.push(hsh);
       }
       syncSelectionVisuals();
       // 건물이 옮겨진 뒤에는 카메라를 새 배치에 맞춰 다시 잡는다
@@ -1340,7 +1409,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
 
     // 2차 개편(동물병원): 완치된 동물 친구가 약국 앞마당에 놀러 와 앉아 있다 — 약국 보상이 마을 풍경으로 보인다
     let curedSprites: Container[] = [];
-    let curedBubbles: Array<{ sp: Sprite }> = [];
+    let curedBubbles: Array<{ sp: Sprite; animal: string }> = [];
     // v2.3: 오후에는 완치 동물 1마리가 광장까지 산책했다 돌아온다 (건강 리본을 달고)
     let curedWalker: { animal: string; route: Array<{ x: number; y: number }>; seg: number; t: number; pos: { x: number; y: number }; pause: number; cont: Container; bubble: Sprite | null } | null = null;
     const rebuildCuredVisitors = () => {
@@ -1406,7 +1475,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         // 말풍선은 간판·이름표 위 레이어에 따로 둔다 — 가게 간판에 가리지 않게
         bs.position.set(px, py - 88);
         bubbleLayer.addChild(bs);
-        curedBubbles.push({ sp: bs });
+        curedBubbles.push({ sp: bs, animal: v.animal });
         cont.zIndex = py;
         cont.label = `cured-visitor-${v.animal}`;
         depthLayer.addChild(cont);
@@ -1645,7 +1714,9 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           const spot = TRACE_PLAZA_SPOTS.stargazerSky;
           let sprite: Container | null = null;
           if (sg.visible) {
-            const cv = cachedTraceCanvas(`sky:${sg.work.id}:${sg.work.updatedAt}:${sg.edges.join(',')}`, () => renderConstellationSkyTrace(sg.payload, sg.edges));
+            // v2.4 — 저녁 하늘 배경에 스티커처럼 띄지 않도록 테두리·유리판 없는 부드러운 별자리 띠(soft)로 그린다
+            const softSky = dayPhaseOf(d) === 'evening';
+            const cv = cachedTraceCanvas(`sky:${sg.work.id}:${sg.work.updatedAt}:${sg.edges.join(',')}:${softSky ? 'soft' : 'plain'}`, () => renderConstellationSkyTrace(sg.payload, sg.edges, { soft: softSky }));
             const sp = canvasSprite(cv, 2);
             sp.anchor.set(0.5, 0.5);
             sp.position.set(spot.x, spot.y);
@@ -1702,12 +1773,128 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     };
     traceSyncRef.current = rebuildTraces;
 
+    // ──────────────────────────────────────────────────────────
+    // v2.4 (Phase 3 · 축 5) — 3단 조명: 틴트·오후 긴 그림자·저녁 불빛(glow)
+    //  · 조명 키(phase·불빛 자리·성장 단계)가 바뀔 때만 다시 그리고, 알파는 transitionMs 동안 부드럽게 옮긴다.
+    //  · reducedMotion 이면 트윈·깜빡임 없이 정적으로 바로 바꿔 준다.
+    // ──────────────────────────────────────────────────────────
+    let lightTint: Graphics | null = null;
+    let lightGlowSprites: Sprite[] = [];
+    let lightShadowSprites: Sprite[] = [];
+    let lightCur = { tintAlpha: 0, tintColor: 0xfff3d6, glow: 0, shadow: 0 };
+    let lightTarget = { tintAlpha: 0, tintColor: 0xfff3d6, glow: 0, shadow: 0 };
+    let lightAnim: { t: number; dur: number; from: typeof lightCur } | null = null;
+    let lightConstellationBlend: 'plain' | 'soft' = 'plain';
+    let lightPhase: 'morning' | 'afternoon' | 'evening' = 'morning';
+    const rebuildLighting = (instant = false) => {
+      const spec = lightingOf(latest.current.data);
+      lightPhase = spec.phase;
+      lightConstellationBlend = spec.constellationBlend;
+      // 1) 틴트 — 화면 전체를 덮는 반투명 사각형(깊이·하늘 위, 라벨 아래)
+      if (lightTint) {
+        if (lightTint.parent) lightTint.parent.removeChild(lightTint);
+        lightTint.destroy();
+        lightTint = null;
+      }
+      if (spec.tint) {
+        const g = new Graphics();
+        const BIGX = BG_EXT * 3;
+        g.rect(-BIGX, -VILLAGE_BG_TOP - BG_EXT * 2, VILLAGE_W + BIGX * 2, VILLAGE_H + VILLAGE_BG_TOP + BG_EXT * 4).fill({ color: spec.tint.color, alpha: 1 });
+        g.alpha = 0;
+        tintLayer.addChild(g);
+        lightTint = g;
+      }
+      // 2) 불빛(glow) — 발광(add) 레이어
+      for (const sp of lightGlowSprites) {
+        try {
+          sp.parent?.removeChild(sp);
+          sp.destroy();
+        } catch {
+          /* noop */
+        }
+      }
+      lightGlowSprites = [];
+      for (const gl of spec.glows) {
+        // v2.4: 불빛은 공용 방사형 텍스처 한 장 + tint/alpha/크기 — 빛 번짐(원) 하나와 바닥 빛무리(납작한 타원) 하나
+        const tile = texFromCanvas(glowTileCanvas());
+        const halo = new Sprite(tile);
+        halo.anchor.set(0.5, 0.5);
+        halo.position.set(gl.x, gl.y);
+        halo.width = gl.r * 2.6;
+        halo.height = gl.r * 2.6;
+        halo.tint = gl.color;
+        halo.alpha = gl.alpha;
+        // v2.4: 소프트웨어 GL(SwiftShader)에서 blendMode 'add' 스프라이트가 검은 사각형으로 나오는 경우가 있어
+        //      일반 알파 블렌딩으로 그린다 — 흰 그라디언트 텍스처 × 색 tint × alpha 로 충분히 따뜻한 불빛 번짐이 된다.
+        halo.label = `glow-${gl.kind}`;
+        glowLayer.addChild(halo);
+        lightGlowSprites.push(halo);
+        const grx = gl.groundRx ?? gl.r * 1.1;
+        if (gl.groundY !== undefined && grx > 0) {
+          const gry = Math.min(56, grx * 0.42);
+          const pool = new Sprite(tile);
+          pool.anchor.set(0.5, 0.5);
+          pool.position.set(gl.x, gl.groundY);
+          pool.width = grx * 2.24;
+          pool.height = gry * 2.24;
+          pool.tint = gl.color;
+          pool.alpha = gl.alpha * 0.46;
+          pool.label = 'glow-ground';
+          glowLayer.addChild(pool);
+          lightGlowSprites.push(pool);
+        }
+      }
+      // 3) 오후 긴 그림자 — 지면 바로 위 레이어
+      for (const sp of lightShadowSprites) {
+        try {
+          sp.parent?.removeChild(sp);
+          sp.destroy();
+        } catch {
+          /* noop */
+        }
+      }
+      lightShadowSprites = [];
+      for (const sh of spec.longShadows) {
+        const ss = renderLongShadowSprite(sh);
+        const sp = canvasSprite(ss.canvas, 2);
+        sp.anchor.set(0.5, 0.5);
+        sp.position.set(ss.left + ss.w / 2, ss.top + ss.h / 2);
+        sp.label = 'long-shadow';
+        shadowLayer.addChild(sp);
+        lightShadowSprites.push(sp);
+      }
+      const nextTarget = {
+        tintAlpha: spec.tint?.alpha ?? 0,
+        tintColor: spec.tint?.color ?? 0xfff3d6,
+        glow: spec.glows.length > 0 ? 1 : 0,
+        shadow: spec.longShadows.length > 0 ? 1 : 0,
+      };
+      lightTarget = nextTarget;
+      if (instant || spec.transitionMs <= 0 || latest.current.reducedMotion) {
+        lightCur = { ...nextTarget };
+        lightAnim = null;
+      } else {
+        lightAnim = { t: 0, dur: spec.transitionMs, from: { ...lightCur } };
+      }
+      applyLightingVisuals();
+    };
+    const applyLightingVisuals = () => {
+      if (lightTint) lightTint.alpha = lightCur.tintAlpha;
+      glowLayer.alpha = lightCur.glow;
+      glowLayer.visible = lightCur.glow > 0.001;
+      shadowLayer.alpha = lightCur.shadow;
+      shadowLayer.visible = lightCur.shadow > 0.001;
+    };
+    const lightingSync = () => rebuildLighting(false);
+    lightingSyncRef.current = lightingSync;
+
     syncGuestActors();
     rebuildEventBadges();
     rebuildPlazaDisplay();
     rebuildCuredVisitors();
     rebuildGrowthScenery();
     rebuildTraces();
+    rebuildLighting(true);
 
     // ── 마을 내 주인공 이동: 선택 링 + 목표로 걸어가기 ──
     let playerSelected = false;
@@ -1745,7 +1932,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     // 라운드9: 다리 건너 장거리 이동도 답답하지 않게 경쾌한 속도로
     const PLAYER_WALK_SPEED = 430; // 월드 px / 초
     /** 도착하면 알릴 목적지 — 가게 문 앞(입장 확인) 또는 빈터 앞(짓기) */
-    let pendingArrive: { kind: 'building'; jobId: JobId } | { kind: 'plot'; plotId: string; futureJob?: JobDefinition } | null = null;
+    let pendingArrive: { kind: 'building'; jobId: JobId } | { kind: 'plot'; plotId: string; futureJob?: JobDefinition } | { kind: 'home' } | null = null;
     /**
      * 탭한 월드 좌표로 걷는 경로를 만든다.
      * 시냇물·건물 안은 걸을 수 없고, 강 건너편은 나무다리를 경유하며, 막힌 길이면 갈 수 있는 데까지만 걷는다.
@@ -1795,6 +1982,34 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         return false;
       }
       pendingArrive = { kind: 'building', jobId };
+      playerPath = plan.path.map((p) => ({ ...p }));
+      playerTarget = playerPath[0];
+      player.moving = true;
+      setPlayerSelected(false);
+      setPlayerWalking(true);
+      selectedPlot = null;
+      syncSelectionVisuals();
+      sound.play('tap');
+      return true;
+    };
+
+    /** v2.4: 주인공의 집 문 앞까지 걸어간 뒤 도착하면 onEnterHome — 메뉴「내 집」·오늘 모달에서 집으로 갈 때 쓴다 */
+    const startWalkToHome = (): boolean => {
+      const d = latest.current.data;
+      const obstacles = buildObstacles(d.buildings, growthLevelOf(d));
+      const door = doorFrontOf(HOME_ANCHOR.x, HOME_ANCHOR.y, obstacles);
+      if (Math.hypot(player.x - door.x, player.y - door.y) < 34 && !playerTarget) {
+        sound.play('whoosh');
+        latest.current.onEnterHome?.();
+        return true;
+      }
+      const from = isWalkablePoint(player.x, player.y, obstacles) ? { x: player.x, y: player.y } : { x: PLAYER_HOME.x, y: PLAYER_HOME.y };
+      const plan = planWalk(from, door, obstacles);
+      if (plan.path.length === 0) {
+        sound.play('softError');
+        return false;
+      }
+      pendingArrive = { kind: 'home' };
       playerPath = plan.path.map((p) => ({ ...p }));
       playerTarget = playerPath[0];
       player.moving = true;
@@ -2677,6 +2892,18 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           return;
         }
       }
+      // v2.4 — 주인공의 집 외관을 누르면 바로 집 안으로 (문 앞 걷기 생략 · 클릭 즉시 입장)
+      if (
+        Math.abs(lx - HOME_ANCHOR.x) < HOME_FOOTPRINT.HALF_W + 6 &&
+        ly > HOME_ANCHOR.y - HOME_FOOTPRINT.ROOF_TOP - 8 &&
+        ly < HOME_ANCHOR.y + HOME_FOOTPRINT.FOOT + 18
+      ) {
+        setPlayerSelected(false);
+        stopPlayerWalk();
+        sound.play('whoosh');
+        latest.current.onEnterHome?.();
+        return;
+      }
       // 내 캐릭터 탭 → 선택(발밑 링) + 인사 말풍선 · 이어서 길/빈 땅을 탭하면 걸어간다
       if (actor && actor.key === 'player') {
         setPlayerSelected(true);
@@ -2928,6 +3155,17 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       },
       walkToBuilding(jobId: string) {
         return startWalkToBuilding(jobId as JobId);
+      },
+      walkToHome() {
+        return startWalkToHome();
+      },
+      getHomeClientPoint() {
+        return logicalToClient(HOME_ANCHOR.x, HOME_ANCHOR.y - 96);
+      },
+      lightDebug(which: { tint?: boolean; glow?: boolean; sky?: boolean }) {
+        if (which.tint !== undefined) tintLayer.visible = which.tint;
+        if (which.glow !== undefined) glowLayer.visible = which.glow;
+        if (which.sky !== undefined) skyLayer.visible = which.sky;
       },
       walkToPlot(plotId: string) {
         const v = plotViews.find((pv) => pv.plotId === plotId);
@@ -3201,6 +3439,42 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           signLabels,
           bubble,
           fitBox: lastFit.box ?? null,
+          // v2.4: 주인공의 집 · 3단 조명 · 완치 동물 말풍선 차례 (검증용)
+          home: {
+            x: homeView?.x ?? HOME_ANCHOR.x,
+            y: homeView?.y ?? HOME_ANCHOR.y,
+            lit: lightCur.glow > 0.5,
+            client: toClientRect(
+              HOME_ANCHOR.x - HOME_FOOTPRINT.HALF_W,
+              HOME_ANCHOR.y - HOME_FOOTPRINT.ROOF_TOP,
+              HOME_ANCHOR.x + HOME_FOOTPRINT.HALF_W,
+              HOME_ANCHOR.y + HOME_FOOTPRINT.FOOT,
+            ),
+          },
+          lighting: {
+            phase: lightPhase,
+            tintColor: lightCur.tintColor,
+            tintAlpha: Math.round(lightCur.tintAlpha * 1000) / 1000,
+            glowCount: lightGlowSprites.filter((sp) => sp.label !== 'glow-ground').length,
+            glowKinds: Array.from(new Set(lightGlowSprites.filter((sp) => sp.label !== 'glow-ground').map((sp) => String(sp.label ?? '').replace('glow-', '')))),
+            longShadowCount: lightShadowSprites.length,
+            constellationBlend: lightConstellationBlend,
+            transitionMs: lightingOf(latest.current.data).transitionMs,
+            animating: !!lightAnim,
+            tintAlphaActual: lightTint ? Math.round(lightTint.alpha * 1000) / 1000 : -1,
+            tintParent: lightTint?.parent?.label ?? '',
+            tintChildren: lightTint?.parent?.children.length ?? 0,
+            glowParent: glowLayer.parent?.label ?? '',
+            glowLayerVisible: glowLayer.visible,
+            glowAlpha: Math.round(glowLayer.alpha * 1000) / 1000,
+          },
+          curedBubbles: curedBubbles.map((b) => ({
+            animal: b.animal,
+            visible: b.sp.visible,
+            x: b.sp.x,
+            y: b.sp.y,
+            client: toClientRect(b.sp.x - 70, b.sp.y - 56, b.sp.x + 70, b.sp.y + 6),
+          })),
         };
       },
     };
@@ -3347,10 +3621,34 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       }
 
       // 완치 동물 친구 말풍선 — 지도 배율과 무관하게 화면 글씨가 읽히도록
+      // v2.4: 두 마리가 동시에 “다 나았어요!”를 띄우지 않는다 — 한 번에 딱 한 마리만 차례로(또는 reducedMotion 이면 첫 동물만)
       if (curedBubbles.length > 0) {
         const fs = bubbleScreenScale(S);
         const k = fs / S;
-        for (const b of curedBubbles) b.sp.scale.set(0.5 * k, 0.5 * k);
+        const cb = curedBubbleStateOf(curedBubbles.length, t, calm);
+        for (let i = 0; i < curedBubbles.length; i++) {
+          const b = curedBubbles[i];
+          b.sp.visible = i === cb.active && cb.visible;
+          b.sp.scale.set(0.5 * k, 0.5 * k);
+        }
+      }
+      // v2.4: 3단 조명 — 틴트 알파를 transitionMs 동안 부드럽게 옮긴다(끝나면 정지 · reducedMotion 은 즉시)
+      if (lightAnim) {
+        lightAnim.t += dt * 1000;
+        const p = lightAnim.dur <= 0 ? 1 : Math.min(1, lightAnim.t / lightAnim.dur);
+        const e = p * p * (3 - 2 * p);
+        lightCur.tintAlpha = lightAnim.from.tintAlpha + (lightTarget.tintAlpha - lightAnim.from.tintAlpha) * e;
+        lightCur.glow = lightAnim.from.glow + (lightTarget.glow - lightAnim.from.glow) * e;
+        lightCur.shadow = lightAnim.from.shadow + (lightTarget.shadow - lightAnim.from.shadow) * e;
+        lightCur.tintColor = lightTarget.tintColor;
+        if (p >= 1) lightAnim = null;
+        applyLightingVisuals();
+      }
+      // 저녁 불빛의 아주 느린 숨쉼 — reducedMotion 이면 없음
+      if (lightCur.glow > 0.01 && !calm) {
+        glowLayer.alpha = lightCur.glow * (0.95 + Math.sin(t * 1.25) * 0.05);
+      } else if (lightCur.glow > 0.01) {
+        glowLayer.alpha = lightCur.glow;
       }
       // v2.3: 오후 완치 동물 한 마리가 동물병원 앞마당을 나와 광장까지 산책했다 돌아온다
       if (curedWalker) {
@@ -3486,6 +3784,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
             pendingArrive = null;
             if (arrived?.kind === 'building') latest.current.onArriveBuilding?.(arrived.jobId);
             else if (arrived?.kind === 'plot') latest.current.onArrivePlot?.(arrived.plotId, arrived.futureJob);
+            else if (arrived?.kind === 'home') latest.current.onEnterHome?.();
           }
         } else {
           player.x += (dx / dist) * stepLen;

@@ -33,7 +33,8 @@ const TODAY_POOLS: Record<string, { first: typeof FIRST_BAKER_ORDER; pool: typeo
 export function TodayModal({ embedded = false }: { embedded?: boolean } = {}) {
   const data = useGame((s) => s.data);
   const closeModal = useGame((s) => s.closeModal);
-  const nextDay = useGame((s) => s.nextDay);
+  // v2.4 (Phase 3 · D2 B안) — ‘다음 날 보내기’를 집 동선으로 교체: 집으로 가서 [하루 마무리하기]로 하루를 마친다
+  const enterHome = useGame((s) => s.enterHome);
   const openBuildShop = useGame((s) => s.openBuildShop);
   if (!data) return null;
   const player = protagonistOf(data);
@@ -209,12 +210,12 @@ export function TodayModal({ embedded = false }: { embedded?: boolean } = {}) {
           <button
             className="btn btn-sage"
             data-testid="next-day-btn"
-            onClick={async () => {
-              await nextDay();
+            onClick={() => {
               closeModal();
+              enterHome();
             }}
           >
-            <Icon name="sun" size={15} /> 다음 날 보내기
+            <Icon name="home" size={15} /> 집으로 가서 하루 마무리하기
           </button>
         </div>
       </div>

@@ -17957,3 +17957,666 @@ body,
     margin-top: 6px;
   }
 }
+
+/* ══════════════════════════════════════════════════════════════
+   v2.4 (Phase 3 · 축 1) — 주인공의 집(우리 집) · 밤 일기 · 일기 보관함
+   크림 #FFFAF0 · 갈색 #443D33 · 딥 그린 #2C624C 팔레트
+   ══════════════════════════════════════════════════════════════ */
+.home-screen {
+  background: linear-gradient(180deg, #fff6e4 0%, #ffefd6 100%);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.home-hud {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  min-height: 44px;
+}
+.home-title-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-title, "Jua", "Noto Sans KR", sans-serif);
+  font-size: 17px;
+  color: #443d33;
+  background: rgba(255, 250, 240, 0.92);
+  border: 2px solid #e3c48f;
+  border-radius: 999px;
+  padding: 4px 14px;
+  box-shadow: 0 2px 0 rgba(120, 88, 52, 0.12);
+}
+.home-day-chip {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #2c624c;
+  background: #eef6ee;
+  border: 1.5px solid #a8bca1;
+  border-radius: 999px;
+  padding: 5px 10px;
+  white-space: nowrap;
+}
+.home-back-btn {
+  min-height: 36px;
+}
+.home-stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  gap: 8px;
+  padding: 2px 10px 10px;
+}
+.home-room {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  border-radius: 22px;
+  overflow: hidden;
+  border: 3px solid #e3c48f;
+  box-shadow: 0 6px 0 rgba(120, 88, 52, 0.18), inset 0 0 0 2px rgba(255, 255, 255, 0.5);
+  background: #fff6e6;
+}
+.home-wall {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 48%;
+  background:
+    radial-gradient(circle at 12% 22%, var(--home-wall-accent, #e8d9c0) 0 3px, transparent 4px),
+    radial-gradient(circle at 62% 70%, var(--home-wall-accent, #e8d9c0) 0 3px, transparent 4px),
+    linear-gradient(180deg, var(--home-wall-a, #fffaef), var(--home-wall-b, #f7ecd6));
+  background-size: 46px 46px, 46px 46px, 100% 100%;
+}
+.home-wall::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 10px;
+  background: #d9b98a;
+  box-shadow: 0 3px 0 rgba(120, 88, 52, 0.18);
+}
+.home-floor {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 48%;
+  bottom: 0;
+  background:
+    repeating-linear-gradient(90deg, rgba(120, 88, 52, 0.08) 0 2px, transparent 2px 46px),
+    linear-gradient(180deg, var(--home-floor-a, #f3ddb8), var(--home-floor-b, #e2c090));
+  background-size: 46px 100%, 100% 100%;
+}
+.home-floor[data-floor='fl_checker'] {
+  background: repeating-conic-gradient(var(--home-floor-a, #fff6e4) 0 25%, var(--home-floor-b, #e9d6b8) 0 50%) 0 0 / 46px 46px;
+}
+.home-frames {
+  position: absolute;
+  top: 8%;
+  left: 30%;
+  width: 40%;
+  display: flex;
+  justify-content: center;
+  gap: 2.5%;
+  z-index: 5;
+}
+.home-frame {
+  flex: 1 1 0;
+  max-width: 22%;
+  aspect-ratio: 1 / 1;
+  background: #fffbf0;
+  border: 3px solid #e3c48f;
+  border-radius: 9px;
+  box-shadow: 0 3px 0 rgba(120, 88, 52, 0.18);
+  overflow: hidden;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.home-frame.is-auto {
+  border-color: #d9a07f;
+  box-shadow: 0 3px 0 rgba(120, 88, 52, 0.18), 0 0 0 2px rgba(255, 217, 138, 0.55);
+}
+.home-frame.is-empty {
+  background: rgba(255, 251, 240, 0.55);
+  border-style: solid;
+  border-color: rgba(227, 196, 143, 0.65);
+}
+.home-frame-art {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain;
+}
+.home-frame-hook {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #e3c48f;
+  opacity: 0.7;
+}
+.home-frame-tag {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  bottom: 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  justify-content: center;
+  font-size: 9.5px;
+  line-height: 1.2;
+  color: #443d33;
+  background: rgba(255, 251, 240, 0.94);
+  border-radius: 6px;
+  padding: 1px 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.home-frame-caption {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 4px);
+  transform: translateX(-50%);
+  font-size: 10.5px;
+  color: #6e5a44;
+  background: rgba(255, 251, 240, 0.92);
+  border: 1px solid rgba(227, 196, 143, 0.9);
+  border-radius: 8px;
+  padding: 1px 8px;
+  white-space: nowrap;
+  z-index: 6;
+}
+.home-wall-item {
+  position: absolute;
+  top: 14%;
+  transform: translateX(-50%);
+  height: auto;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 3px rgba(92, 58, 38, 0.18));
+  z-index: 4;
+}
+.home-floor-item {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  height: auto;
+  pointer-events: none;
+  user-select: none;
+  filter: drop-shadow(0 4px 3px rgba(92, 58, 38, 0.18));
+}
+.home-floor-item.is-rug {
+  transform: translate(-50%, -50%);
+}
+.home-desk {
+  position: absolute;
+  left: 52%;
+  bottom: 28%;
+  width: 30%;
+  height: auto;
+  pointer-events: none;
+  user-select: none;
+  filter: drop-shadow(0 5px 4px rgba(92, 58, 38, 0.2));
+  z-index: 102;
+}
+
+.home-bed {
+  position: absolute;
+  left: 2%;
+  bottom: 20%;
+  width: 24%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  z-index: 106;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transition: transform 0.15s ease;
+}
+.home-bed:hover,
+.home-bed:focus-visible {
+  transform: translateY(-2px);
+  outline: none;
+  filter: drop-shadow(0 0 6px rgba(255, 217, 138, 0.9));
+}
+.home-bed img {
+  width: 100%;
+  height: auto;
+  pointer-events: none;
+  filter: drop-shadow(0 5px 4px rgba(92, 58, 38, 0.2));
+}
+.home-bed-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #2c624c;
+  background: rgba(255, 251, 240, 0.94);
+  border: 1.5px solid #a8bca1;
+  border-radius: 999px;
+  padding: 2px 8px;
+  margin-top: -6px;
+  white-space: nowrap;
+}
+.home-lamp-glow {
+  position: absolute;
+  left: 62%;
+  top: 66%;
+  width: 30%;
+  aspect-ratio: 1 / 1;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, rgba(255, 217, 138, 0.55) 0%, rgba(255, 217, 138, 0) 68%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.5s ease;
+  z-index: 1;
+}
+.home-room[data-phase='evening'] .home-lamp-glow {
+  opacity: 1;
+}
+.home-room[data-phase='afternoon']::after,
+.home-room[data-phase='evening']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 300;
+}
+.home-room[data-phase='afternoon']::after {
+  background: rgba(255, 194, 114, 0.14);
+}
+.home-room[data-phase='evening']::after {
+  background: linear-gradient(180deg, rgba(42, 47, 107, 0.34), rgba(42, 47, 107, 0.24));
+}
+.home-panel {
+  flex: none;
+  width: 198px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 8px;
+  background: rgba(255, 250, 240, 0.94);
+  border: 2px solid #e3c48f;
+  border-radius: 18px;
+  box-shadow: 0 4px 0 rgba(120, 88, 52, 0.14);
+  overflow-y: auto;
+}
+.home-end-day-btn {
+  width: 100%;
+  min-height: 46px;
+  font-size: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.home-panel-note {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #6e5a44;
+}
+.home-panel-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.home-panel-row .btn {
+  flex: 1 1 auto;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.home-panel-meta {
+  margin-top: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: #6e5a44;
+}
+.home-night-fade {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 42%, #2c3163 0%, #1b1f42 100%);
+  animation: homeNightIn 1.2s ease forwards;
+}
+@keyframes homeNightIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-night-fade {
+    animation: none;
+  }
+}
+
+/* ── 밤 일기 카드 ── */
+.night-diary-modal .modal-card,
+.modal-card.night-diary-modal {
+  max-width: 480px;
+}
+.night-diary-card {
+  position: relative;
+  border-radius: 18px;
+  padding: 16px 16px 14px;
+  background: linear-gradient(180deg, #2a2f63 0%, #3a3f7e 100%);
+  color: #fff6dc;
+  box-shadow: inset 0 0 0 2px rgba(255, 233, 168, 0.35), 0 4px 0 rgba(20, 22, 48, 0.35);
+  overflow: hidden;
+}
+.night-diary-sky {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.night-diary-moon {
+  position: absolute;
+  right: 14px;
+  top: 10px;
+  color: #ffe9a8;
+  opacity: 0.9;
+}
+.night-diary-star {
+  position: absolute;
+  color: #fff6d0;
+  opacity: 0.75;
+  font-size: 11px;
+}
+.night-diary-star.s1 {
+  left: 16px;
+  top: 14px;
+}
+.night-diary-star.s2 {
+  left: 44%;
+  top: 8px;
+  font-size: 9px;
+}
+.night-diary-star.s3 {
+  right: 32%;
+  top: 26px;
+  font-size: 8px;
+}
+.night-diary-lines {
+  position: relative;
+  margin: 14px 0 8px;
+}
+.night-diary-line {
+  margin: 0 0 8px;
+  font-size: 15px;
+  line-height: 1.55;
+  color: #fff6dc;
+  word-break: keep-all;
+}
+.night-diary-line:last-child {
+  margin-bottom: 0;
+}
+.night-diary-token {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin-top: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 233, 168, 0.16);
+  border: 1.5px solid rgba(255, 233, 168, 0.5);
+  font-size: 12px;
+  color: #ffe9a8;
+}
+.night-diary-token-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.night-diary-token-text small {
+  color: #d8d2f2;
+  font-size: 11px;
+}
+.night-diary-actions {
+  margin-top: 12px;
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.night-diary-note {
+  margin: 8px 0 0;
+  font-size: 11px;
+  color: #6e5a44;
+  text-align: center;
+}
+
+/* ── 일기 보관함(집 화면 · 수첩) ── */
+.diary-archive {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 52vh;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.diary-archive.is-compact {
+  max-height: none;
+  overflow: visible;
+}
+.diary-archive-card {
+  background: #fffaf0;
+  border: 1.5px solid #e3c48f;
+  border-radius: 14px;
+  padding: 9px 12px;
+  box-shadow: 0 2px 0 rgba(120, 88, 52, 0.12);
+}
+.diary-archive-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.diary-archive-day {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #2c624c;
+}
+.diary-archive-token {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  color: #6e5a44;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 55%;
+}
+.diary-archive-line {
+  margin: 0 0 3px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #443d33;
+  word-break: keep-all;
+}
+.diary-archive-line:last-child {
+  margin-bottom: 0;
+}
+.diary-archive-empty {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #6e5a44;
+  background: #fffaf0;
+  border: 1.5px dashed #e3c48f;
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+/* ── 집 벽 액자 고르기 · 벽지/바닥 ── */
+.home-wall-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 8px;
+  max-height: 44vh;
+  overflow-y: auto;
+  margin: 10px 0;
+}
+.home-wall-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 4px;
+  background: #fffaf0;
+  border: 2px solid #e3c48f;
+  border-radius: 12px;
+  cursor: pointer;
+  appearance: none;
+  font: inherit;
+  color: #443d33;
+}
+.home-wall-pick.on {
+  border-color: #2c624c;
+  background: #eef6ee;
+  box-shadow: 0 0 0 2px rgba(44, 98, 76, 0.2);
+}
+.home-wall-pick-title {
+  font-size: 11px;
+  font-weight: 700;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-wall-pick-job {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  color: #6e5a44;
+}
+.home-wall-pick-art {
+  width: 72px;
+  height: 72px;
+  border-radius: 8px;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.home-theme-section h4 {
+  margin: 8px 0 6px;
+  font-size: 12.5px;
+  color: #443d33;
+}
+.home-theme-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.home-theme-swatch {
+  min-height: 40px;
+  min-width: 84px;
+  border-radius: 12px;
+  border: 2px solid #e3c48f;
+  padding: 4px 8px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  color: #443d33;
+  cursor: pointer;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+.home-theme-swatch.on {
+  border-color: #2c624c;
+  box-shadow: 0 0 0 2px rgba(44, 98, 76, 0.25);
+}
+.diary-notebook-section .story-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* 좁은 가로 화면(휴대폰 667×320 · 844×390 등) */
+@media (max-width: 900px) and (orientation: landscape) {
+  .home-hud {
+    padding: 4px 8px;
+    min-height: 36px;
+  }
+  .home-title-chip {
+    font-size: 14px;
+    padding: 2px 10px;
+  }
+  .home-stage {
+    padding: 0 8px 6px;
+    gap: 6px;
+  }
+  .home-panel {
+    width: 168px;
+    padding: 6px;
+    gap: 5px;
+    border-radius: 14px;
+  }
+  .home-end-day-btn {
+    min-height: 44px;
+    font-size: 13px;
+  }
+  .home-panel-note {
+    display: none;
+  }
+  .home-panel-row .btn {
+    min-height: 32px;
+    font-size: 11px;
+    padding: 3px 6px;
+  }
+  .home-frame-tag {
+    font-size: 8px;
+    padding: 0 2px;
+  }
+  .home-bed-hint {
+    font-size: 8.5px;
+    padding: 1px 5px;
+    margin-top: -2px;
+  }
+  .night-diary-card {
+    padding: 10px 12px;
+  }
+  .night-diary-line {
+    font-size: 13px;
+    margin-bottom: 5px;
+  }
+  .night-diary-note {
+    display: none;
+  }
+  .diary-archive {
+    max-height: 40vh;
+  }
+}

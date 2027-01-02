@@ -5,6 +5,7 @@ import TitleScreen from './screens/TitleScreen';
 import CreateVillageScreen from './screens/CreateVillageScreen';
 import CreateResidentScreen from './screens/CreateResidentScreen';
 import VillageScreen from './screens/VillageScreen';
+import HomeScreen from './screens/HomeScreen';
 import InteriorScreen from './screens/InteriorScreen';
 import AlbumScreen from './screens/AlbumScreen';
 import ShopModal from './components/ShopModal';
@@ -347,7 +348,7 @@ export default function App() {
   const activeJobId = useGame((s) => s.activeJobId);
   const data = useGame((s) => s.data);
 
-  const needsData = screen === 'village' || screen === 'interior' || screen === 'baker' || screen === 'florist' || screen === 'vet' || screen === 'fashion' || screen === 'artist' || screen === 'farmer' || screen === 'composer' || screen === 'stargazer' || screen === 'teacher' || screen === 'hotelier' || screen === 'album';
+  const needsData = screen === 'village' || screen === 'home' || screen === 'interior' || screen === 'baker' || screen === 'florist' || screen === 'vet' || screen === 'fashion' || screen === 'artist' || screen === 'farmer' || screen === 'composer' || screen === 'stargazer' || screen === 'teacher' || screen === 'hotelier' || screen === 'album';
   const effectiveScreen = needsData && !data ? 'title' : screen;
 
   // 지연 로딩 게이트가 기다릴 경로들 — 주민(주인공·크루·안내 친구) 조합 + 화면에 필요한 직업 에셋
@@ -377,6 +378,11 @@ export default function App() {
               optionalPaths={[...GUEST_COMBO_PATHS, ...villageJobIds.flatMap((j) => jobAssetPaths(j))]}
             >
               {({ optionalTick }) => <VillageScreen assetTick={optionalTick} />}
+            </ScreenAssetsGate>
+          )}
+          {effectiveScreen === 'home' && (
+            <ScreenAssetsGate planKey="home" paths={[]}>
+              <HomeScreen />
             </ScreenAssetsGate>
           )}
           {effectiveScreen === 'interior' && (

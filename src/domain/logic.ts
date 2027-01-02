@@ -75,6 +75,8 @@ import {
 import { clampGrowthLevel, MAX_GROWTH_LEVEL } from './villageGrowth';
 import { crewProfileOf } from '../data/crewProfiles';
 import { TRACE_KINDS, tracesOf, validateTraces } from './villageTraces';
+import { cleanHomeForDeletedWork, remapHomeWorkIds, validateHome } from './home';
+import { HOME_DIARY_KEEP, HOME_ID, HOME_MAX_PLACEMENTS, HOME_PIN_SLOTS, HOME_WORK_SLOTS } from '../data/home';
 
 /** 주문 기록 보관 상한 — 넘으면 오래된 완료 주문부터 정리하고 누적 수는 village.orderCounts 에 남긴다 */
 export const MAX_STORED_MISSIONS = 150;
@@ -1852,6 +1854,8 @@ export function deleteWork(data: GameData, workId: string, now = Date.now()): Ga
           ...(villageEvents !== undefined ? { villageEvents } : {}),
           ...(lifeStories !== undefined ? { lifeStories } : {}),
           ...(traces !== undefined ? { traces } : {}),
+          // v2.4 — 집 벽 액자·배치가 이 작품을 가리키면 비운다(액자 칸은 자동으로 화가 대표 그림으로 돌아간다)
+          ...(v.home !== undefined ? { home: cleanHomeForDeletedWork(v.home, workId) } : {}),
         };
       })()
     : data.village;
@@ -1884,6 +1888,10 @@ export function buildBackup(data: GameData, now = Date.now()): BackupFile {
       ...data.village.traces,
       ...(data.village.traces.picks ? { picks: { ...data.village.traces.picks } } : {}),
     };
+  }
+  // v2.4 — 주인공의 집(배치·일기 배열)은 깊은 복사해 원본과 분리한다
+  if (data.village.home) {
+    village.home = JSON.parse(JSON.stringify(data.village.home));
   }
   return {
     format: 'my-town-backup',
@@ -2394,6 +2402,23 @@ export function validateBackupObject(raw: unknown, opts?: { targetSlotId?: SlotI
         }
       }
     }
+    // v2.4: 주인공의 집 — 있으면 모양과 참조를 확인한다(기존 백업에는 없다)
+    const homeRaw = (village as Record<string, unknown>).home;
+    const homeErr = validateHome(homeRaw);
+    if (homeErr) errors.push(homeErr);
+    else if (homeRaw !== undefined) {
+      const h = homeRaw as { displayWorkIds?: string[]; pinMemoryIds?: string[] };
+      for (const wid of h.displayWorkIds ?? []) {
+        if (!workIds.has(wid)) {
+          errors.push('집 벽 액자가 없는 작품을 가리켜요.');
+          break;
+        }
+      }
+      if (Array.isArray(h.pinMemoryIds) && h.pinMemoryIds.length > 0) {
+        const memIds = new Set(((village.memoryBook as Array<{ id?: string }> | undefined) ?? []).map((e) => e?.id));
+        if (h.pinMemoryIds.some((id) => !memIds.has(id))) errors.push('집 게시판이 없는 추억 카드를 가리켜요.');
+      }
+    }
   }
   // 빈 마을(무직 주인공 시작)은 아직 가게가 하나도 없을 수 있다
   const emptyStartVillage = isObj(village) && village.startMode === 'empty';
@@ -2756,6 +2781,19 @@ export function importBackupToData(backup: BackupFile, targetSlotId: SlotId, now
       delete village.traces;
     }
   }
+  // v2.4 — 주인공의 집: 벽 액자 displayWorkIds 를 새 작품 ID로 옮기고, 게시판 핀은 남아 있는 추억 카드만 남긴다
+  if (village.home) {
+    const remappedHome = remapHomeWorkIds(JSON.parse(JSON.stringify(village.home)), workMap, newVillageId);
+    if (remappedHome) {
+      if (Array.isArray(remappedHome.pinMemoryIds)) {
+        const memIds = new Set((village.memoryBook ?? []).map((e) => e.id));
+        remappedHome.pinMemoryIds = remappedHome.pinMemoryIds.filter((id) => memIds.has(id)).slice(0, HOME_PIN_SLOTS);
+      }
+      village.home = remappedHome;
+    } else {
+      delete village.home;
+    }
+  }
   if (village.guestStamps) {
     const remappedStamps: Record<string, GuestStamp> = {};
     for (const [gid, st] of Object.entries(village.guestStamps)) {
@@ -3042,6 +3080,35 @@ export function checkInvariants(data: GameData): string[] {
       if (activeStories > 1) issues.push('진행 중인 생활 부탁이 너무 많아요');
     }
     if (ls.series !== undefined && !Array.isArray(ls.series)) issues.push('연작 목록이 잘못됐어요');
+  }
+  // v2.4 — 주인공의 집(있을 때만 검사해 기존 세이브를 막지 않는다)
+  const hm = data.village.home;
+  if (hm !== undefined) {
+    const homeErr = validateHome(hm);
+    if (homeErr) issues.push('주인공의 집 정보가 잘못됐어요');
+    else {
+      if (hm.placements.length > HOME_MAX_PLACEMENTS) issues.push('집 가구 배치가 너무 많아요');
+      const homePids = new Set<string>();
+      for (const p of hm.placements) {
+        if (homePids.has(p.placementId)) issues.push('집 가구 배치 ID 중복');
+        homePids.add(p.placementId);
+        if (p.buildingId !== HOME_ID) issues.push('집 가구 배치의 집 ID가 잘못됐어요');
+        if (p.itemId && !ITEM_BY_ID[p.itemId]) issues.push('없는 아이템이 집에 배치돼 있어요');
+        if (p.workId && !workIds.has(p.workId)) issues.push('없는 작품을 가리키는 집 배치가 있어요');
+      }
+      if ((hm.displayWorkIds ?? []).length > HOME_WORK_SLOTS) issues.push('집 벽 액자 한도 초과');
+      if (new Set(hm.displayWorkIds ?? []).size !== (hm.displayWorkIds ?? []).length) issues.push('집 벽 액자 작품 중복');
+      for (const wid of hm.displayWorkIds ?? []) if (!workIds.has(wid)) issues.push('집 벽 액자가 없는 작품을 가리켜요');
+      if ((hm.pinMemoryIds ?? []).length > HOME_PIN_SLOTS) issues.push('집 게시판 한도 초과');
+      const memIds = new Set((data.village.memoryBook ?? []).map((e) => e.id));
+      for (const id of hm.pinMemoryIds ?? []) if (!memIds.has(id)) issues.push('집 게시판이 없는 추억 카드를 가리켜요');
+      if ((hm.diaries ?? []).length > HOME_DIARY_KEEP) issues.push('밤 일기가 너무 많아요');
+      const diaryIds = new Set<string>();
+      for (const d of hm.diaries ?? []) {
+        if (diaryIds.has(d.id)) issues.push('밤 일기 ID 중복');
+        diaryIds.add(d.id);
+      }
+    }
   }
   return issues;
 }

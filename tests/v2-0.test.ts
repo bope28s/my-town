@@ -260,7 +260,7 @@ describe('v2.0 — 빵집 · 동물병원 · 부티크 작업대 정리', () => 
   });
 
   it('버전 — package.json 은 두 자리 2.0, README 머리글도 v2.0', () => {
-    expect(JSON.parse(read('package.json')).version).toBe('2.3');
-    expect(read('README.md').split('\n')[0]).toContain('v2.3');
+    expect(JSON.parse(read('package.json')).version).toBe('2.4');
+    expect(read('README.md').split('\n')[0]).toContain('v2.4');
   });
 });

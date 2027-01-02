@@ -110,6 +110,8 @@ export interface Village {
   openingSeen?: boolean;
   /** v2.3(Phase 2 · 축 3): 10개 직업 창작품의 ‘마을 흔적’ 설정 — 없으면 전부 최신 작품 파생 */
   traces?: VillageTraces;
+  /** v2.4(Phase 3 · 축 1): 주인공의 집 — 없으면 읽을 때 기본값(HOME_DEFAULTS)으로 채운다 */
+  home?: HomeState;
   createdAt: number;
   updatedAt: number;
 }
@@ -129,6 +131,43 @@ export interface VillageTraces {
 
 /** v2.2 — 하루 시간대 (조명 연출은 v2.4 Phase 3, 상태 기준은 Phase 1부터) */
 export type DayPhase = 'morning' | 'afternoon' | 'evening';
+
+/** v2.4(Phase 3 · 축 1) — 밤 일기 한 장. 오늘 저장된 사실에서만 만든다(지어낸 문장 없음) */
+export interface NightDiaryEntry {
+  /** 'diary-d{day}' — 한 날에 일기 한 장 */
+  id: string;
+  day: number;
+  /** 정확히 2~3줄 (각 48자 이내) */
+  lines: string[];
+  createdAt: number;
+  /** 그날의 대표 작품 미니 토큰(없으면 null) — 원본을 지워도 일기 카드가 그대로 보인다 */
+  workToken?: MemoryWorkToken | null;
+}
+
+/**
+ * v2.4(Phase 3 · 축 1) — 주인공의 집.
+ *  · 가게(`data.buildings`·`data.placements`)와 분리해 `village.home` 에 저장한다(가짜 건물을 만들지 않는다).
+ *  · 없으면 읽을 때 기본값으로 채우고, 첫 사용 때 저장한다 — 옛 세이브·옛 백업 100% 호환.
+ */
+export interface HomeState {
+  /** 벽지·바닥 ItemDefinition id (기존 wp_* / fl_* 만) */
+  wallpaper: string;
+  floor: string;
+  /** 집 안 가구 배치 — 기존 Placement 모양 그대로, buildingId 는 상수 'home' */
+  placements: Placement[];
+  /** 벽 액자 4칸에 걸어 둔 내 작품 ID (삭제된 작품은 읽을 때 자동 제외) */
+  displayWorkIds?: string[];
+  /** 추억 게시판 4칸에 핀한 memoryBook 카드 id */
+  pinMemoryIds?: string[];
+  /** 지난 밤 일기 보관함 (최신 HOME_DIARY_KEEP = 14장) */
+  diaries?: NightDiaryEntry[];
+  /** 마지막으로 하루 마무리를 한 날(day) */
+  lastNightDay?: number;
+  /** 마지막 하루 마무리 시각(ms) — “오늘 만든 작품” 판정의 기준선 */
+  lastNightAt?: number;
+  /** 이번 날이 시작된 시각(ms) — 하루 마무리로 새 날이 시작될 때 기록한다 */
+  dayStartedAt?: number;
+}
 
 /** 생활 이야기 단계 — 발단(prologue) → 동기·참여(offer) → 진행(active) → 여운 완료(done) / 접기(dropped) */
 export type LifeStoryStage = 'prologue' | 'offer' | 'active' | 'done' | 'dropped';

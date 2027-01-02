@@ -33,6 +33,7 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
   const toast = useGame((s) => s.toast);
   const openModal = useGame((s) => s.openModal);
   const enterInterior = useGame((s) => s.enterInterior);
+  const enterHome = useGame((s) => s.enterHome);
   const openAlbum = useGame((s) => s.openAlbum);
   const backToTitle = useGame((s) => s.backToTitle);
   const setToast = useGame((s) => s.setToast);
@@ -354,6 +355,18 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
             <button
               type="button"
               className="village-menu-item"
+              data-testid="village-menu-home"
+              onClick={() => {
+                sound.play('tap');
+                closeMenu();
+                enterHome();
+              }}
+            >
+              <Icon name="home" size={18} /> 내 집
+            </button>
+            <button
+              type="button"
+              className="village-menu-item"
               data-testid="open-album"
               onClick={() => {
                 sound.play('tap');
@@ -423,6 +436,7 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
           highlightShopJobId={confirmEnter?.jobId ?? null}
           suppressBubbles={!!toast}
           onEnterBuilding={(jobId) => enterInterior(jobId)}
+          onEnterHome={() => enterHome()}
           onArriveBuilding={(jobId) => {
             const b = data.buildings.find((x) => x.jobId === jobId);
             const nm = b ? getShopName(b) : JOB_BY_ID[jobId]?.buildingName ?? '가게';

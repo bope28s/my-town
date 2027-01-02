@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useGame } from '../store/gameStore';
 import { Icon, jobIcon } from './Icon';
-import { AvatarImg } from './common';
+import { AvatarImg, KoText } from './common';
 import { sound } from '../audio/sound';
 import { crewOfShop, protagonistOf } from '../domain/firstJob';
 import { JOB_BY_ID } from '../data/jobs';
@@ -43,13 +43,13 @@ export default function DailyTalkCard({ jobId, onClose }: { jobId: JobId | null;
       </div>
       {talk.memory && (
         <div className="daily-talk-memory" data-testid="daily-talk-memory">
-          <Icon name="heart" size={12} /> {talk.memory}
+          <Icon name="heart" size={12} /> <KoText text={talk.memory} />
         </div>
       )}
       <div className="daily-talk-lines" role="status" aria-live="polite">
         {talk.lines.map((l, i) => (
           <p key={i} className="daily-talk-line" data-testid={`daily-talk-line-${i}`}>
-            {l}
+            <KoText text={l} />
           </p>
         ))}
       </div>

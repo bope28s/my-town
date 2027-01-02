@@ -557,29 +557,50 @@ export function renderHotelierSignTrace(work: Work): HTMLCanvasElement {
 export const SKY_TRACE_W = 560;
 export const SKY_TRACE_H = 240;
 
-export function renderConstellationSkyTrace(payload: StargazerWorkPayload, edges: number[]): HTMLCanvasElement {
+export function renderConstellationSkyTrace(payload: StargazerWorkPayload, edges: number[], opts?: { soft?: boolean }): HTMLCanvasElement {
   const W = SKY_TRACE_W;
   const H = SKY_TRACE_H;
+  const soft = !!opts?.soft; // v2.4 — 저녁 하늘에 녹아들도록 테두리·유리판 없이 부드럽게(true 는 항상 저녁 연출)
   const { canvas, ctx } = makeSurface(W, H, 2);
   const def = STARGAZER_CONSTELLATION_BY_ID[payload.constellation] ?? STARGAZER_CONSTELLATION_BY_ID.rabbit;
   const tone = STARGAZER_TONE_BY_ID[payload.tone] ?? STARGAZER_TONE_BY_ID.indigo;
-  // 밤하늘 띠 — 둥근 밤하늘 배너(짙은 하늘빛 유리판) + 위아래로 은은히 사라지는 테두리
-  ctx.save();
   const bx = 22;
   const by = 14;
   const bw = W - 44;
   const bh = H - 28;
-  rrPath(ctx, bx, by, bw, bh, 46);
-  const band = ctx.createLinearGradient(0, by, 0, by + bh);
-  band.addColorStop(0, hexA(tone.deep, 0.88));
-  band.addColorStop(0.55, hexA(tone.deep, 0.78));
-  band.addColorStop(1, hexA(tone.light, 0.72));
-  ctx.fillStyle = band;
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = 'rgba(255, 233, 168, 0.72)';
-  ctx.stroke();
-  ctx.restore();
+  if (soft) {
+    // v2.4 — 저녁 블렌딩: 낮 배경 위에 스티커처럼 띄지 않게, 둥근 유리판·테두리 없이
+    // 아주 부드러운 타원형 밤하늘 그라디언트로 천천히 사라진다(가장자리 알파 0).
+    ctx.save();
+    const cx = W / 2;
+    const cy = H / 2;
+    ctx.translate(cx, cy);
+    ctx.scale(1, (bh + 6) / (bw + 4));
+    const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, bw * 0.56);
+    halo.addColorStop(0, hexA(tone.deep, 0.62));
+    halo.addColorStop(0.48, hexA(tone.deep, 0.4));
+    halo.addColorStop(0.8, hexA(tone.light, 0.16));
+    halo.addColorStop(1, hexA(tone.light, 0));
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(0, 0, bw * 0.56, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  } else {
+    // 밤하늘 띠 — 둥근 밤하늘 배너(짙은 하늘빛 유리판) + 위아래로 은은히 사라지는 테두리
+    ctx.save();
+    rrPath(ctx, bx, by, bw, bh, 46);
+    const band = ctx.createLinearGradient(0, by, 0, by + bh);
+    band.addColorStop(0, hexA(tone.deep, 0.88));
+    band.addColorStop(0.55, hexA(tone.deep, 0.78));
+    band.addColorStop(1, hexA(tone.light, 0.72));
+    ctx.fillStyle = band;
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(255, 233, 168, 0.72)';
+    ctx.stroke();
+    ctx.restore();
+  }
   // 띠 안쪽 — 작은 밤하늘 배경 별 (결정적 위치)
   ctx.save();
   rrPath(ctx, bx + 3, by + 3, bw - 6, bh - 6, 42);
@@ -593,7 +614,11 @@ export function renderConstellationSkyTrace(payload: StargazerWorkPayload, edges
     const px = bx + 18 + rnd() * (bw - 36);
     const py = by + 16 + rnd() * (bh - 32);
     const pr = 1.1 + rnd() * 1.6;
-    ctx.globalAlpha = 0.35 + rnd() * 0.4;
+    // soft 에서는 가장자리로 갈수록 별이 옅어진다
+    const ex = Math.abs(px - W / 2) / (bw / 2);
+    const ey = Math.abs(py - H / 2) / (bh / 2);
+    const fringe = soft ? Math.max(0, 1 - Math.max(ex, ey) ** 2) : 1;
+    ctx.globalAlpha = (0.35 + rnd() * 0.4) * (0.35 + 0.65 * fringe);
     ctx.fillStyle = i % 4 === 0 ? tone.glow : '#FFFDF8';
     ctx.beginPath();
     ctx.arc(px, py, pr, 0, Math.PI * 2);
@@ -652,18 +677,20 @@ export function renderConstellationSkyTrace(payload: StargazerWorkPayload, edges
     star(ctx, p.x, p.y, big ? 10 : 6, big ? '#FFF6D0' : hexA(tone.glow, 0.82), big ? 1 : 0.8);
   });
   ctx.restore();
-  // 이름 카드 (오른쪽)
+  // 이름 카드 (오른쪽) — soft 에서는 테두리 없이 은은한 밤빛만
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const tx = bx + bw * 0.7 + 12;
   const ty = H * 0.5;
   rrPath(ctx, tx - 100, ty - 38, 200, 76, 26);
-  ctx.fillStyle = 'rgba(23, 28, 58, 0.55)';
+  ctx.fillStyle = soft ? 'rgba(23, 28, 58, 0.34)' : 'rgba(23, 28, 58, 0.55)';
   ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = 'rgba(255, 233, 168, 0.82)';
-  ctx.stroke();
+  if (!soft) {
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255, 233, 168, 0.82)';
+    ctx.stroke();
+  }
   ctx.font = `700 19px ${FONT}`;
   ctx.fillStyle = '#FFE9A8';
   ctx.fillText('별빛 천문대의', tx, ty - 14);

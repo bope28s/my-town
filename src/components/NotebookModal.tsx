@@ -4,6 +4,8 @@ import { Modal, AvatarImg, KoText } from './common';
 import { Icon, jobIcon } from './Icon';
 import { TodayModal } from './Modals';
 import { NewsBoardModal } from './NewsBoardModal';
+import { DiaryArchive } from './NightDiaryModal';
+import { homeDiariesOf } from '../domain/home';
 import { sound } from '../audio/sound';
 import { activeSeriesOf, openLifeStories, storyProgressLine, seriesEpisodeLine, lifeStoriesOf } from '../domain/lifeStories';
 import { crewOfShop } from '../domain/firstJob';
@@ -118,6 +120,14 @@ export function StoryList() {
           ))}
         </section>
       )}
+
+      {/* v2.4 — 지난 밤 일기: 집에서 하루를 마무리하며 남긴 밤 일기를 여기서도 다시 읽는다 */}
+      <section className="story-section diary-notebook-section" data-testid="notebook-diary-section">
+        <h4 className="story-section-title">
+          <Icon name="moon" size={13} /> 지난 밤 일기
+        </h4>
+        <DiaryArchive entries={homeDiariesOf(data.village)} compact />
+      </section>
     </div>
   );
 }

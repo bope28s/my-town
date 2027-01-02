@@ -1,5 +1,6 @@
 import { PLOT_LAYOUT, VILLAGE_H, VILLAGE_W } from '../data/npc';
 import { VILLAGE_PLOT_IDS } from '../data/jobs';
+import { HOME_ANCHOR, HOME_BLOCK } from '../data/home';
 import type { Building } from './types';
 import { growthObstaclesFor } from './villageGrowth';
 
@@ -81,7 +82,7 @@ export interface ObstacleRect {
   x1: number;
   y0: number;
   y1: number;
-  kind: 'shop' | 'plot' | 'scenery' | 'fence';
+  kind: 'shop' | 'plot' | 'scenery' | 'fence' | 'home';
 }
 
 /**
@@ -115,6 +116,14 @@ export function buildObstacles(buildings: Building[], growthLevel = 1): Obstacle
   for (const f of FENCE_RECTS) {
     out.push({ x0: f.x0, x1: f.x1, y0: f.y0, y1: f.y1, kind: 'fence' });
   }
+  // v2.4 — 주인공의 집(광장 남동쪽, D1 A안). 문 앞(HOME_DOOR)은 이 상자 아래라 걸을 수 있다.
+  out.push({
+    x0: HOME_ANCHOR.x - HOME_BLOCK.halfW,
+    x1: HOME_ANCHOR.x + HOME_BLOCK.halfW,
+    y0: HOME_ANCHOR.y - HOME_BLOCK.top,
+    y1: HOME_ANCHOR.y + HOME_BLOCK.foot,
+    kind: 'home',
+  });
   return out;
 }
 

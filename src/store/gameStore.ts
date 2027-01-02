@@ -91,7 +91,9 @@ import {
   wearWork as domWearWork,
   type EventCompletion,
 } from '../domain/villageEvents';
-import { bumpDayPhase, resetDayPhase } from '../domain/dayPhase';
+import { bumpDayPhase, forceEvening, resetDayPhase } from '../domain/dayPhase';
+import { applyHomeThemeItem as domApplyHomeTheme, homeStateOf, toggleHomePin as domToggleHomePin, toggleHomeWork as domToggleHomeWork, withHome } from '../domain/home';
+import { buildNightDiary, endDayInHomeDomain } from '../domain/nightDiary';
 import {
   acceptLifeStory,
   advanceLifeStoryForWork,
@@ -104,9 +106,9 @@ import {
   triggerAfterWork,
 } from '../domain/lifeStories';
 import { dailyTalkFor, type DailyTalk } from '../domain/crewMemory';
-import type { LifeStory } from '../domain/types';
+import type { LifeStory, NightDiaryEntry } from '../domain/types';
 
-export type Screen = 'title' | 'create-village' | 'create-resident' | 'village' | 'interior' | 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer' | 'composer' | 'stargazer' | 'teacher' | 'hotelier' | 'album';
+export type Screen = 'title' | 'create-village' | 'create-resident' | 'village' | 'home' | 'interior' | 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer' | 'composer' | 'stargazer' | 'teacher' | 'hotelier' | 'album';
 
 /** v2.2 — 생활 이야기 장면 카드(발단·여운) 한 장 */
 export interface StoryScene {
@@ -278,6 +280,24 @@ export interface GameStore {
   continueGame: (slotId: SlotId) => Promise<boolean>;
   backToTitle: () => Promise<void>;
   deleteSaveSlot: (slotId: SlotId, expected?: SlotExpectation) => Promise<DeleteSlotResult>;
+  /** v2.4: 하루 마무리 밤 일기 — null 이 아니면 집 화면에 밤 일기 카드가 떠 있다 */
+  homeNight: NightDiaryEntry | null;
+  /** v2.4: 집 안(우리 집)으로 들어간다 — 집을 처음 쓰는 순간 기본값을 세이브에 남긴다 */
+  enterHome: () => void;
+  /** v2.4: 집에서 마을로 나오기 */
+  leaveHome: () => void;
+  /** v2.4: 하루 마무리 시작 — 저녁으로 전환하고 오늘 밤 일기 초안을 띄운다 */
+  startHomeNight: () => void;
+  /** v2.4: 밤 일기 닫기(하루를 미루고 집에 그대로 머문다) */
+  cancelHomeNight: () => void;
+  /** v2.4: [잘 자요, 내일 만나요] — 일기를 집에 넣고 다음 날 아침으로 */
+  endDayInHome: () => Promise<void>;
+  /** v2.4: 집 벽 액자에 내 작품 걸기/내리기 (최대 4장) */
+  toggleHomeWork: (workId: string) => Promise<{ ok: boolean; on: boolean; reason?: string }>;
+  /** v2.4: 집 추억 게시판에 추억 카드 핀하기/빼기 (최대 4장) */
+  toggleHomePin: (entryId: string) => Promise<{ ok: boolean; on: boolean; reason?: string }>;
+  /** v2.4: 집 벽지·바닥 바꾸기 */
+  applyHomeTheme: (itemId: string) => Promise<boolean>;
   goVillage: () => void;
   enterInterior: (jobId?: JobId) => void;
   leaveInterior: () => void;
@@ -342,6 +362,7 @@ const MUSIC_FOR: Record<Screen, MusicTheme> = {
   'create-village': 'title',
   'create-resident': 'title',
   village: 'village',
+  home: 'interior',
   interior: 'interior',
   baker: 'baker',
   florist: 'florist',
@@ -702,6 +723,7 @@ export const useGame = create<GameStore>()((set, get) => {
     eventCelebration: null,
     growthCelebration: null,
     storyQueue: [],
+    homeNight: null,
     lastExitJobId: null,
     history: { past: [], future: [] },
     saving: false,
@@ -1075,6 +1097,114 @@ export const useGame = create<GameStore>()((set, get) => {
       // 라운드9: 나온 가게 문 앞에 주인공이 서 있도록 — 방금 나온 가게를 기억해 마을 장면이 그 문 앞에 세운다
       set({ lastExitJobId: get().activeJobId });
       get().goVillage();
+    },
+
+    // ── v2.4 (Phase 3 · 축 1) — 주인공의 집 · 하루 마무리 ────────────────────────────
+    enterHome() {
+      const cur = get().data;
+      if (!cur) return;
+      const now = Date.now();
+      // 집에 처음 들어오는 순간 기본값(벽지·바닥·기본 배치)을 세이브에 남긴다 — 이후로는 저장된 집을 그대로 쓴다
+      const next = cur.village.home ? setCheckpoint(cur, 'home', now) : setCheckpoint(withHome(cur, homeStateOf(cur.village), now), 'home', now);
+      set({ data: next, screen: 'home', modal: null, baker: null, activityDrafts: {}, selectedPlacementId: null, homeNight: null });
+      sound.play('page');
+      playScreenMusic('home');
+      queuePersist(next);
+    },
+
+    leaveHome() {
+      set({ homeNight: null });
+      get().goVillage();
+    },
+
+    startHomeNight() {
+      const cur = get().data;
+      if (!cur) return;
+      const now = Date.now();
+      // 활동 4회 미만이어도 하루 마무리를 시작하면 저녁으로 친다(축 5 통일 기준)
+      const evening = forceEvening(cur, now);
+      const next = setCheckpoint(withHome(evening, homeStateOf(evening.village), now), 'home', now);
+      const diary = buildNightDiary(next, now);
+      set({ data: next, homeNight: diary });
+      queuePersist(next);
+      sound.play('page');
+    },
+
+    cancelHomeNight() {
+      if (!get().homeNight) return;
+      set({ homeNight: null });
+      sound.play('tap');
+    },
+
+    async endDayInHome() {
+      const cur = get().data;
+      if (!cur) return;
+      const now = Date.now();
+      const res = endDayInHomeDomain(cur, now);
+      const next = res.data;
+      set((st) => ({
+        data: next,
+        homeNight: null,
+        screen: 'village',
+        modal: null,
+        lastExitJobId: null,
+        ...(res.morningStory ? { storyQueue: [...st.storyQueue, { kind: 'prologue' as const, story: res.morningStory }] } : {}),
+      }));
+      queuePersist(next);
+      sound.play('select');
+      playScreenMusic('village');
+      const openedSeries = res.openedSeries;
+      if (openedSeries) {
+        const ep = openedSeries.episodes.find((e) => e.ep === openedSeries.episode);
+        get().setToast(`${next.village.day}일차 아침이 밝았어요! 「${openedSeries.title}」 ${openedSeries.episode}일차 — ${ep?.line ?? ''}`, 'sun', 'good');
+      } else {
+        get().setToast(`${next.village.day}일차 아침이 밝았어요! 오늘도 즐겁게 만들어 봐요.`, 'sun', 'good');
+      }
+    },
+
+    async toggleHomeWork(workId) {
+      const cur = get().data;
+      if (!cur) return { ok: false, on: false, reason: 'no_data' };
+      const res = domToggleHomeWork(cur, workId, Date.now());
+      if (!res.ok) {
+        sound.play('softError');
+        return { ok: false, on: false, reason: res.reason };
+      }
+      const next = setCheckpoint(res.data, 'home');
+      set({ data: next });
+      queuePersist(next);
+      sound.play(res.on ? 'select' : 'pop');
+      return { ok: true, on: res.on };
+    },
+
+    async toggleHomePin(entryId) {
+      const cur = get().data;
+      if (!cur) return { ok: false, on: false, reason: 'no_data' };
+      const res = domToggleHomePin(cur, entryId, Date.now());
+      if (!res.ok) {
+        sound.play('softError');
+        return { ok: false, on: false, reason: res.reason };
+      }
+      const next = setCheckpoint(res.data, 'home');
+      set({ data: next });
+      queuePersist(next);
+      sound.play(res.on ? 'select' : 'pop');
+      return { ok: true, on: res.on };
+    },
+
+    async applyHomeTheme(itemId) {
+      const cur = get().data;
+      if (!cur) return false;
+      const res = domApplyHomeTheme(cur, itemId, Date.now());
+      if (!res.ok) {
+        sound.play('softError');
+        return false;
+      }
+      const next = setCheckpoint(res.data, 'home');
+      set({ data: next });
+      queuePersist(next);
+      sound.play('select');
+      return true;
     },
 
     async openBaker(mode, seedWorkId = null, jobId) {
@@ -1511,6 +1641,8 @@ export const useGame = create<GameStore>()((set, get) => {
       next = morning.data;
       const seriesAdv = advanceSeries(next, now);
       next = seriesAdv.data;
+      // v2.4: 집을 쓰는 마을이면 새 날 시작 시각을 기록한다(밤 일기의 ‘오늘’ 기준선)
+      if (next.village.home) next = { ...next, village: { ...next.village, home: { ...homeStateOf(next.village), dayStartedAt: now } } };
       set((st) => ({
         data: next,
         ...(morning.story ? { storyQueue: [...st.storyQueue, { kind: 'prologue' as const, story: morning.story }] } : {}),

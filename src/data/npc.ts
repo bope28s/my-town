@@ -3,6 +3,7 @@ import { JOB_BY_ID } from './jobs';
 import { ITEM_CATALOG } from './catalog';
 import { playerJobIdOf, isFirstOrderDone } from '../domain/firstJob';
 import { josa } from '../domain/josa';
+import { HOME_ANCHOR } from './home';
 
 /** 가구 상점에서 아직 안 산 가구 중 가장 싼 값 — 토토의 '코인이 모였어!' 말풍선 하한 기준 */
 export function cheapestShopItemCost(data: GameData): number {
@@ -101,8 +102,8 @@ export interface FocusRect {
 export function focusRectForPlots(plotIds: Array<string | null | undefined>): FocusRect {
   const defs = plotIds.map((id) => (id ? PLOT_LAYOUT[id] : undefined)).filter((d): d is PlotDef => !!d);
   if (defs.length === 0) return { ...FOCUS };
-  // 기본 보기에는 열린 가게들 뿐 아니라 · 광장·주민(내 주민이 서 있는 앞마당)까지 함께 담는다
-  const anchors = [...defs, { x: PLAZA.cx, y: PLAZA.cy + 40 }, { x: PLAYER_HOME.x, y: PLAYER_HOME.y }];
+  // 기본 보기에는 열린 가게들 뿐 아니라 · 광장·주민(내 주민이 서 있는 앞마당)·주인공의 집(v2.4 D1 A안)까지 함께 담는다
+  const anchors = [...defs, { x: PLAZA.cx, y: PLAZA.cy + 40 }, { x: PLAYER_HOME.x, y: PLAYER_HOME.y }, { x: HOME_ANCHOR.x, y: HOME_ANCHOR.y }];
   const minX = Math.min(...anchors.map((d) => d.x));
   const maxX = Math.max(...anchors.map((d) => d.x));
   const minY = Math.min(...defs.map((d) => d.y));

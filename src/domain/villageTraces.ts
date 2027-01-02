@@ -364,6 +364,30 @@ export function curedWalkOf(data: GameData, phase: DayPhase = dayPhaseOf(data)):
 }
 
 // ──────────────────────────────────────────────────────────
+// 수의사 — 완치 동물 ‘다 나았어요!’ 말풍선 차례 (v2.4 보정)
+// ──────────────────────────────────────────────────────────
+
+/** 말풍선 한 마리 차례의 주기(초)와 보이는 시간(초) — 두 마리가 동시에 띄우지 않는다 */
+export const CURED_BUBBLE_PERIOD = 9;
+export const CURED_BUBBLE_SHOW = 5.5;
+
+/**
+ * v2.4 — 완치 동물이 2마리 이상이면 “다 나았어요!” 말풍선이 겹친다.
+ * 한 번에 딱 한 마리만(차례로 돌아가며) 띄운다 — `still`(reducedMotion)이면 깜빡이지 않고 첫 동물만 계속 보여 준다.
+ * @returns active = 지금 차례인 동물 번호, visible = 그 동물의 말풍선을 지금 보여 줄지
+ */
+export function curedBubbleStateOf(count: number, t: number, still = false): { active: number; visible: boolean } {
+  const n = Math.max(0, Math.floor(count));
+  if (n === 0) return { active: -1, visible: false };
+  if (n === 1) return { active: 0, visible: true };
+  if (still) return { active: 0, visible: true };
+  const tt = Math.max(0, t);
+  const cycle = Math.floor(tt / CURED_BUBBLE_PERIOD);
+  const phase = tt - cycle * CURED_BUBBLE_PERIOD;
+  return { active: cycle % n, visible: phase < CURED_BUBBLE_SHOW };
+}
+
+// ──────────────────────────────────────────────────────────
 // 흔적 자리 (월드 좌표) — 렌더·겹침 테스트·스냅샷 공용
 // ──────────────────────────────────────────────────────────
 
