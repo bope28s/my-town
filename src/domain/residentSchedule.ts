@@ -18,6 +18,7 @@ import { buildObstacles, isWalkablePoint, routeBetween, type ObstacleRect, type 
 import { growthLevelOf } from './villageGrowth';
 import { greeterOfShop, protagonistOf } from './firstJob';
 import { crewMemoryLines } from './crewMemory';
+import { composerTraceOf, traceWornWorkFor, traceWorkOf } from './villageTraces';
 
 export type CrewSceneId = 'D-1' | 'D-2' | 'D-3' | 'D-4' | 'D-5';
 export type CrewZone = 'shop' | 'visit' | 'plaza' | 'music' | 'walk' | 'home';
@@ -326,7 +327,8 @@ function buildAfternoon(data: GameData, crews: CrewInfo[]): AfternoonResult {
 
   const doWearWalk = (): boolean => {
     if (movers >= MAX_AFTERNOON_MOVERS) return false;
-    const walker = crews.find((c) => !busy.has(c.resident.id) && !!c.resident.wornWorkId);
+    // v2.3 — 저장된 wornWorkId 뿐 아니라 패션 흔적의 대표 옷(선물받은 옷·부티크 크루의 대표 옷)도 입고 산책한다
+    const walker = crews.find((c) => !busy.has(c.resident.id) && (!!c.resident.wornWorkId || !!traceWornWorkFor(data, c.resident)));
     if (!walker) return false;
     const cx = PLAZA.cx;
     const cy = PLAZA.cy + 20;
@@ -357,7 +359,10 @@ function buildAfternoon(data: GameData, crews: CrewInfo[]): AfternoonResult {
     wp.scene = 'D-4';
     wp.talkKey = `walk:${walker.jobId}`;
     wp.worn = true;
-    pushTalk(talks, wp.talkKey!, 'D-4', [{ residentId: walker.resident.id, text: OUTFIT_WALK_LINES[day % OUTFIT_WALK_LINES.length] }]);
+    // v2.3 — 대표 옷(패션 흔적)을 입고 걸을 때는 그 옷 제목을 언급한다
+    const traceFit = traceWornWorkFor(data, walker.resident);
+    const walkLine = traceFit ? `「${(traceFit.title ?? '').trim() || '대표 옷'}」 입고 걸으니 정말 신나! 광장을 한 바퀴 돌아 볼래!` : OUTFIT_WALK_LINES[day % OUTFIT_WALK_LINES.length];
+    pushTalk(talks, wp.talkKey!, 'D-4', [{ residentId: walker.resident.id, text: walkLine }]);
     busy.add(walker.resident.id);
     movers += 1;
     scenes.add('D-4');
@@ -389,7 +394,12 @@ function buildAfternoon(data: GameData, crews: CrewInfo[]): AfternoonResult {
       lp.scene = 'D-3';
       lp.talkKey = `music:${composer.jobId}:${l.jobId}`;
       lp.partnerId = composer.resident.id;
-      pushTalk(talks, lp.talkKey, 'D-3', [{ residentId: l.resident.id, text: MUSIC_LISTEN_LINES[(day + placed) % MUSIC_LISTEN_LINES.length] }]);
+      // v2.3 — 작곡가의 마을 흔적 곡이 있으면 감상 장면에서 그 곡 제목을 언급한다
+      const traceSong = composerTraceOf(data)?.work;
+      const listenLine = traceSong
+        ? `「${(traceSong.title ?? '').trim() || '새 노래'}」… 정말 좋은 곡이야! 나도 자꾸 흥얼거리게 돼.`
+        : MUSIC_LISTEN_LINES[(day + placed) % MUSIC_LISTEN_LINES.length];
+      pushTalk(talks, lp.talkKey, 'D-3', [{ residentId: l.resident.id, text: listenLine }]);
       busy.add(l.resident.id);
       movers += 1;
       placed += 1;
@@ -399,7 +409,10 @@ function buildAfternoon(data: GameData, crews: CrewInfo[]): AfternoonResult {
     const cp = byId.get(composer.resident.id)!;
     cp.talkKey = cKey;
     cp.scene = 'D-3';
-    pushTalk(talks, cKey, 'D-3', [{ residentId: composer.resident.id, text: '내 노래를 들어 줘서 고마워! 기분이 좋아!' }]);
+    const composerSong = traceWorkOf(data, 'composer');
+    pushTalk(talks, cKey, 'D-3', [
+      { residentId: composer.resident.id, text: composerSong ? `「${(composerSong.title ?? '').trim() || '새 노래'}」, 들어 줘서 고마워! 기분이 좋아!` : '내 노래를 들어 줘서 고마워! 기분이 좋아!' },
+    ]);
     scenes.add('D-3');
     return true;
   };

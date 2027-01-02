@@ -13,6 +13,9 @@ import {
   TOTO_PATH,
   PLAYER_HOME,
   FOCUS,
+  TRACE_PLAZA_SPOTS,
+  TRACE_SHOP_OFFSETS,
+  traceShopSpot,
   buildGuideLines,
   makeGuideResidents,
   type PlotDef,
@@ -66,6 +69,32 @@ import { crewScheduleOf, type CrewPlan, type CrewSchedule } from '../domain/resi
 import { dayPhaseOf } from '../domain/dayPhase';
 import { offerMarkersOf } from '../domain/lifeStories';
 import { crewLines } from '../domain/crewMemory';
+import {
+  curedWalkOf,
+  hotelWelcomeGuestOf,
+  stargazerTraceOf,
+  traceFashionWearOf,
+  traceSignatureOf,
+  traceWorkOf,
+  traceWornWorkFor,
+} from '../domain/villageTraces';
+import {
+  SKY_TRACE_H,
+  SKY_TRACE_W,
+  cachedTraceCanvas,
+  drawHealthRibbon,
+  renderArtistEaselTrace,
+  renderBakerPicnicTrace,
+  renderComposerTrace,
+  renderConstellationSkyTrace,
+  renderFarmerTrace,
+  renderFloristTrace,
+  renderHotelierSignTrace,
+  renderTeacherBoardTrace,
+  renderVetShelfTrace,
+} from '../render/villageTraces';
+import { STORY_BOARD_SPOT, HOTEL_WELCOME_SPOT, boardSpotOf, hotelWelcomeGuestPos } from '../data/storyBoard';
+import type { Work, WorkKind } from '../domain/types';
 
 /** 빈 부지 밑판(마름모) 중심은 스프라이트 기준점(def.y)보다 50px 위 — 선택 링·배지·이름표 오프셋 */
 export const PLOT_RING_OFFSET_Y = 50;
@@ -156,6 +185,23 @@ export interface VillageApi {
     curedVisitors?: Array<{ animal: string; x: number; y: number; client?: { l: number; t: number; r: number; b: number } }>;
     /** v3 5단계: 마을 성장으로 열린 광장·마을 풍경(분수·꽃 화단·노점·가로등·무대·배너) */
     growth?: { level: number; items: Array<{ id: string; kind: string; level: number; x: number; y: number; rx: number; ry: number; client?: { l: number; t: number; r: number; b: number } }> };
+    /** v2.3: 10개 직업 창작품의 마을 흔적 — 작품·자리·보임 여부 */
+    traces?: Array<{
+      kind: WorkKind;
+      workId: string;
+      title: string;
+      x: number;
+      y: number;
+      rx: number;
+      ry: number;
+      visible: boolean;
+      extra?: Record<string, unknown> | null;
+      client?: { l: number; t: number; r: number; b: number };
+    }>;
+    /** v2.3: 별지기 별자리 하늘 띠 — 저것(dayPhase evening)에만 visible */
+    tracesSky?: { visible: boolean; constellation: string; constellationId: string; edges: number[]; x: number; y: number; w: number; h: number } | null;
+    /** v2.3: 수의사 완치 동물 산책(오후) */
+    curedWalk?: { animal: string; x: number; y: number; moving: boolean; afternoon: boolean } | null;
     bakery: { x: number; y: number } | null;
     bakerySignText?: string;
     buildings?: Array<{ jobId: JobId; plotId: string; x: number; y: number; signText: string }>;
@@ -198,6 +244,10 @@ interface Props {
   onOpenNews?: () => void;
   /** v3 8단계: 광장에 전시된 작품(악보·오르골)을 누르면 그 작품 소리를 살짝 울린다 */
   onPlazaWorkTap?: (workId: string) => void;
+  /** v2.3: 학교 앞 이야기 게시판(교사 흔적)을 누르면 3컷 동화 미리보기 모달을 연다 */
+  onOpenStoryBoard?: (workId: string) => void;
+  /** v2.3: 마을 오르골이 울릴 때마다 1씩 오르는 값 — 음악실·광장 위 음표 반짝임을 띄운다 */
+  composerPulse?: number;
   /** 라운드9: 주인공이 가게 문 앞에 도착 — 화면이 "OO에 들어갈까요?" 가벼운 확인 바를 띄운다 */
   onArriveBuilding?: (jobId: JobId) => void;
   /** 라운드9: 주인공이 빈터 앞에 도착 — 화면이 새 가게 짓기(또는 구형 마을 안내)를 연다 */
@@ -291,10 +341,10 @@ interface Rect {
 }
 const overlaps = (a: Rect, b: Rect): boolean => !(a.r <= b.l || a.l >= b.r || a.b <= b.t || a.t >= b.b);
 
-export default function VillageScene({ data, reducedMotion, layoutMode = false, onEnterBuilding, onPlotTap, onNpcTalk, onCrewTalk, onMoveBuilding, onEmptyPlotTap, bindApi, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap, assetTick = 0, ambientAllowed = true, highlightShopJobId = null, suppressBubbles = false }: Props) {
+export default function VillageScene({ data, reducedMotion, layoutMode = false, onEnterBuilding, onPlotTap, onNpcTalk, onCrewTalk, onMoveBuilding, onEmptyPlotTap, bindApi, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onOpenStoryBoard, composerPulse = 0, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap, assetTick = 0, ambientAllowed = true, highlightShopJobId = null, suppressBubbles = false }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const latest = useRef({ data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onCrewTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap, assetTick, ambientAllowed, highlightShopJobId, suppressBubbles });
-  latest.current = { data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onCrewTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap, assetTick, ambientAllowed, highlightShopJobId, suppressBubbles };
+  const latest = useRef({ data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onCrewTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onOpenStoryBoard, composerPulse, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap, assetTick, ambientAllowed, highlightShopJobId, suppressBubbles });
+  latest.current = { data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onCrewTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onOpenStoryBoard, composerPulse, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap, assetTick, ambientAllowed, highlightShopJobId, suppressBubbles };
   const bindApiRef = useRef(bindApi);
   bindApiRef.current = bindApi;
   const signSyncRef = useRef<(() => void) | null>(null);
@@ -309,6 +359,8 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
   const crewSyncRef = useRef<(() => void) | null>(null);
   const scheduleSyncRef = useRef<(() => void) | null>(null);
   const offerDotSyncRef = useRef<(() => void) | null>(null);
+  const traceSyncRef = useRef<(() => void) | null>(null);
+  const tracePulseRef = useRef<(() => void) | null>(null);
   const signKey = data.buildings.map((b) => `${b.id}:${b.customName ?? ''}:${b.facade.signText}`).join('|');
   // 라운드13 — 가게 크루(주민)가 늘거나 이름·모습이 바뀌면 장면을 리마운트하지 않고 배우만 다시 만든다
   const crewKey = data.residents
@@ -340,6 +392,8 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
   const offerKey = offerMarkersOf(data)
     .map((m) => `${m.jobId}:${m.storyId}`)
     .join('|');
+  // v2.3: 마을 흔적(10개 직업의 최신 작품·대표 착용자) 또는 시간대·성장 단계가 바뀌면 흔적을 다시 그린다
+  const traceKey = `${traceSignatureOf(data)}|${dayPhaseOf(data)}|${growthKey}`;
 
   // 가게 이름이 바뀌면 마을 간판·이름표를 즉시 다시 그린다
   useEffect(() => {
@@ -372,7 +426,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
 
   useEffect(() => {
     curedSyncRef.current?.();
-  }, [curedKey, plotsKey]);
+  }, [curedKey, plotsKey, dayPhaseOf(data)]);
 
   useEffect(() => {
     growthSyncRef.current?.();
@@ -380,7 +434,15 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
 
   useEffect(() => {
     wornSyncRef.current?.();
-  }, [wornKey]);
+  }, [wornKey, traceKey]);
+
+  useEffect(() => {
+    traceSyncRef.current?.();
+  }, [traceKey, plotsKey, assetTick]);
+
+  useEffect(() => {
+    tracePulseRef.current?.();
+  }, [composerPulse]);
 
   useEffect(() => {
     scheduleSyncRef.current?.();
@@ -551,6 +613,9 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     const depthLayer = makeLayer('depth-sorted');
     depthLayer.sortableChildren = true;
     world.addChild(depthLayer);
+    // v2.3: 별지기 저녁 별자리 하늘 띠 — 깊이 레이어 바로 위, 간판·이름표보다 아래
+    const skyLayer = makeLayer('sky-traces');
+    world.addChild(skyLayer);
     const plotLabelLayer = makeLayer('plot-labels');
     // 주민 이름표는 부지 배지(2~4챕터 배지)보다 위 레이어에 그린다 — 토토가 4챕터 배지 앞을 지날 때 이름표가 배지 뒤로 숨지 않는다
     const actorTagLayer = makeLayer('actor-tags');
@@ -885,9 +950,9 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     const otherResidents = d0.residents.filter((r) => !r.isGuide && r.id !== playerResident?.id);
     const lines = buildGuideLines(latest.current.data);
 
-    /** v3 3단계: 주민이 입고 있는 부티크 옷 작품 → 착용 렌더용 WornLook */
+    /** v3 3단계: 주민이 입고 있는 부티크 옷 작품 → 착용 렌더용 WornLook (v2.3: 패션 흔적의 대표 옷도 입고 다닌다) */
     const wornLookFor = (d: GameData, resident: Resident | null | undefined): WornLook | null => {
-      const w = wornWorkOf(d, resident);
+      const w = wornWorkOf(d, resident) ?? traceWornWorkFor(d, resident);
       if (!w) return null;
       return { id: w.id, payload: w.payload as unknown as FashionWorkPayload };
     };
@@ -1276,7 +1341,10 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     // 2차 개편(동물병원): 완치된 동물 친구가 약국 앞마당에 놀러 와 앉아 있다 — 약국 보상이 마을 풍경으로 보인다
     let curedSprites: Container[] = [];
     let curedBubbles: Array<{ sp: Sprite }> = [];
+    // v2.3: 오후에는 완치 동물 1마리가 광장까지 산책했다 돌아온다 (건강 리본을 달고)
+    let curedWalker: { animal: string; route: Array<{ x: number; y: number }>; seg: number; t: number; pos: { x: number; y: number }; pause: number; cont: Container; bubble: Sprite | null } | null = null;
     const rebuildCuredVisitors = () => {
+      curedWalker = null;
       for (const c of curedSprites) {
         try {
           c.parent?.removeChild(c);
@@ -1325,6 +1393,8 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           const w = h * (img.width / img.height);
           ctx.drawImage(img, 45 - w / 2, 5, w, h);
         }
+        // v2.3: 완치된 동물의 건강 리본 배지 (초록 리본)
+        drawHealthRibbon(ctx, 72, 24, 11);
         const sp = canvasSprite(c, 2);
         sp.anchor.set(0.5, 1);
         sp.position.set(0, 3);
@@ -1342,6 +1412,28 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         depthLayer.addChild(cont);
         curedSprites.push(cont);
       });
+      // v2.3: 오후 산책 — 완치 동물 1마리가 동물병원 앞마당을 나와 광장 남서쪽까지 걸어갔다 돌아온다
+      const walkPlan = curedWalkOf(dNow, dayPhaseOf(dNow));
+      if (walkPlan) {
+        const idx = visitors.findIndex((v) => v.animal === walkPlan.animal);
+        const cont = idx >= 0 ? curedSprites[idx] : null;
+        const first = walkPlan.route[0];
+        if (cont && first) {
+          curedWalker = {
+            animal: walkPlan.animal,
+            route: walkPlan.route,
+            seg: 0,
+            t: 0,
+            pos: { x: first.x, y: first.y },
+            pause: 0,
+            cont,
+            bubble: idx >= 0 ? curedBubbles[idx]?.sp ?? null : null,
+          };
+          cont.position.set(first.x, first.y);
+          cont.zIndex = first.y;
+          curedWalker.bubble?.position.set(first.x, first.y - 88);
+        }
+      }
     };
     curedSyncRef.current = rebuildCuredVisitors;
 
@@ -1391,11 +1483,231 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     };
     wornSyncRef.current = syncWornLooks;
 
+    // ──────────────────────────────────────────────────────────
+    // v2.3 (Phase 2 · 축 3) — 10개 직업 창작품의 ‘마을 흔적’
+    //  · title/제목이 있는 작품 그림은 renderWorkTransparentCanvas — 에셋이 메모리에 없으면 작은 대체 액자
+    //  · 작품을 지우거나 바꾸면 traceWorkOf 가 다음 최신으로 넘어가고 이 함수가 흔적을 다시 그린다
+    // ──────────────────────────────────────────────────────────
+    interface TraceView {
+      kind: WorkKind;
+      workId: string;
+      title: string;
+      x: number;
+      y: number;
+      rx: number;
+      ry: number;
+      visible: boolean;
+      sprite: Container | null;
+      bob?: { base: number; amp: number; speed: number; phase: number };
+      extra?: Record<string, unknown>;
+    }
+    let traceLayers: Container[] = [];
+    let traceViews: TraceView[] = [];
+    let skyTrace: { visible: boolean; constellation: string; constellationId: string; edges: number[]; x: number; y: number; w: number; h: number; sprite: Container | null } | null = null;
+
+    const traceBaseOf = (d: GameData, kind: WorkKind): { x: number; y: number } | null => {
+      const b = d.buildings.find((x) => x.jobId === kind);
+      const def = (b && PLOT_LAYOUT[b.plotId]) || PLOT_LAYOUT[JOB_BY_ID[kind]?.plotId ?? ''];
+      return def ? { x: def.x, y: def.y } : null;
+    };
+    const traceWorkImage = (w: Work, size: number): { img: HTMLCanvasElement; ready: boolean } => {
+      const payload = workPayloadOf(w);
+      const needJobs = [w.jobId, ...(payload ? workPlacedJobIds(payload) : [])];
+      const ready = !!payload && needJobs.every((j) => workJobAssetsReady(j));
+      return { img: payload && ready ? renderWorkTransparentCanvas(payload, size) : getFallbackWorkCanvas(w.jobId), ready };
+    };
+    const addTraceCont = (label: string, cv: HTMLCanvasElement, x: number, yBottom: number, zY: number): Container => {
+      const cont = makeLayer(label);
+      cont.position.set(x, yBottom);
+      const sp = canvasSprite(cv, 2);
+      sp.anchor.set(0.5, 1);
+      sp.position.set(0, 0);
+      cont.addChild(sp);
+      cont.zIndex = zY;
+      cont.label = label;
+      depthLayer.addChild(cont);
+      traceLayers.push(cont);
+      return cont;
+    };
+
+    const rebuildTraces = () => {
+      for (const c of traceLayers) {
+        try {
+          c.parent?.removeChild(c);
+          c.destroy({ children: true });
+        } catch {
+          /* noop */
+        }
+      }
+      traceLayers = [];
+      traceViews = [];
+      skyTrace = null;
+      const d = latest.current.data;
+      const gLevel = growthLevelOf(d);
+      const readyTag = (ready: boolean) => (ready ? 'r' : 'f');
+
+      // 1) 제빵사 — 광장 피크닉 매트 (최신 빵·케이크 + 작은 김)
+      {
+        const w = traceWorkOf(d, 'baker');
+        if (w) {
+          const spot = TRACE_PLAZA_SPOTS.bakerPicnic;
+          const { img, ready } = traceWorkImage(w, 78);
+          const cv = cachedTraceCanvas(`baker:${w.id}:${w.updatedAt}:${readyTag(ready)}:${w.title}`, () => renderBakerPicnicTrace(img, w.title));
+          addTraceCont(`trace-baker-${w.id}`, cv, spot.x, spot.y + 12, spot.y);
+          traceViews.push({ kind: 'baker', workId: w.id, title: w.title, x: spot.x, y: spot.y, rx: spot.rx, ry: spot.ry, visible: true, sprite: null, extra: { artReady: ready } });
+        }
+      }
+      // 2) 플로리스트 — 꽃 화단 두 곳 곁
+      {
+        const w = traceWorkOf(d, 'florist');
+        if (w) {
+          const spots = [TRACE_PLAZA_SPOTS.floristBed1, TRACE_PLAZA_SPOTS.floristBed2];
+          let ready0 = false;
+          spots.forEach((spot, i) => {
+            const small = i === 1;
+            const { img, ready } = traceWorkImage(w, small ? 50 : 60);
+            if (i === 0) ready0 = ready;
+            const cv = cachedTraceCanvas(`florist:${w.id}:${w.updatedAt}:${readyTag(ready)}:${small ? 1 : 0}`, () => renderFloristTrace(img, small));
+            addTraceCont(`trace-florist-${i}`, cv, spot.x, spot.y + 8, spot.y);
+          });
+          traceViews.push({ kind: 'florist', workId: w.id, title: w.title, x: spots[0].x, y: spots[0].y, rx: spots[0].rx, ry: spots[0].ry, visible: true, sprite: null, extra: { spots: spots.map((s) => ({ x: s.x, y: s.y })), artReady: ready0 } });
+        }
+      }
+      // 3) 수의사 — 동물병원 앞 돌봄 선반 (완치 동물·건강 리본은 rebuildCuredVisitors)
+      {
+        const w = traceWorkOf(d, 'vet');
+        const base = traceBaseOf(d, 'vet');
+        if (w && base && TRACE_SHOP_OFFSETS.vet) {
+          const spot = traceShopSpot(base, TRACE_SHOP_OFFSETS.vet);
+          const { img, ready } = traceWorkImage(w, 48);
+          const cv = cachedTraceCanvas(`vet:${w.id}:${w.updatedAt}:${readyTag(ready)}`, () => renderVetShelfTrace(img));
+          addTraceCont(`trace-vet-${w.id}`, cv, spot.x, spot.y + 8, spot.y);
+          const curedCount = (d.village.curedVisitors ?? []).length;
+          traceViews.push({ kind: 'vet', workId: w.id, title: w.title, x: spot.x, y: spot.y, rx: spot.rx, ry: spot.ry, visible: true, sprite: null, extra: { curedCount, ribbon: true, artReady: ready } });
+        }
+      }
+      // 4) 패션디자이너 — 대표 옷·선물한 옷을 크루가 입고 다님 (D-4 산책 연동)
+      {
+        const wear = traceFashionWearOf(d);
+        if (wear) {
+          traceViews.push({ kind: 'fashion', workId: wear.work.id, title: wear.work.title, x: 0, y: 0, rx: 24, ry: 10, visible: true, sprite: null, extra: { wearerId: wear.resident.id, wearerName: wear.resident.name, derived: wear.derived } });
+        }
+      }
+      // 5) 농부 — 장터 노점 위(성장 3 미만이면 같은 자리 나무 상자)
+      {
+        const w = traceWorkOf(d, 'farmer');
+        if (w) {
+          const onStall = gLevel >= 3;
+          const spot = onStall ? TRACE_PLAZA_SPOTS.farmerStall : TRACE_PLAZA_SPOTS.farmerGround;
+          const { img, ready } = traceWorkImage(w, 72);
+          const cv = cachedTraceCanvas(`farmer:${w.id}:${w.updatedAt}:${readyTag(ready)}:${onStall ? 's' : 'g'}`, () => renderFarmerTrace(img, onStall));
+          // 노점 위(onStall)에 얹을 때는 노점 스프라이트(g-stall zIndex 995)보다 앞에 그린다
+          addTraceCont(`trace-farmer-${w.id}`, cv, spot.x, spot.y + (onStall ? 14 : 8), onStall ? 996 : spot.y);
+          traceViews.push({ kind: 'farmer', workId: w.id, title: w.title, x: spot.x, y: spot.y, rx: spot.rx, ry: spot.ry, visible: true, sprite: null, extra: { onStall, artReady: ready } });
+        }
+      }
+      // 6) 예술가 — 화실 앞 이젤
+      {
+        const w = traceWorkOf(d, 'artist');
+        const base = traceBaseOf(d, 'artist');
+        if (w && base && TRACE_SHOP_OFFSETS.artist) {
+          const spot = traceShopSpot(base, TRACE_SHOP_OFFSETS.artist);
+          const { img, ready } = traceWorkImage(w, 74);
+          const cv = cachedTraceCanvas(`artist:${w.id}:${w.updatedAt}:${readyTag(ready)}`, () => renderArtistEaselTrace(img));
+          addTraceCont(`trace-artist-${w.id}`, cv, spot.x, spot.y + 8, spot.y);
+          traceViews.push({ kind: 'artist', workId: w.id, title: w.title, x: spot.x, y: spot.y, rx: spot.rx, ry: spot.ry, visible: true, sprite: null, extra: { plazaAlso: plazaDisplayWorksOf(d).some((x) => x.jobId === 'artist'), artReady: ready } });
+        }
+      }
+      // 7) 작곡가 — 음악실 앞 음표 반짝임 (오르골 연주는 VillageScreen)
+      {
+        const w = traceWorkOf(d, 'composer');
+        const base = traceBaseOf(d, 'composer');
+        if (w && base && TRACE_SHOP_OFFSETS.composer) {
+          const spot = traceShopSpot(base, TRACE_SHOP_OFFSETS.composer);
+          const cv = cachedTraceCanvas(`composer:${w.id}:${w.updatedAt}`, () => renderComposerTrace());
+          const cont = makeLayer(`trace-composer-${w.id}`);
+          cont.position.set(spot.x, spot.y);
+          const sp = canvasSprite(cv, 2);
+          sp.anchor.set(0.5, 0.5);
+          sp.position.set(0, -30);
+          cont.addChild(sp);
+          cont.zIndex = spot.y;
+          cont.label = `trace-composer-${w.id}`;
+          depthLayer.addChild(cont);
+          traceLayers.push(cont);
+          traceViews.push({ kind: 'composer', workId: w.id, title: w.title, x: spot.x, y: spot.y, rx: spot.rx, ry: spot.ry, visible: true, sprite: sp, bob: { base: -30, amp: 3.2, speed: 1.7, phase: 0.6 } });
+        }
+      }
+      // 8) 별지기 — 저녁(dayPhase evening) 하늘의 별자리 띠
+      {
+        const sg = stargazerTraceOf(d);
+        if (sg) {
+          const spot = TRACE_PLAZA_SPOTS.stargazerSky;
+          let sprite: Container | null = null;
+          if (sg.visible) {
+            const cv = cachedTraceCanvas(`sky:${sg.work.id}:${sg.work.updatedAt}:${sg.edges.join(',')}`, () => renderConstellationSkyTrace(sg.payload, sg.edges));
+            const sp = canvasSprite(cv, 2);
+            sp.anchor.set(0.5, 0.5);
+            sp.position.set(spot.x, spot.y);
+            sp.label = `trace-sky-${sg.work.id}`;
+            skyLayer.addChild(sp);
+            traceLayers.push(sp);
+            sprite = sp;
+          }
+          skyTrace = { visible: sg.visible, constellation: sg.constellationName, constellationId: sg.constellationId, edges: sg.edges, x: spot.x, y: spot.y, w: SKY_TRACE_W, h: SKY_TRACE_H, sprite };
+          traceViews.push({ kind: 'stargazer', workId: sg.work.id, title: sg.work.title, x: spot.x, y: spot.y, rx: spot.rx, ry: spot.ry, visible: sg.visible, sprite: null, extra: { constellation: sg.constellationName, constellationId: sg.constellationId, edges: sg.edges, eveningOnly: true } });
+        }
+      }
+      // 9) 교사 — 학교 앞 이야기 게시판 (탭하면 3컷 동화 미리보기)
+      {
+        const w = traceWorkOf(d, 'teacher');
+        const base = traceBaseOf(d, 'teacher');
+        if (w && base) {
+          const spot = boardSpotOf(base, STORY_BOARD_SPOT);
+          const { img, ready } = traceWorkImage(w, 62);
+          const cv = cachedTraceCanvas(`teacher:${w.id}:${w.updatedAt}:${readyTag(ready)}:${w.title}`, () => renderTeacherBoardTrace(img, w.title));
+          addTraceCont(`trace-teacher-${w.id}`, cv, spot.x, spot.y + 8, spot.y);
+          traceViews.push({ kind: 'teacher', workId: w.id, title: w.title, x: spot.x, y: spot.y, rx: spot.rx, ry: spot.ry, visible: true, sprite: null, extra: { boardTitle: w.title, artReady: ready } });
+        }
+      }
+      // 10) 호텔리어 — 호텔 문 앞 웰컴 입간판 + 손님 1명
+      {
+        const w = traceWorkOf(d, 'hotelier');
+        const base = traceBaseOf(d, 'hotelier');
+        if (w && base) {
+          const spot = boardSpotOf(base, HOTEL_WELCOME_SPOT);
+          const cv = cachedTraceCanvas(`hotelier:${w.id}:${w.updatedAt}`, () => renderHotelierSignTrace(w));
+          addTraceCont(`trace-hotelier-${w.id}`, cv, spot.x, spot.y + 8, spot.y);
+          const guest = hotelWelcomeGuestOf(w);
+          let guestDrawn = false;
+          if (guest && residentComboReady(guest.appearance)) {
+            const pos = hotelWelcomeGuestPos(base);
+            const cont = makeLayer(`trace-hotel-guest-${guest.id}`);
+            cont.position.set(pos.x, pos.y);
+            const norm = getResidentSprite(guest.appearance, false, null);
+            const sp = canvasSprite(norm.canvas, RESIDENT_DPR);
+            sp.anchor.set(0.5, 1);
+            cont.addChild(sp);
+            cont.zIndex = pos.y;
+            cont.label = `trace-hotel-guest-${guest.id}`;
+            depthLayer.addChild(cont);
+            traceLayers.push(cont);
+            guestDrawn = true;
+          }
+          const hp = (w.payload ?? {}) as { card?: string; seal?: string };
+          traceViews.push({ kind: 'hotelier', workId: w.id, title: w.title, x: spot.x, y: spot.y, rx: spot.rx, ry: spot.ry, visible: true, sprite: null, extra: { guest: guest?.name ?? null, guestDrawn, card: hp.card ?? null, seal: hp.seal ?? null } });
+        }
+      }
+      syncWornLooks();
+    };
+    traceSyncRef.current = rebuildTraces;
+
     syncGuestActors();
     rebuildEventBadges();
     rebuildPlazaDisplay();
     rebuildCuredVisitors();
     rebuildGrowthScenery();
+    rebuildTraces();
 
     // ── 마을 내 주인공 이동: 선택 링 + 목표로 걸어가기 ──
     let playerSelected = false;
@@ -2153,6 +2465,61 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       }
     };
 
+    // v2.3: 음악실 앞 · 광장 위로 음표가 살짝 떠오른다 (오르골이 울릴 때 — reducedMotion 이면 생략)
+    const spawnFloatNote = (x: number, y: number, z: number, glyph: string, color: string) => {
+      try {
+        const cv = document.createElement('canvas');
+        cv.width = 96;
+        cv.height = 96;
+        const g2 = cv.getContext('2d');
+        if (g2) {
+          g2.font = '64px "Jua", "Noto Sans KR", sans-serif';
+          g2.textAlign = 'center';
+          g2.textBaseline = 'middle';
+          g2.lineWidth = 10;
+          g2.strokeStyle = '#FFFDF8';
+          g2.strokeText(glyph, 48, 52);
+          g2.fillStyle = color;
+          g2.fillText(glyph, 48, 52);
+        }
+        const sp = canvasSprite(cv, 2);
+        sp.anchor.set(0.5, 1);
+        sp.width = 44;
+        sp.height = 44;
+        sp.position.set(x, y);
+        sp.zIndex = z;
+        depthLayer.addChild(sp);
+        const t0 = performance.now();
+        const tickNote = (now: number) => {
+          const t = Math.min(1, (now - t0) / 1400);
+          sp.y = y - t * 52;
+          sp.x = x + Math.sin(t * Math.PI * 2) * 12;
+          sp.alpha = 1 - t * t;
+          if (t < 1) requestAnimationFrame(tickNote);
+          else {
+            try {
+              sp.parent?.removeChild(sp);
+              sp.destroy();
+            } catch {
+              /* noop */
+            }
+          }
+        };
+        requestAnimationFrame(tickNote);
+      } catch {
+        /* 시각 효과는 실패해도 소리는 그대로 */
+      }
+    };
+    tracePulseRef.current = () => {
+      if (latest.current.reducedMotion) return;
+      const view = traceViews.find((v) => v.kind === 'composer');
+      if (!view) return;
+      spawnFloatNote(view.x, view.y - 10, view.y + 1, '♪', '#E8B84C');
+      window.setTimeout(() => spawnFloatNote(view.x + 16, view.y - 16, view.y + 1, '♫', '#8E7BD6'), 150);
+      spawnFloatNote(PLAZA.cx - 10, PLAZA.cy - 110, PLAZA.cy + 1, '♪', '#E8B84C');
+      window.setTimeout(() => spawnFloatNote(PLAZA.cx + 14, PLAZA.cy - 116, PLAZA.cy + 1, '♫', '#8E7BD6'), 220);
+    };
+
     // NPC(미나·토토·플레이어·가게 주민)는 건물보다 항상 먼저 판정한다 — 빵집 문 앞에 서 있을 때도 NPC 대화가 열리도록
     const hitActor = (lx: number, ly: number): Actor | null => {
       let best: Actor | null = null;
@@ -2250,6 +2617,16 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
             spawnPlazaNote(c, '✦', '#F0C84B');
           }
           latest.current.onPlazaWorkTap?.(w.id);
+          return;
+        }
+      }
+      // v2.3: 학교 앞 이야기 게시판(교사 흔적) 누르기 → 3컷 동화 미리보기 모달
+      for (const v of traceViews) {
+        if (v.kind !== 'teacher') continue;
+        if (Math.abs(lx - v.x) < v.rx + 10 && ly > v.y - 124 && ly < v.y + 16) {
+          setPlayerSelected(false);
+          sound.play('tap');
+          latest.current.onOpenStoryBoard?.(v.workId);
           return;
         }
       }
@@ -2662,6 +3039,12 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
             scene: a.plan?.scene ?? null,
             anchor: a.plan ? { x: a.plan.anchor.x, y: a.plan.anchor.y } : null,
             alpha: Math.round(a.container.alpha * 100) / 100,
+            // v2.3: 지금 입고 있는 옷(저장된 착용 또는 패션 흔적의 대표 옷) — 검증용
+            wornTitle: (() => {
+              const res = latest.current.data.residents.find((r) => r.id === a.residentId);
+              const w = wornWorkOf(latest.current.data, res) ?? traceWornWorkFor(latest.current.data, res);
+              return w ? w.title : null;
+            })(),
           })),
           schedulePhase: dayPhaseOf(latest.current.data),
           talkDebug: { queued: queuedTalks.length, started: Array.from(startedTalkKeys), active: activeBubble?.text ?? null, activeWorld: activeBubble?.world ?? false, suppress: !!latest.current.suppressBubbles, ambient: !!latest.current.ambientAllowed, clock: Math.round(schedClock * 10) / 10 },
@@ -2746,6 +3129,48 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
             }),
           },
           bakery: bakeryPos,
+          // v2.3: 10개 직업 마을 흔적 스냅삿 (화면 좌표 client 포함 — Playwright 검증용)
+          traces: traceViews.map((v) => {
+            let tx = v.x;
+            let ty = v.y;
+            if (v.kind === 'fashion') {
+              const wid = v.extra?.wearerId as string | undefined;
+              const act = actors.find((a) => a.residentId === wid && a.container.alpha > 0.05) ?? actors.find((a) => a.residentId === wid);
+              if (act) {
+                tx = act.x;
+                ty = act.y;
+              }
+            }
+            const rx = Math.max(18, v.rx);
+            const top = v.kind === 'stargazer' ? v.ry : 96;
+            return {
+              kind: v.kind,
+              workId: v.workId,
+              title: v.title,
+              x: tx,
+              y: ty,
+              rx: v.rx,
+              ry: v.ry,
+              visible: v.visible,
+              extra: v.extra ?? null,
+              client: { l: hostRect.left + ox + (tx - rx) * S, t: hostRect.top + oy + (ty - top) * S, r: hostRect.left + ox + (tx + rx) * S, b: hostRect.top + oy + (ty + 12) * S },
+            };
+          }),
+          tracesSky: skyTrace
+            ? {
+                visible: skyTrace.visible,
+                constellation: skyTrace.constellation,
+                constellationId: skyTrace.constellationId,
+                edges: skyTrace.edges,
+                x: skyTrace.x,
+                y: skyTrace.y,
+                w: skyTrace.w,
+                h: skyTrace.h,
+              }
+            : null,
+          curedWalk: curedWalker
+            ? { animal: curedWalker.animal, x: curedWalker.pos.x, y: curedWalker.pos.y, moving: curedWalker.pause <= 0, afternoon: dayPhaseOf(latest.current.data) === 'afternoon' }
+            : null,
           // 2026-12-25: 7개 가게 발밑 접지 그림자 스프라이트 목록(검수용) — 건물 밑단 실루엣에 맞춘 알파 그림자
           groundShadows: groundLayer.children
             .filter((c) => String(c.label ?? '').startsWith('shop-ground-shadow-'))
@@ -2810,6 +3235,12 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       const S = scaleOf();
       const calm = latest.current.reducedMotion;
       const t = elapsed;
+
+      // v2.3: 마을 흔적 — 작곡가 음표 둥실거림 · 별지기 저녁 별자리 반짝임 (reducedMotion 이면 정지)
+      for (const v of traceViews) {
+        if (v.bob && v.sprite) v.sprite.y = v.bob.base + (calm ? 0 : Math.sin(t * v.bob.speed + v.bob.phase) * v.bob.amp);
+      }
+      if (skyTrace?.sprite) skyTrace.sprite.alpha = calm ? 1 : 0.84 + Math.sin(t * 1.6) * 0.14;
 
       // 건물 숨쉬기 + 첫 직업 안내 링 + 건물 옮기기 하이라이트
       for (const b of buildingViews) {
@@ -2920,6 +3351,59 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         const fs = bubbleScreenScale(S);
         const k = fs / S;
         for (const b of curedBubbles) b.sp.scale.set(0.5 * k, 0.5 * k);
+      }
+      // v2.3: 오후 완치 동물 한 마리가 동물병원 앞마당을 나와 광장까지 산책했다 돌아온다
+      if (curedWalker) {
+        const speed = 58;
+        if (curedWalker.pause > 0) {
+          curedWalker.pause = Math.max(0, curedWalker.pause - dt);
+        } else {
+          let remain = speed * dt;
+          let guard = 0;
+          while (remain > 0 && guard < 8) {
+            guard += 1;
+            const last = curedWalker.route.length - 1;
+            if (last <= 0) break;
+            const a = curedWalker.route[Math.min(curedWalker.seg, last)];
+            const b = curedWalker.route[Math.min(last, curedWalker.seg + 1)];
+            const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+            if (segLen < 0.01) {
+              curedWalker.seg += 1;
+              if (curedWalker.seg >= last) {
+                curedWalker.seg = 0;
+                curedWalker.t = 0;
+                curedWalker.pause = 8;
+                break;
+              }
+              continue;
+            }
+            const left = (1 - curedWalker.t) * segLen;
+            if (remain < left) {
+              curedWalker.t += remain / segLen;
+              remain = 0;
+            } else {
+              remain -= left;
+              curedWalker.t = 0;
+              curedWalker.seg += 1;
+              if (curedWalker.seg >= last) {
+                curedWalker.seg = 0;
+                curedWalker.t = 0;
+                curedWalker.pause = 8;
+                break;
+              }
+            }
+          }
+          const lastIdx = curedWalker.route.length - 1;
+          if (lastIdx > 0 && curedWalker.pause <= 0) {
+            const a = curedWalker.route[Math.min(curedWalker.seg, lastIdx)];
+            const b = curedWalker.route[Math.min(lastIdx, curedWalker.seg + 1)];
+            curedWalker.pos.x = a.x + (b.x - a.x) * curedWalker.t;
+            curedWalker.pos.y = a.y + (b.y - a.y) * curedWalker.t;
+          }
+          curedWalker.cont.position.set(curedWalker.pos.x, curedWalker.pos.y - (calm ? 0 : Math.abs(Math.sin(t * 7)) * 4));
+          curedWalker.cont.zIndex = curedWalker.pos.y;
+          curedWalker.bubble?.position.set(curedWalker.pos.x, curedWalker.pos.y - 88);
+        }
       }
 
       // 미나: 광장 타원 산책

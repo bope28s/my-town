@@ -1,4 +1,4 @@
-import type { GameData, JobId, Resident } from '../domain/types';
+import type { GameData, JobId, Resident, WorkKind } from '../domain/types';
 import { JOB_BY_ID } from './jobs';
 import { ITEM_CATALOG } from './catalog';
 import { playerJobIdOf, isFirstOrderDone } from '../domain/firstJob';
@@ -286,4 +286,64 @@ export function buildGuideLines(data: GameData): Record<'mina' | 'toto', string[
   mina.push('천천히 둘러보고, 마음에 드는 대로 꾸며 봐!');
 
   return { mina, toto };
+}
+
+// ──────────────────────────────────────────────────────────
+// v2.3 (Phase 2 · 축 3) — 10개 직업 ‘마을 흔적’ 자리
+// ──────────────────────────────────────────────────────────
+
+/** 흔적 한 자리 — x,y = 발밑(또는 하늘 띠 중심), rx·ry = 접지 밑판 반지름, h = 그림 높이 */
+export interface TraceSpotDef {
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  h: number;
+}
+
+/** 가게 부지(발밑) 기준 상대 자리 — 흔적이 가게를 따라간다(건물 옮기기 대응) */
+export interface TraceShopOffset {
+  dx: number;
+  dy: number;
+  rx: number;
+  ry: number;
+  h: number;
+}
+
+/**
+ * 광장·화단·노점처럼 절대 좌표에 붙는 흔적 자리.
+ * 라운드13 배경(3040×1900) 실측 좌표 기준 — `tests/v2-3.test.ts` 로 모든 부지에 가게가 서 있고
+ * 성장 단계 4인 마을에서 건물·빈터·동선·광장 전시·성장 풍경·손님·크루 자리와 겹침 0을 검증한다.
+ *  - bakerPicnic: 광장 남동쪽 피크닉 매트 (꽃 화단 2 · 거리 노점 곁)
+ *  - floristBed1/2: 꽃 화단 두 곳 곁의 꽃다발 자리
+ *  - farmerStall: 거리 노점(g-stall 1250,995) 위 카운터에 바구니를 올리는 자리 (노점 그림과 자연스럽게 겹침)
+ *  - farmerGround: 성장 3단계 미만(노점이 아직 없을 때) 같은 자리에 놓는 나무 상자 자리
+ *  - stargazerSky: 저녁 하늘 별자리 띠(지도 위 여유 공간, 어떤 가게 지붕보다 위)
+ */
+export const TRACE_PLAZA_SPOTS: {
+  bakerPicnic: TraceSpotDef;
+  floristBed1: TraceSpotDef;
+  floristBed2: TraceSpotDef;
+  farmerStall: TraceSpotDef;
+  farmerGround: TraceSpotDef;
+  stargazerSky: TraceSpotDef;
+} = {
+  bakerPicnic: { x: 1150, y: 1012, rx: 36, ry: 14, h: 58 },
+  floristBed1: { x: 938, y: 708, rx: 22, ry: 8, h: 62 },
+  floristBed2: { x: 1206, y: 966, rx: 22, ry: 8, h: 54 },
+  farmerStall: { x: 1256, y: 966, rx: 20, ry: 8, h: 54 },
+  farmerGround: { x: 1256, y: 995, rx: 20, ry: 8, h: 54 },
+  stargazerSky: { x: 1520, y: -180, rx: 270, ry: 116, h: 232 },
+};
+
+/** 가게 건물에 붙는 흔적 자리(부지 발밑 기준 상대) — 교사 게시판·호텔 입간판은 data/storyBoard.ts 에 있다 */
+export const TRACE_SHOP_OFFSETS: Partial<Record<WorkKind, TraceShopOffset>> = {
+  vet: { dx: 172, dy: 44, rx: 28, ry: 10, h: 52 },
+  artist: { dx: -176, dy: 36, rx: 30, ry: 10, h: 74 },
+  composer: { dx: -170, dy: 28, rx: 24, ry: 9, h: 58 },
+};
+
+/** 부지 발밑 좌표 + 상대 자리 → 월드 흔적 자리 */
+export function traceShopSpot(base: { x: number; y: number }, off: TraceShopOffset): TraceSpotDef {
+  return { x: base.x + off.dx, y: base.y + off.dy, rx: off.rx, ry: off.ry, h: off.h };
 }

@@ -21,6 +21,7 @@ import { ensureAssets, hasAllAssets, jobAssetPaths, missingAssets, residentCombo
 import ScreenErrorBoundary from './components/ScreenErrorBoundary';
 import { roomShellPath } from './data/catalog';
 import { plazaDisplayWorksOf, wornWorkOf } from './domain/villageEvents';
+import { TRACE_KINDS, traceWorkOf } from './domain/villageTraces';
 import { GUEST_POOL } from './data/guests';
 import type { GameData, JobId } from './domain/types';
 
@@ -308,13 +309,17 @@ function wornJobIds(data: GameData | null): JobId[] {
 }
 
 /**
- * 마을 화면이 그리는 직업 에셋 — 광장에 전시한 내 작품(최대 3개)과 주민이 입고 있는 부티크 옷 작품.
+ * 마을 화면이 그리는 직업 에셋 — 광장에 전시한 내 작품(최대 3개) · 주민이 입고 있는 부티크 옷 작품 ·
+ * v2.3 마을 흔적(10개 직업의 최신 작품이 마을 제자리에 보인다).
  * 이 작품들을 그리려면 그 직업의 에셋이 필요하다.
  */
 function villageExtraJobIds(data: GameData | null): JobId[] {
   if (!data) return [];
   const ids = new Set<JobId>(wornJobIds(data));
   for (const w of plazaDisplayWorksOf(data)) ids.add(w.jobId);
+  for (const kind of TRACE_KINDS) {
+    if (traceWorkOf(data, kind)) ids.add(kind);
+  }
   return [...ids].sort();
 }
 

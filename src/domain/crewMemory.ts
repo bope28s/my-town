@@ -3,7 +3,7 @@
  *
  *  · 기억 대사(crewLines)는 저장 없이 지금 데이터에서 파생만 한다 — 우선순위:
  *      ① 선물 기억(선물해 준 작품) ② 생활 이야기 여운 ③ 연작 현재 편
- *      ④ (v2.3 흔적 — 아직 없음) ⑤ 단골 손님의 작품 기억 ⑥ 단짝 관계 ⑦ 기본 인사
+ *      ④ 마을 흔적 기억(v2.3) ⑤ 단골 손님의 작품 기억 ⑥ 단짝 관계 ⑦ 기본 인사
  *    기존에 선물 반응이 모두 ‘player’ 문구로 떨어지던 결함도 여기서 크루별 문구로 교정한다.
  *  · 일상 대화(dailyTalkFor)는 플레이어가 먼저 말을 거는 대화다 — 부탁 아님·보상 없음·상한과 날짜 카운트 밖(무제한).
  *    저장하지 않고 `day`·`phase`·직업·차례(turn) 로 결정적으로 조립한다.
@@ -15,6 +15,7 @@ import { greeterOfShop } from './firstJob';
 import { josa } from './josa';
 import { dayPhaseOf, dayActionsOf } from './dayPhase';
 import { GUEST_POOL } from '../data/guests';
+import { traceWorkOf, traceCrewLine } from './villageTraces';
 
 const GUEST_NAMES: Record<string, string> = Object.fromEntries(GUEST_POOL.map((g) => [g.id, g.name]));
 
@@ -89,6 +90,13 @@ function seriesMemoryLines(data: GameData, jobId: WorkKind): string[] {
   return out.slice(0, 1);
 }
 
+/** ④ 마을 흔적 기억 (v2.3 Phase 2) — 네가 만든 「○○」이 마을의 제자리에 보인다 */
+function traceMemoryLines(data: GameData, jobId: WorkKind): string[] {
+  const w = traceWorkOf(data, jobId);
+  if (!w) return [];
+  return [traceCrewLine(jobId, (w.title ?? '').trim() || '작품')];
+}
+
 /** ⑤ 단골 손님의 작품 기억 */
 function guestMemoryLines(data: GameData, jobId: WorkKind): string[] {
   const stamps = data.village.guestStamps ?? {};
@@ -121,6 +129,7 @@ export function crewMemoryLines(data: GameData, jobId: JobId | null | undefined)
   push(giftMemoryLines(data, jobId));
   push(storyMemoryLines(data, jobId));
   push(seriesMemoryLines(data, jobId));
+  push(traceMemoryLines(data, jobId));
   push(guestMemoryLines(data, jobId));
   push(relationLines(data, jobId));
   return out;

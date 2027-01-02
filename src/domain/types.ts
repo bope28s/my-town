@@ -108,8 +108,23 @@ export interface Village {
   lifeStories?: LifeStoriesState;
   /** v2.2(Phase 1): 새 마을 첫 오프닝 인사를 봤는지 */
   openingSeen?: boolean;
+  /** v2.3(Phase 2 · 축 3): 10개 직업 창작품의 ‘마을 흔적’ 설정 — 없으면 전부 최신 작품 파생 */
+  traces?: VillageTraces;
   createdAt: number;
   updatedAt: number;
+}
+
+/**
+ * v2.3 (Phase 2 · 축 3) — 10개 직업 창작품의 ‘마을 흔적’.
+ *  규칙: “가게에서 작품을 만들면, 그 작품은 마을의 한 곳에 반드시 흔적을 남긴다.”
+ *  흔적은 대부분 파생(그 직업의 가장 최근 작품)이라 저장하지 않는다 — 저장은 선택 필드 `picks` 뿐.
+ *  `picks[kind]` 가 살아 있는 작품이면 그 작품을, 없으면 그 직업의 가장 최근 작품을 흔적으로 보여 준다.
+ *  작품이 지워지면 자동으로 다음 최신으로 넘어가고, 없으면 흔적도 사라진다(오류 없음).
+ */
+export interface VillageTraces {
+  /** 직업별로 ‘이 작품을 흔적으로’ 고정(선택). 없으면 그 직업의 가장 최근 작품을 쓴다 */
+  picks?: Partial<Record<WorkKind, string>>;
+  updatedAt?: number;
 }
 
 /** v2.2 — 하루 시간대 (조명 연출은 v2.4 Phase 3, 상태 기준은 Phase 1부터) */

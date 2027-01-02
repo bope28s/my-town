@@ -74,6 +74,7 @@ import {
 } from './villageMemory';
 import { clampGrowthLevel, MAX_GROWTH_LEVEL } from './villageGrowth';
 import { crewProfileOf } from '../data/crewProfiles';
+import { TRACE_KINDS, tracesOf, validateTraces } from './villageTraces';
 
 /** 주문 기록 보관 상한 — 넘으면 오래된 완료 주문부터 정리하고 누적 수는 village.orderCounts 에 남긴다 */
 export const MAX_STORED_MISSIONS = 150;
@@ -1828,7 +1829,30 @@ export function deleteWork(data: GameData, workId: string, now = Date.now()): Ga
               })),
             }
           : ls;
-        return { ...v, ...(plaza !== undefined ? { plazaDisplay: plaza } : {}), ...(stamps !== undefined ? { guestStamps: stamps } : {}), ...(villageEvents !== undefined ? { villageEvents } : {}), ...(lifeStories !== undefined ? { lifeStories } : {}) };
+        // v2.3 — 마을 흔적 고정(traces.picks)이 이 작품을 가리키면 그 고정을 지운다. 흔적은 자동으로 다음 최신 작품이 된다
+        const tr = v.traces;
+        let traces = tr;
+        if (tr?.picks) {
+          const picks = { ...tr.picks };
+          let changed = false;
+          for (const k of Object.keys(picks)) {
+            if ((picks as Record<string, string | undefined>)[k] === workId) {
+              delete (picks as Record<string, string | undefined>)[k];
+              changed = true;
+            }
+          }
+          if (changed) {
+            traces = { ...(Object.keys(picks).length > 0 ? { picks } : {}), updatedAt: now };
+          }
+        }
+        return {
+          ...v,
+          ...(plaza !== undefined ? { plazaDisplay: plaza } : {}),
+          ...(stamps !== undefined ? { guestStamps: stamps } : {}),
+          ...(villageEvents !== undefined ? { villageEvents } : {}),
+          ...(lifeStories !== undefined ? { lifeStories } : {}),
+          ...(traces !== undefined ? { traces } : {}),
+        };
       })()
     : data.village;
   return touch({ ...data, works: cleanedWorks, placements: remainingPlacements, buildings, residents, village }, now);
@@ -1853,6 +1877,13 @@ export function buildBackup(data: GameData, now = Date.now()): BackupFile {
   // v2.2 — 생활 이야기·연작은 작은 배열이라 통째로 깊은 복사해 내보낸다
   if (data.village.lifeStories) {
     village.lifeStories = JSON.parse(JSON.stringify(data.village.lifeStories));
+  }
+  // v2.3 — 마을 흔적 고정(picks)도 얕은 복사본이 원본을 공유하지 않게 함께 복사한다
+  if (data.village.traces) {
+    village.traces = {
+      ...data.village.traces,
+      ...(data.village.traces.picks ? { picks: { ...data.village.traces.picks } } : {}),
+    };
   }
   return {
     format: 'my-town-backup',
@@ -2344,6 +2375,25 @@ export function validateBackupObject(raw: unknown, opts?: { targetSlotId?: SlotI
       const series = (ls as Record<string, unknown>).series;
       if (series !== undefined && !Array.isArray(series)) errors.push('연작 정보가 잘못됐어요.');
     }
+    // v2.3: 마을 흔적 — 있으면 모양과 작품 참조를 확인한다(기존 백업에는 없다)
+    const traceErr = validateTraces((village as Record<string, unknown>).traces);
+    if (traceErr) errors.push(traceErr);
+    else {
+      const picks = ((village as Record<string, unknown>).traces as { picks?: Record<string, string> } | undefined)?.picks;
+      if (picks) {
+        for (const [k, wid] of Object.entries(picks)) {
+          if (!workIds.has(wid)) {
+            errors.push('마을 흔적이 없는 작품을 가리켜요.');
+            break;
+          }
+          const w = (Array.isArray(works) ? works : []).find((x) => isObj(x) && (x as { id?: unknown }).id === wid) as { jobId?: string } | undefined;
+          if (w && w.jobId !== k) {
+            errors.push('마을 흔적 직업이 작품과 달라요.');
+            break;
+          }
+        }
+      }
+    }
   }
   // 빈 마을(무직 주인공 시작)은 아직 가게가 하나도 없을 수 있다
   const emptyStartVillage = isObj(village) && village.startMode === 'empty';
@@ -2686,6 +2736,26 @@ export function importBackupToData(backup: BackupFile, targetSlotId: SlotId, now
   if (Array.isArray(village.plazaDisplay)) {
     village.plazaDisplay = village.plazaDisplay.map((id) => workMap.get(id)).filter((id): id is string => !!id).slice(0, 3);
   }
+  // v2.3 — 마을 흔적 고정(traces.picks)도 새 작품 ID로 옮긴다. 없는 작품·직업이 다른 작품은 조용히 버린다
+  if (village.traces) {
+    const rawPicks = tracesOf(village).picks ?? {};
+    const remappedPicks: Record<string, string> = {};
+    for (const [k, oldId] of Object.entries(rawPicks)) {
+      if (!oldId) continue;
+      const nid = workMap.get(oldId);
+      if (!nid) continue;
+      const target = works.find((w) => w.id === nid);
+      if (target && target.jobId === k) remappedPicks[k] = nid;
+    }
+    if (Object.keys(remappedPicks).length > 0) {
+      village.traces = {
+        ...(typeof village.traces.updatedAt === 'number' ? { updatedAt: village.traces.updatedAt } : {}),
+        picks: remappedPicks as Record<string, string>,
+      } as typeof village.traces;
+    } else {
+      delete village.traces;
+    }
+  }
   if (village.guestStamps) {
     const remappedStamps: Record<string, GuestStamp> = {};
     for (const [gid, st] of Object.entries(village.guestStamps)) {
@@ -2876,6 +2946,22 @@ export function checkInvariants(data: GameData): string[] {
       const w = data.works.find((x) => x.id === r.wornWorkId);
       if (!w) issues.push('착용 옷이 없는 작품을 가리켜요');
       else if (w.jobId !== 'fashion') issues.push('착용 옷이 부티크 옷이 아니에요');
+    }
+  }
+  // v2.3 — 마을 흔적은 있을 때만 검사한다 (고정한 작품이 살아 있는 같은 직업 작품인지)
+  if (data.village.traces !== undefined) {
+    const traceErr = validateTraces(data.village.traces);
+    if (traceErr) issues.push('마을 흔적 정보가 잘못됐어요');
+    else {
+      const picks = data.village.traces?.picks ?? {};
+      if (Object.keys(picks).length > TRACE_KINDS.length) issues.push('마을 흔적 고정이 너무 많아요');
+      for (const [k, wid] of Object.entries(picks)) {
+        if (typeof wid !== 'string' || !workIds.has(wid)) issues.push('마을 흔적이 없는 작품을 가리켜요');
+        else {
+          const w = data.works.find((x) => x.id === wid);
+          if (w && w.jobId !== k) issues.push('마을 흔적 직업이 작품과 달라요');
+        }
+      }
     }
   }
   for (const [gid, st] of Object.entries(data.village.guestStamps ?? {})) {

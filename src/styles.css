@@ -17875,3 +17875,85 @@ body,
     min-width: 44px;
   }
 }
+
+/* ──────────────────────────────────────────────────────────
+   v2.3 (Phase 2 · 축 3) — 교사 ‘이야기 게시판’ 3컷 미리보기 모달
+   ────────────────────────────────────────────────────────── */
+.story-board-modal {
+  width: min(660px, 95vw);
+}
+.story-board-modal-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.story-board-lead {
+  margin: 0 0 10px;
+  font-size: clamp(13px, 1.7vh, 15px);
+  line-height: 1.45;
+  color: #6B5233;
+  word-break: keep-all;
+}
+.story-board-cuts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.story-board-cut {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.story-board-cut-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1 / 1;
+  border-radius: 12px;
+  background: #FFF8EA;
+  box-shadow: 0 2px 6px rgba(85, 75, 69, 0.12);
+}
+.story-board-cut-caption {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: clamp(11px, 1.55vh, 13px);
+  line-height: 1.35;
+  color: #554B45;
+  word-break: keep-all;
+}
+.story-board-cut-caption b {
+  color: #2C624C;
+  font-size: clamp(10px, 1.4vh, 12px);
+}
+.story-board-modal .modal-actions {
+  margin-top: 10px;
+}
+
+/* v2.3 — 짧은 가로 화면(667×320·844×390)에서도 3컷 캡션까지 스크롤 없이 보이게 크기를 줄인다 */
+@media (max-height: 520px) {
+  .story-board-modal .modal-body {
+    padding-top: 8px;
+    padding-bottom: 10px;
+  }
+  .story-board-lead {
+    margin-bottom: 6px;
+    font-size: 12px;
+  }
+  .story-board-cuts {
+    max-width: 470px;
+    margin: 0 auto;
+  }
+  .story-board-cut-caption {
+    font-size: 10px;
+    line-height: 1.25;
+  }
+  .story-board-cut-caption b {
+    font-size: 9.5px;
+  }
+  .story-board-modal .modal-actions {
+    margin-top: 6px;
+  }
+}

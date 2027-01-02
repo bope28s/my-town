@@ -13,10 +13,12 @@ import { acceptedQuestsOf, availableQuestsOf, finaleEventOf, giverJobOf } from '
 import { openLifeStories, storyForShop } from '../domain/lifeStories';
 import DailyTalkCard from '../components/DailyTalkCard';
 import StoryTalkCard from '../components/StoryTalkCard';
+import StoryBoardModal from '../components/StoryBoardModal';
 import { BUBBLE_SHOW_MS, pickSingleSentence } from '../domain/v13';
 import { sound } from '../audio/sound';
 import { playComposerMelody } from '../audio/composerMelody';
 import { workPayloadOf } from '../render/works';
+import { ORRERY_MAX_NOTES, composerTraceOf, orreryIntervalMs } from '../domain/villageTraces';
 
 /**
  * v1.3 마을 화면 — 「조잡한 느낌 정리」 파일럿.
@@ -68,6 +70,10 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
   // v2.2 — 가게 크루를 누르면 열리는 대화 카드(일상 대화는 무제한 · 이야기 동기가 있으면 이야기 카드)
   const [talkTarget, setTalkTarget] = useState<{ jobId: JobId | null; residentId: string } | null>(null);
   const [storyTalkJob, setStoryTalkJob] = useState<JobId | null>(null);
+  // v2.3 — 학교 앞 이야기 게시판(교사 흔적)을 누르면 여는 3컷 동화 미리보기
+  const [storyBoardWorkId, setStoryBoardWorkId] = useState<string | null>(null);
+  // v2.3 — 작곡가 흔적: 마을 진입 직후·60~90초마다 오르골이 울리면 1씩 올라 음표 반짝임을 띄운다
+  const [composerPulse, setComposerPulse] = useState(0);
   const dismissOpening = useGame((s) => s.dismissOpening);
   const talkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
@@ -93,6 +99,44 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
     ensureEventsToday();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [eventsSig]);
+
+  // v2.3 (Phase 2 · 축 3) — 작곡가의 ‘마을 흔적’: 마을에 들어오면 그 곡을 오르골처럼 낮게 흘리고,
+  // 이후 60~90초마다 다시 들려준다. reducedMotion 이면 자동 재생을 생략한다(요청 재생은 그대로 가능).
+  const composerTrace = useMemo(() => (data ? composerTraceOf(data) : null), [data]);
+  const composerWorkId = composerTrace?.work.id ?? '';
+  const composerUpdatedAt = composerTrace?.work.updatedAt ?? 0;
+  const composerReduced = data?.settings.reducedMotion ?? false;
+  useEffect(() => {
+    if (!composerWorkId || composerReduced) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let playing: { stop: () => void } | null = null;
+    const playOnce = () => {
+      if (stopped) return;
+      const cur = useGame.getState().data;
+      if (!cur) return;
+      const trace = composerTraceOf(cur);
+      if (!trace || trace.payload.notes.length === 0) return;
+      try {
+        playing?.stop();
+      } catch {
+        /* noop */
+      }
+      playing = playComposerMelody(trace.payload, { maxNotes: ORRERY_MAX_NOTES, gain: 0.45 });
+      setComposerPulse((v) => v + 1);
+      timer = setTimeout(playOnce, orreryIntervalMs(cur.village.day, trace.work.id));
+    };
+    playOnce();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      try {
+        playing?.stop();
+      } catch {
+        /* noop */
+      }
+    };
+  }, [composerWorkId, composerUpdatedAt, composerReduced]);
   // 라운드13(v1.1): 마을에서는 직업 미니게임 에셋을 미리 받지 않는다 —
   // 외관·크루·전시 작품에 실제로 필요한 에셋만 App 게이트가 준비하고, 미니게임 에셋은 그 직업 미니게임에 들어갈 때 처음 받는다.
 
@@ -412,6 +456,15 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
           onMoveBuilding={(jobId, plotId) => void onMoveBuilding(jobId, plotId)}
           onEmptyPlotTap={onEmptyPlotTap}
           onOpenNews={() => openModal('news')}
+          onOpenStoryBoard={(workId) => {
+            // v2.3 — 교사 흔적(이야기 게시판) 탭 → 3컷 동화 미리보기
+            sound.play('tap');
+            setTalkTarget(null);
+            setStoryTalkJob(null);
+            setConfirmEnter(null);
+            setStoryBoardWorkId(workId);
+          }}
+          composerPulse={composerPulse}
           onGroundTap={() => {
             // 주인공을 고르지 않은 채 빈 땅을 누르면 — 어떻게 걸어가는지 한 줄로 알려 준다
             if (!playerSelected && !layoutMode) {
@@ -879,6 +932,13 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
           </div>
         </Modal>
       )}
+
+      {/* v2.3 — 교사 흔적(학교 앞 이야기 게시판)을 누르면 열리는 3컷 동화 미리보기 */}
+      {storyBoardWorkId && (() => {
+        const boardWork = data.works.find((w) => w.id === storyBoardWorkId);
+        if (!boardWork) return null;
+        return <StoryBoardModal work={boardWork} onClose={() => setStoryBoardWorkId(null)} />;
+      })()}
     </div>
   );
 }
