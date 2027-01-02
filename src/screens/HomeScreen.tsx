@@ -158,6 +158,11 @@ export default function HomeScreen() {
                   </div>
                 );
               })}
+              {frames[0]?.auto && (
+                <span className="home-frame-caption" data-testid="home-frame-auto-caption">
+                  벽 액자에 화가 대표 그림이 걸려 있어요
+                </span>
+              )}
             </div>
             {wallItems.map((p) => (
               <img
@@ -169,11 +174,6 @@ export default function HomeScreen() {
                 draggable={false}
               />
             ))}
-            {frames[0]?.auto && (
-              <span className="home-frame-caption" data-testid="home-frame-auto-caption">
-                벽 액자에 화가 대표 그림이 걸려 있어요
-              </span>
-            )}
           </div>
 
           <div className="home-floor">

@@ -18159,9 +18159,9 @@ body,
 }
 .home-desk {
   position: absolute;
-  left: 52%;
-  bottom: 28%;
-  width: 30%;
+  left: 54%;
+  bottom: 24%;
+  width: 22%;
   height: auto;
   pointer-events: none;
   user-select: none;
@@ -18213,9 +18213,9 @@ body,
 }
 .home-lamp-glow {
   position: absolute;
-  left: 62%;
-  top: 66%;
-  width: 30%;
+  left: 60%;
+  top: 25%;
+  width: 26%;
   aspect-ratio: 1 / 1;
   transform: translate(-50%, -50%);
   background: radial-gradient(circle, rgba(255, 217, 138, 0.55) 0%, rgba(255, 217, 138, 0) 68%);
@@ -18347,16 +18347,16 @@ body,
 }
 .night-diary-star.s1 {
   left: 16px;
-  top: 14px;
+  top: 4px;
 }
 .night-diary-star.s2 {
-  left: 44%;
-  top: 8px;
+  left: 42%;
+  top: 4px;
   font-size: 9px;
 }
 .night-diary-star.s3 {
-  right: 32%;
-  top: 26px;
+  right: 54px;
+  top: 5px;
   font-size: 8px;
 }
 .night-diary-lines {

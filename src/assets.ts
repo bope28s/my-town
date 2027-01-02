@@ -147,6 +147,7 @@ export const ASSET_PATHS: string[] = [
   'img/shop-stargazer.png',
   'img/shop-teacher.png',
   'img/shop-hotelier.png',
+  'img/home-exterior.png',
   'img/plot.png',
   'img/stage-florist.jpg',
   'img/stage-vet.jpg',
@@ -180,6 +181,9 @@ export const ASSET_PATHS: string[] = [
   ...BAKER_SHAPE_IDS.map((s) => `baker/${s}.png`),
   ...TOPPING_IDS.map((t) => `baker/topping-${t}.png`),
   ...FURNITURE_IDS.map(furnitureAssetPath),
+  // v2.4 — 주인공의 집 실내 침대·책상 3D 클레이 PNG (가구 목록에 없는 집 전용 그림)
+  'furniture/home-bed.png',
+  'furniture/home-desk.png',
   ...FURNITURE_BACK_IDS.map((f) => `furniture/${f}_back.png`),
   ...FLORIST_FLOWER_IDS.map((id) => `florist/flower-${id}.png`),
   ...FLORIST_LEAF_IDS.map((id) => `florist/leaf-${id}.png`),

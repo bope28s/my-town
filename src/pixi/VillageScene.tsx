@@ -925,8 +925,9 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         homeView = { sprite: hSp, x: HOME_ANCHOR.x, y: HOME_ANCHOR.y };
         dynSprites.push(hSp);
         // 현관 앞 부드러운 접지 그림자(가게 접지 그림자와 같이 지면 레이어에 둔다 — 조명 긴 그림자 레이어와 분리)
+        // 3D 클레이 외관 PNG의 밑단(발밑 기준 +32)에 맞춰 살짝 아래로 내렸다
         const hsh = new Graphics();
-        hsh.ellipse(HOME_ANCHOR.x + 10, HOME_ANCHOR.y + 6, 132, 20).fill({ color: 0x3a3528, alpha: 0.18 });
+        hsh.ellipse(HOME_ANCHOR.x + 4, HOME_ANCHOR.y + 20, 136, 16).fill({ color: 0x3a3528, alpha: 0.18 });
         hsh.label = 'home-ground-shadow';
         groundLayer.addChild(hsh);
         dynSprites.push(hsh);

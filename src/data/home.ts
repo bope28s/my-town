@@ -29,10 +29,16 @@ export const HOME_BLOCK = { halfW: 144, top: 236, foot: 28 } as const;
 /** 현관 문 앞 — 주인공이 서서 집에 들어가는 자리(걸을 수 있는 잔디) */
 export const HOME_DOOR = { x: HOME_ANCHOR.x, y: HOME_ANCHOR.y + 34 } as const;
 
-/** 집 창문 불빛 자리(집 발밑 기준 상대) — 저녁 조명(glow)과 집 그림의 창문 위치가 같다 */
+/**
+ * 집 창문 불빛 자리(집 발밑 기준 · 월드 px) — 3D 클레이 외관 PNG(`img/home-exterior.png`, 560×538)의
+ * 실제 둥근 창문 자리에서 쟀다. PNG는 논리 캔버스 360×340 에 0.632배(아래 정렬 · 왼쪽 여백 3.05)로 그려지고,
+ * 기준점은 논리 (180, 300) → 월드 배율 0.8 이다.
+ *   · 현관 오른쪽 동그란 창(노랗게 빛나는 유리) — PNG (305, 332) → 세계 (12.6, −72.2)
+ *   · 다락 작은 창 — PNG (217, 178) → 세계 (−31.9, −150.0)
+ */
 export const HOME_WINDOW_LIGHTS: Array<{ dx: number; dy: number; r: number }> = [
-  { dx: 52, dy: -118, r: 46 }, // 현관 오른쪽 동그란 창
-  { dx: -30, dy: -150, r: 30 }, // 다락 작은 창
+  { dx: 13, dy: -72, r: 38 }, // 현관 오른쪽 동그란 창(저녁에 켜지는 불빛)
+  { dx: -32, dy: -150, r: 22 }, // 다락 작은 창
 ];
 
 /** 집 한도 — IndexedDB 용량을 작게 유지한다 */
@@ -61,15 +67,17 @@ export interface HomeSeedPlacement {
 /**
  * 기본 집 배치 — 아늑한 작은 집(처음부터 열려 있는 기본 가구 에셋만 재사용):
  *  · 벽: 동그란 창문(햇살) · 벽시계
- *  · 바닥: 꽃무늬 러그 · 분홍 의자(책상 앞) · 몬스테라 화분 · 나무 선반
- * 침대와 책상은 가구 목록에 없어 집 그림(render/home.ts)이 직접 그린다 — 배치 목록에는 넣지 않는다.
+ *  · 바닥: 꽃무늬 러그 · 분홍 의자(책상 왼쪽 앞) · 몬스테라 화분(침대 오른쪽 옆 여백) · 나무 선반
+ * 침대와 책상은 가구 목록에 없어 집 그림(render/home.ts)이 3D 클레이 PNG로 직접 그린다 — 배치 목록에는 넣지 않는다.
+ *  · v2.4 보정: 화분(x=0)이 침대 왼쪽을 가리고 의자(x=5,y=3)가 책상 앞을 덮던 자리를 정리 —
+ *    화분은 침대 오른쪽 옆(x=2), 의자는 책상 왼쪽 앞(x=4,y=4)으로 비켜 세운다.
  */
 export const HOME_DEFAULT_LAYOUT: HomeSeedPlacement[] = [
   { itemId: 'window_round', x: 0, y: 0, rotation: 0, surfaceId: 'wall' },
   { itemId: 'clock', x: 8, y: 0, rotation: 0, surfaceId: 'wall' },
   { itemId: 'rug_flower', x: 3, y: 3, rotation: 0, surfaceId: 'floor' },
-  { itemId: 'chair_pink', x: 5, y: 3, rotation: 0, surfaceId: 'floor' },
-  { itemId: 'plant_monstera', x: 0, y: 4, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'chair_pink', x: 4, y: 4, rotation: 0, surfaceId: 'floor' },
+  { itemId: 'plant_monstera', x: 2, y: 4, rotation: 0, surfaceId: 'floor' },
   { itemId: 'shelf', x: 8, y: 3, rotation: 0, surfaceId: 'floor' },
 ];
 
