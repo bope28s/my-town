@@ -7,8 +7,10 @@
  *  · **참여한 가게의 작품만** 놓는다 — 쓰지 않는 자리는 아무것도 그리지 않는다(빈 슬롯·점선 없음).
  *  · 하루만 유지된다(다음 날 아침 VillageScene 이 stage=null 로 다시 그린다).
  *  · reducedMotion 이면 반짝임·둥실임 같은 자동 애니메이션을 생략한 정적 연출로 그린다.
+ *  · v3.0 후속 — 풍선·가랜드·파티 테이블·선물 상자·무대 배너·랜턴 6종은 마을·우리 집과 같은
+ *    3D 클레이 PNG(public/assets/stage/) Sprite 로 그린다. PNG 가 아직 없을 때만 기존 2D 도형으로 폴백한다.
  */
-import { Container, Graphics, Sprite, canvasSprite, makeLayer, texFromCanvas } from './kit';
+import { Container, Graphics, Sprite, canvasSprite, makeLayer, texFromCanvas, texFromImage } from './kit';
 import {
   PLAZA_STAGE_CENTER,
   PLAZA_STAGE_CROWD_SPOTS,
@@ -19,7 +21,7 @@ import {
 import { drawTableauProp } from '../render/tableau';
 import { makeSurface } from '../render/canvas';
 import { getFallbackResidentSprite, getResidentGroundShadow, getResidentSprite } from '../render/resident';
-import { residentComboReady } from '../assets';
+import { getImage, hasImage, residentComboReady } from '../assets';
 import type { GameData, PlazaStage, Resident, Work, WorkKind } from '../domain/types';
 import { greeterOfShop } from '../domain/firstJob';
 import { workPayloadOf, renderWorkTransparentCanvas } from '../render/works';
@@ -45,7 +47,7 @@ export interface PlazaStageMeta {
   crowdCount: number;
   propCount: number;
   emptySlots: 0;
-  props: Array<{ kind: string; x: number; y: number }>;
+  props: Array<{ kind: string; x: number; y: number; source?: 'clay' | '2d'; w?: number; h?: number; anchorY?: number; z?: number }>;
   works: PlazaStageWorkView[];
   crowd: Array<{ name: string; x: number; y: number; guide: boolean }>;
 }
@@ -125,16 +127,83 @@ function makeCrewSprite(r: Resident, opts: { guide?: boolean; scale?: number } =
   return cont;
 }
 
-function addProp(root: Container, kind: TableauPropKind, x: number, y: number, scale: number, hostKind: string, spin: Array<{ sp: Sprite; base: number; phase: number; y: number }> | null, twinkle = false): void {
+export interface StageClayPropSpec {
+  /** assets/ 아래 경로 (public/assets/stage/*.png) */
+  asset: string;
+  /** scale=1 일 때 스프라이트 가로 크기(월드 px) — 예전 2D 도형이 차지하던 자리와 비슷하게 맞춘다 */
+  width: number;
+  /** 세로 기준점(0=맨 위, 1=맨 아래) — 예전 2D 도형의 기준 y(cy) 자리에 오도록 정한다 */
+  anchorY: number;
+  /** 지면에 닿는 큰 소품(파티 테이블)은 발밑 y 로 깊이 정렬해 크루·선물보다 앞에 그린다 */
+  sortAtFoot?: boolean;
+}
+
+/** 광장 무대에서 2D 도형 대신 3D 클레이 PNG 스프라이트로 그리는 소품 6종(풍선·가랜드·파티 테이블·선물 상자·무대 배너·랜턴) */
+export const STAGE_CLAY_PROPS: Partial<Record<TableauPropKind, StageClayPropSpec>> = {
+  balloon: { asset: 'stage/balloons.png', width: 132, anchorY: 0.5 },
+  pennant: { asset: 'stage/garland.png', width: 336, anchorY: 0.36 },
+  cakeTable: { asset: 'stage/party-table.png', width: 218, anchorY: 0.36, sortAtFoot: true },
+  giftBox: { asset: 'stage/gift-box.png', width: 82, anchorY: 0.97 },
+  banner: { asset: 'stage/stage-banner.png', width: 292, anchorY: 0.97 },
+  lantern: { asset: 'stage/lantern.png', width: 60, anchorY: 0.98 },
+};
+
+/** 소품 PNG 가 로드돼 있으면 3D 클레이 Sprite 로 그린다 — 로드 전·실패 때만 기존 2D 도형 폴백 */
+function clayTextureOf(kind: TableauPropKind): { img: HTMLImageElement; spec: StageClayPropSpec } | null {
+  const spec = STAGE_CLAY_PROPS[kind];
+  if (!spec || !hasImage(spec.asset)) return null;
+  const img = getImage(spec.asset) as HTMLImageElement;
+  if (!img || !img.naturalWidth || !img.naturalHeight) return null;
+  return { img, spec };
+}
+
+interface PlacedProp {
+  source: 'clay' | '2d';
+  /** 클레이 Sprite 의 월드 크기·세로 기준점·깊이(검증·스냅샷용) */
+  w?: number;
+  h?: number;
+  anchorY?: number;
+  z?: number;
+}
+
+function addProp(
+  root: Container,
+  kind: TableauPropKind,
+  x: number,
+  y: number,
+  scale: number,
+  hostKind: string,
+  spin: Array<{ sp: Sprite; base: number; phase: number; y: number }> | null,
+  twinkle = false,
+  zLift = 0,
+): PlacedProp {
+  const clay = clayTextureOf(kind);
+  if (clay) {
+    const sp = new Sprite(texFromImage(clay.img));
+    const w = clay.spec.width * scale;
+    const h = w * (clay.img.naturalHeight / clay.img.naturalWidth);
+    sp.anchor.set(0.5, clay.spec.anchorY);
+    sp.width = w;
+    sp.height = h;
+    sp.position.set(x, y);
+    sp.zIndex = (clay.spec.sortAtFoot ? y + (1 - clay.spec.anchorY) * h : y) + zLift;
+    root.addChild(sp);
+    if (spin && (kind === 'note' || kind === 'lantern' || (kind === 'starlight' && twinkle))) {
+      spin.push({ sp, base: kind === 'starlight' ? 1 : 0.95, phase: x * 0.013 + y * 0.007, y });
+    }
+    return { source: 'clay', w, h, anchorY: clay.spec.anchorY, z: sp.zIndex };
+  }
+  // 폴백: 소품 PNG 가 없을 때만 기존 2D 도형으로 그린다
   const canvas = propCanvas(kind, hostKind, scale);
   const sp = canvasSprite(canvas, 2);
   sp.anchor.set(0.5, PROP_ANCHOR_Y);
   sp.position.set(x, y);
-  sp.zIndex = y;
+  sp.zIndex = y + zLift;
   root.addChild(sp);
   if (spin && (kind === 'note' || kind === 'lantern' || (kind === 'starlight' && twinkle))) {
     spin.push({ sp, base: kind === 'starlight' ? 1 : 0.95, phase: x * 0.013 + y * 0.007, y });
   }
+  return { source: '2d' };
 }
 
 /**
@@ -176,6 +245,12 @@ export function buildPlazaStageView(opts: {
   const cx = PLAZA_STAGE_CENTER.x;
   const cy = PLAZA_STAGE_CENTER.y;
 
+  // 광장 무대 소품 배치 — addProp + meta.props 기록을 한 곳으로
+  const place = (kind: TableauPropKind, x: number, y: number, scale: number, spinList: typeof spin | null = null, twinkle = false, zLift = 0) => {
+    const placed = addProp(root, kind, x, y, scale, hostKind, spinList, twinkle, zLift);
+    meta.props.push({ kind, x, y, ...placed });
+  };
+
   // ── ① 무대/매트 + 은은한 바닥 빛 ──────────────────────────
   // 저녁·별빛 장면이면 광장 바닥에 따뜻한 타원 빛무리를 깐다(공연·축제·생일)
   if (hostKind !== 'picnic' && hostKind !== 'exhibit') {
@@ -189,53 +264,40 @@ export function buildPlazaStageView(opts: {
     // 성장 4단계의 작은 무대(g-stage 1040,640)가 이미 있으면 그 무대를 그대로 쓰고,
     // 없으면 최소 무대 소품을 세운다 — 어느 쪽이든 무대 위에 서는 장면이 된다.
     const hasGrowthStage = (data.village.growthLevel ?? 0) >= 4;
-    if (!hasGrowthStage) {
-      addProp(root, 'stage', 1040, 668, 1.35, hostKind, null);
-      meta.props.push({ kind: 'stage', x: 1040, y: 668 });
-    }
-    // 무대 위 배너·전구줄
-    addProp(root, 'banner', 1040, 590, 0.9, hostKind, null);
-    meta.props.push({ kind: 'banner', x: 1040, y: 590 });
-    addProp(root, 'pennant', cx, 628, 1.15, hostKind, null);
-    meta.props.push({ kind: 'pennant', x: cx, y: 628 });
+    if (!hasGrowthStage) place('stage', 1040, 668, 1.35);
+    // 무대 위 배너(나무 기둥이 무대에 서도록 발 위치 646)·전구줄
+    place('banner', 1040, 646, 0.9);
+    place('pennant', cx, 604, 1.15);
+    // 무대 양옆 풍선 묶음 — 기둥·랜턴·작품 자리와 겹치지 않게 광장 가장자리에 띄운다
+    place('balloon', 736, 730, 0.9);
+    place('balloon', 1418, 734, 0.9);
   } else if (hostKind === 'birthday') {
-    addProp(root, 'pennant', cx, 654, 1.25, hostKind, null);
-    addProp(root, 'balloon', 862, 720, 0.95, hostKind, null);
-    addProp(root, 'balloon', 1262, 730, 0.95, hostKind, null);
-    addProp(root, 'cakeTable', cx, 812, 1.05, hostKind, null);
-    addProp(root, 'giftBox', 986, 858, 0.8, hostKind, null);
-    addProp(root, 'giftBox', 1168, 860, 0.8, hostKind, null);
-    meta.props.push(
-      { kind: 'pennant', x: cx, y: 654 },
-      { kind: 'balloon', x: 862, y: 720 },
-      { kind: 'balloon', x: 1262, y: 730 },
-      { kind: 'cakeTable', x: cx, y: 812 },
-      { kind: 'giftBox', x: 986, y: 858 },
-      { kind: 'giftBox', x: 1168, y: 860 },
-    );
+    place('pennant', cx, 654, 1.25);
+    place('balloon', 862, 720, 0.95);
+    place('balloon', 1262, 730, 0.95);
+    place('cakeTable', cx, 807, 1.05);
+    // 초는 식탁보 위에 놓이도록 파티 테이블의 발밑 정렬(z)보다 위에 그린다
+    const tableSpec = STAGE_CLAY_PROPS.cakeTable!;
+    const tableClay = clayTextureOf('cakeTable');
+    const tableH = (tableSpec.width * 1.05) / ((tableClay ? tableClay.img.naturalHeight / tableClay.img.naturalWidth : 0) || 1.111);
+    const tableFootZ = 807 + (1 - tableSpec.anchorY) * tableH;
+    const candleLift = Math.max(0, tableFootZ - 787 + 6);
+    place('candle', 1046, 787, 0.85, spin, false, candleLift);
+    place('candle', 1108, 787, 0.85, spin, false, candleLift);
+    // 선물 상자는 테이블 양옆 바닥에 (테이블 뒤로 숨지 않게 바깥으로)
+    place('giftBox', 898, 882, 0.8);
+    place('giftBox', 1258, 884, 0.8);
   } else if (hostKind === 'picnic') {
-    addProp(root, 'mat', cx, 872, 1.55, hostKind, null);
-    addProp(root, 'basket', 872, 884, 0.95, hostKind, null);
-    addProp(root, 'flowerPot', 1284, 886, 0.95, hostKind, null);
-    meta.props.push(
-      { kind: 'mat', x: cx, y: 872 },
-      { kind: 'basket', x: 872, y: 884 },
-      { kind: 'flowerPot', x: 1284, y: 886 },
-    );
+    place('mat', cx, 872, 1.55);
+    place('basket', 872, 884, 0.95);
+    place('flowerPot', 1284, 886, 0.95);
   } else {
     // exhibit
-    addProp(root, 'arch', cx, 742, 1.25, hostKind, null);
-    addProp(root, 'mat', cx, 874, 1.45, hostKind, null);
-    addProp(root, 'easel', 1274, 802, 0.9, hostKind, null);
-    addProp(root, 'flowerPot', 868, 864, 0.95, hostKind, null);
-    addProp(root, 'flowerPot', 1286, 884, 0.95, hostKind, null);
-    meta.props.push(
-      { kind: 'arch', x: cx, y: 742 },
-      { kind: 'mat', x: cx, y: 874 },
-      { kind: 'easel', x: 1274, y: 802 },
-      { kind: 'flowerPot', x: 868, y: 864 },
-      { kind: 'flowerPot', x: 1286, y: 884 },
-    );
+    place('arch', cx, 742, 1.25);
+    place('mat', cx, 874, 1.45);
+    place('easel', 1274, 802, 0.9);
+    place('flowerPot', 868, 864, 0.95);
+    place('flowerPot', 1286, 884, 0.95);
   }
 
   // ── ② 참여한 가게의 작품만 ─────────────────────────────
@@ -294,32 +356,23 @@ export function buildPlazaStageView(opts: {
 
   // ── ④ hostKind 별 반짝임 — 음표·별빛·조명 ────────────────
   if (hostKind === 'concert' || hostKind === 'festival') {
-    let n = 0;
     for (const [nx, ny, ns] of [
       [944, 566, 0.7],
       [1108, 552, 0.8],
       [1186, 640, 0.66],
       [888, 648, 0.6],
     ] as Array<[number, number, number]>) {
-      addProp(root, 'note', nx, ny, ns, hostKind, spin);
-      meta.props.push({ kind: 'note', x: nx, y: ny });
-      n++;
+      place('note', nx, ny, ns, spin);
     }
-    addProp(root, 'starlight', cx, 560, 1.2, hostKind, spin, true);
-    meta.props.push({ kind: 'starlight', x: cx, y: 560 });
-    addProp(root, 'lantern', 826, 704, 0.85, hostKind, spin);
-    addProp(root, 'lantern', 1318, 704, 0.85, hostKind, spin);
-    meta.props.push({ kind: 'lantern', x: 826, y: 704 }, { kind: 'lantern', x: 1318, y: 704 });
+    place('starlight', cx, 560, 1.2, spin, true);
+    place('lantern', 826, 704, 0.85, spin);
+    place('lantern', 1318, 704, 0.85, spin);
   } else if (hostKind === 'birthday') {
-    addProp(root, 'candle', 1046, 792, 0.85, hostKind, spin);
-    addProp(root, 'candle', 1108, 792, 0.85, hostKind, spin);
-    meta.props.push({ kind: 'candle', x: 1046, y: 792 }, { kind: 'candle', x: 1108, y: 792 });
+    // 생일 파티는 초를 위(① 무대 소품)에서 이미 식탁보 위에 올렸다
   } else if (hostKind === 'picnic') {
-    addProp(root, 'starlight', cx, 610, 0.9, hostKind, spin, true);
-    meta.props.push({ kind: 'starlight', x: cx, y: 610 });
+    place('starlight', cx, 610, 0.9, spin, true);
   } else {
-    addProp(root, 'starlight', cx, 610, 0.9, hostKind, spin, true);
-    meta.props.push({ kind: 'starlight', x: cx, y: 610 });
+    place('starlight', cx, 610, 0.9, spin, true);
   }
   meta.propCount = meta.props.length;
 

@@ -16,7 +16,7 @@
 import type { JobId } from '../domain/types';
 
 /** public/assets/ 아래 폴더 중 설치 시 핵심 프리캐시로 남기는 폴더 (나머지 폴더는 직업별 런타임) */
-export const CORE_ASSET_DIRS = ['img', 'growth', 'furniture', 'room', 'char-v032', 'char'] as const;
+export const CORE_ASSET_DIRS = ['img', 'growth', 'furniture', 'room', 'char-v032', 'char', 'stage'] as const;
 
 /** 직업 폴더·직업별 stage/room 처럼 보여도 마을에서 바로 그려야 해서 핵심으로 남기는 예외 */
 export const CORE_ASSET_PATH_EXCEPTIONS = ['vet/animal-'] as const;
@@ -60,6 +60,8 @@ export const PRECACHE_GLOBS: string[] = [
   // 마을 성장 풍경 · 공용 가구
   'assets/growth/*.png',
   'assets/furniture/*.png',
+  // v3.0 후속 — 실제 광장 무대 3D 클레이 소품 6종(풍선·가랜드·테이블·선물·배너·랜턴)
+  'assets/stage/*.png',
   // 빵집 기본 방 셸 (다른 직업 room-*.jpg 는 런타임)
   'assets/room/room-shell.jpg',
   // 주인공·크루 캐릭터: 공용 소품·표정 + 기본 조합(본체·마스크·눈패치·입패치)
@@ -127,7 +129,7 @@ export const RUNTIME_CACHE_RULES: ReadonlyArray<{ id: string; pattern: RegExp }>
   },
   { id: 'room', pattern: /\/assets\/room\/room-(?!shell\.)[^/]+\.jpg$/ },
   { id: 'stage', pattern: /\/assets\/img\/stage-[^/]+\.jpg$/ },
-  { id: 'job-folder', pattern: /\/assets\/(?!(?:img|growth|furniture|room|char-v032|char)\/)(?!vet\/animal-)[^/]+\/.+$/ },
+  { id: 'job-folder', pattern: /\/assets\/(?!(?:img|growth|furniture|room|char-v032|char|stage)\/)(?!vet\/animal-)[^/]+\/.+$/ },
 ];
 
 /** 런타임 캐시 이름 접두사 — 빌드 해시(gitShort)를 뒤에 붙여 빌드마다 새 캐시를 쓴다(sw-custom.js 가 옛 빌드 캐시를 정리) */

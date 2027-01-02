@@ -102,6 +102,9 @@ export const HOTELIER_ASSET_PATHS: string[] = [
 ];
 // 라운드10 — 마을 성장 풍경 3D 클레이 에셋 8종(분수·꽃화단 2종·노점·가로등·무대·축제 배너 2종)
 export const GROWTH_SCENERY_ASSET_IDS = ['fountain', 'flowerbed-1', 'flowerbed-2', 'stall', 'lamp', 'stage', 'banner-1', 'banner-2'] as const;
+// v3.0 후속 — 실제 광장 무대(plazaStage) 소품 6종 3D 클레이 에셋(풍선 묶음·가랜드·파티 테이블·선물 상자·무대 배너·랜턴)
+export const STAGE_CLAY_ASSET_IDS = ['balloons', 'garland', 'party-table', 'gift-box', 'stage-banner', 'lantern'] as const;
+export const STAGE_ASSET_PATHS: string[] = STAGE_CLAY_ASSET_IDS.map((id) => `stage/${id}.png`);
 // 2차 개편 보정 — 동물병원 3D 클레이 조제 소품(절구 · 영양제 4형태 · 빈 플라스크)
 export const VET2_ASSET_IDS = ['mortar', 'potion-syrup', 'potion-pill', 'potion-powder', 'potion-jelly', 'potion-empty'] as const;
 // 3차 개편 — 꽃집 3D 클레이 봉오리·반개화·활짝 꽃·꽃병
@@ -174,6 +177,8 @@ export const ASSET_PATHS: string[] = [
   ...TEACHER_ASSET_PATHS,
   // 신규 직업 ③ 호텔리어(구름 호텔) 객실 테마·기본 소품·웰컴 기프트 3D 클레이 에셋
   ...HOTELIER_ASSET_PATHS,
+  // v3.0 후속 — 광장 무대 3D 클레이 소품 6종(핵심 프리캐시: 광장 연출은 마을 화면에서 바로 그린다)
+  ...STAGE_ASSET_PATHS,
   'baker/bench-bg.jpg',
   'baker/plate.png',
   'baker/cream.png',

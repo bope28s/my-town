@@ -3550,7 +3550,10 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           // v3.0: 실제 광장 무대 연출(참여 가게 작품·모인 크루·소품) — 검증·스크린샷용
           plazaStage: {
             ...plazaStageMeta,
-            props: plazaStageMeta.props.map((p) => ({ ...p })),
+            props: plazaStageMeta.props.map((p) => ({
+              ...p,
+              client: p.w && p.h && p.anchorY !== undefined ? toClientRect(p.x - p.w / 2, p.y - p.anchorY * p.h, p.x + p.w / 2, p.y + (1 - p.anchorY) * p.h) : null,
+            })),
             works: plazaStageMeta.works.map((w) => ({
               ...w,
               client: toClientRect(w.x - 46, w.y - 100, w.x + 46, w.y + 14),
