@@ -104,6 +104,9 @@ export function sanitizeMemoryEntry(raw: unknown): MemoryEntry | null {
     residents: sanitizeResidentTokens(raw.residents),
     eventTemplateId: typeof raw.eventTemplateId === 'string' ? raw.eventTemplateId.slice(0, 60) : null,
     guestId: typeof raw.guestId === 'string' ? raw.guestId.slice(0, 40) : null,
+    // v3.0 — 한 컷·연작과 이어지는 추억 카드
+    ...(typeof raw.tableauId === 'string' && raw.tableauId ? { tableauId: raw.tableauId.slice(0, 80) } : {}),
+    ...(typeof raw.seriesId === 'string' && raw.seriesId ? { seriesId: raw.seriesId.slice(0, 60) } : {}),
     sticker: typeof raw.sticker === 'string' && raw.sticker.trim() ? raw.sticker.trim().slice(0, 4) : null,
   };
   return entry;
@@ -477,6 +480,10 @@ export interface MemoryInput {
   eventTemplateId?: string | null;
   guestId?: string | null;
   sticker?: string | null;
+  /** v3.0: 한 컷 추억첩과 이어지는 카드면 그 한 컷 id */
+  tableauId?: string | null;
+  /** v3.0: 연작에서 남은 카드면 그 연작 id */
+  seriesId?: string | null;
   createdAt?: number;
 }
 
@@ -498,6 +505,8 @@ export function addMemoryEntry(data: GameData, input: MemoryInput, now = Date.no
     eventTemplateId: input.eventTemplateId ?? null,
     guestId: input.guestId ?? null,
     sticker: input.sticker ?? null,
+    ...(input.tableauId ? { tableauId: input.tableauId } : {}),
+    ...(input.seriesId ? { seriesId: input.seriesId } : {}),
   });
   if (!entry) return data;
   const trimmed = sortMemoryEntries([...book, entry]).slice(-MAX_MEMORY_ENTRIES);
@@ -581,6 +590,9 @@ export interface EventMemoryInput {
   guestName?: string | null;
   workId?: string | null;
   workTitle?: string | null;
+  /** v3.0: 구 자동 릴레이 호환 한 컷이 만들어지면 그 id */
+  tableauId?: string | null;
+  seriesId?: string | null;
 }
 
 /** 이벤트 완료 — 함께한 친구·작품 요약·손님 한 줄 후기가 담긴 기념 카드 */
@@ -606,6 +618,8 @@ export function recordEventMemory(data: GameData, info: EventMemoryInput, now = 
       residents: tokenList(jobId ? greeterOfShop(data, jobId) : undefined, protagonistOf(data)),
       eventTemplateId: info.templateId ?? null,
       guestId: guest?.id ?? info.guestId ?? null,
+      ...(info.tableauId ? { tableauId: info.tableauId } : {}),
+      ...(info.seriesId ? { seriesId: info.seriesId } : {}),
       createdAt: now,
     },
     now,

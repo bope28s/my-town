@@ -421,6 +421,7 @@ export function EventCelebration() {
   const screen = useGame((s) => s.screen);
   const celebration = useGame((s) => s.eventCelebration);
   const dismiss = useGame((s) => s.dismissEventCelebration);
+  const openTableau = useGame((s) => s.openTableau);
   const toast = useGame((s) => s.toast);
   if (!data || !celebration) return null;
   // 상단 슬롯 공유: 토스트가 떠 있는 동안은 잠시 숨겼다가(토스트가 사라지면) 이어서 보여 준다 — 겹침 방지
@@ -468,6 +469,19 @@ export function EventCelebration() {
         <button className="btn btn-primary btn-sm event-celebration-ok" data-testid="event-celebration-ok" onClick={dismiss}>
           <Icon name="check" size={14} /> 신나요!
         </button>
+        {celebration.tableauId && (
+          <button
+            className="btn btn-sage btn-sm event-celebration-tableau"
+            data-testid="event-celebration-tableau"
+            onClick={() => {
+              const id = celebration.tableauId!;
+              dismiss();
+              openTableau(id);
+            }}
+          >
+            <Icon name="celebrate" size={14} /> 그날의 한 컷 보기
+          </button>
+        )}
       </div>
     </div>
   );

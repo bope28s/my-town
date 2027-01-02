@@ -100,6 +100,8 @@ import {
 } from '../render/villageTraces';
 import { STORY_BOARD_SPOT, HOTEL_WELCOME_SPOT, boardSpotOf, hotelWelcomeGuestPos } from '../data/storyBoard';
 import type { Work, WorkKind } from '../domain/types';
+import { activePlazaStageOf } from '../domain/tableaux';
+import { buildPlazaStageView, type PlazaStageMeta, type PlazaStageView } from './plazaStage';
 
 /** 빈 부지 밑판(마름모) 중심은 스프라이트 기준점(def.y)보다 50px 위 — 선택 링·배지·이름표 오프셋 */
 export const PLOT_RING_OFFSET_Y = 50;
@@ -232,6 +234,23 @@ export interface VillageApi {
     };
     /** v2.4: 완치 동물 ‘다 나았어요!’ 말풍선 — 한 번에 한 마리만 보인다(검증용) */
     curedBubbles?: Array<{ animal: string; visible: boolean; x: number; y: number; client: { l: number; t: number; r: number; b: number } }>;
+    /** v3.0: 실제 광장 무대 연출(플라자 스테이지) — 참여 가게·작품·모인 크루·소품 */
+    plazaStage?: {
+      active: boolean;
+      tableauId: string | null;
+      templateId: string | null;
+      hostKind: string | null;
+      title: string | null;
+      day: number | null;
+      participantJobIds: WorkKind[];
+      workCount: number;
+      crowdCount: number;
+      propCount: number;
+      emptySlots: number;
+      props: Array<{ kind: string; x: number; y: number }>;
+      works: Array<{ jobId: WorkKind; title: string; x: number; y: number; hasArt: boolean; client?: { l: number; t: number; r: number; b: number } }>;
+      crowd: Array<{ name: string; x: number; y: number; guide: boolean; client?: { l: number; t: number; r: number; b: number } }>;
+    };
     /** v2.3: 수의사 완치 동물 산책(오후) */
     curedWalk?: { animal: string; x: number; y: number; moving: boolean; afternoon: boolean } | null;
     bakery: { x: number; y: number } | null;
@@ -396,6 +415,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
   const traceSyncRef = useRef<(() => void) | null>(null);
   const tracePulseRef = useRef<(() => void) | null>(null);
   const lightingSyncRef = useRef<(() => void) | null>(null);
+  const plazaStageSyncRef = useRef<(() => void) | null>(null);
   const signKey = data.buildings.map((b) => `${b.id}:${b.customName ?? ''}:${b.facade.signText}`).join('|');
   // 라운드13 — 가게 크루(주민)가 늘거나 이름·모습이 바뀌면 장면을 리마운트하지 않고 배우만 다시 만든다
   const crewKey = data.residents
@@ -431,6 +451,9 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
   const traceKey = `${traceSignatureOf(data)}|${dayPhaseOf(data)}|${growthKey}`;
   // v2.4: 3단 조명 — 시간대·불빛 자리·긴 그림자가 바뀔 때만 조명 레이어를 다시 그린다
   const lightingKey = lightingSignatureOf(data);
+  // v3.0: 실제 광장 무대 연출 — 마지막 한 컷·시간대·참여 가게 작품·성장 단계가 바뀔 때만 다시 그린다
+  const plazaStageNow = activePlazaStageOf(data);
+  const plazaStageKey = `${plazaStageNow?.tableauId ?? '-'}|${dayPhaseOf(data)}|${growthKey}|${traceSignatureOf(data)}`;
 
   // 가게 이름이 바뀌면 마을 간판·이름표를 즉시 다시 그린다
   useEffect(() => {
@@ -484,6 +507,10 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
   useEffect(() => {
     lightingSyncRef.current?.();
   }, [lightingKey]);
+
+  useEffect(() => {
+    plazaStageSyncRef.current?.();
+  }, [plazaStageKey, assetTick]);
 
   useEffect(() => {
     scheduleSyncRef.current?.();
@@ -1889,6 +1916,49 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     const lightingSync = () => rebuildLighting(false);
     lightingSyncRef.current = lightingSync;
 
+    // ── v3.0 (Phase 4 · 축 2) — 실제 광장이 무대가 되는 연출 ──
+    let plazaStageView: PlazaStageView | null = null;
+    let plazaStageMeta: PlazaStageMeta = {
+      active: false,
+      tableauId: null,
+      templateId: null,
+      hostKind: null,
+      title: null,
+      day: null,
+      participantJobIds: [],
+      workCount: 0,
+      crowdCount: 0,
+      propCount: 0,
+      emptySlots: 0,
+      props: [],
+      works: [],
+      crowd: [],
+    };
+    const rebuildPlazaStage = () => {
+      plazaStageView?.destroy();
+      plazaStageView = null;
+      plazaStageMeta = { ...plazaStageMeta, active: false, tableauId: null, templateId: null, hostKind: null, title: null, day: null, participantJobIds: [], workCount: 0, crowdCount: 0, propCount: 0, emptySlots: 0, props: [], works: [], crowd: [] };
+      const d = latest.current.data;
+      const stage = activePlazaStageOf(d);
+      if (!stage) return;
+      const view = buildPlazaStageView({
+        data: d,
+        stage,
+        reducedMotion: latest.current.reducedMotion,
+        fallbackWorkOf: (jobId) => getFallbackWorkCanvas(jobId),
+        workAssetsReady: (w) => {
+          const payload = workPayloadOf(w);
+          if (!payload) return false;
+          return [w.jobId, ...workPlacedJobIds(payload)].every((j) => workJobAssetsReady(j));
+        },
+      });
+      if (!view) return;
+      plazaStageView = view;
+      plazaStageMeta = view.meta;
+      depthLayer.addChild(view.root);
+    };
+    plazaStageSyncRef.current = rebuildPlazaStage;
+
     syncGuestActors();
     rebuildEventBadges();
     rebuildPlazaDisplay();
@@ -1896,6 +1966,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     rebuildGrowthScenery();
     rebuildTraces();
     rebuildLighting(true);
+    rebuildPlazaStage();
 
     // ── 마을 내 주인공 이동: 선택 링 + 목표로 걸어가기 ──
     let playerSelected = false;
@@ -3476,6 +3547,19 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
             y: b.sp.y,
             client: toClientRect(b.sp.x - 70, b.sp.y - 56, b.sp.x + 70, b.sp.y + 6),
           })),
+          // v3.0: 실제 광장 무대 연출(참여 가게 작품·모인 크루·소품) — 검증·스크린샷용
+          plazaStage: {
+            ...plazaStageMeta,
+            props: plazaStageMeta.props.map((p) => ({ ...p })),
+            works: plazaStageMeta.works.map((w) => ({
+              ...w,
+              client: toClientRect(w.x - 46, w.y - 100, w.x + 46, w.y + 14),
+            })),
+            crowd: plazaStageMeta.crowd.map((c) => ({
+              ...c,
+              client: toClientRect(c.x - 34, c.y - 128, c.x + 34, c.y + 6),
+            })),
+          },
         };
       },
     };
@@ -3516,6 +3600,8 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         if (v.bob && v.sprite) v.sprite.y = v.bob.base + (calm ? 0 : Math.sin(t * v.bob.speed + v.bob.phase) * v.bob.amp);
       }
       if (skyTrace?.sprite) skyTrace.sprite.alpha = calm ? 1 : 0.84 + Math.sin(t * 1.6) * 0.14;
+      // v3.0: 광장 무대 위 음표·별빛·등불의 은은한 반짝임 (reducedMotion 이면 정지)
+      plazaStageView?.animate(t);
 
       // 건물 숨쉬기 + 첫 직업 안내 링 + 건물 옮기기 하이라이트
       for (const b of buildingViews) {

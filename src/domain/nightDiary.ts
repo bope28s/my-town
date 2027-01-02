@@ -11,6 +11,7 @@
  */
 import type { GameData, HomeState, NightDiaryEntry } from './types';
 import { HOME_DIARY_KEEP, HOME_LINE_MAX, HOME_MAX_LINES, HOME_MIN_LINES } from '../data/home';
+import { seriesTemplateOf } from '../data/storySeries';
 import { homeDiariesOf, homeStateOf } from './home';
 import { josa } from './josa';
 import { activeLifeStory, activeSeriesOf, lifeStoriesOf } from './lifeStories';
@@ -20,6 +21,7 @@ import { dayPhaseOf } from './dayPhase';
 import { resetDayPhase } from './dayPhase';
 import { ensureVillageEvents } from './villageEvents';
 import { morningAfterNight, advanceSeries } from './lifeStories';
+import { clearPlazaStageForNewDay } from './tableaux';
 import type { LifeStory, StorySeries } from './types';
 
 /** 오늘의 기준선 — 이 시각 이후에 만들어진 것만 “오늘”로 센다. 기준선이 없으면 null */
@@ -162,11 +164,20 @@ export function buildNightDiary(data: GameData, now = Date.now()): NightDiaryEnt
       '내일은 이어 가는 이야기가 기다리고 있어요.',
     ));
   } else if (f.series) {
-    const nextEp = Math.min(f.series.totalEpisodes, f.series.episode + 1);
-    lines.push(fit(
-      `내일은 「${reflectTitle(f.series.title)}」 ${nextEp}일차가 기다려요.`,
-      '내일은 연작 이야기의 다음 날이 기다려요.',
-    ));
+    if (f.series.episode >= f.series.totalEpisodes) {
+      // 피날레 날(또는 그다음 날) — 광장 잔치가 오래 기억에 남을 거예요
+      const sp = seriesTemplateOf(f.series.templateId);
+      lines.push(fit(
+        f.series.tableauId && sp?.memoryLine ? sp.memoryLine : '오늘 광장 잔치의 여운이 내일도 남아 있을 거예요.',
+        '오늘 광장 잔치의 여운이 내일도 남아 있을 거예요.',
+      ));
+    } else {
+      const nextEp = Math.min(f.series.totalEpisodes, f.series.episode + 1);
+      lines.push(fit(
+        `내일은 「${reflectTitle(f.series.title)}」 ${nextEp}일차가 기다려요.`,
+        '내일은 연작 이야기의 다음 날이 기다려요.',
+      ));
+    }
   } else {
     lines.push(seededPick(day, 5, [
       '내일도 천천히 만들어 가요.',
@@ -216,11 +227,12 @@ export interface EndDayResult {
   diary: NightDiaryEntry;
   morningStory: LifeStory | null;
   openedSeries: StorySeries | null;
+  startedSeries: StorySeries | null;
 }
 
 /**
  * 하루 마무리 확정 — 오늘 일기를 집에 넣고(최신 14장) 다음 날 아침으로 넘긴다.
- *  ① village.day + 1 · dayActions 0 · dayPhase 'morning'
+ *  ① village.day + 1 · dayActions 0 · dayPhase 'morning' · 광장 연출(plazaStage) 해제
  *  ② 구 자동 이벤트 정리(새 자동 생성 없음) → 아침 손님 0~1명(`morningAfterNight`) → 연작 다음 편(`advanceSeries`)
  *  ③ home.lastNightDay · lastNightAt · dayStartedAt(새 날 시작 시각) 기록
  */
@@ -234,6 +246,8 @@ export function endDayInHomeDomain(data: GameData, now = Date.now()): EndDayResu
     village: { ...data.village, day: data.village.day + 1, updatedAt: now },
   };
   let next = resetDayPhase(bumped, now);
+  // v3.0 — 다음 날 아침 광장 연출은 해제하고 한 컷·추억 카드만 남긴다
+  next = clearPlazaStageForNewDay(next);
   next = ensureVillageEvents(next, now).data;
   const morning = morningAfterNight(next, now);
   next = morning.data;
@@ -247,7 +261,7 @@ export function endDayInHomeDomain(data: GameData, now = Date.now()): EndDayResu
     dayStartedAt: now,
   };
   next = { ...next, village: { ...next.village, home, updatedAt: now } };
-  return { data: next, diary, morningStory: morning.story, openedSeries: seriesAdv.opened };
+  return { data: next, diary, morningStory: morning.story, openedSeries: seriesAdv.opened, startedSeries: seriesAdv.started };
 }
 
 /** 하루 마무리를 시작할 때 — 활동 4회 미만이어도 저녁으로 친다(축 5 통일 기준) */

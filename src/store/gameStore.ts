@@ -98,13 +98,16 @@ import {
   acceptLifeStory,
   advanceLifeStoryForWork,
   advanceSeries,
+  contributeSeriesForWork,
   declineLifeStory,
   giftLifeStory,
+  maybeOpenSeriesFinale,
   morningAfterNight,
   offerLifeStory,
   triggerAfterShopVisit,
   triggerAfterWork,
 } from '../domain/lifeStories';
+import { clearPlazaStageForNewDay } from '../domain/tableaux';
 import { dailyTalkFor, type DailyTalk } from '../domain/crewMemory';
 import type { LifeStory, NightDiaryEntry } from '../domain/types';
 
@@ -197,6 +200,10 @@ export interface GameStore {
   /** v3 4단계: 방금 완료한 마을 소식 이벤트 축하 카드 (확인하면 닫힌다) */
   eventCelebration: EventCompletion | null;
   dismissEventCelebration: () => void;
+  /** v3.0: 지금 열어 본 ‘그날의 한 컷’ id — TableauScene 모달이 읽는다 */
+  tableauViewId: string | null;
+  openTableau: (id: string) => void;
+  closeTableau: () => void;
   /** v2.2(축 6): 서사형 생활 사건 장면 카드 큐 — 발단(prologue)·여운(afterglow). 확인하면 앞에서부터 닫힌다 */
   storyQueue: StoryScene[];
   dismissStoryScene: () => void;
@@ -643,7 +650,8 @@ export const useGame = create<GameStore>()((set, get) => {
       return false;
     }
     // v2.2 (축 6, D3-A) — 건물을 지어도 자동 ! 부탁은 만들지 않는다. 새 이야기는 첫 방문·대화에서만 열린다
-    const shaped = res.data;
+    // v3.0 — 가게가 새로 열려 연작의 시작 조건이 갖춰지면 그 자리에서 다음 연작을 시작한다(날짜가 바뀌면 다음 편)
+    const shaped = advanceSeries(res.data, Date.now()).data;
     const issues = checkInvariants(shaped);
     if (issues.length > 0) set({ dbError: issues.join(', ') });
     const growth = growthCelebrationFrom(cur, shaped);
@@ -722,6 +730,7 @@ export const useGame = create<GameStore>()((set, get) => {
     lastReward: null,
     eventCelebration: null,
     growthCelebration: null,
+    tableauViewId: null,
     storyQueue: [],
     homeNight: null,
     lastExitJobId: null,
@@ -1123,7 +1132,9 @@ export const useGame = create<GameStore>()((set, get) => {
       const now = Date.now();
       // 활동 4회 미만이어도 하루 마무리를 시작하면 저녁으로 친다(축 5 통일 기준)
       const evening = forceEvening(cur, now);
-      const next = setCheckpoint(withHome(evening, homeStateOf(evening.village), now), 'home', now);
+      // v3.0 — 피날레 날 저녁이면 실제 광장 무대 연출 + 한 컷을 연다(하루 마무리 직전)
+      const withFinale = maybeOpenSeriesFinale(evening, now).data;
+      const next = setCheckpoint(withHome(withFinale, homeStateOf(withFinale.village), now), 'home', now);
       const diary = buildNightDiary(next, now);
       set({ data: next, homeNight: diary });
       queuePersist(next);
@@ -1157,6 +1168,9 @@ export const useGame = create<GameStore>()((set, get) => {
       if (openedSeries) {
         const ep = openedSeries.episodes.find((e) => e.ep === openedSeries.episode);
         get().setToast(`${next.village.day}일차 아침이 밝았어요! 「${openedSeries.title}」 ${openedSeries.episode}일차 — ${ep?.line ?? ''}`, 'sun', 'good');
+      } else if (res.startedSeries) {
+        const s0 = res.startedSeries;
+        get().setToast(`${next.village.day}일차 아침이 밝았어요! 새 연작 「${s0.title}」가 시작됐어요 — ${s0.episodes[0]?.line ?? ''}`, 'sun', 'good');
       } else {
         get().setToast(`${next.village.day}일차 아침이 밝았어요! 오늘도 즐겁게 만들어 봐요.`, 'sun', 'good');
       }
@@ -1509,8 +1523,11 @@ export const useGame = create<GameStore>()((set, get) => {
       const advanced = advanceEventsForWork(applied, workRef, workNow);
       // v2.2 (축 6): 진행 중인 생활 이야기를 자동 인식(보고 버튼 없음) → 활동 +1(2회 오후·4회 저녁) → 새 발단 후보
       const storyAdv = advanceLifeStoryForWork(advanced.data, workRef, workNow);
-      const bumped = bumpDayPhase(storyAdv.data, workNow);
-      const triggered = triggerAfterWork(bumped, workRef, workNow);
+      // v3.0: 연작 선택 참여(보탠 가게) → 활동·저녁이 되면 피날레 광장 무대·한 컷 자동 열기
+      const seriesJoined = contributeSeriesForWork(storyAdv.data, workRef, workNow);
+      const bumped = bumpDayPhase(seriesJoined, workNow);
+      const finaleOpened = maybeOpenSeriesFinale(bumped, workNow);
+      const triggered = triggerAfterWork(finaleOpened.data, workRef, workNow);
       const next = triggered.data;
       const newScenes: StoryScene[] = [
         ...storyAdv.resolved.map((s) => ({ kind: 'afterglow' as const, story: s })),
@@ -1533,6 +1550,7 @@ export const useGame = create<GameStore>()((set, get) => {
           ...(newScenes.length > 0 ? { storyQueue: [...st.storyQueue, ...newScenes] } : {}),
         }));
         if (advanced.readyEventId) get().setToast('부탁의 작품을 모두 만들었어요! 가게 크루에게 보고해 보세요!', 'check', 'good');
+        else if (finaleOpened.opened && finaleOpened.title) get().setToast(`광장에 「${finaleOpened.title}」 무대가 열렸어요! 한 컷을 추억첩에 남겼어요.`, 'celebrate', 'good');
         return result;
       }
       const failBase = { ok: false, checks: [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: result.newLevel, workId: undefined };
@@ -1585,8 +1603,11 @@ export const useGame = create<GameStore>()((set, get) => {
       const advanced = advanceEventsForWork(applied, workRef, workNow);
       // v2.2: 진행 중인 생활 이야기 자동 인식 → 활동 +1 → 새 발단 후보
       const storyAdv = advanceLifeStoryForWork(advanced.data, workRef, workNow);
-      const bumped = bumpDayPhase(storyAdv.data, workNow);
-      const triggered = triggerAfterWork(bumped, workRef, workNow);
+      // v3.0: 연작 선택 참여 → 활동·저녁이 되면 피날레 광장 무대·한 컷 자동 열기
+      const seriesJoined = contributeSeriesForWork(storyAdv.data, workRef, workNow);
+      const bumped = bumpDayPhase(seriesJoined, workNow);
+      const finaleOpened = maybeOpenSeriesFinale(bumped, workNow);
+      const triggered = triggerAfterWork(finaleOpened.data, workRef, workNow);
       const newScenes: StoryScene[] = [
         ...storyAdv.resolved.map((s) => ({ kind: 'afterglow' as const, story: s })),
         ...(triggered.started ? [{ kind: 'prologue' as const, story: triggered.started }] : []),
@@ -1606,6 +1627,7 @@ export const useGame = create<GameStore>()((set, get) => {
           ...(newScenes.length > 0 ? { storyQueue: [...st.storyQueue, ...newScenes] } : {}),
         }));
         if (advanced.readyEventId) get().setToast('부탁의 작품을 모두 만들었어요! 가게 크루에게 보고해 보세요!', 'check', 'good');
+        else if (finaleOpened.opened && finaleOpened.title) get().setToast(`광장에 「${finaleOpened.title}」 무대가 열렸어요! 한 컷을 추억첩에 남겼어요.`, 'celebrate', 'good');
         return result;
       }
       const failBase = { ok: false, checks: [], coinsGained: 0, xpGained: 0, leveledUp: false, newLevel: result.newLevel, workId: undefined };
@@ -1636,6 +1658,8 @@ export const useGame = create<GameStore>()((set, get) => {
       // v2.2 (축 6, D3-A): 새 날에는 구 자동 이벤트를 정리만 하고,
       // 새 이야기는 아침 손님(발단) 0~1명과 연작 다음 편 공개뿐이다 — 자동 ! 부탁 없음
       let next = resetDayPhase(bumped, now);
+      // v3.0 — 다음 날 아침 광장 연출은 해제하고 한 컷·추억 카드만 남긴다
+      next = clearPlazaStageForNewDay(next);
       next = ensureVillageEvents(next, now).data;
       const morning = morningAfterNight(next, now);
       next = morning.data;
@@ -1653,6 +1677,9 @@ export const useGame = create<GameStore>()((set, get) => {
       if (openedSeries) {
         const ep = openedSeries.episodes.find((e) => e.ep === openedSeries.episode);
         get().setToast(`${next.village.day}일차 아침이 밝았어요! 「${openedSeries.title}」 ${openedSeries.episode}일차 — ${ep?.line ?? ''}`, 'sun', 'good');
+      } else if (seriesAdv.started) {
+        const s0 = seriesAdv.started;
+        get().setToast(`${next.village.day}일차 아침이 밝았어요! 새 연작 「${s0.title}」가 시작됐어요 — ${s0.episodes[0]?.line ?? ''}`, 'sun', 'good');
       } else {
         get().setToast(`${next.village.day}일차 아침이 밝았어요! 오늘도 즐겁게 만들어 봐요.`, 'sun', 'good');
       }
@@ -1660,6 +1687,14 @@ export const useGame = create<GameStore>()((set, get) => {
 
     dismissEventCelebration() {
       set({ eventCelebration: null });
+    },
+
+    openTableau(id) {
+      set({ tableauViewId: id, modal: null });
+    },
+
+    closeTableau() {
+      set({ tableauViewId: null });
     },
 
     dismissStoryScene() {
@@ -1676,9 +1711,12 @@ export const useGame = create<GameStore>()((set, get) => {
       }
       let next = res.data;
       if (res.resolved) {
-        next = bumpDayPhase(next, Date.now());
-        set((st) => ({ data: next, storyQueue: [...st.storyQueue, { kind: 'afterglow' as const, story: res.resolved! }] }));
-        queuePersist(next);
+        let resolvedData = bumpDayPhase(next, Date.now());
+        const finale = maybeOpenSeriesFinale(resolvedData, Date.now());
+        resolvedData = finale.data;
+        set((st) => ({ data: resolvedData, storyQueue: [...st.storyQueue, { kind: 'afterglow' as const, story: res.resolved! }] }));
+        queuePersist(resolvedData);
+        if (finale.opened && finale.title) get().setToast(`광장에 「${finale.title}」 무대가 열렸어요! 한 컷을 추억첩에 남겼어요.`, 'celebrate', 'good');
         sound.play('fanfare');
         return true;
       }
@@ -1709,12 +1747,15 @@ export const useGame = create<GameStore>()((set, get) => {
         sound.play('softError');
         return { ok: false, reason: res.reason };
       }
-      const next = bumpDayPhase(res.data, now);
+      const bumped = bumpDayPhase(res.data, now);
+      const finale = maybeOpenSeriesFinale(bumped, now);
+      const next = finale.data;
       set((st) => ({
         data: next,
         ...(res.resolved ? { storyQueue: [...st.storyQueue, { kind: 'afterglow' as const, story: res.resolved }] } : {}),
       }));
       queuePersist(next);
+      if (finale.opened && finale.title) get().setToast(`광장에 「${finale.title}」 무대가 열렸어요! 한 컷을 추억첩에 남겼어요.`, 'celebrate', 'good');
       sound.play('fanfare');
       return { ok: true };
     },

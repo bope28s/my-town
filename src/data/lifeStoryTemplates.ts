@@ -194,39 +194,16 @@ export function lifeStoryTemplateOf(templateId: string): LifeStoryTemplate | nul
 }
 
 // ──────────────────────────────────────────────────────────
-// 연작(StorySeries) 골격 — Phase 1에서는 필드·자동 진행만, 본편 5편·광장 피날레·한 컷은 v3.0(Phase 4)
+// 연작(StorySeries) — v3.0(Phase 4)에서 R1~R5 본편 5편으로 완성 (data/storySeries.ts)
+//  기존 import 경로 호환을 위해 여기서 다시 내보낸다.
 // ──────────────────────────────────────────────────────────
-
-export interface StorySeriesTemplate {
-  templateId: string;
-  title: string;
-  totalEpisodes: number;
-  /** 편별 공개 일차 오프셋 (startedDay 기준) */
-  episodeOffsets: number[];
-  /** 이 가게들이 모두 열려야 시작할 수 있다 */
-  requires: WorkKind[];
-  episodes: Array<{ line: string; jobId?: WorkKind | null }>;
-}
-
-/** 테스트용 최소 연작 1편 — 게임 속 날짜만 쓴다 */
-export const MIN_SERIES_TEMPLATE: StorySeriesTemplate = {
-  templateId: 'series-mini-harvest',
-  title: '첫 수확 감사 피크닉',
-  totalEpisodes: 3,
-  episodeOffsets: [0, 1, 2],
-  requires: ['farmer'],
-  episodes: [
-    { line: '첫 수확이 빨갛게 익었어요!', jobId: 'farmer' },
-    { line: '이웃들이 수확을 같이 나눠요.', jobId: 'farmer' },
-    { line: '광장에서 작은 수확 피크닉을 열어요.', jobId: 'farmer' },
-  ],
-};
-
-export const SERIES_TEMPLATES: StorySeriesTemplate[] = [MIN_SERIES_TEMPLATE];
-
-export function seriesTemplateOf(templateId: string): StorySeriesTemplate | null {
-  return SERIES_TEMPLATES.find((t) => t.templateId === templateId) ?? null;
-}
+export {
+  MIN_SERIES_TEMPLATE,
+  SERIES_TEMPLATES,
+  ALL_SERIES_TEMPLATES,
+  seriesTemplateOf,
+  type StorySeriesTemplate,
+} from './storySeries';
 
 /** 첫 인사 이야기의 템플릿 id — 직업별 */
 export function firstGreetingTemplateId(jobId: JobId): string {

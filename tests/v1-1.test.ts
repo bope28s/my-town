@@ -315,8 +315,8 @@ describe('v1.1 — 호텔 객실 ↔ 앨범·백업 동기화', () => {
 
 describe('v1.1 — 버전 표기', () => {
   it('package.json 은 2.0(두 자리 버전), README 머리글도 최신 v2.0 을 따른다', () => {
-    expect(JSON.parse(read('package.json')).version).toBe('2.4');
-    expect(read('README.md')).toContain('v2.4');
+    expect(JSON.parse(read('package.json')).version).toBe('3.0');
+    expect(read('README.md')).toContain('v3.0');
     expect(read('README.md').split('\n')[0]).not.toContain('v0.2');
   });
 });

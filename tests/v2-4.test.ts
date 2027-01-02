@@ -846,9 +846,9 @@ describe('v2.4 ⑥: 화면 산출물 — 집 화면 · 밤 일기 · 수첩', ()
     expect(css).toContain('.home-room[data-phase=\'evening\']::after');
   });
 
-  it('package.json version 2.4', () => {
+  it('package.json version 3.0 (v3.0에서 두 자리 버전만 올라간다)', () => {
     const pkg = JSON.parse(src('package.json')) as { version: string };
-    expect(pkg.version).toBe('2.4');
+    expect(pkg.version).toBe('3.0');
   });
 });
 

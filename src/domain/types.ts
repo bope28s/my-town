@@ -112,6 +112,10 @@ export interface Village {
   traces?: VillageTraces;
   /** v2.4(Phase 3 · 축 1): 주인공의 집 — 없으면 읽을 때 기본값(HOME_DEFAULTS)으로 채운다 */
   home?: HomeState;
+  /** v3.0(Phase 4 · 축 2): ‘그날의 한 컷’ 추억첩 — 참여한 가게만으로 완성된 장면 스냅샷 (최신 MAX_TABLEAUX 장) */
+  tableaux?: SavedTableau[];
+  /** v3.0(Phase 4 · 축 2): 지금 실제 광장에 걸려 있는 무대 연출 — 그날 하루만 유지, 다음 날이면 해제 */
+  plazaStage?: PlazaStage | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -250,6 +254,74 @@ export interface StorySeriesEpisode {
   jobId?: JobId | null;
 }
 
+/**
+ * v3.0 (Phase 4 · 축 2) — 광장 무대 · 한 컷(Tableau) 기록.
+ *  · 실제 마을 광장이 그 사건의 무대가 되고, ‘한 컷’은 그 순간을 남기는 기록 수단이다.
+ *  · 참여하지 않은 직업의 자리는 빈 슬롯·점선·안내 문구로 절대 표시하지 않는다(참여한 만큼만 장면을 채운다).
+ *  · 저장은 이미지가 아니라 작은 토큰·문자열뿐이라 원본 작품을 지워도 한 컷이 그대로 남는다.
+ */
+export type TableauHostKind = 'birthday' | 'concert' | 'picnic' | 'exhibit' | 'festival';
+
+/** 한 컷 템플릿의 자리 — 참여한 직업의 작품이 놓일 위치(정규화 0~1)와 자막. 빈 슬롯·점선·emptyHint 없음 */
+export interface TableauSlot {
+  jobId: WorkKind;
+  /** 장면(16:9) 안 중심 좌표 0~1 */
+  x: number;
+  y: number;
+  /** 기준 크기 대비 배율 */
+  scale: number;
+  /** 예: '빵집의 생일 케이크' */
+  caption: string;
+}
+
+export interface SavedTableauParticipant {
+  jobId: WorkKind;
+  /** 그 가게 크루 이름 */
+  crewName?: string | null;
+  /** 원본 작품 ID — 작품을 지우면 null 이 되어 토큰으로만 그린다 */
+  workId?: string | null;
+  /** 작품 제목 */
+  workTitle?: string | null;
+  /** 원본 작품을 지워도 남는 미니 토큰(문자열만) */
+  workToken?: MemoryWorkToken | null;
+  caption: string;
+}
+
+/** 완성된 ‘그날의 한 컷’ 스냅샷 — participants 에는 참여한 가게만 들어간다(최소 1명) */
+export interface SavedTableau {
+  /** 'tab-s{slot}-d{day}-{seq}' */
+  id: string;
+  /** 'tableau-toto-birthday' | 'tableau-luna-concert' | 'tableau-harvest-picnic' | 'tableau-flower-exhibit' | 'tableau-starlight-festival' */
+  templateId: string;
+  title: string;
+  day: number;
+  createdAt: number;
+  /** 참여한 가게만. 빈 자리 항목은 만들지 않는다 */
+  participants: SavedTableauParticipant[];
+  /** 주최 크루/손님(토토·미나 등) */
+  hostName?: string | null;
+  /** 축하 한 줄 */
+  extraLine?: string | null;
+  eventTemplateId?: string | null;
+  /** 연작(§6-6-2)에서 왔으면 그 id */
+  seriesId?: string | null;
+  /** 실제 광장 연출을 유지한 날 — 다음 날 아침 해제 */
+  stagedDay?: number | null;
+}
+
+/** 지금 광장에 걸려 있는 실제 연출 — 하루만 유지. 다음 날이면 읽을 때 무시(해제) */
+export interface PlazaStage {
+  tableauId: string;
+  templateId: string;
+  /** 연출하는 날(그 날이 아니면 해제) */
+  day: number;
+  /** 무대에 놓인 작품(참여한 가게만) */
+  participantJobIds: WorkKind[];
+  hostKind: TableauHostKind;
+  /** 이 시간대부터 연출 */
+  phaseFrom: DayPhase;
+}
+
 /** 며칠 이어지는 짧은 연작 — 게임 속 날짜(village.day)만 쓴다 */
 export interface StorySeries {
   id: string;
@@ -322,6 +394,10 @@ export interface MemoryEntry {
   residents: MemoryResidentToken[];
   eventTemplateId?: string | null;
   guestId?: string | null;
+  /** v3.0: 이 추억이 ‘한 컷’과 이어지면 그 한 컷 ID — 추억첩에서 [한 컷 다시 보기] */
+  tableauId?: string | null;
+  /** v3.0: 연작에서 남은 추억이면 그 연작 id */
+  seriesId?: string | null;
   /** 아이가 붙인 스티커 (짧은 이모지) */
   sticker?: string | null;
 }

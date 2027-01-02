@@ -29,6 +29,7 @@ export default function MemoryBook() {
   const data = useGame((s) => s.data);
   const editMemory = useGame((s) => s.editMemory);
   const setToast = useGame((s) => s.setToast);
+  const openTableau = useGame((s) => s.openTableau);
 
   const entries = useMemo<MemoryEntry[]>(() => (data ? memoryBookOf(data.village) : []), [data]);
   const [index, setIndex] = useState<number>(() => Math.max(0, entries.length - 1));
@@ -184,6 +185,24 @@ export default function MemoryBook() {
         <p className="memory-card-summary" data-testid="memory-card-summary">
           <KoText text={entry.summary} />
         </p>
+
+        {/* v3.0 — 광장 사건을 마친 ‘그날의 한 컷’이 있으면 언제든 다시 꺼내 본다 */}
+        {entry.tableauId && (
+          <div className="memory-tableau-row">
+            <button
+              type="button"
+              className="btn btn-sage btn-sm memory-tableau-btn"
+              data-testid="memory-tableau-open"
+              data-tableau-id={entry.tableauId}
+              onClick={() => {
+                sound.play('select');
+                openTableau(entry.tableauId!);
+              }}
+            >
+              <Icon name="celebrate" size={14} /> 한 컷 다시 보기
+            </button>
+          </div>
+        )}
 
         <div className="memory-card-body">
           {entry.work && workView && (

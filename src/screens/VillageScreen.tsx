@@ -11,6 +11,7 @@ import { playerJobIdOf, isFirstOrderDone, isFreeProtagonist, protagonistOf } fro
 import { growthInfoOf } from '../domain/villageGrowth';
 import { acceptedQuestsOf, availableQuestsOf, finaleEventOf, giverJobOf } from '../domain/villageEvents';
 import { openLifeStories, storyForShop } from '../domain/lifeStories';
+import { activePlazaStageOf, tableauById } from '../domain/tableaux';
 import DailyTalkCard from '../components/DailyTalkCard';
 import StoryTalkCard from '../components/StoryTalkCard';
 import StoryBoardModal from '../components/StoryBoardModal';
@@ -42,6 +43,7 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
   const beginProtagonistEdit = useGame((s) => s.beginProtagonistEdit);
   const ensureEventsToday = useGame((s) => s.ensureEventsToday);
   const openFinaleParty = useGame((s) => s.openFinaleParty);
+  const openTableau = useGame((s) => s.openTableau);
   const requestNewVillage = useGame((s) => s.requestNewVillage);
   // 예전 고정형(4가게) 마을에서 빈터를 눌렀을 때 보여 줄 호환 안내
   const [legacyNotice, setLegacyNotice] = useState(false);
@@ -92,6 +94,9 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
   const storyOpenCount = data ? openLifeStories(data).filter((st) => st.stage === 'offer' || st.stage === 'active').length : 0;
   const newsCount = data ? acceptedQuestsOf(data).length + availableQuestsOf(data).length + storyOpenCount : 0;
   const finaleEvent = data ? finaleEventOf(data) : null;
+  // v3.0 — 실제 마을 광장이 무대가 된 날: 상단 배너로 ‘그날의 한 컷’을 다시 연다
+  const plazaStageNow = data ? activePlazaStageOf(data) : null;
+  const stageTableau = data && plazaStageNow ? tableauById(data, plazaStageNow.tableauId) : null;
   const eventsSig = data
     ? `${data.village.day}|${data.buildings.map((b) => b.jobId).join(',')}|${data.village.villageEvents?.generatedDay ?? '-'}|${data.village.villageEvents?.events?.map((e) => `${e.eventId}:${e.status}:${e.step}`).join(',') ?? '-'}`
     : '';
@@ -713,6 +718,23 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
             }}
           >
             <Icon name="celebrate" size={16} /> 「{finaleEvent.title}」 광장 파티가 기다려요! <b>파티 열기</b>
+          </button>
+        )}
+
+        {/* v3.0 — 오늘 저녁 광장에 무대가 열렸어요! 탭하면 그날의 한 컷을 다시 본다 */}
+        {plazaStageNow && stageTableau && !layoutMode && (
+          <button
+            type="button"
+            className="village-plaza-stage-banner"
+            data-testid="plaza-stage-banner"
+            data-template={plazaStageNow.templateId}
+            data-host={plazaStageNow.hostKind}
+            onClick={() => {
+              sound.play('select');
+              openTableau(plazaStageNow.tableauId);
+            }}
+          >
+            <Icon name="celebrate" size={16} /> 「{stageTableau.title}」가 광장에서 열렸어요! <b>한 컷 보기</b>
           </button>
         )}
 

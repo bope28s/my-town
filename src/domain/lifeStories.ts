@@ -33,7 +33,7 @@ import { XP_THRESHOLDS } from './types';
 import {
   FIRST_GREETING_TEMPLATE_ID,
   LIFE_STORY_TEMPLATES,
-  MIN_SERIES_TEMPLATE,
+  SERIES_TEMPLATES,
   firstGreetingReward,
   firstGreetingTemplateId,
   lifeStoryTemplateOf,
@@ -42,6 +42,8 @@ import {
   type StoryCtx,
   type StorySeriesTemplate,
 } from '../data/lifeStoryTemplates';
+import { openPlazaStage, seriesJoinJobsFor } from './tableaux';
+import { dayPhaseOf } from './dayPhase';
 
 export const MAX_ACTIVE_LIFE_STORIES = 1;
 export const MAX_OPEN_LIFE_STORIES = 2;
@@ -647,7 +649,7 @@ export function storyProgressLine(data: GameData, story: LifeStory): string {
 }
 
 // ──────────────────────────────────────────────────────────
-// 연작 StorySeries 골격 (본편 5편·광장 피날레·한 컷은 Phase 4)
+// 연작 StorySeries — v3.0(Phase 4): R1~R5 본편 5편 · 날짜 자동 진행 · 피날레 광장 사건
 // ──────────────────────────────────────────────────────────
 
 export function seriesOf(data: GameData): StorySeries[] {
@@ -658,29 +660,61 @@ export function activeSeriesOf(data: GameData): StorySeries | null {
   return seriesOf(data).find((s) => s.status === 'running' || s.status === 'finale') ?? null;
 }
 
-/** 연작 하나를 시작한다 — 핵심 가게가 열려 있고 진행 중인 연작이 없을 때만 */
-export function startSeries(data: GameData, templateId: string = MIN_SERIES_TEMPLATE.templateId, now = Date.now()): { data: GameData; series: StorySeries | null; reason?: string } {
-  const tpl: StorySeriesTemplate | null = seriesTemplateOf(templateId);
-  if (!tpl) return { data, series: null, reason: 'no_template' };
+/** 다음에 자동으로 시작할 수 있는 연작 템플릿 — 핵심 가게가 열려 있고, 아직 하지 않았으며, 시작 일차가 된 것 */
+export function pickStartableSeriesTemplate(data: GameData): StorySeriesTemplate | null {
   const st = lifeStoriesOf(data.village);
-  if (st.series.some((s) => s.status === 'running' || s.status === 'finale')) return { data, series: null, reason: 'active_exists' };
+  if (st.series.some((s) => s.status === 'running' || s.status === 'finale')) return null;
+  const used = new Set(st.series.map((s) => s.templateId));
   const open = new Set(data.buildings.map((b) => b.jobId));
-  if (!tpl.requires.every((j) => open.has(j))) return { data, series: null, reason: 'not_open' };
   const day = data.village.day;
-  const series: StorySeries = {
-    id: `series-${tpl.templateId}-${day}`,
+  for (const t of SERIES_TEMPLATES) {
+    if (!t.autoStart) continue;
+    if (used.has(t.templateId)) continue;
+    if (day < (t.startedFromDay ?? 1)) continue;
+    if (!t.requires.every((j) => open.has(j))) continue;
+    return t;
+  }
+  return null;
+}
+
+function buildSeries(data: GameData, tpl: StorySeriesTemplate): StorySeries {
+  const day = data.village.day;
+  return {
+    id: `series-${tpl.templateId}-${day}-${data.slot.slotId}`,
     templateId: tpl.templateId,
     title: tpl.title,
     totalEpisodes: tpl.totalEpisodes,
     startedDay: day,
     episodeDays: tpl.episodeOffsets.map((o) => day + o),
-    episodes: tpl.episodes.map((e, i) => ({ ep: i + 1, day: day + (tpl.episodeOffsets[i] ?? i), line: e.line, seen: false, playerJoined: false, jobId: e.jobId ?? null })),
+    episodes: tpl.episodes.map((e, i) => ({
+      ep: i + 1,
+      day: day + (tpl.episodeOffsets[i] ?? i),
+      line: e.line,
+      seen: i === 0,
+      playerJoined: false,
+      jobId: e.jobId ?? null,
+    })),
     episode: 1,
     finaleDay: day + Math.max(...tpl.episodeOffsets),
     status: 'running',
     contributedJobIds: [],
     tableauId: null,
   };
+}
+
+/** 연작 하나를 시작한다 — 핵심 가게가 열려 있고 진행 중인 연작이 없을 때만 (templateId 생략 시 자동 선택) */
+export function startSeries(
+  data: GameData,
+  templateId?: string,
+  now = Date.now(),
+): { data: GameData; series: StorySeries | null; reason?: string } {
+  const st = lifeStoriesOf(data.village);
+  if (st.series.some((s) => s.status === 'running' || s.status === 'finale')) return { data, series: null, reason: 'active_exists' };
+  const tpl: StorySeriesTemplate | null = templateId ? seriesTemplateOf(templateId) : pickStartableSeriesTemplate(data);
+  if (!tpl) return { data, series: null, reason: templateId ? 'no_template' : 'none_startable' };
+  const open = new Set(data.buildings.map((b) => b.jobId));
+  if (!tpl.requires.every((j) => open.has(j))) return { data, series: null, reason: 'not_open' };
+  const series = buildSeries(data, tpl);
   const next = writeState(data, { ...st, series: [...st.series, series] }, now);
   return { data: next, series };
 }
@@ -688,8 +722,12 @@ export function startSeries(data: GameData, templateId: string = MIN_SERIES_TEMP
 /**
  * 날짜가 넘어갈 때 연작을 자동으로 진행한다 — 플레이어가 아무것도 하지 않아도
  * 공개 일차가 되면 다음 편이 열리고, 피날레 날에는 status 'finale', 그다음 날 'done'.
+ * 진행 중인 연작이 없으면 시작 조건을 갖춘 다음 연작(R1→R5)을 그날 아침에 시작한다.
  */
-export function advanceSeries(data: GameData, now = Date.now()): { data: GameData; changed: boolean; opened: StorySeries | null } {
+export function advanceSeries(
+  data: GameData,
+  now = Date.now(),
+): { data: GameData; changed: boolean; opened: StorySeries | null; started: StorySeries | null } {
   const st = lifeStoriesOf(data.village);
   const day = data.village.day;
   let changed = false;
@@ -702,7 +740,10 @@ export function advanceSeries(data: GameData, now = Date.now()): { data: GameDat
     for (let i = 0; i < s.episodes.length; i++) {
       if (s.episodes[i].day <= day && s.episodes[i].ep > ep) ep = s.episodes[i].ep;
     }
-    if (ep !== s.episode) next = { ...next, episode: ep };
+    if (ep !== s.episode) {
+      // 지나간 편은 본 것으로 표시하고, 플레이어가 보태지 않은 편도 자동으로 넘어간다
+      next = { ...next, episode: ep, episodes: next.episodes.map((e) => (e.ep < ep ? { ...e, seen: true } : e.ep === ep ? { ...e, seen: true } : e)) };
+    }
     let status: StorySeries['status'] = next.status;
     if (day > s.finaleDay) status = 'done';
     else if (day >= s.finaleDay) status = 'finale';
@@ -713,8 +754,22 @@ export function advanceSeries(data: GameData, now = Date.now()): { data: GameDat
     }
     return next;
   });
-  if (!changed) return { data, changed: false, opened: null };
-  return { data: writeState(data, { ...st, series }, now), changed: true, opened };
+  let working = changed ? writeState(data, { ...st, series }, now) : data;
+  // 진행 중인 연작이 없으면 시작 조건을 갖춘 다음 연작을 자동으로 연다
+  let started: StorySeries | null = null;
+  const hasActive = series.some((s) => s.status === 'running' || s.status === 'finale');
+  if (!hasActive) {
+    const tpl = pickStartableSeriesTemplate(working);
+    if (tpl) {
+      const res = startSeries(working, tpl.templateId, now);
+      if (res.series) {
+        working = res.data;
+        started = res.series;
+        changed = true;
+      }
+    }
+  }
+  return { data: working, changed, opened, started };
 }
 
 /** 플레이어가 연작의 한 편에 작품을 보탠다(선택) */
@@ -730,6 +785,42 @@ export function joinSeriesEpisode(data: GameData, seriesId: string, ep: number, 
     };
   });
   return writeState(data, { ...st, series }, now);
+}
+
+/**
+ * 작품 완성 직후 — 그 작품의 가게가 지금 연작 편에서 보탤 수 있는 곳이면 contributedJobIds 에 쌓는다.
+ * (피날레 한 컷의 participants 가 이 값 + 주최 가게로 채워진다)
+ */
+export function contributeSeriesForWork(
+  data: GameData,
+  work: { id?: string | null; title?: string | null; jobId: JobId },
+  now = Date.now(),
+): GameData {
+  if (!isWorkKindJobId(work.jobId)) return data;
+  const target = seriesJoinJobsFor(data, work.jobId as WorkKind);
+  if (!target) return data;
+  const s = target.series;
+  const already = (s.contributedJobIds ?? []).includes(work.jobId as WorkKind) && (s.episodes.find((e) => e.ep === target.ep)?.playerJoined ?? false);
+  if (already && (s.contributedJobIds ?? []).includes(work.jobId as WorkKind)) return data;
+  return joinSeriesEpisode(data, s.id, target.ep, work.jobId as WorkKind, now);
+}
+
+/**
+ * 피날레 저녁 판정 — 연작의 마지막 날이자 `dayPhase === 'evening'` 이고 아직 한 컷이 없으면
+ * 실제 광장 연출과 한 컷을 연다(openPlazaStage). 아침·오후에는 아무 일도 하지 않는다.
+ */
+export function maybeOpenSeriesFinale(
+  data: GameData,
+  now = Date.now(),
+): { data: GameData; opened: boolean; tableauId: string | null; title: string | null } {
+  const s = activeSeriesOf(data);
+  if (!s) return { data, opened: false, tableauId: null, title: null };
+  if (s.tableauId) return { data, opened: false, tableauId: s.tableauId, title: s.title };
+  if (data.village.day !== s.finaleDay) return { data, opened: false, tableauId: null, title: null };
+  if (dayPhaseOf(data) !== 'evening') return { data, opened: false, tableauId: null, title: null };
+  const res = openPlazaStage(data, s.id, now);
+  if (!res.tableau) return { data, opened: false, tableauId: null, title: null };
+  return { data: res.data, opened: res.opened, tableauId: res.tableau.id, title: res.tableau.title };
 }
 
 /** 연재의 현재 편 한 줄 (일상 대화·수첩용) */

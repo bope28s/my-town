@@ -7,7 +7,8 @@ import { NewsBoardModal } from './NewsBoardModal';
 import { DiaryArchive } from './NightDiaryModal';
 import { homeDiariesOf } from '../domain/home';
 import { sound } from '../audio/sound';
-import { activeSeriesOf, openLifeStories, storyProgressLine, seriesEpisodeLine, lifeStoriesOf } from '../domain/lifeStories';
+import { activeSeriesOf, openLifeStories, storyProgressLine, seriesEpisodeLine, seriesOf, lifeStoriesOf } from '../domain/lifeStories';
+import { seriesTemplateOf } from '../data/storySeries';
 import { crewOfShop } from '../domain/firstJob';
 import { JOB_BY_ID } from '../data/jobs';
 import { getShopName } from '../domain/logic';
@@ -53,6 +54,7 @@ function StoryCard({ data, story }: { data: GameData; story: LifeStory }) {
 /** v2.2 (Phase 1 · 축 6/축 4) — 수첩 ‘이야기’ 탭: 진행·기다림·발단 이야기 + 연작 + 최근 마무리 */
 export function StoryList() {
   const data = useGame((s) => s.data);
+  const openTableau = useGame((s) => s.openTableau);
   if (!data) return null;
   const open = openLifeStories(data);
   const waiting = open.filter((s) => s.stage === 'offer' || s.stage === 'prologue');
@@ -62,7 +64,12 @@ export function StoryList() {
     .sort((a, b) => (b.afterglow.doneDay ?? 0) - (a.afterglow.doneDay ?? 0))
     .slice(0, 4);
   const series = activeSeriesOf(data);
+  const seriesTpl = series ? seriesTemplateOf(series.templateId) : null;
   const ep = series ? series.episodes.find((e) => e.ep === series.episode) ?? null : null;
+  const doneSeries = seriesOf(data)
+    .filter((s) => s.status === 'done' && !!s.tableauId)
+    .slice(-3)
+    .reverse();
   return (
     <div className="story-list" data-testid="story-list">
       <div className="story-list-lead">
@@ -70,7 +77,14 @@ export function StoryList() {
       </div>
 
       {series && (
-        <section className="story-series" data-testid="story-series-card">
+        <section
+          className="story-series"
+          data-testid="story-series-card"
+          data-episode={series.episode}
+          data-total={series.totalEpisodes}
+          data-status={series.status}
+          data-tableau={series.tableauId ?? ''}
+        >
           <div className="story-series-head">
             <span className="story-series-chip">
               <Icon name="sparkle" size={12} /> 연작 · {series.episode}/{series.totalEpisodes}일차
@@ -78,6 +92,68 @@ export function StoryList() {
             <b>{series.title}</b>
           </div>
           <p className="story-series-line">{ep?.line ?? seriesEpisodeLine(series) ?? ''}</p>
+          {series.status === 'finale' && !series.tableauId && (
+            <p className="story-series-finale" data-testid="story-series-finale">
+              <Icon name="celebrate" size={12} /> 오늘 저녁, 광장에서 「{series.title}」가 열려요!
+            </p>
+          )}
+          {(series.contributedJobIds ?? []).length > 0 && (
+            <p className="story-series-joined" data-testid="story-series-joined">
+              <Icon name="heart" size={12} /> 내가 보탠 가게 {(series.contributedJobIds ?? []).length}곳
+            </p>
+          )}
+          {series.tableauId && (
+            <button
+              type="button"
+              className="btn btn-sage btn-sm story-series-tableau-btn"
+              data-testid="story-series-tableau"
+              data-tableau-id={series.tableauId}
+              onClick={() => {
+                sound.play('select');
+                openTableau(series.tableauId!);
+              }}
+            >
+              <Icon name="celebrate" size={13} /> 그날의 한 컷 다시 보기
+            </button>
+          )}
+          {seriesTpl?.episodes && (
+            <ol className="story-series-episodes" data-testid="story-series-episodes">
+              {series.episodes.map((e) => (
+                <li key={e.ep} className={`story-series-ep ${e.ep === series.episode ? 'now' : e.ep < series.episode ? 'past' : ''}`} data-ep={e.ep}>
+                  <span className="story-series-ep-n">{e.ep}일차</span> {e.line}
+                  {e.day <= data.village.day ? null : <small> · {e.day}일차</small>}
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+      )}
+
+      {doneSeries.length > 0 && (
+        <section className="story-section story-done-series" data-testid="story-done-series-section">
+          <h4 className="story-section-title">지난 연작의 한 컷</h4>
+          {doneSeries.map((s) => (
+            <div key={s.id} className="story-done-card story-done-series-card" data-testid={`story-done-series-${s.id}`}>
+              <div className="story-done-title">
+                <Icon name="celebrate" size={12} /> {s.title}
+                <small> · {s.finaleDay}일차</small>
+              </div>
+              {s.tableauId && (
+                <button
+                  type="button"
+                  className="btn btn-sage btn-sm"
+                  data-testid="story-done-series-tableau"
+                  data-tableau-id={s.tableauId}
+                  onClick={() => {
+                    sound.play('select');
+                    openTableau(s.tableauId!);
+                  }}
+                >
+                  <Icon name="celebrate" size={12} /> 한 컷 다시 보기
+                </button>
+              )}
+            </div>
+          ))}
         </section>
       )}
 

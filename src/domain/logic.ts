@@ -76,6 +76,7 @@ import { clampGrowthLevel, MAX_GROWTH_LEVEL } from './villageGrowth';
 import { crewProfileOf } from '../data/crewProfiles';
 import { TRACE_KINDS, tracesOf, validateTraces } from './villageTraces';
 import { cleanHomeForDeletedWork, remapHomeWorkIds, validateHome } from './home';
+import { MAX_TABLEAUX, sanitizePlazaStage, sanitizeTableau, validatePlazaStage, validateTableaux } from './tableaux';
 import { HOME_DIARY_KEEP, HOME_ID, HOME_MAX_PLACEMENTS, HOME_PIN_SLOTS, HOME_WORK_SLOTS } from '../data/home';
 
 /** 주문 기록 보관 상한 — 넘으면 오래된 완료 주문부터 정리하고 누적 수는 village.orderCounts 에 남긴다 */
@@ -1847,6 +1848,14 @@ export function deleteWork(data: GameData, workId: string, now = Date.now()): Ga
             traces = { ...(Object.keys(picks).length > 0 ? { picks } : {}), updatedAt: now };
           }
         }
+        // v3.0 — 한 컷의 참여 작품 참조만 비운다(토큰·제목으로 그림이 그대로 남는다)
+        const tb = v.tableaux;
+        const tableaux = Array.isArray(tb)
+          ? tb.map((t) => ({
+              ...t,
+              participants: (t.participants ?? []).map((p) => (p.workId === workId ? { ...p, workId: null } : p)),
+            }))
+          : tb;
         return {
           ...v,
           ...(plaza !== undefined ? { plazaDisplay: plaza } : {}),
@@ -1854,6 +1863,7 @@ export function deleteWork(data: GameData, workId: string, now = Date.now()): Ga
           ...(villageEvents !== undefined ? { villageEvents } : {}),
           ...(lifeStories !== undefined ? { lifeStories } : {}),
           ...(traces !== undefined ? { traces } : {}),
+          ...(tableaux !== undefined ? { tableaux } : {}),
           // v2.4 — 집 벽 액자·배치가 이 작품을 가리키면 비운다(액자 칸은 자동으로 화가 대표 그림으로 돌아간다)
           ...(v.home !== undefined ? { home: cleanHomeForDeletedWork(v.home, workId) } : {}),
         };
@@ -1892,6 +1902,13 @@ export function buildBackup(data: GameData, now = Date.now()): BackupFile {
   // v2.4 — 주인공의 집(배치·일기 배열)은 깊은 복사해 원본과 분리한다
   if (data.village.home) {
     village.home = JSON.parse(JSON.stringify(data.village.home));
+  }
+  // v3.0 — 한 컷 추억첩·광장 연출도 깊은 복사해 원본과 분리한다(토큰·문자열뿐이라 가볍다)
+  if (Array.isArray(data.village.tableaux)) {
+    village.tableaux = JSON.parse(JSON.stringify(data.village.tableaux));
+  }
+  if (data.village.plazaStage) {
+    village.plazaStage = JSON.parse(JSON.stringify(data.village.plazaStage));
   }
   return {
     format: 'my-town-backup',
@@ -2419,6 +2436,11 @@ export function validateBackupObject(raw: unknown, opts?: { targetSlotId?: SlotI
         if (h.pinMemoryIds.some((id) => !memIds.has(id))) errors.push('집 게시판이 없는 추억 카드를 가리켜요.');
       }
     }
+    // v3.0: 한 컷 추억첩·광장 무대 — 있으면 모양과 상한을 확인한다(기존 백업에는 없다)
+    const tabErr = validateTableaux((village as Record<string, unknown>).tableaux);
+    if (tabErr) errors.push(tabErr);
+    const stageErr = validatePlazaStage((village as Record<string, unknown>).plazaStage);
+    if (stageErr) errors.push(stageErr);
   }
   // 빈 마을(무직 주인공 시작)은 아직 가게가 하나도 없을 수 있다
   const emptyStartVillage = isObj(village) && village.startMode === 'empty';
@@ -2794,6 +2816,30 @@ export function importBackupToData(backup: BackupFile, targetSlotId: SlotId, now
       delete village.home;
     }
   }
+  // v3.0 — 한 컷 추억첩: 토큰은 그대로, 참여 작품 참조(workId)만 새 작품 ID로 옮긴다(없는 작품 → null, 토큰으로 그린다)
+  if (village.tableaux !== undefined) {
+    const rawTabs = Array.isArray(village.tableaux) ? village.tableaux : [];
+    const cleaned = rawTabs
+      .map((t) => {
+        const s = sanitizeTableau(t);
+        if (!s) return null;
+        return {
+          ...s,
+          participants: s.participants.map((p) => (p.workId ? { ...p, workId: workMap.get(p.workId) ?? null } : p)),
+        };
+      })
+      .filter((t): t is NonNullable<typeof t> => !!t)
+      .slice(-MAX_TABLEAUX);
+    if (cleaned.length > 0) village.tableaux = cleaned;
+    else delete village.tableaux;
+  }
+  // 광장 무대는 그날 하루만 유효 — 가져온 백업의 연출은 그대로 두되 모양·한 컷 참조만 정리한다
+  if (village.plazaStage !== undefined) {
+    const st = sanitizePlazaStage(village.plazaStage);
+    const tabIds = new Set((village.tableaux ?? []).map((t) => t.id));
+    if (st && tabIds.has(st.tableauId)) village.plazaStage = st;
+    else delete village.plazaStage;
+  }
   if (village.guestStamps) {
     const remappedStamps: Record<string, GuestStamp> = {};
     for (const [gid, st] of Object.entries(village.guestStamps)) {
@@ -3080,6 +3126,34 @@ export function checkInvariants(data: GameData): string[] {
       if (activeStories > 1) issues.push('진행 중인 생활 부탁이 너무 많아요');
     }
     if (ls.series !== undefined && !Array.isArray(ls.series)) issues.push('연작 목록이 잘못됐어요');
+  }
+  // v3.0 — 한 컷 추억첩·광장 무대(있을 때만 검사해 기존 세이브를 막지 않는다)
+  const tabList = data.village.tableaux;
+  if (tabList !== undefined) {
+    const tabErr = validateTableaux(tabList);
+    if (tabErr) issues.push('한 컷 추억첩 정보가 잘못됐어요');
+    else {
+      if (tabList.length > MAX_TABLEAUX) issues.push('한 컷 추억첩이 너무 많아요');
+      const tids = new Set<string>();
+      for (const t of tabList) {
+        if (tids.has(t.id)) issues.push('한 컷 ID 중복');
+        tids.add(t.id);
+        if (!Array.isArray(t.participants) || t.participants.length === 0) issues.push('한 컷에 참여한 가게가 없어요');
+        for (const p of t.participants ?? []) {
+          if (p.workId && !workIds.has(p.workId)) issues.push('한 컷이 없는 작품을 가리켜요');
+        }
+      }
+      for (const e of data.village.memoryBook ?? []) {
+        if (e.tableauId && !tids.has(e.tableauId)) issues.push('추억 카드가 없는 한 컷을 가리켜요');
+      }
+    }
+  }
+  // 광장 무대는 한 컷 추억첩이 있을 때만 가리킬 수 있다(있을 때만 검사)
+  const stageNow = data.village.plazaStage;
+  if (stageNow !== undefined && stageNow !== null) {
+    const stageErr = validatePlazaStage(stageNow);
+    if (stageErr) issues.push('광장 무대 정보가 잘못됐어요');
+    else if (!new Set((tabList ?? []).map((t) => t.id)).has(stageNow.tableauId)) issues.push('광장 무대가 없는 한 컷을 가리켜요');
   }
   // v2.4 — 주인공의 집(있을 때만 검사해 기존 세이브를 막지 않는다)
   const hm = data.village.home;

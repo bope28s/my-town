@@ -16,6 +16,7 @@ import { josa } from './josa';
 import { dayPhaseOf, dayActionsOf } from './dayPhase';
 import { GUEST_POOL } from '../data/guests';
 import { traceWorkOf, traceCrewLine } from './villageTraces';
+import { seriesTemplateOf } from '../data/storySeries';
 
 const GUEST_NAMES: Record<string, string> = Object.fromEntries(GUEST_POOL.map((g) => [g.id, g.name]));
 
@@ -76,10 +77,21 @@ function storyMemoryLines(data: GameData, jobId: WorkKind): string[] {
   return out;
 }
 
-/** ③ 연작 기억 — 진행 중인 연작의 이 가게 편 */
+/** ③ 연작 기억 — 진행 중인 연작의 이 가게 편, 끝난 연작은 다음 날 기억 대사(반말) */
 function seriesMemoryLines(data: GameData, jobId: WorkKind): string[] {
   const series = data.village.lifeStories?.series ?? [];
   const out: string[] = [];
+  // 끝난 연작 — 한 컷이 남은 연작은 참여한 가게(주최·보탦 가게)가 다음 날 기억을 건넨다
+  for (const s of [...series].reverse()) {
+    if (s.status !== 'done' || !s.tableauId) continue;
+    const tpl = seriesTemplateOf(s.templateId);
+    const hosts = [...(tpl?.hosts ?? []), ...(tpl?.requires ?? [])];
+    const joined = (s.contributedJobIds ?? []).includes(jobId) || hosts.includes(jobId);
+    if (!joined) continue;
+    out.push(tpl?.memoryLine ?? `어제 「${s.title}」 광장 잔치, 정말 좋았어!`);
+    if (out.length >= 1) break;
+  }
+  // 진행 중인 연작 — 이 가게 편이거나 보탦 가게
   for (const s of series) {
     if (s.status === 'done') continue;
     const ep = s.episodes.find((e) => e.ep === s.episode);

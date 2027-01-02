@@ -23,6 +23,7 @@ import { JOB_BY_ID } from '../data/jobs';
 import { ITEM_BY_ID } from '../data/catalog';
 import { josa } from './josa';
 import { recordEventMemory, recordRegularMemory, syncVillageGrowth } from './villageMemory';
+import { isWorkKind, saveLegacyRelayTableau } from './tableaux';
 
 /** logic.ts 와의 순환 참조를 피하려는 작은 레벨 계산 (logic.levelFromXp 와 같은 식) */
 function levelFor(xp: number): number {
@@ -911,6 +912,8 @@ export interface EventCompletion {
   newFriendName?: string | null;
   /** v3 5단계: 이 완료로 마을 성장 단계가 오르면 새 단계(1~4) */
   growthLevel?: number;
+  /** v3.0: 구 자동 릴레이(생일 파티·전시회·별빛 축제) 호환으로 만들어진 한 컷 id */
+  tableauId?: string | null;
 }
 
 export interface GuestStampResult {
@@ -1052,6 +1055,33 @@ function finishEvent(
     jobProgress,
   };
 
+  // v3.0 (호환) — 구 자동 릴레이(미나의 생일 파티·알록 전시회) · 별빛 축제 완료도 같은 파이프라인으로
+  // 실제 광장 연출 + 한 컷을 만든다. 참여 가게는 단계를 마친 가게만.
+  if (event.kind === 'relay') {
+    const doneKinds = Array.from(
+      new Set(
+        event.steps
+          .filter((s) => s.done && s.jobId && isWorkKind(s.jobId))
+          .map((s) => s.acceptKind ?? (s.jobId as WorkKind))
+          .filter(isWorkKind),
+      ),
+    );
+    const legacy = saveLegacyRelayTableau(
+      working,
+      {
+        eventTemplateId: event.templateId,
+        title: event.title,
+        doneLine: completion.doneLine,
+        participantJobIds: doneKinds,
+      },
+      now,
+    );
+    if (legacy.tableau) {
+      working = legacy.data;
+      completion = { ...completion, tableauId: legacy.tableau.id };
+    }
+  }
+
   if (event.guestId) {
     const guest = guestDefOf(event.guestId);
     const res = applyGuestStamp(
@@ -1088,6 +1118,7 @@ function finishEvent(
       guestName: completion.guestName ?? null,
       workId: lastStage?.workId ?? null,
       workTitle: lastStage?.workTitle ?? null,
+      ...(completion.tableauId ? { tableauId: completion.tableauId, seriesId: null } : {}),
     },
     now,
   );
