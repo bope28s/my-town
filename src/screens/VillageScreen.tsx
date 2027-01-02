@@ -10,6 +10,9 @@ import { josa } from '../domain/josa';
 import { playerJobIdOf, isFirstOrderDone, isFreeProtagonist, protagonistOf } from '../domain/firstJob';
 import { growthInfoOf } from '../domain/villageGrowth';
 import { acceptedQuestsOf, availableQuestsOf, finaleEventOf, giverJobOf } from '../domain/villageEvents';
+import { openLifeStories, storyForShop } from '../domain/lifeStories';
+import DailyTalkCard from '../components/DailyTalkCard';
+import StoryTalkCard from '../components/StoryTalkCard';
 import { BUBBLE_SHOW_MS, pickSingleSentence } from '../domain/v13';
 import { sound } from '../audio/sound';
 import { playComposerMelody } from '../audio/composerMelody';
@@ -62,6 +65,10 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
   const [shopListOpen, setShopListOpen] = useState(false);
   // v1.3 — 주민·안내 친구를 직접 눌러 말을 걸 때만 3.5초 동안 뜨는 말풍선 (다른 문장이 없을 때 한 문장만)
   const [talkBubble, setTalkBubble] = useState(false);
+  // v2.2 — 가게 크루를 누르면 열리는 대화 카드(일상 대화는 무제한 · 이야기 동기가 있으면 이야기 카드)
+  const [talkTarget, setTalkTarget] = useState<{ jobId: JobId | null; residentId: string } | null>(null);
+  const [storyTalkJob, setStoryTalkJob] = useState<JobId | null>(null);
+  const dismissOpening = useGame((s) => s.dismissOpening);
   const talkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     return () => {
@@ -74,8 +81,9 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
   const firstDone = useMemo(() => (data ? isFirstOrderDone(data, playerJobId) : false), [data, playerJobId]);
   const bought = data?.itemUnlocks.some((u) => u.source === 'purchase') ?? false;
   const workCount = data?.works.length ?? 0;
-  // 수첩 점 배지: 수락해서 담긴 부탁 + 아직 수락하지 않은 새 부탁(!)
-  const newsCount = data ? acceptedQuestsOf(data).length + availableQuestsOf(data).length : 0;
+  // 수첩 점 배지: 수락해서 담긴 부탁 + 아직 수락하지 않은 새 부탁(!) + 열려 있는 생활 이야기(동기·진행)
+  const storyOpenCount = data ? openLifeStories(data).filter((st) => st.stage === 'offer' || st.stage === 'active').length : 0;
+  const newsCount = data ? acceptedQuestsOf(data).length + availableQuestsOf(data).length + storyOpenCount : 0;
   const finaleEvent = data ? finaleEventOf(data) : null;
   const eventsSig = data
     ? `${data.village.day}|${data.buildings.map((b) => b.jobId).join(',')}|${data.village.villageEvents?.generatedDay ?? '-'}|${data.village.villageEvents?.events?.map((e) => `${e.eventId}:${e.status}:${e.step}`).join(',') ?? '-'}`
@@ -387,6 +395,20 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
             if (talkTimerRef.current) clearTimeout(talkTimerRef.current);
             talkTimerRef.current = setTimeout(() => setTalkBubble(false), BUBBLE_SHOW_MS);
           }}
+          onCrewTalk={(residentId, jobId) => {
+            // v2.2 — 가게 크루를 누르면 대화 카드: 그 크루가 꺼낼 이야기(발단·동기·진행)가 있으면 이야기 카드, 아니면 일상 대화(무제한)
+            useGame.getState().clearToast();
+            setTalkBubble(false);
+            setConfirmEnter(null);
+            const view = jobId ? storyForShop(data, jobId) : null;
+            if (view) {
+              setTalkTarget(null);
+              setStoryTalkJob(jobId);
+            } else {
+              setStoryTalkJob(null);
+              setTalkTarget({ residentId, jobId });
+            }
+          }}
           onMoveBuilding={(jobId, plotId) => void onMoveBuilding(jobId, plotId)}
           onEmptyPlotTap={onEmptyPlotTap}
           onOpenNews={() => openModal('news')}
@@ -425,6 +447,40 @@ export default function VillageScreen({ assetTick = 0 }: { assetTick?: number } 
             setSceneReady(!!api);
           }}
         />
+
+        {/* v2.2 — 가게 크루와의 대화 카드: 이야기(발단·동기·진행) 또는 일상 대화(무제한) */}
+        {storyTalkJob && !layoutMode && (
+          <StoryTalkCard jobId={storyTalkJob} onClose={() => setStoryTalkJob(null)} />
+        )}
+        {talkTarget && !layoutMode && !storyTalkJob && (
+          <DailyTalkCard jobId={talkTarget.jobId} onClose={() => setTalkTarget(null)} />
+        )}
+
+        {/* v2.2 — 새 마을 첫 오프닝: 마을의 한 줄 정체성과 공동 창작자 역할을 2줄로 (거창한 챕터 없음) */}
+        {!data.village.openingSeen && data.village.day === 1 && data.buildings.length === 0 && !layoutMode && (
+          <div className="village-opening-card" data-testid="village-opening" role="status" aria-live="polite">
+            <div className="village-opening-title">
+              <Icon name="home" size={16} /> {data.village.name}에 온 걸 환영해요!
+            </div>
+            <p className="village-opening-line" data-testid="village-opening-line-0">
+              조용한 마을에 새로 이사 온 당신. 미나와 토토를 만나고, 새로운 친구들과 함께 가게를 하나씩 열어 갑니다.
+            </p>
+            <p className="village-opening-line" data-testid="village-opening-line-1">
+              친구들의 재능과 당신의 상상이 모여, 세상에 하나뿐인 마을이 만들어집니다.
+            </p>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm village-opening-ok"
+              data-testid="village-opening-ok"
+              onClick={() => {
+                sound.play('select');
+                void dismissOpening();
+              }}
+            >
+              <Icon name="check" size={14} /> 좋아, 시작해 볼게요!
+            </button>
+          </div>
+        )}
 
         {!sceneReady && (
           <div className="village-loading" data-testid="village-loading" role="status" aria-live="polite">

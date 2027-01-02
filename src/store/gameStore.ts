@@ -91,8 +91,28 @@ import {
   wearWork as domWearWork,
   type EventCompletion,
 } from '../domain/villageEvents';
+import { bumpDayPhase, resetDayPhase } from '../domain/dayPhase';
+import {
+  acceptLifeStory,
+  advanceLifeStoryForWork,
+  advanceSeries,
+  declineLifeStory,
+  giftLifeStory,
+  morningAfterNight,
+  offerLifeStory,
+  triggerAfterShopVisit,
+  triggerAfterWork,
+} from '../domain/lifeStories';
+import { dailyTalkFor, type DailyTalk } from '../domain/crewMemory';
+import type { LifeStory } from '../domain/types';
 
 export type Screen = 'title' | 'create-village' | 'create-resident' | 'village' | 'interior' | 'baker' | 'florist' | 'vet' | 'fashion' | 'artist' | 'farmer' | 'composer' | 'stargazer' | 'teacher' | 'hotelier' | 'album';
+
+/** v2.2 — 생활 이야기 장면 카드(발단·여운) 한 장 */
+export interface StoryScene {
+  kind: 'prologue' | 'afterglow';
+  story: LifeStory;
+}
 export type ModalId = 'settings' | 'shop' | 'today' | 'help' | 'build' | 'news' | 'notebook' | null;
 
 export interface ToastMsg {
@@ -175,6 +195,21 @@ export interface GameStore {
   /** v3 4단계: 방금 완료한 마을 소식 이벤트 축하 카드 (확인하면 닫힌다) */
   eventCelebration: EventCompletion | null;
   dismissEventCelebration: () => void;
+  /** v2.2(축 6): 서사형 생활 사건 장면 카드 큐 — 발단(prologue)·여운(afterglow). 확인하면 앞에서부터 닫힌다 */
+  storyQueue: StoryScene[];
+  dismissStoryScene: () => void;
+  /** v2.2: 이야기 [응, 해 볼게] — offer → active (부탁 없는 사건 'join'은 바로 여운) */
+  acceptStory: (storyId: string) => Promise<boolean>;
+  /** v2.2: 이야기 [다음에] — offer → dropped */
+  declineStory: (storyId: string) => Promise<void>;
+  /** v2.2: [이미 만든 작품 선물하기] — offer('gift') → 기존 작품 선물 + 바로 여운 */
+  giftStory: (storyId: string, workId: string) => Promise<{ ok: boolean; reason?: string }>;
+  /** v2.2: 발단만 본 이야기를 동기(offer)로 연다 — 말을 걸었을 때 */
+  openStoryOffer: (storyId: string) => Promise<void>;
+  /** v2.2: 주민에게 말 걸기 — 일상 대화(무제한 · 저장 없음 · 자동 사건 카운트 밖) */
+  talkToCrew: (jobId: JobId | null, turn?: number) => DailyTalk | null;
+  /** v2.2: 새 마을 오프닝 2줄 인사를 봤다고 표시 */
+  dismissOpening: () => Promise<void>;
   /** v3 5단계: 마을 성장 단계가 오른 축하 알림 (확인하면 닫힌다) */
   growthCelebration: GrowthCelebration | null;
   dismissGrowthCelebration: () => void;
@@ -586,8 +621,8 @@ export const useGame = create<GameStore>()((set, get) => {
       get().setToast(res.reason === 'not_enough_coins' ? `코인이 모자라요! (${res.cost ?? 0}코인 필요)` : '가게를 짓지 못했어요. 다시 한 번 눌러 주세요.', 'info', 'soft');
       return false;
     }
-    // v3 4단계: 새 가게가 열리면 개업 가게 수에 맞는 소식(깜짝 손님 포함)을 맞춘다
-    const shaped = ensureVillageEvents(res.data, Date.now()).data;
+    // v2.2 (축 6, D3-A) — 건물을 지어도 자동 ! 부탁은 만들지 않는다. 새 이야기는 첫 방문·대화에서만 열린다
+    const shaped = res.data;
     const issues = checkInvariants(shaped);
     if (issues.length > 0) set({ dbError: issues.join(', ') });
     const growth = growthCelebrationFrom(cur, shaped);
@@ -666,6 +701,7 @@ export const useGame = create<GameStore>()((set, get) => {
     lastReward: null,
     eventCelebration: null,
     growthCelebration: null,
+    storyQueue: [],
     lastExitJobId: null,
     history: { past: [], future: [] },
     saving: false,
@@ -1026,10 +1062,13 @@ export const useGame = create<GameStore>()((set, get) => {
         if (requested !== target) get().setToast('아직 문을 열지 않은 가게예요. 지어진 가게에서 놀아 봐요!', 'lock', 'soft');
       }
       const next = setCheckpoint(cur, 'interior');
-      set({ data: next, activeJobId: target, screen: 'interior', modal: null, selectedPlacementId: null, history: { past: [], future: [] }, albumReturnToActivity: false });
+      // v2.2 (축 6): 가게 첫 방문·대화 — 그 가게의 ‘첫 이야기’ 동기를 딱 1개 연다(상한에 걸리면 열지 않음)
+      const visited = triggerAfterShopVisit(next, target, Date.now());
+      const entered = visited.data;
+      set({ data: entered, activeJobId: target, screen: 'interior', modal: null, selectedPlacementId: null, history: { past: [], future: [] }, albumReturnToActivity: false });
       sound.play('page');
       playScreenMusic('interior');
-      queuePersist(next);
+      queuePersist(entered);
     },
 
     leaveInterior() {
@@ -1335,15 +1374,25 @@ export const useGame = create<GameStore>()((set, get) => {
       // 실제 저장(IndexedDB)이 끝난 뒤에만 보상·작품을 확정한다. 실패하면 곡사 원래 상태(편집 가능)로 남는다.
       // v3 4단계: 이 가게에서 진행 중인 마을 소식 이벤트 단계도 방금 만든 작품으로 함께 해결한다.
       const missionJobId = cur.missions.find((m) => m.id === sess.missionId)?.jobId ?? (payload.kind as JobId);
-      const advanced = advanceEventsForWork(applied, { id: attemptWorkId, title, jobId: missionJobId }, Date.now());
-      const next = advanced.data;
+      const workRef = { id: attemptWorkId, title, jobId: missionJobId };
+      const workNow = Date.now();
+      const advanced = advanceEventsForWork(applied, workRef, workNow);
+      // v2.2 (축 6): 진행 중인 생활 이야기를 자동 인식(보고 버튼 없음) → 활동 +1(2회 오후·4회 저녁) → 새 발단 후보
+      const storyAdv = advanceLifeStoryForWork(advanced.data, workRef, workNow);
+      const bumped = bumpDayPhase(storyAdv.data, workNow);
+      const triggered = triggerAfterWork(bumped, workRef, workNow);
+      const next = triggered.data;
+      const newScenes: StoryScene[] = [
+        ...storyAdv.resolved.map((s) => ({ kind: 'afterglow' as const, story: s })),
+        ...(triggered.started ? [{ kind: 'prologue' as const, story: triggered.started }] : []),
+      ];
       const outcome = await commitWithOutcome(next, baseRevision);
       set({ busy: false });
       if (outcome.ok) {
         committedOrderResults.set(attemptWorkId, { ...result, workId: attemptWorkId });
         const committed: GameData = { ...next, slot: { ...next.slot, revision: slotRevision } };
         const growth = growthCelebrationFrom(cur, next);
-        set({
+        set((st) => ({
           data: committed,
           lastReward: result,
           saveError: null,
@@ -1351,7 +1400,8 @@ export const useGame = create<GameStore>()((set, get) => {
           baker: get().baker ? { ...get().baker!, attemptWorkId: null } : get().baker,
           ...(advanced.completions.length > 0 ? { eventCelebration: advanced.completions[0] } : {}),
           ...(growth ? { growthCelebration: growth } : {}),
-        });
+          ...(newScenes.length > 0 ? { storyQueue: [...st.storyQueue, ...newScenes] } : {}),
+        }));
         if (advanced.readyEventId) get().setToast('부탁의 작품을 모두 만들었어요! 가게 크루에게 보고해 보세요!', 'check', 'good');
         return result;
       }
@@ -1400,20 +1450,31 @@ export const useGame = create<GameStore>()((set, get) => {
       }
       const cur = liveCur;
       // v3 4단계: 자유 창작으로 만든 작품도 이 가게의 마을 소식 이벤트 단계에 도움이 된다
-      const advanced = advanceEventsForWork(applied, { id: result.workId ?? newAttemptWorkId(cur.slot.slotId), title, jobId: targetJob }, Date.now());
-      const outcome = await commitWithOutcome(advanced.data, baseRevision);
+      const workRef = { id: result.workId ?? newAttemptWorkId(cur.slot.slotId), title, jobId: targetJob };
+      const workNow = Date.now();
+      const advanced = advanceEventsForWork(applied, workRef, workNow);
+      // v2.2: 진행 중인 생활 이야기 자동 인식 → 활동 +1 → 새 발단 후보
+      const storyAdv = advanceLifeStoryForWork(advanced.data, workRef, workNow);
+      const bumped = bumpDayPhase(storyAdv.data, workNow);
+      const triggered = triggerAfterWork(bumped, workRef, workNow);
+      const newScenes: StoryScene[] = [
+        ...storyAdv.resolved.map((s) => ({ kind: 'afterglow' as const, story: s })),
+        ...(triggered.started ? [{ kind: 'prologue' as const, story: triggered.started }] : []),
+      ];
+      const outcome = await commitWithOutcome(triggered.data, baseRevision);
       set({ busy: false });
       if (outcome.ok) {
-        const committed: GameData = { ...advanced.data, slot: { ...advanced.data.slot, revision: slotRevision } };
-        const growth = growthCelebrationFrom(cur, advanced.data);
-        set({
+        const committed: GameData = { ...triggered.data, slot: { ...triggered.data.slot, revision: slotRevision } };
+        const growth = growthCelebrationFrom(cur, triggered.data);
+        set((st) => ({
           data: committed,
           lastReward: result,
           saveError: null,
           saveErrorKind: null,
           ...(advanced.completions.length > 0 ? { eventCelebration: advanced.completions[0] } : {}),
           ...(growth ? { growthCelebration: growth } : {}),
-        });
+          ...(newScenes.length > 0 ? { storyQueue: [...st.storyQueue, ...newScenes] } : {}),
+        }));
         if (advanced.readyEventId) get().setToast('부탁의 작품을 모두 만들었어요! 가게 크루에게 보고해 보세요!', 'check', 'good');
         return result;
       }
@@ -1437,20 +1498,117 @@ export const useGame = create<GameStore>()((set, get) => {
     async nextDay() {
       const cur = get().data;
       if (!cur) return;
+      const now = Date.now();
       const bumped: GameData = {
         ...cur,
-        village: { ...cur.village, day: cur.village.day + 1, updatedAt: Date.now() },
+        village: { ...cur.village, day: cur.village.day + 1, updatedAt: now },
       };
-      // v3 4단계: 새 날에는 오늘의 마을 소식(메인 1 + 깜짝 손님 1~2)을 새로 맞춘다
-      const next = ensureVillageEvents(bumped, Date.now()).data;
-      set({ data: next });
+      // v2.2 (축 6, D3-A): 새 날에는 구 자동 이벤트를 정리만 하고,
+      // 새 이야기는 아침 손님(발단) 0~1명과 연작 다음 편 공개뿐이다 — 자동 ! 부탁 없음
+      let next = resetDayPhase(bumped, now);
+      next = ensureVillageEvents(next, now).data;
+      const morning = morningAfterNight(next, now);
+      next = morning.data;
+      const seriesAdv = advanceSeries(next, now);
+      next = seriesAdv.data;
+      set((st) => ({
+        data: next,
+        ...(morning.story ? { storyQueue: [...st.storyQueue, { kind: 'prologue' as const, story: morning.story }] } : {}),
+      }));
       queuePersist(next);
       sound.play('select');
-      get().setToast(`${next.village.day}일차 아침이 밝았어요! 오늘도 즐겁게 만들어 봐요.`, 'sun', 'good');
+      const openedSeries = seriesAdv.opened;
+      if (openedSeries) {
+        const ep = openedSeries.episodes.find((e) => e.ep === openedSeries.episode);
+        get().setToast(`${next.village.day}일차 아침이 밝았어요! 「${openedSeries.title}」 ${openedSeries.episode}일차 — ${ep?.line ?? ''}`, 'sun', 'good');
+      } else {
+        get().setToast(`${next.village.day}일차 아침이 밝았어요! 오늘도 즐겁게 만들어 봐요.`, 'sun', 'good');
+      }
     },
 
     dismissEventCelebration() {
       set({ eventCelebration: null });
+    },
+
+    dismissStoryScene() {
+      set((st) => ({ storyQueue: st.storyQueue.slice(1) }));
+    },
+
+    async acceptStory(storyId) {
+      const cur = get().data;
+      if (!cur) return false;
+      const res = acceptLifeStory(cur, storyId, Date.now());
+      if (!res.ok) {
+        sound.play('softError');
+        return false;
+      }
+      let next = res.data;
+      if (res.resolved) {
+        next = bumpDayPhase(next, Date.now());
+        set((st) => ({ data: next, storyQueue: [...st.storyQueue, { kind: 'afterglow' as const, story: res.resolved! }] }));
+        queuePersist(next);
+        sound.play('fanfare');
+        return true;
+      }
+      set({ data: next });
+      queuePersist(next);
+      sound.play('select');
+      get().setToast('이야기를 마음에 담았어요! 수첩 ‘이야기’에 담았어요.', 'check', 'good');
+      return true;
+    },
+
+    async declineStory(storyId) {
+      const cur = get().data;
+      if (!cur) return;
+      const next = declineLifeStory(cur, storyId, Date.now());
+      if (next === cur) return;
+      set({ data: next });
+      queuePersist(next);
+      sound.play('tap');
+      get().setToast('다음에 다시 들을게요!', 'heart', 'info');
+    },
+
+    async giftStory(storyId, workId) {
+      const cur = get().data;
+      if (!cur) return { ok: false, reason: 'no_data' };
+      const now = Date.now();
+      const res = giftLifeStory(cur, storyId, workId, now);
+      if (!res.ok) {
+        sound.play('softError');
+        return { ok: false, reason: res.reason };
+      }
+      const next = bumpDayPhase(res.data, now);
+      set((st) => ({
+        data: next,
+        ...(res.resolved ? { storyQueue: [...st.storyQueue, { kind: 'afterglow' as const, story: res.resolved }] } : {}),
+      }));
+      queuePersist(next);
+      sound.play('fanfare');
+      return { ok: true };
+    },
+
+    async openStoryOffer(storyId) {
+      const cur = get().data;
+      if (!cur) return;
+      const next = offerLifeStory(cur, storyId, Date.now());
+      if (next === cur) return;
+      set({ data: next });
+      queuePersist(next);
+    },
+
+    talkToCrew(jobId, turn = 0) {
+      const cur = get().data;
+      if (!cur) return null;
+      // 일상 대화는 저장·상한·날짜 카운트 어디에도 들어가지 않는다(무제한)
+      return dailyTalkFor(cur, jobId, turn);
+    },
+
+    async dismissOpening() {
+      const cur = get().data;
+      if (!cur || cur.village.openingSeen) return;
+      const next: GameData = { ...cur, village: { ...cur.village, openingSeen: true, updatedAt: Date.now() } };
+      set({ data: next });
+      queuePersist(next);
     },
 
     dismissGrowthCelebration() {

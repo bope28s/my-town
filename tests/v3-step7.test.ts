@@ -31,7 +31,7 @@ import {
   buildMainEvent,
   buildSurpriseEvent,
   eventsStateOf,
-  ensureVillageEvents,
+  ensureVillageEventsLegacy,
   plazaDisplayIdsOf,
   plazaDisplayWorksOf,
   togglePlazaDisplay,
@@ -704,7 +704,7 @@ describe('v3 7단계 ③: 앨범 · 광장 전시 · 삭제 보호 · 이벤트 
 
   it('마을 소식 — 농장 가게 하나만 있어도 농사 소식이 열리고, 수확 바구니를 만들면 단계가 채워진다', () => {
     let g = addShop(freeVillage(), 'p5', 'farmer', '단비');
-    g = ensureVillageEvents(g, 5000).data;
+    g = ensureVillageEventsLegacy(g, 5000).data;
     const active = activeEventsOf(g);
     const main = active.find((e) => e.scope === 'main')!;
     expect(main).toBeTruthy();

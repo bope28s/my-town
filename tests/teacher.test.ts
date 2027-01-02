@@ -26,7 +26,7 @@ import {
   applyGuestStamp,
   buildMainEvent,
   buildSurpriseEvent,
-  ensureVillageEvents,
+  ensureVillageEventsLegacy,
   eventsStateOf,
   isStarFestivalEvent,
   isWorkKindJob,
@@ -607,7 +607,7 @@ describe('교사 마을·퀘스트·앨범·추억첩·성장 통합', () => {
     let g = freeVillage();
     const plots: Record<string, string> = { baker: 'p1', florist: 'p2', vet: 'p3', fashion: 'p4', farmer: 'p5', artist: 'p6', composer: 'p7', stargazer: 'p10', teacher: 'p9', hotelier: 'p8' };
     for (const j of ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher', 'hotelier'] as JobId[]) g = addShop(g, plots[j], j, `${j} 크루`);
-    g = ensureVillageEvents(g, 8000).data;
+    g = ensureVillageEventsLegacy(g, 8000).data;
     const main = activeEventsOf(g).find((e) => e.scope === 'main')!;
     expect(isStarFestivalEvent(main)).toBe(true);
     expect(main.title).toBe(STAR_FESTIVAL.title);

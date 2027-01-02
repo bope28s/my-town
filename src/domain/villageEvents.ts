@@ -424,7 +424,7 @@ const DUO_TEMPLATES: Record<string, { templateId: string; title: string; summary
   'baker|florist': { templateId: 'duo-baker-florist', title: '미나의 깜짝 생일 선물 세트', summary: '빵집의 달콤한 쿠키와 꽃집의 축하 꽃다발을 함께 준비해요!' },
   'baker|fashion': { templateId: 'duo-baker-fashion', title: '빵집 친구의 새 앞치마', summary: '따뜻한 빵과 어울리는 멋진 앞치마를 함께 만들어요!' },
   'baker|vet': { templateId: 'duo-baker-vet', title: '아기 동물의 건강 간식 날', summary: '건강한 간식과 케어 카드를 함께 준비해 동물 친구를 기쁘게 해요!' },
-  'florist|fashion': { templateId: 'duo-florist-fashion', title: '봄 소풍 패션쇼', summary: '꽃다발과 예쁜 옷으로 봄 소풍 패션쇼를 열어요!' },
+  'fashion|florist': { templateId: 'duo-florist-fashion', title: '봄 소풍 패션쇼', summary: '꽃다발과 예쁜 옷으로 봄 소풍 패션쇼를 열어요!' },
   'florist|vet': { templateId: 'duo-florist-vet', title: '동물 친구의 꽃밭 산책', summary: '꽃다발과 케어 카드로 동물 친구의 산책을 함께 챙겨요!' },
   'fashion|vet': { templateId: 'duo-fashion-vet', title: '동물 친구의 멋진 산책 옷', summary: '산책에 어울리는 옷과 건강 카드를 함께 준비해요!' },
   // v3 6단계: 예술가(화실)가 낀 두 가게 합동 소식
@@ -759,13 +759,33 @@ export function buildSurpriseEvent(
 }
 
 /**
- * 오늘의 이벤트 상태를 보장한다 — 여러 번 불러도 안전(멱등).
- *  · 하루가 바뀌면: 지난 활성 이벤트는 그대로 두고(시간 제한 없음), 완료·건너뜀 이력만 정리한 뒤
- *    메인 1건 + 깜짝 손님 1~2건을 새로 만든다.
- *  · 같은 날 새 가게가 열리면: 깜짝 손님을 한 건만 더 채운다.
- *  · 메인 이벤트를 완료했거나 오늘을 건너뛰었으면 내일까지 새 메인을 만들지 않는다(숙제화 방지).
+ * v2.2 (Phase 1 · 축 6, D3-A 확정) — 구 자동 이벤트 정리만 한다. 새 자동 `!` 부탁은 만들지 않는다.
+ *
+ * 폐지된 동작: 건물을 지을 때·날짜가 바뀔 때 메인 1건 + 깜짝 손님 1~2건을 기계적으로 생성하던 것.
+ * 새 이야기는 `domain/lifeStories.ts` 의 서사형 생활 사건(발단 → 동기 → 여운)만 쓴다.
+ * 구 세이브에 이미 열려 있는 자동 이벤트(available/active/ready_to_report)는 그대로 두어 기존 방식으로 마무리할 수 있고,
+ * 끝난 이벤트 이력만 오늘 것만 남기고 정리한다(시간 제한 없음).
  */
 export function ensureVillageEvents(data: GameData, now = Date.now()): { data: GameData; changed: boolean } {
+  const day = data.village.day;
+  const st = eventsStateOf(data.village);
+  if (st.events.length === 0) return { data, changed: false };
+  // 열려 있는 부탁(미수락·진행중·보고대기)은 모두 유지하고, 오늘 만든/끝낸 기록만 함께 남긴다
+  const events = st.events.filter((e) => (e && (isOpenQuest(e) || e.createdDay === day || e.doneDay === day) ? true : false));
+  if (events.length === st.events.length) return { data, changed: false };
+  const active = events.filter((e) => isOpenQuest(e));
+  const history = events.filter((e) => !isOpenQuest(e)).slice(-HISTORY_KEEP);
+  const nextState: VillageEventsState = { ...st, events: [...active, ...history] };
+  return { data: touchVillage(data, { ...data.village, villageEvents: nextState }, now), changed: true };
+}
+
+/**
+ * v2.2에서 폐지된 구 자동 생성기(호환용으로만 남김).
+ *  · 하루가 바뀌면: 메인 1건 + 깜짝 손님 1~2건을 새로 만든다.
+ *  · 같은 날 새 가게가 열리면: 깜짝 손님을 한 건만 더 채운다.
+ *  · 이제 앱의 어떤 경로도 이 함수를 부르지 않는다 — 구 자동 이벤트 흐름을 검증하는 호환 테스트만 쓴다.
+ */
+export function ensureVillageEventsLegacy(data: GameData, now = Date.now()): { data: GameData; changed: boolean } {
   const open = openShopJobsOf(data);
   if (open.length === 0) return { data, changed: false };
   const day = data.village.day;
@@ -1266,7 +1286,8 @@ export function restartTodayEvents(data: GameData, now = Date.now()): { data: Ga
       villageEvents: { ...st, events, skippedDay: undefined, mainDoneDay: undefined, generatedDay: undefined, shopSig: undefined },
     },
   };
-  return ensureVillageEvents(cleared, now);
+  // 구 자동 이벤트 호환용 — ‘다시 소식 받기’는 예전 생성기로 오늘의 소식을 다시 만든다
+  return ensureVillageEventsLegacy(cleared, now);
 }
 
 /** 손님 직접 초대하기 — 잠금 해제된 손님 하나를 골라 가게에 부른다 (깜짝 손님 최대 2건 유지) */

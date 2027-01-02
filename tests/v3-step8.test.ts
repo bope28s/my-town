@@ -34,7 +34,7 @@ import {
   buildSurpriseEvent,
   completeFinaleEvent,
   currentStepOf,
-  ensureVillageEvents,
+  ensureVillageEventsLegacy,
   eventsStateOf,
   finaleEventOf,
   isStarFestivalEvent,
@@ -688,7 +688,7 @@ describe('v3 8단계 ③: 앨범 · 광장 전시 · 삭제 보호 · 이벤트 
 
   it('마을 소식 — 음악실 하나만 있어도 작곡가 소식이 열리고, 멜로디 앨범을 만들면 단계가 채워진다', () => {
     let g = addShop(freeVillage(), 'p7', 'composer', '도레미');
-    g = ensureVillageEvents(g, 5000).data;
+    g = ensureVillageEventsLegacy(g, 5000).data;
     const main = activeEventsOf(g).find((e) => e.scope === 'main')!;
     expect(main).toBeTruthy();
     expect(main.steps[0].jobId).toBe('composer');
@@ -793,8 +793,8 @@ describe('v3 8단계 ③: 앨범 · 광장 전시 · 삭제 보호 · 이벤트 
     expect(g.buildings).toHaveLength(10);
     expect(checkInvariants(g)).toEqual([]);
 
-    // ensureVillageEvents 로 자연스럽게 생성
-    g = ensureVillageEvents(g, 8000).data;
+    // ensureVillageEventsLegacy 로 자연스럽게 생성
+    g = ensureVillageEventsLegacy(g, 8000).data;
     const main = activeEventsOf(g).find((e) => e.scope === 'main')!;
     expect(main).toBeTruthy();
     expect(main.title).toBe('마을 별빛 축제');
@@ -875,7 +875,7 @@ describe('v3 8단계 ③: 앨범 · 광장 전시 · 삭제 보호 · 이벤트 
     const all: JobId[] = ['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer', 'composer', 'stargazer', 'teacher', 'hotelier'];
     // 예전: 6가게 시절의 솔로 메인 소식이 아직 시작 전(step 0)으로 떠 있던 상태에서 7·8·9번째 가게를 지은 경우
     let six = gameWithShops(['baker', 'florist', 'vet', 'fashion', 'artist', 'farmer']);
-    six = ensureVillageEvents(six, 9000).data;
+    six = ensureVillageEventsLegacy(six, 9000).data;
     const oldMain = activeEventsOf(six).find((e) => e.scope === 'main')!;
     expect(isStarFestivalEvent(oldMain)).toBe(false);
     expect(oldMain.step).toBe(0);
@@ -883,7 +883,7 @@ describe('v3 8단계 ③: 앨범 · 광장 전시 · 삭제 보호 · 이벤트 
     const eight = addShop(seven, 'p10', 'stargazer', '루나');
     const nine = addShop(eight, 'p9', 'teacher', '초롱');
     const ten = addShop(nine, 'p8', 'hotelier', '하늬');
-    const upgraded = ensureVillageEvents(ten, 9100).data;
+    const upgraded = ensureVillageEventsLegacy(ten, 9100).data;
     const evs = eventsStateOf(upgraded.village).events;
     const newMain = evs.find((e) => (e.status === 'available' || e.status === 'active') && e.scope === 'main')!;
     expect(newMain.title).toBe('마을 별빛 축제');
@@ -892,13 +892,13 @@ describe('v3 8단계 ③: 앨범 · 광장 전시 · 삭제 보호 · 이벤트 
     expect(checkInvariants(upgraded)).toEqual([]);
 
     // 이미 한 단계 진행한 메인 소식은 건드리지 않는다
-    const started = ensureVillageEvents(six, 9200).data;
+    const started = ensureVillageEventsLegacy(six, 9200).data;
     const mainStarted = eventsStateOf(started.village).events.map((e) => (e.scope === 'main' && (e.status === 'available' || e.status === 'active') ? { ...e, status: 'active' as const, acceptedAt: 9250, step: 1, steps: e.steps.map((st, i) => (i === 0 ? { ...st, done: true } : st)) } : e));
     const sixStarted: GameData = { ...started, village: { ...started.village, villageEvents: { ...eventsStateOf(started.village), events: mainStarted } } };
     const sevenStarted = addShop(sixStarted, 'p7', 'composer', '도레미');
     const eightStarted = addShop(sevenStarted, 'p10', 'stargazer', '루나');
     const nineStarted = addShop(eightStarted, 'p9', 'teacher', '초롱');
-    const kept = ensureVillageEvents(nineStarted, 9300).data;
+    const kept = ensureVillageEventsLegacy(nineStarted, 9300).data;
     const keptMain = activeEventsOf(kept).find((e) => e.scope === 'main')!;
     expect(isStarFestivalEvent(keptMain)).toBe(false);
     expect(keptMain.eventId).toBe(oldMain.eventId);

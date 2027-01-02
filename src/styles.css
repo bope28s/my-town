@@ -17311,3 +17311,537 @@ body,
     font-size: 11.5px;
   }
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   v2.2 (Phase 1) — 살아있는 주민 · 서사형 생활 사건 UI
+   크림 #FFFAF0 · 갈색 #443D33 · 딥 그린 #2C624C 톤 유지
+   ═══════════════════════════════════════════════════════════════ */
+.village-opening-card {
+  position: absolute;
+  top: 54px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 26;
+  width: min(92vw, 560px);
+  max-height: calc(100% - 70px);
+  overflow-y: auto;
+  padding: 10px 14px 10px;
+  border-radius: 18px;
+  border: 2px solid #2c624c;
+  background: #fffaf0;
+  color: #443d33;
+  box-shadow: 0 8px 24px rgba(60, 50, 40, 0.24);
+  pointer-events: auto;
+}
+.village-opening-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-body);
+  font-weight: 800;
+  font-size: clamp(14px, 2vh, 17px);
+  color: #2c624c;
+  margin-bottom: 4px;
+}
+.village-opening-line {
+  margin: 2px 0;
+  font-size: clamp(12px, 1.75vh, 14.5px);
+  line-height: 1.4;
+  word-break: keep-all;
+}
+.village-opening-ok {
+  margin-top: 7px;
+  min-height: 36px;
+}
+
+/* 크루와의 대화 카드 — 마을(일상 대화) */
+.daily-talk-card {
+  position: absolute;
+  left: 12px;
+  bottom: 14px;
+  z-index: 42;
+  width: clamp(232px, 44%, 350px);
+  max-height: calc(100% - 70px);
+  overflow-y: auto;
+  padding: 9px 11px;
+  border-radius: 16px;
+  border: 2px solid #2c624c;
+  background: #fffaf0;
+  color: #443d33;
+  box-shadow: 0 8px 22px rgba(60, 50, 40, 0.26);
+  pointer-events: auto;
+}
+.daily-talk-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.daily-talk-avatar {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #eef4ea;
+  overflow: hidden;
+}
+.daily-talk-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font-family: var(--font-body);
+  font-weight: 800;
+  font-size: clamp(13px, 1.9vh, 15px);
+  color: #443d33;
+}
+.daily-talk-tag {
+  font-weight: 700;
+  font-size: clamp(10px, 1.4vh, 11.5px);
+  color: #2c624c;
+  background: #e3efe2;
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+.daily-talk-memory {
+  margin-top: 6px;
+  padding: 5px 8px;
+  border-radius: 10px;
+  background: #fff1d6;
+  color: #6a4a1c;
+  font-size: clamp(11px, 1.55vh, 12.5px);
+  line-height: 1.32;
+  word-break: keep-all;
+}
+.daily-talk-lines {
+  margin-top: 5px;
+}
+.daily-talk-line {
+  margin: 2px 0;
+  font-size: clamp(12px, 1.7vh, 14px);
+  line-height: 1.38;
+  color: #443d33;
+  word-break: keep-all;
+}
+.daily-talk-actions,
+.story-talk-actions,
+.story-scene-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+.daily-talk-actions .btn,
+.story-talk-actions .btn,
+.story-scene-actions .btn {
+  min-height: 36px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  font-size: clamp(12px, 1.6vh, 13.5px);
+}
+
+/* 이야기 한 줄 대화 카드 — 가게 실내(그리고 마을에서 크루를 눌렀을 때) */
+.story-talk-card {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 8;
+  width: clamp(228px, 46%, 340px);
+  max-height: calc(100% - 12px);
+  overflow-y: auto;
+  padding: 8px 10px;
+  border-radius: 14px;
+  border: 2px solid #2c624c;
+  background: #fffaf0;
+  color: #443d33;
+  box-shadow: 0 4px 14px rgba(60, 50, 40, 0.18);
+  pointer-events: auto;
+}
+.village-stage .story-talk-card {
+  top: 54px;
+  right: 12px;
+  z-index: 40;
+  width: clamp(232px, 44%, 350px);
+}
+.story-talk-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.story-talk-avatar {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #eef4ea;
+  overflow: hidden;
+}
+.story-talk-headtext {
+  min-width: 0;
+  flex: 1;
+}
+.story-talk-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-body);
+  font-weight: 800;
+  font-size: clamp(12px, 1.7vh, 14px);
+  color: #2c624c;
+  line-height: 1.2;
+}
+.story-talk-who {
+  font-size: clamp(10.5px, 1.45vh, 12px);
+  color: #7a6a55;
+  margin-top: 1px;
+}
+.story-talk-x {
+  min-height: 30px;
+  min-width: 30px;
+  padding: 2px;
+}
+.story-talk-line {
+  margin: 6px 0 0;
+  font-size: clamp(12px, 1.7vh, 14px);
+  line-height: 1.4;
+  color: #443d33;
+  word-break: keep-all;
+}
+.story-talk-sub {
+  margin: 5px 0 0;
+  font-size: clamp(10.5px, 1.45vh, 12px);
+  color: #6d5d48;
+  line-height: 1.32;
+}
+.story-talk-gifts {
+  margin-top: 6px;
+  padding: 6px 7px;
+  border-radius: 10px;
+  background: #f6f0e2;
+}
+.story-talk-gifts-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 800;
+  font-size: clamp(11px, 1.6vh, 13px);
+  color: #443d33;
+  margin-bottom: 4px;
+}
+.story-talk-gift-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.story-talk-gift-item {
+  border: 1.5px solid #cbbf9f;
+  border-radius: 999px;
+  background: #fffdf8;
+  color: #443d33;
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: clamp(11px, 1.5vh, 12.5px);
+  padding: 4px 9px;
+  min-height: 30px;
+  cursor: pointer;
+}
+.story-talk-gift-item:hover {
+  border-color: #2c624c;
+}
+
+/* 이야기 장면 카드(발단·여운) — 화면 아래에 잠깐 떠 있는 카드 */
+.story-scene-layer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 14px;
+  z-index: 72;
+  display: flex;
+  justify-content: center;
+  padding: 0 8px;
+  pointer-events: none;
+}
+.story-scene-card {
+  pointer-events: auto;
+  width: min(94vw, 560px);
+  max-height: 72vh;
+  overflow-y: auto;
+  padding: 10px 13px;
+  border-radius: 18px;
+  border: 2px solid #2c624c;
+  background: linear-gradient(180deg, #fffdf6 0%, #fffaf0 100%);
+  color: #443d33;
+  box-shadow: 0 10px 28px rgba(60, 50, 40, 0.3);
+  animation: event-pop 0.3s ease-out;
+}
+.story-scene-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.story-scene-ico {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #e3efe2;
+  color: #2c624c;
+}
+.story-scene-headtext {
+  min-width: 0;
+  flex: 1;
+}
+.story-scene-kind {
+  font-size: clamp(10px, 1.4vh, 11.5px);
+  font-weight: 800;
+  color: #2c624c;
+}
+.story-scene-title {
+  font-family: var(--font-body);
+  font-weight: 800;
+  font-size: clamp(14px, 2vh, 17px);
+  color: #443d33;
+  line-height: 1.2;
+}
+.story-scene-avatar {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #eef4ea;
+  overflow: hidden;
+}
+.story-scene-line {
+  margin: 7px 0 0;
+  font-size: clamp(12.5px, 1.8vh, 14.5px);
+  line-height: 1.42;
+  word-break: keep-all;
+}
+.story-scene-world {
+  margin: 3px 0 0;
+  font-size: clamp(12px, 1.7vh, 13.5px);
+  line-height: 1.38;
+  color: #4f5c4f;
+  word-break: keep-all;
+}
+.story-scene-hint {
+  margin: 4px 0 0;
+  font-size: clamp(11px, 1.55vh, 12.5px);
+  color: #6d5d48;
+}
+.story-scene-memory {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 10px;
+  background: #fff1d6;
+  color: #6a4a1c;
+  font-size: clamp(11.5px, 1.6vh, 13px);
+  line-height: 1.32;
+}
+.story-scene-rewards {
+  display: flex;
+  gap: 5px;
+  margin-top: 5px;
+}
+
+/* 수첩 ‘이야기’ 탭 */
+.story-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.story-list-lead {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: clamp(11.5px, 1.6vh, 13px);
+  color: #5f4f3a;
+  background: #f6f0e2;
+  border-radius: 12px;
+  padding: 6px 9px;
+}
+.story-section-title {
+  margin: 2px 0 4px;
+  font-size: clamp(11.5px, 1.55vh, 13px);
+  font-weight: 800;
+  color: #2c624c;
+}
+.story-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 7px 9px;
+  border-radius: 14px;
+  border: 1.5px solid #e4d7ba;
+  background: #fffdf6;
+  margin-bottom: 5px;
+}
+.story-card-avatar {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #eef4ea;
+  overflow: hidden;
+}
+.story-card-body {
+  min-width: 0;
+  flex: 1;
+}
+.story-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+.story-card-title {
+  font-size: clamp(12.5px, 1.75vh, 14.5px);
+  color: #443d33;
+}
+.story-card-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #e3efe2;
+  color: #2c624c;
+}
+.story-card-chip.offer {
+  background: #fff1d6;
+  color: #8a5a12;
+}
+.story-card-line {
+  margin-top: 2px;
+  font-size: clamp(11.5px, 1.55vh, 13px);
+  line-height: 1.34;
+  color: #4f4638;
+  word-break: keep-all;
+}
+.story-card-shop {
+  margin-top: 3px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: #7a6a55;
+}
+.story-series {
+  padding: 8px 10px;
+  border-radius: 14px;
+  border: 2px solid #2c624c;
+  background: #f3f8f0;
+}
+.story-series-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  font-size: clamp(12.5px, 1.75vh, 14px);
+  color: #443d33;
+}
+.story-series-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #2c624c;
+  color: #fffaf0;
+}
+.story-series-line {
+  margin: 4px 0 0;
+  font-size: clamp(11.5px, 1.6vh, 13px);
+  color: #3f5b4c;
+}
+.story-empty {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #f6f0e2;
+  color: #5f4f3a;
+  font-size: clamp(11.5px, 1.6vh, 13px);
+  line-height: 1.36;
+}
+.story-empty p {
+  margin: 0;
+}
+.story-done-card {
+  padding: 6px 9px;
+  border-radius: 12px;
+  background: #f6f0e2;
+  margin-bottom: 4px;
+}
+.story-done-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 800;
+  font-size: clamp(11.5px, 1.6vh, 13px);
+  color: #443d33;
+}
+.story-done-title small {
+  font-weight: 700;
+  color: #7a6a55;
+}
+.story-done-line {
+  margin-top: 2px;
+  font-size: clamp(11px, 1.5vh, 12.5px);
+  color: #5f4f3a;
+  line-height: 1.32;
+}
+
+/* 좁은 가로 화면(667×320 등) — 카드가 화면을 가리지 않게 폭·여백을 줄인다 */
+@media (max-height: 360px) {
+  .village-opening-card {
+    top: 46px;
+    padding: 7px 10px;
+  }
+  .daily-talk-card,
+  .village-stage .story-talk-card {
+    width: clamp(220px, 42%, 300px);
+    padding: 6px 8px;
+  }
+  .story-talk-card {
+    width: clamp(210px, 44%, 300px);
+    padding: 6px 8px;
+  }
+  .story-scene-card {
+    padding: 8px 10px;
+    max-height: 78vh;
+  }
+  .story-scene-avatar {
+    width: 32px;
+    height: 32px;
+  }
+}
+@media (pointer: coarse) {
+  .daily-talk-actions .btn,
+  .story-talk-actions .btn,
+  .story-scene-actions .btn,
+  .village-opening-ok {
+    min-height: 44px;
+  }
+  .story-talk-x {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}

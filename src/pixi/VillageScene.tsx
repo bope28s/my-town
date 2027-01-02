@@ -62,6 +62,10 @@ import type { FashionWorkPayload } from '../domain/types';
 import { makeSurface, rrPath } from '../render/canvas';
 import { getImage, assetSize, residentComboReady, workJobAssetsReady } from '../assets';
 import { sound } from '../audio/sound';
+import { crewScheduleOf, type CrewPlan, type CrewSchedule } from '../domain/residentSchedule';
+import { dayPhaseOf } from '../domain/dayPhase';
+import { offerMarkersOf } from '../domain/lifeStories';
+import { crewLines } from '../domain/crewMemory';
 
 /** 빈 부지 밑판(마름모) 중심은 스프라이트 기준점(def.y)보다 50px 위 — 선택 링·배지·이름표 오프셋 */
 export const PLOT_RING_OFFSET_Y = 50;
@@ -179,6 +183,8 @@ interface Props {
   onEnterBuilding: (jobId: JobId) => void;
   onPlotTap: (job: JobDefinition) => void;
   onNpcTalk: (name: string, text: string) => void;
+  /** v2.2: 가게 크루를 누르면 그 크루의 대화 카드(일상 대화 또는 이야기)를 연다 */
+  onCrewTalk?: (residentId: string, jobId: JobId | null) => void;
   onMoveBuilding?: (jobId: JobId, plotId: string) => void;
   onEmptyPlotTap?: (plotId: string, futureJob?: JobDefinition) => void;
   bindApi?: (api: VillageApi | null) => void;
@@ -285,10 +291,10 @@ interface Rect {
 }
 const overlaps = (a: Rect, b: Rect): boolean => !(a.r <= b.l || a.l >= b.r || a.b <= b.t || a.t >= b.b);
 
-export default function VillageScene({ data, reducedMotion, layoutMode = false, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, bindApi, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap, assetTick = 0, ambientAllowed = true, highlightShopJobId = null, suppressBubbles = false }: Props) {
+export default function VillageScene({ data, reducedMotion, layoutMode = false, onEnterBuilding, onPlotTap, onNpcTalk, onCrewTalk, onMoveBuilding, onEmptyPlotTap, bindApi, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap, assetTick = 0, ambientAllowed = true, highlightShopJobId = null, suppressBubbles = false }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const latest = useRef({ data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap, assetTick, ambientAllowed, highlightShopJobId, suppressBubbles });
-  latest.current = { data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap, assetTick, ambientAllowed, highlightShopJobId, suppressBubbles };
+  const latest = useRef({ data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onCrewTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap, assetTick, ambientAllowed, highlightShopJobId, suppressBubbles });
+  latest.current = { data, reducedMotion, layoutMode, onEnterBuilding, onPlotTap, onNpcTalk, onCrewTalk, onMoveBuilding, onEmptyPlotTap, onViewChange, onPlayerSelectChange, onPlayerWalkChange, onOpenNews, onPlazaWorkTap, onArriveBuilding, onArrivePlot, onConfirmCancel, spawnJobId, onGroundTap, assetTick, ambientAllowed, highlightShopJobId, suppressBubbles };
   const bindApiRef = useRef(bindApi);
   bindApiRef.current = bindApi;
   const signSyncRef = useRef<(() => void) | null>(null);
@@ -301,6 +307,8 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
   const growthSyncRef = useRef<(() => void) | null>(null);
   const wornSyncRef = useRef<(() => void) | null>(null);
   const crewSyncRef = useRef<(() => void) | null>(null);
+  const scheduleSyncRef = useRef<(() => void) | null>(null);
+  const offerDotSyncRef = useRef<(() => void) | null>(null);
   const signKey = data.buildings.map((b) => `${b.id}:${b.customName ?? ''}:${b.facade.signText}`).join('|');
   // 라운드13 — 가게 크루(주민)가 늘거나 이름·모습이 바뀌면 장면을 리마운트하지 않고 배우만 다시 만든다
   const crewKey = data.residents
@@ -324,6 +332,14 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
   const wornKey = wearSignatureOf(data);
   // v3 5단계: 마을 성장 단계가 오르면 광장·마을 풍경을 다시 그린다
   const growthKey = String(growthLevelOf(data));
+  // v2.2: 하루 동선(아침→오후→저녁)·가게·옷차림·이야기 여운이 바뀌면 주민 계획을 다시 계산한다
+  const scheduleKey = `${data.village.day}|${dayPhaseOf(data)}|${data.buildings
+    .map((b) => `${b.jobId}:${b.plotId}`)
+    .join(',')}|${wornKey}|${(data.village.lifeStories?.stories ?? []).filter((s) => s.stage === 'done').length}`;
+  // v2.2: 이야기 동기(offer)가 열린 가게 크루 위에 띄우는 ‘…’ 표시
+  const offerKey = offerMarkersOf(data)
+    .map((m) => `${m.jobId}:${m.storyId}`)
+    .join('|');
 
   // 가게 이름이 바뀌면 마을 간판·이름표를 즉시 다시 그린다
   useEffect(() => {
@@ -365,6 +381,14 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
   useEffect(() => {
     wornSyncRef.current?.();
   }, [wornKey]);
+
+  useEffect(() => {
+    scheduleSyncRef.current?.();
+  }, [scheduleKey]);
+
+  useEffect(() => {
+    offerDotSyncRef.current?.();
+  }, [offerKey, plotsKey, crewKey]);
 
   useEffect(() => {
     return () => bindApiRef.current?.(null);
@@ -843,6 +867,17 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       /** 가게 앞을 오가는 주민의 산책 타원 (없으면 제자리) */
       wander?: { cx: number; cy: number; rx: number; ry: number; speed: number; startAngle: number };
       autoTalk: boolean;
+      /** v2.2 살아있는 주민 — 하루 동선 계획(crewScheduleOf) */
+      plan?: CrewPlan | null;
+      /** 따라 걷고 있는 웨이포인트 경로와 다음 지점 */
+      route?: Array<{ x: number; y: number }> | null;
+      routeIdx?: number;
+      /** 'wander' 가게 앞 산책 · 'walking' 이동 중 · 'stay' 도착해 머묾 · 'home' 저녁 귀가 완료 */
+      state?: 'wander' | 'walking' | 'stay' | 'home';
+      /** 마지막으로 머문 자리 — 동선이 바뀔 때 출발점 */
+      place?: { x: number; y: number } | null;
+      /** 저녁 귀가 문 앞 페이드 타이머 */
+      fadeTimer?: number;
     }
 
     const guideResidents = makeGuideResidents(d0.village.id);
@@ -939,21 +974,27 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       // v2.1 — 가게 입구(문 앞 = def.y+42)에 서는 주인공과 겹치지 않게, 크루는 입구 오른쪽 앞마당을 오간다
       const cx = def ? def.x + 74 : PLAYER_HOME.x + 80 * (i + 1);
       const cy = def ? def.y + 62 : PLAYER_HOME.y;
+      // v2.2: 기본 인사·기억 대사는 crewProfiles·crewMemory 에서 (선물·이야기 여운·단짝 관계가 그대로 대사가 된다)
+      const crewLinesArr = crewLines(d, r.jobId);
       const a = makeActor(
         `res-${r.id}`,
         r.name,
         r.appearance,
         r.jobId ? jobAccent(r.jobId) : '#D9A07F',
-        [
-          `안녕! 나는 ${r.name}야. 「${shopName}」 가게를 지켜!`,
-          `${jobDef?.name ?? '가게'} 가게에 놀러 와!`,
-          '마을이 점점 커져서 정말 좋아!',
-        ],
+        crewLinesArr.length > 0
+          ? crewLinesArr
+          : [`안녕! 나는 ${r.name}야. 「${shopName}」 가게를 지켜!`, `${jobDef?.name ?? '가게'} 가게에 놀러 와!`],
         {
           residentId: r.id,
           jobId: r.jobId,
           wander: { cx, cy, rx: 24, ry: 11, speed: 0.22 + (i % 3) * 0.05, startAngle: 0.7 + i * 1.9 },
           autoTalk: false,
+          plan: null,
+          route: null,
+          routeIdx: 0,
+          state: 'wander',
+          place: { x: cx, y: cy },
+          fadeTimer: 0,
         },
         wornLookFor(d, r),
       );
@@ -1008,6 +1049,8 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       const others = d.residents.filter((r) => !r.isGuide && r.id !== mainRes?.id);
       shopResidentActors = others.map((r, i) => makeShopResidentActor(r, i, d));
       actors.push(...shopResidentActors);
+      // v2.2: 새로 만든 배우에도 지금 시간대의 하루 동선 계획을 바로 적용한다
+      scheduleSyncRef.current?.();
     };
     crewSyncRef.current = syncShopResidents;
 
@@ -1491,7 +1534,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
     };
 
     // ── 말풍선: 한 번에 딱 1개만 (겹침 없음) ──
-    let activeBubble: { actor: Actor; sprite: Sprite; timer: number; dur: number; w: number; h: number; text: string; accent: string; tailQ: number; tailEdge: BubbleTailEdge; choice: number; direct: boolean } | null = null;
+    let activeBubble: { actor: Actor; sprite: Sprite; timer: number; dur: number; w: number; h: number; text: string; accent: string; tailQ: number; tailEdge: BubbleTailEdge; choice: number; direct: boolean; world: boolean } | null = null;
     const clearBubble = () => {
       if (!activeBubble) return;
       const a = activeBubble.actor;
@@ -1501,7 +1544,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       a.sprite.texture = a.normTex;
       activeBubble = null;
     };
-    const showBubble = (a: Actor, text: string, dur = 3.5, direct = false) => {
+    const showBubble = (a: Actor, text: string, dur = 3.5, direct = false, world = false) => {
       clearBubble();
       const accent = a.key === 'mina' ? '#A8BCA1' : a.key === 'toto' ? '#7598B2' : a.key === 'player' ? '#D9A07F' : a.jobId ? jobAccent(a.jobId) : '#A8BCA1';
       const bub = getBubbleSprite(text, accent);
@@ -1509,7 +1552,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       sp.anchor.set(0.5, 1);
       sp.zIndex = 100000;
       bubbleLayer.addChild(sp);
-      activeBubble = { actor: a, sprite: sp, timer: dur, dur, w: bub.w, h: bub.h, text, accent, tailQ: 12, tailEdge: 'bottom', choice: 0, direct };
+      activeBubble = { actor: a, sprite: sp, timer: dur, dur, w: bub.w, h: bub.h, text, accent, tailQ: 12, tailEdge: 'bottom', choice: 0, direct, world };
       a.bubble = text;
       a.waveTimer = 1.6;
       a.sprite.texture = a.happyTex;
@@ -1527,10 +1570,183 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       if (direct && a.key !== 'player') latest.current.onNpcTalk(a.name, text);
     };
 
+    // ──────────────────────────────────────────────────────────
+    // v2.2 (Phase 1) 살아있는 주민 — 하루 동선(crewScheduleOf)을 가게 크루 배우에 적용
+    //  · 아침: 가게 앞 산책 · 오후: 단짝 방문 + 일반 교류/D-2 벤치/D-3 감상/D-4 옷 산책 · 저녁: 귀가(D-5)
+    //  · 도착하면 계획된 대화 묶음(talkKey)을 말풍선으로 차례로 나누고, 저녁에는 문 안으로 사라진다
+    // ──────────────────────────────────────────────────────────
+    let schedule: CrewSchedule = crewScheduleOf(latest.current.data, dayPhaseOf(latest.current.data));
+    let schedClock = 0;
+    let schedPhaseKey = '';
+    interface QueuedTalk { actor: Actor; text: string; at: number; }
+    const queuedTalks: QueuedTalk[] = [];
+    const startedTalkKeys = new Set<string>();
+    const CREW_WALK_SPEED = 96; // 월드 px/초 — 산책하듯 천천히
+
+    const crewActorByResident = (residentId: string) => shopResidentActors.find((a) => a.residentId === residentId) ?? null;
+
+    const enqueueTalkKey = (key: string | null | undefined) => {
+      if (!key || startedTalkKeys.has(key)) return;
+      startedTalkKeys.add(key);
+      const talks = schedule.talks.filter((t) => t.talkKey === key).sort((a, b) => a.order - b.order);
+      let delay = 0.25;
+      for (const t of talks) {
+        const a = crewActorByResident(t.residentId);
+        if (!a) continue;
+        queuedTalks.push({ actor: a, text: t.text, at: schedClock + delay });
+        delay += 3.0;
+      }
+    };
+
+    const applyPlanToActor = (a: Actor, plan: CrewPlan | null | undefined, keepProgress: boolean) => {
+      const prev = a.plan ?? null;
+      a.plan = plan ?? null;
+      if (!plan) {
+        a.route = null;
+        a.state = 'wander';
+        return;
+      }
+      if (keepProgress && prev && prev.zone === plan.zone && prev.talkKey === plan.talkKey && prev.anchor.x === plan.anchor.x && prev.anchor.y === plan.anchor.y) {
+        return; // 같은 계획이면 걷던 길·머물던 자리를 그대로 이어 간다
+      }
+      a.container.alpha = 1;
+      a.fadeTimer = 0;
+      if (plan.zone === 'shop') {
+        a.route = null;
+        a.state = 'wander';
+        a.place = { ...plan.shopAnchor };
+        a.x = plan.shopAnchor.x;
+        a.y = plan.shopAnchor.y;
+        a.wander = { cx: plan.shopAnchor.x, cy: plan.shopAnchor.y, rx: 24, ry: 11, speed: a.wander?.speed ?? 0.24, startAngle: a.wander?.startAngle ?? 0.7 };
+        return;
+      }
+      if (plan.zone === 'home') {
+        if (plan.route && plan.route.length > 0) {
+          const from = a.place ?? plan.shopAnchor;
+          a.x = from.x;
+          a.y = from.y;
+          a.route = plan.route;
+          a.routeIdx = 0;
+          a.state = 'walking';
+        } else {
+          a.route = null;
+          a.state = 'home';
+          a.x = plan.shopAnchor.x;
+          a.y = plan.shopAnchor.y;
+          a.place = { ...plan.shopAnchor };
+          a.fadeTimer = 2.2 + (a.phase % 1) * 1.4;
+        }
+        return;
+      }
+      if (plan.route && plan.route.length > 0) {
+        const from = a.place ?? plan.shopAnchor;
+        a.x = from.x;
+        a.y = from.y;
+        a.route = plan.route;
+        a.routeIdx = 0;
+        a.state = 'walking';
+      } else {
+        a.route = null;
+        a.state = 'stay';
+        a.x = plan.anchor.x;
+        a.y = plan.anchor.y;
+        a.place = { ...plan.anchor };
+        enqueueTalkKey(plan.talkKey);
+      }
+    };
+
+    const onCrewArrived = (a: Actor) => {
+      const plan = a.plan;
+      a.route = null;
+      a.routeIdx = 0;
+      a.moving = false;
+      if (!plan) {
+        a.state = 'wander';
+        return;
+      }
+      a.place = plan.zone === 'walk' ? { ...plan.shopAnchor } : { ...plan.anchor };
+      a.state = plan.zone === 'home' ? 'home' : 'stay';
+      if (plan.zone === 'home') {
+        a.fadeTimer = 0.9;
+      }
+      enqueueTalkKey(plan.talkKey);
+    };
+
+    const applySchedule = () => {
+      const d = latest.current.data;
+      const phase = dayPhaseOf(d);
+      const key = `${d.village.day}|${phase}`;
+      const fresh = key !== schedPhaseKey;
+      schedPhaseKey = key;
+      schedule = crewScheduleOf(d, phase);
+      if (fresh) {
+        // 새 시간대/새 날 — 대화 기록을 새로 시작하고 배우를 새 계획의 출발점에 놓는다
+        queuedTalks.length = 0;
+        startedTalkKeys.clear();
+      }
+      for (const a of shopResidentActors) {
+        const plan = schedule.plans.find((p) => p.residentId === a.residentId) ?? null;
+        applyPlanToActor(a, plan, !fresh);
+      }
+    };
+    scheduleSyncRef.current = applySchedule;
+
+    // ‘…’ 표시 — 이야기의 동기(offer)가 열린 가게 크루 위에 은은하게 (느낌표 ! 대신)
+    interface OfferDotView { jobId: JobId; sprite: Sprite; phase: number; }
+    let offerDotViews: OfferDotView[] = [];
+    const makeOfferDotsCanvas = (accent: string): HTMLCanvasElement => {
+      const { canvas, ctx } = makeSurface(46, 36, 2);
+      ctx.beginPath();
+      rrPath(ctx, 3, 3, 40, 28, 14);
+      ctx.fillStyle = '#FFFDF8';
+      ctx.fill();
+      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = accent;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(14, 29);
+      ctx.lineTo(23, 35);
+      ctx.lineTo(26, 29);
+      ctx.closePath();
+      ctx.fillStyle = '#FFFDF8';
+      ctx.fill();
+      for (const dx of [14, 23, 32]) {
+        ctx.beginPath();
+        ctx.arc(dx, 17, 2.7, 0, Math.PI * 2);
+        ctx.fillStyle = accent;
+        ctx.fill();
+      }
+      return canvas;
+    };
+    const rebuildOfferDots = () => {
+      for (const v of offerDotViews) {
+        try {
+          v.sprite.parent?.removeChild(v.sprite);
+          v.sprite.destroy();
+        } catch {
+          /* noop */
+        }
+      }
+      offerDotViews = [];
+      const d = latest.current.data;
+      offerMarkersOf(d).forEach((m, i) => {
+        const accent = jobAccent(m.jobId);
+        const sp = canvasSprite(makeOfferDotsCanvas(accent), 2);
+        sp.anchor.set(0.5, 1);
+        sp.zIndex = 80 + i;
+        sp.label = `offer-dots-${m.jobId}`;
+        eventBadgeLayer.addChild(sp);
+        offerDotViews.push({ jobId: m.jobId, sprite: sp, phase: i * 1.7 });
+      });
+    };
+    offerDotSyncRef.current = rebuildOfferDots;
+
     // 첫 말풍선은 화면의 다른 문장(힌트·토스트)이 없을 때만 조용히 띄운다
     mina.bubbleCooldown = 0.9;
     toto.lineIdx = 1;
     toto.bubbleCooldown = 3.2;
+    applySchedule();
+    rebuildOfferDots();
 
     // ── 카메라: 전체 보기(fit) / 기본 보기(포커스) — HUD 점유 영역을 뺀 자리에 맞춘다 ──
     const view = {
@@ -1942,6 +2158,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       let best: Actor | null = null;
       let bestD = Infinity;
       for (const a of actors) {
+        if (a.container.alpha <= 0.05) continue; // v2.2: 저녁에 문 안으로 사라진 크루는 눌리지 않는다
         const halfW = 46;
         if (Math.abs(lx - a.x) < halfW && ly > a.y - 152 && ly < a.y + 20) {
           const d = Math.hypot(lx - a.x, ly - (a.y - 64));
@@ -2091,9 +2308,14 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         nextLine(actor);
         return;
       }
-      // 가게 주민(새 친구들) 누르기 → 인사 말풍선
+      // 가게 주민(새 친구들) 누르기 → v2.2: 말풍선 대신 대화 카드(일상 대화 또는 이야기 한 줄)를 연다
       if (actor) {
         setPlayerSelected(false);
+        if (actor.residentId && latest.current.onCrewTalk) {
+          sound.play('tap');
+          latest.current.onCrewTalk(actor.residentId, actor.jobId ?? null);
+          return;
+        }
         nextLine(actor);
         return;
       }
@@ -2427,7 +2649,23 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
             ringVisible: playerRing.visible,
             pendingArrive: pendingArrive ? { ...pendingArrive } : null,
           },
-          residents: shopResidentActors.map((a) => ({ id: a.residentId ?? a.key, name: a.name, jobId: a.jobId ?? null, x: a.x, y: a.y, bubble: a.bubble })),
+          residents: shopResidentActors.map((a) => ({
+            id: a.residentId ?? a.key,
+            name: a.name,
+            jobId: a.jobId ?? null,
+            x: a.x,
+            y: a.y,
+            bubble: a.bubble,
+            // v2.2: 살아있는 주민 검증용 — 지금 상태·장면·계획한 목적지
+            state: a.state ?? 'wander',
+            zone: a.plan?.zone ?? 'shop',
+            scene: a.plan?.scene ?? null,
+            anchor: a.plan ? { x: a.plan.anchor.x, y: a.plan.anchor.y } : null,
+            alpha: Math.round(a.container.alpha * 100) / 100,
+          })),
+          schedulePhase: dayPhaseOf(latest.current.data),
+          talkDebug: { queued: queuedTalks.length, started: Array.from(startedTalkKeys), active: activeBubble?.text ?? null, activeWorld: activeBubble?.world ?? false, suppress: !!latest.current.suppressBubbles, ambient: !!latest.current.ambientAllowed, clock: Math.round(schedClock * 10) / 10 },
+          offerDots: offerDotViews.map((v) => ({ jobId: v.jobId, visible: v.sprite.visible, x: v.sprite.x, y: v.sprite.y })),
           guests: guestActors.map((a) => ({
             id: a.residentId ?? a.key,
             key: a.key,
@@ -2781,21 +3019,87 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
         playerRing.alpha = calm ? 0.9 : 0.8 + Math.sin(t * 3.4) * 0.2;
       }
 
-      // 새 가게 주민들: 각자 가게 앞마당을 천천히 오가며 가게를 지킨다
+      // v2.2 살아있는 주민: 하루 동선 계획에 따라 — 가게 앞 산책(wander) · 이동(walking) · 머묾(stay) · 저녁 귀가(home)
+      schedClock += dt;
       for (const a of shopResidentActors) {
-        const wd = a.wander;
-        if (!wd) continue;
         a.phase += dt * 0.9;
-        if (!calm) {
-          const ang = wd.startAngle + t * wd.speed;
-          const nx = wd.cx + Math.cos(ang) * wd.rx;
-          const ny = wd.cy + Math.sin(ang) * wd.ry;
-          if (Math.abs(nx - a.x) > 0.02) a.facing = nx >= a.x ? 1 : -1;
-          a.x = nx;
-          a.y = ny;
+        const st = a.state ?? 'wander';
+        if (st === 'walking' && a.route && a.routeIdx !== undefined) {
+          if (!calm) {
+            let remain = CREW_WALK_SPEED * dt;
+            let guard = 0;
+            while (remain > 0 && a.routeIdx < a.route.length && guard < 6) {
+              guard += 1;
+              const wp = a.route[a.routeIdx];
+              const dx = wp.x - a.x;
+              const dy = wp.y - a.y;
+              const dist = Math.hypot(dx, dy);
+              if (dist <= remain + 0.5) {
+                a.x = wp.x;
+                a.y = wp.y;
+                remain -= dist;
+                a.routeIdx += 1;
+              } else {
+                a.x += (dx / dist) * remain;
+                a.y += (dy / dist) * remain;
+                if (Math.abs(dx) > 0.3) a.facing = dx >= 0 ? 1 : -1;
+                remain = 0;
+              }
+            }
+          } else if (a.route.length > 0) {
+            // 움직임 줄이기: 걷지 않고 바로 도착
+            const last = a.route[a.route.length - 1];
+            a.x = last.x;
+            a.y = last.y;
+            a.routeIdx = a.route.length;
+          }
+          a.moving = true;
+          if (a.routeIdx >= a.route.length) onCrewArrived(a);
+        } else if (st === 'wander' && a.wander) {
+          a.moving = true;
+          const wd = a.wander;
+          if (!calm) {
+            const ang = wd.startAngle + t * wd.speed;
+            const nx = wd.cx + Math.cos(ang) * wd.rx;
+            const ny = wd.cy + Math.sin(ang) * wd.ry;
+            if (Math.abs(nx - a.x) > 0.02) a.facing = nx >= a.x ? 1 : -1;
+            a.x = nx;
+            a.y = ny;
+          } else {
+            a.x = wd.cx + Math.cos(wd.startAngle) * wd.rx;
+            a.y = wd.cy + Math.sin(wd.startAngle) * wd.ry;
+          }
         } else {
-          a.x = wd.cx + Math.cos(wd.startAngle) * wd.rx;
-          a.y = wd.cy + Math.sin(wd.startAngle) * wd.ry;
+          a.moving = false; // stay · home — 머물러 서서 상대를 바라본다
+          const plan = a.plan;
+          if (plan && plan.zone !== 'shop' && plan.zone !== 'home') {
+            a.x = plan.anchor.x;
+            a.y = plan.anchor.y;
+            if (plan.partnerId) {
+              const p = crewActorByResident(plan.partnerId);
+              if (p && Math.abs(p.x - a.x) > 4) a.facing = p.x >= a.x ? 1 : -1;
+            }
+          }
+        }
+        // 저녁 귀가(D-5): 문 앞에 도착해 인사한 뒤 문 안으로 사라진다
+        if (a.state === 'home') {
+          if (a.fadeTimer !== undefined && a.fadeTimer > 0) a.fadeTimer -= dt;
+          else if (!calm) a.container.alpha = Math.max(0, a.container.alpha - dt * 1.5);
+          else a.container.alpha = 0;
+        }
+      }
+      // ‘…’ 이야기 표시 — 크루 머리 위에 떠서 따라다닌다
+      if (offerDotViews.length > 0) {
+        const ok = clamp(0.9 / Math.max(0.05, S), 1.0, 3.0);
+        for (const v of offerDotViews) {
+          const a = shopResidentActors.find((x) => x.jobId === v.jobId);
+          if (!a) {
+            v.sprite.visible = false;
+            continue;
+          }
+          v.sprite.visible = a.container.alpha > 0.05;
+          v.sprite.scale.set(0.5 * ok, 0.5 * ok);
+          v.sprite.position.set(a.x + (a.facing >= 0 ? 30 : -30), a.y - 112 + (calm ? 0 : Math.sin(t * 2.4 + v.phase) * 2.4));
         }
       }
 
@@ -2892,7 +3196,7 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
       }
 
       // v1.3 — 주변 대사는 다른 문장(힌트·토스트·직접 탭 반응)이 없을 때만. 막히면 주변 말풍선은 바로 내린다
-      if (activeBubble && (latest.current.suppressBubbles || (!activeBubble.direct && !latest.current.ambientAllowed))) {
+      if (activeBubble && (latest.current.suppressBubbles || (!activeBubble.direct && !activeBubble.world && !latest.current.ambientAllowed))) {
         const who = activeBubble.actor;
         clearBubble();
         who.waveTimer = 0;
@@ -3100,13 +3404,26 @@ export default function VillageScene({ data, reducedMotion, layoutMode = false, 
           a.sprite.texture = a.waveTimer > 0 ? a.happyTex : a.normTex;
         }
         // 전체 보기처럼 아주 멀리 줄였을 때, 그리고 힌트·토스트가 떠 있을 때는 자동 말풍선을 멈춘다
-        if (S >= 0.25 && latest.current.ambientAllowed && !latest.current.suppressBubbles) {
-          for (const a of actors) {
-            if (!a.autoTalk) continue;
-            a.bubbleCooldown -= dt;
-            if (a.bubbleCooldown <= 0 && !activeBubble) {
-              nextLine(a, false);
-              break;
+        // v2.2: 주민끼리 나누는 일상 장면 대화는 작은 가로 화면(667×320, 기본 거리 S≈0.23)에서도 보여 준다 —
+        // 말풍선 글씨는 화면 크기 기준으로 보정되므로 세계 속 주민 대화만 최소 배율을 0.18 로 낮춘다
+        if (S >= 0.18 && !latest.current.suppressBubbles) {
+          // (안내 힌트 바가 떠 있어도 세계 속 주민 대화는 보여 준다 — 직접 누른 반응·토스트와는 겹치지 않는다)
+          if (queuedTalks.length > 0) {
+            const q = queuedTalks[0];
+            if (schedClock >= q.at) {
+              queuedTalks.shift();
+              const late = schedClock - q.at;
+              if (late > 0.3) for (const r of queuedTalks) r.at += late;
+              if (q.actor.container.alpha > 0.05) showBubble(q.actor, q.text, 2.8, false, true);
+            }
+          } else if (S >= 0.25 && latest.current.ambientAllowed) {
+            for (const a of actors) {
+              if (!a.autoTalk) continue;
+              a.bubbleCooldown -= dt;
+              if (a.bubbleCooldown <= 0 && !activeBubble) {
+                nextLine(a, false);
+                break;
+              }
             }
           }
         }

@@ -220,7 +220,15 @@ export function NewsBoardModal({ embedded = false }: { embedded?: boolean } = {}
       <div className="news-lead">
         <Icon name="info" size={15} />
         <span className="news-lead-text">
-          건물 위 노란 <b>느낌표(!)</b>를 찾아가 크루의 부탁을 <b>수락</b>하면 여기 수첩에 담겨요. 다 해결한 뒤 크루에게 <b>보고</b>하면 보상을 받아요!
+          {available.length + accepted.length > 0 ? (
+            <>
+              건물 위 노란 <b>느낌표(!)</b>를 찾아가 크루의 부탁을 <b>수락</b>하면 여기 수첩에 담겨요. 다 해결한 뒤 크루에게 <b>보고</b>하면 보상을 받아요!
+            </>
+          ) : (
+            <>
+              마을 친구가 말을 걸면, 그 이야기가 수첩 <b>‘이야기’</b>에 담겨요. 바쁘지 않을 때 가게에 들러 친구와 이야기를 나눠 보세요!
+            </>
+          )}
         </span>
       </div>
 
@@ -250,7 +258,7 @@ export function NewsBoardModal({ embedded = false }: { embedded?: boolean } = {}
           <p>
             {available.length > 0
               ? `아직 수락한 부탁이 없어요. 마을에 새 부탁 ${available.length}건이 기다려요 — 노란 느낌표(!)가 뜬 가게에 들어가 크루를 만나 보세요!`
-              : '지금은 열린 부탁이 없어요. 내일 또 새 소식이 찾아와요! 지금 손님을 직접 불러도 좋아요.'}
+              : '지금은 기다리는 부탁이 없어요. 수첩 ‘이야기’ 탭에서 마을 친구들의 이야기를 확인해 보세요!'}
           </p>
         </div>
       )}
@@ -372,16 +380,19 @@ export function NewsBoardModal({ embedded = false }: { embedded?: boolean } = {}
       )}
 
       <div className="modal-actions news-foot">
-        <button
-          className="btn btn-ghost btn-sm"
-          data-testid="news-skip-btn"
-          disabled={open.length === 0}
-          onClick={() => {
-            void skipEventsToday();
-          }}
-        >
-          <Icon name="sun" size={14} /> 오늘은 건너뛰기
-        </button>
+        {/* v2.2: 건너뛰기·다시 받기는 구 자동 부탁이 열려 있는 구 세이브에서만 보여 준다(새 규칙에서는 숨김 — 코드는 호환용 유지) */}
+        {open.length > 0 && (
+          <button
+            className="btn btn-ghost btn-sm"
+            data-testid="news-skip-btn"
+            disabled={open.length === 0}
+            onClick={() => {
+              void skipEventsToday();
+            }}
+          >
+            <Icon name="sun" size={14} /> 오늘은 건너뛰기
+          </button>
+        )}
         <button
           className="btn btn-sage btn-sm"
           data-testid="news-invite-btn"

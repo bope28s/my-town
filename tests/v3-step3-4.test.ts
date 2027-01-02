@@ -26,7 +26,7 @@ import {
   buildSurpriseEvent,
   completeFinaleEvent,
   currentStepOf,
-  ensureVillageEvents,
+  ensureVillageEventsLegacy,
   eventAttractionLine,
   eventBadgesOf,
   eventForJob,
@@ -283,7 +283,7 @@ describe('v3 3단계 ②: 작품 마을/가게 전시(광장·진열대) · 삭�
     d = displayWorkInCase(d, floristBuilding.id, florist.id, 5500).data;
     d = togglePlazaDisplay(d, florist.id, 5600).data;
     d = togglePlazaDisplay(d, baker.id, 5601).data;
-    const ensured = ensureVillageEvents(d, 6000).data;
+    const ensured = ensureVillageEventsLegacy(d, 6000).data;
     const main = activeEventsOf(ensured).find((e) => e.scope === 'main')!;
     // 이벤트 단계에 florist 작품을 사용했다고 표시해 둔다
     const withStep: GameData = {
@@ -427,7 +427,7 @@ describe('v3 4단계 ①: 방문 손님 풀 · 취향 손님 · 단골 도장(�
   });
 
   it('마을 지도에 동시에 보이는 외부 손님은 3명 이하로 제한되고 중복되지 않는다', () => {
-    let d = ensureVillageEvents(gameWithShops(['baker', 'florist']), 6000).data;
+    let d = ensureVillageEventsLegacy(gameWithShops(['baker', 'florist']), 6000).data;
     // 깜짝 손님을 두 명 더 불러 총 활성 손님이 4명이 되게 해도 노출은 3명
     d = inviteGuestToday(d, { guestId: 'g_haepi' }, 6100).data;
     d = inviteGuestToday(d, { guestId: 'g_banjjagi' }, 6200).data;
@@ -445,7 +445,7 @@ describe('v3 4단계 ①: 방문 손님 풀 · 취향 손님 · 단골 도장(�
 describe('v3 4단계 ②: 개업 가게 수 맞춤 이벤트(1·2·3·4) · 릴레이 · 숙제화 방지', () => {
   it('가게 1개: 단독 손님 의뢰·친구 방문 메인 1건 + 깜짝 손님 1~2건만 활성화된다', () => {
     const base = gameWithShops(['florist']);
-    const ensured = ensureVillageEvents(base, 6000);
+    const ensured = ensureVillageEventsLegacy(base, 6000);
     expect(ensured.changed).toBe(true);
     const active = activeEventsOf(ensured.data);
     const main = active.filter((e) => e.scope === 'main');
@@ -472,7 +472,7 @@ describe('v3 4단계 ②: 개업 가게 수 맞춤 이벤트(1·2·3·4) · 릴�
     expect(eventForJob(ensured.data, 'florist')?.event.eventId).toBe(main[0].eventId);
     expect(checkInvariants(ensured.data)).toEqual([]);
     // 멱등: 두 번 불러도 더 만들지 않는다
-    const again = ensureVillageEvents(ensured.data, 6100);
+    const again = ensureVillageEventsLegacy(ensured.data, 6100);
     expect(again.changed).toBe(false);
     expect(activeEventsOf(again.data).length).toBe(active.length);
     // 오늘 메인을 마치면 다음 날에는 친구 방문 메인으로 번갈아 새 소식이 온다 (seq 증가)
@@ -486,7 +486,7 @@ describe('v3 4단계 ②: 개업 가게 수 맞춤 이벤트(1·2·3·4) · 릴�
     expect(reported1.completion?.eventId).toBe(main[0].eventId);
     const done1 = reported1.data;
     expect(eventsStateOf(done1.village).events.find((e) => e.eventId === main[0].eventId)!.status).toBe('done');
-    const day2 = ensureVillageEvents({ ...done1, village: { ...done1.village, day: 2 } }, 6200).data;
+    const day2 = ensureVillageEventsLegacy({ ...done1, village: { ...done1.village, day: 2 } }, 6200).data;
     const main2 = activeEventsOf(day2).find((e) => e.scope === 'main')!;
     expect(main2.eventId).not.toBe(main[0].eventId);
     expect(main2.templateId).toBe('solo-visit-florist');
@@ -495,7 +495,7 @@ describe('v3 4단계 ②: 개업 가게 수 맞춤 이벤트(1·2·3·4) · 릴�
 
   it('가게 2개: 두 가게를 잇는 연계 이벤트(2단계)가 열린 두 가게만으로 구성된다', () => {
     const base = gameWithShops(['baker', 'florist']);
-    const d = ensureVillageEvents(base, 6000).data;
+    const d = ensureVillageEventsLegacy(base, 6000).data;
     const main = activeEventsOf(d).find((e) => e.scope === 'main')!;
     expect(main.kind).toBe('duo');
     expect(main.steps).toHaveLength(2);
@@ -505,7 +505,7 @@ describe('v3 4단계 ②: 개업 가게 수 맞춤 이벤트(1·2·3·4) · 릴�
     expect(main.title.length).toBeGreaterThan(4);
     expect(checkInvariants(d)).toEqual([]);
     // 다른 조합(꽃집+부티크)도 두 가게만 나온다
-    const other = ensureVillageEvents(gameWithShops(['florist', 'fashion']), 6000).data;
+    const other = ensureVillageEventsLegacy(gameWithShops(['florist', 'fashion']), 6000).data;
     const mainOther = activeEventsOf(other).find((e) => e.scope === 'main')!;
     expect(mainOther.kind).toBe('duo');
     expect(mainOther.steps.map((s) => s.jobId).sort()).toEqual(['fashion', 'florist']);
@@ -513,7 +513,7 @@ describe('v3 4단계 ②: 개업 가게 수 맞춤 이벤트(1·2·3·4) · 릴�
 
   it('가게 3개: 1/3 빵집 → 2/3 꽃집 → 3/3 광장 파티 릴레이로 자동 구성된다', () => {
     const base = gameWithShops(['baker', 'florist', 'vet']);
-    const d = ensureVillageEvents(base, 6000).data;
+    const d = ensureVillageEventsLegacy(base, 6000).data;
     const main = activeEventsOf(d).find((e) => e.scope === 'main')!;
     expect(main.kind).toBe('relay');
     expect(main.steps).toHaveLength(3);
@@ -565,7 +565,7 @@ describe('v3 4단계 ②: 개업 가게 수 맞춤 이벤트(1·2·3·4) · 릴�
   });
 
   it('가게 4개: 1/4 → 2/4 → 3/4 → 4/4 광장 파티 릴레이(4단계)가 열린 가게만으로 구성된다', () => {
-    const d = ensureVillageEvents(gameWithShops(['baker', 'florist', 'vet', 'fashion']), 6000).data;
+    const d = ensureVillageEventsLegacy(gameWithShops(['baker', 'florist', 'vet', 'fashion']), 6000).data;
     const main = activeEventsOf(d).find((e) => e.scope === 'main')!;
     expect(main.kind).toBe('relay');
     expect(main.steps).toHaveLength(4);
@@ -578,7 +578,7 @@ describe('v3 4단계 ②: 개업 가게 수 맞춤 이벤트(1·2·3·4) · 릴�
   });
 
   it('숙제화 방지: 오늘 건너뛰기 → 다시 소식 받기 → 완료 후에는 오늘 새 메인을 강제로 연쇄하지 않는다', () => {
-    let d = ensureVillageEvents(gameWithShops(['baker', 'florist']), 6000).data;
+    let d = ensureVillageEventsLegacy(gameWithShops(['baker', 'florist']), 6000).data;
     const activeBefore = activeEventsOf(d).length;
     expect(activeBefore).toBeGreaterThanOrEqual(1);
 
@@ -588,7 +588,7 @@ describe('v3 4단계 ②: 개업 가게 수 맞춤 이벤트(1·2·3·4) · 릴�
     d = skipped.data;
     expect(activeEventsOf(d)).toHaveLength(0);
     expect(eventsStateOf(d.village).skippedDay).toBe(1);
-    const afterSkipEnsure = ensureVillageEvents(d, 6200);
+    const afterSkipEnsure = ensureVillageEventsLegacy(d, 6200);
     expect(afterSkipEnsure.changed).toBe(false);
     expect(activeEventsOf(afterSkipEnsure.data)).toHaveLength(0);
 
@@ -600,12 +600,12 @@ describe('v3 4단계 ②: 개업 가게 수 맞춤 이벤트(1·2·3·4) · 릴�
     expect(eventsStateOf(d.village).skippedDay).toBeUndefined();
 
     // 다음 날에는 건너뛴 날과 상관없이 새 소식이 온다
-    const nextDaySkipped = ensureVillageEvents({ ...skipped.data, village: { ...skipped.data.village, day: 2 } }, 6400).data;
+    const nextDaySkipped = ensureVillageEventsLegacy({ ...skipped.data, village: { ...skipped.data.village, day: 2 } }, 6400).data;
     expect(activeEventsOf(nextDaySkipped).length).toBeGreaterThanOrEqual(1);
   });
 
   it('메인 이벤트를 완료하면 오늘은 새 메인을 다시 만들지 않고, 내일 다시 새 소식이 온다 (끝없는 연쇄 없음)', () => {
-    let d = ensureVillageEvents(gameWithShops(['baker']), 6000).data;
+    let d = ensureVillageEventsLegacy(gameWithShops(['baker']), 6000).data;
     const main = activeEventsOf(d).find((e) => e.scope === 'main')!;
     const work = makeWork(d, 'w-bk-main', 'baker', '고마운 쿠키', BAKER_OK);
     d = { ...d, works: [work] };
@@ -618,23 +618,23 @@ describe('v3 4단계 ②: 개업 가게 수 맞춤 이벤트(1·2·3·4) · 릴�
     const mainAfter = activeEventsOf(d).filter((e) => e.scope === 'main');
     expect(mainAfter).toHaveLength(0);
     // 같은 날 다시 ensure 해도 메인이 다시 생기지 않는다
-    const again = ensureVillageEvents(d, 6200);
+    const again = ensureVillageEventsLegacy(d, 6200);
     expect(again.changed).toBe(false);
     expect(activeEventsOf(again.data).filter((e) => e.scope === 'main')).toHaveLength(0);
     // 깜짝 손님은 최대 2건 유지
     expect(activeEventsOf(again.data).filter((e) => e.scope === 'surprise').length).toBeLessThanOrEqual(MAX_SURPRISE_EVENTS);
     // 다음 날에는 새 메인 소식이 다시 온다
-    const next = ensureVillageEvents({ ...d, village: { ...d.village, day: 2 } }, 6300).data;
+    const next = ensureVillageEventsLegacy({ ...d, village: { ...d.village, day: 2 } }, 6300).data;
     expect(activeEventsOf(next).filter((e) => e.scope === 'main')).toHaveLength(1);
   });
 
   it('같은 날 새 가게가 열리면 깜짝 손님을 한 건만 더 채우고, 활성 상한(메인 1 + 깜짝 2)을 넘지 않는다', () => {
-    let d = ensureVillageEvents(gameWithShops(['baker']), 6000).data;
+    let d = ensureVillageEventsLegacy(gameWithShops(['baker']), 6000).data;
     const beforeSur = activeEventsOf(d).filter((e) => e.scope === 'surprise').length;
     expect(beforeSur).toBe(MAX_SURPRISE_EVENTS);
     const rich: GameData = { ...d, village: { ...d.village, coins: 9999 } };
     const grown = buildShopOnPlot(rich, 'p2', 'florist', '꽃송이 꽃집', { name: '꽃친구', appearance: OTHER_APP }, 6100).data;
-    const shaped = ensureVillageEvents(grown, 6200).data;
+    const shaped = ensureVillageEventsLegacy(grown, 6200).data;
     const actives = activeEventsOf(shaped);
     expect(actives.filter((e) => e.scope === 'main')).toHaveLength(1);
     expect(actives.filter((e) => e.scope === 'surprise').length).toBeLessThanOrEqual(MAX_SURPRISE_EVENTS);
@@ -642,7 +642,7 @@ describe('v3 4단계 ②: 개업 가게 수 맞춤 이벤트(1·2·3·4) · 릴�
   });
 
   it('손님 직접 초대하기: 잠금 해제된 손님을 가게에 부르고, 깜짝 손님은 2건까지만 유지한다', () => {
-    let d = ensureVillageEvents(gameWithShops(['florist', 'fashion']), 6000).data;
+    let d = ensureVillageEventsLegacy(gameWithShops(['florist', 'fashion']), 6000).data;
     const inv = inviteGuestToday(d, { guestId: 'g_dalcom' }, 6100);
     expect(inv.ok).toBe(true);
     expect(inv.event?.guestId).toBe('g_dalcom');
@@ -672,7 +672,7 @@ describe('v3 4단계 ②: 개업 가게 수 맞춤 이벤트(1·2·3·4) · 릴�
 // ══════════════════════════════════════════════════════════════
 describe('v3 4단계 ③: 이벤트 해결 — 미니게임(주문)·이미 만든 작품 전달·finale 규칙', () => {
   it('미니게임 주문 완료(advanceEventsForWork)는 수락한 부탁 1건씩 진행하고, 보고(reportEventQuest)해야 보상·단골 도장을 준다', () => {
-    let d = ensureVillageEvents(gameWithShops(['baker', 'florist']), 6000).data;
+    let d = ensureVillageEventsLegacy(gameWithShops(['baker', 'florist']), 6000).data;
     const main = activeEventsOf(d).find((e) => e.scope === 'main')!;
     expect(main.kind).toBe('duo');
     expect(main.steps[0].jobId).toBe('baker');
@@ -738,7 +738,7 @@ describe('v3 4단계 ③: 이벤트 해결 — 미니게임(주문)·이미 만�
   });
 
   it('이미 만든 작품으로 참여하기: 같은 종류면 단계가 해결되고, 다른 종류·없는 작품은 거절된다', () => {
-    let d = ensureVillageEvents(gameWithShops(['baker', 'florist']), 6000).data;
+    let d = ensureVillageEventsLegacy(gameWithShops(['baker', 'florist']), 6000).data;
     const main = activeEventsOf(d).find((e) => e.scope === 'main')!;
     const bk = makeWork(d, 'w-exist-bk', 'baker', '이미 만든 쿠키', BAKER_OK);
     const fl = makeWork(d, 'w-exist-fl', 'florist', '이미 만든 꽃', FLORIST_OK, 5001);
@@ -767,7 +767,7 @@ describe('v3 4단계 ③: 이벤트 해결 — 미니게임(주문)·이미 만�
   });
 
   it('광장 파티가 아닌 단계는 finale 로 끝낼 수 없고, 광장 파티 단계는 작품 전달로 끝낼 수 없다', () => {
-    const d = ensureVillageEvents(gameWithShops(['baker', 'florist', 'vet']), 6000).data;
+    const d = ensureVillageEventsLegacy(gameWithShops(['baker', 'florist', 'vet']), 6000).data;
     const main = activeEventsOf(d).find((e) => e.scope === 'main')!;
     expect(completeFinaleEvent(d, main.eventId, 7000).ok).toBe(false); // 아직 1/3 빵집 단계
     const work = makeWork(d, 'w-t', 'baker', '쿠키', BAKER_OK);
@@ -810,7 +810,7 @@ describe('v3 4단계 ④: 기존 4종 세이브 100% 호환 · 저장 안정성 
       expect(eventsStateOf(stripped.village).events).toEqual([]);
       expect(plazaDisplayIdsOf(stripped.village)).toEqual([]);
       expect(guestLinesFor(stripped, 'g_dalcom').length).toBeGreaterThan(0);
-      const ensured = ensureVillageEvents(stripped, 6000);
+      const ensured = ensureVillageEventsLegacy(stripped, 6000);
       expect(ensured.changed).toBe(true);
       expect(activeEventsOf(ensured.data).length).toBeGreaterThanOrEqual(1);
       expect(activeEventsOf(ensured.data).filter((e) => e.scope === 'main')).toHaveLength(1);
@@ -824,7 +824,7 @@ describe('v3 4단계 ④: 기존 4종 세이브 100% 호환 · 저장 안정성 
   });
 
   it('백업 내보내기 → 가져오기에서 착용 옷·광장 전시·이벤트 작품 참조·손님 기억이 새 ID로 안전하게 옮겨진다', () => {
-    let d = ensureVillageEvents(gameWithShops(['baker', 'florist', 'fashion']), 6000).data;
+    let d = ensureVillageEventsLegacy(gameWithShops(['baker', 'florist', 'fashion']), 6000).data;
     const dress = makeWork(d, 'w-dress', 'fashion', '백업 드레스', FASHION_OK, 5001);
     const flower = makeWork(d, 'w-flower', 'florist', '백업 꽃다발', FLORIST_OK, 5002);
     d = { ...d, works: [dress, flower] };
@@ -864,11 +864,11 @@ describe('v3 4단계 ④: 기존 4종 세이브 100% 호환 · 저장 안정성 
     }
   });
 
-  it('store: 마을에 들어오면 ensureEventsToday 가 소식을 보장·저장하고, 부탁 수락 → 주문 완료(보고 대기) → 크루 보고 축하 카드·코인·단골이 반영된다', async () => {
-    const base = createInitialGame(1, '꽃소식 마을', 'florist', '하늘이', APP, 1000, '꽃송이 꽃집', { plotId: 'p1', startMode: 'empty' });
+  it('store(구 세이브 호환): 이미 열린 자동 소식이 있는 저장은 ensureEventsToday 가 그대로 유지하고, 부탁 수락 → 주문 완료(보고 대기) → 크루 보고 축하 카드·코인·단골이 반영된다', async () => {
+    // v2.2(Phase 1, D3-A): 새 자동 생성은 폐지 — 구 세이브에 이미 열려 있는 자동 소식만 기존 방식으로 마무리한다
+    const fresh = createInitialGame(1, '꽃소식 마을', 'florist', '하늘이', APP, 1000, '꽃송이 꽃집', { plotId: 'p1', startMode: 'empty' });
+    const base = ensureVillageEventsLegacy(fresh, 900).data;
     const db = await storeWithSavedGame(base);
-    // continueGame 직후에는 아직 소식이 없다(기존 저장 테스트와 격리) → 마을 진입 시 보장
-    expect(useGame.getState().data!.village.villageEvents).toBeUndefined();
     useGame.getState().ensureEventsToday();
     const st1 = useGame.getState();
     const active = activeEventsOf(st1.data!);
@@ -922,7 +922,7 @@ describe('v3 4단계 ④: 기존 4종 세이브 100% 호환 · 저장 안정성 
   });
 
   it('store: 광장 전시·옷 입히기·건너뛰기·다시 받기·손님 초대·finale 파티가 저장까지 이어진다', async () => {
-    const base = ensureVillageEvents(gameWithShops(['florist', 'fashion']), 3000).data;
+    const base = ensureVillageEventsLegacy(gameWithShops(['florist', 'fashion']), 3000).data;
     await storeWithSavedGame(base);
     useGame.getState().ensureEventsToday();
     // 작품을 하나 넣어 둔다 (기존 세션 데이터에 직접)
@@ -983,9 +983,11 @@ describe('v3 4단계 ④: 기존 4종 세이브 100% 호환 · 저장 안정성 
     expect(checkInvariants(useGame.getState().data!)).toEqual([]);
   });
 
-  it('기존 4종 마을 세이브에서 continueGame → ensureEventsToday → 주문 완료가 오류 없이 동작한다', async () => {
+  it('기존 4종 마을의 구 세이브(열린 자동 소식 있음): continueGame → ensureEventsToday 가 열린 소식을 유지하고 오류 없이 동작한다', async () => {
     for (const jobId of OPEN_JOB_IDS) {
-      const base = createInitialGame(1, `${JOB_BY_ID[jobId].name} 소식`, jobId, '하늘이', APP, 1000, undefined, { plotId: 'p1', startMode: 'empty' });
+      const fresh = createInitialGame(1, `${JOB_BY_ID[jobId].name} 소식`, jobId, '하늘이', APP, 1000, undefined, { plotId: 'p1', startMode: 'empty' });
+      // 구 세이브처럼 예전 자동 생성기가 만든 열린 소식이 이미 들어 있는 상태
+      const base = ensureVillageEventsLegacy(fresh, 900).data;
       await storeWithSavedGame(base);
       useGame.getState().ensureEventsToday();
       const d = useGame.getState().data!;

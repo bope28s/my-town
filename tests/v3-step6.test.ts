@@ -31,7 +31,7 @@ import {
   buildMainEvent,
   buildSurpriseEvent,
   currentStepOf,
-  ensureVillageEvents,
+  ensureVillageEventsLegacy,
   eventsStateOf,
   plazaDisplayIdsOf,
   plazaDisplayWorksOf,
@@ -689,7 +689,7 @@ describe('v3 6단계 ③: 앨범 · 광장 전시 · 삭제 보호 · 이벤트 
 
   it('마을 소식 — 예술가 가게 하나만 있어도 그림 소식이 열리고, 그림을 그리면 단계가 채워진다', () => {
     let g = addShop(freeVillage(), 'p6', 'artist', '그림이');
-    g = ensureVillageEvents(g, 5000).data;
+    g = ensureVillageEventsLegacy(g, 5000).data;
     const active = activeEventsOf(g);
     const main = active.find((e) => e.scope === 'main')!;
     expect(main).toBeTruthy();

@@ -10,6 +10,9 @@ import { canBeTabletop, isTabletopHost } from '../domain/tabletop';
 import { getShopName, displayedWorkIdsOf, visiblePlacementsForBuilding } from '../domain/logic';
 import { greeterOfShop, protagonistNameOf, protagonistOf } from '../domain/firstJob';
 import { interiorQuestForJob, SHOP_SHORT } from '../domain/villageEvents';
+import { storyForShop } from '../domain/lifeStories';
+import StoryTalkCard from '../components/StoryTalkCard';
+import DailyTalkCard from '../components/DailyTalkCard';
 import { BUBBLE_SHOW_MS } from '../domain/v13';
 import { workPayloadOf } from '../render/works';
 import { itemThumbUrl, themeSwatchUrl } from '../render/items';
@@ -176,6 +179,7 @@ export default function InteriorScreen() {
     setDecorMode(false);
     setMenuOpen(false);
     setEventDismissedId(null);
+    setTalkMode(null);
   }, [building?.id]);
 
   // v1.3 — 크루 말풍선: 입장 직후 3.5초만 보였다가 사라진다. 탭하면 다시 3.5초
@@ -274,6 +278,17 @@ export default function InteriorScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // v2.2 (Phase 1 · 축 6/축 4) — 이 가게 크루가 꺼낼 이야기(발단·동기·진행)와 대화 카드 상태
+  const storyView = data && building ? storyForShop(data, building.jobId) : null;
+  const storySig = storyView ? `${storyView.story.id}:${storyView.story.stage}` : '';
+  const [talkMode, setTalkMode] = useState<'story' | 'daily' | null>(null);
+  // 새 이야기 동기(offer)·발단이 생기면 크루가 먼저 이야기를 꺼낸다 (같은 이야기에서는 다시 열지 않음)
+  useEffect(() => {
+    if (!storyView) return;
+    if (storyView.phase === 'offer' || storyView.phase === 'prologue') setTalkMode('story');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storySig, building?.jobId]);
+
   if (!data || !building) return null;
   const jobDef = JOB_BY_ID[building.jobId];
   const nameSuggestions = SHOP_NAME_SUGGESTIONS[building.jobId] ?? SHOP_NAME_SUGGESTIONS.baker;
@@ -325,9 +340,14 @@ export default function InteriorScreen() {
       ? { label: '✓', color: '#A8D5B5' }
       : { label: '!', color: '#F4C95D' }
     : null;
-  // 크루를 탭하면 말풍선(+부탁 카드)을 3.5초 다시 보여 준다 — 수락·보고는 그 카드에서
+  // 크루를 탭하면 — v2.2: 이야기(동기·발단·이 가게 차례)가 있으면 이야기 카드, 아니면 일상 대화(무제한) + 말풍선
   const onCrewTap = () => {
     sound.play('tap');
+    if (storyView && (storyView.phase === 'offer' || storyView.phase === 'prologue' || storyView.phase === 'active_here')) {
+      setTalkMode('story');
+      return;
+    }
+    setTalkMode('daily');
     showCrewBubble();
   };
   const currentTheme = (item: ItemDefinition) =>
@@ -816,6 +836,14 @@ export default function InteriorScreen() {
                 )}
               </div>
             </div>
+          )}
+
+          {/* v2.2 — 이야기 한 줄 대화 카드 · 일상 대화 카드 (구 자동 부탁 카드는 구 세이브 호환 전용으로만 남는다) */}
+          {talkMode === 'story' && !decorMode && (
+            <StoryTalkCard jobId={building.jobId} onClose={() => setTalkMode(null)} />
+          )}
+          {talkMode === 'daily' && !decorMode && (
+            <DailyTalkCard jobId={building.jobId} onClose={() => setTalkMode(null)} />
           )}
 
           {data.works.length >= 200 && (

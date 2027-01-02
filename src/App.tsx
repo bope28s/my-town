@@ -12,6 +12,7 @@ import BuildShopModal from './components/BuildShopModal';
 import SettingsModal from './components/SettingsModal';
 import { TodayModal, HelpModal, ToastLayer, RotateOverlay } from './components/Modals';
 import NotebookModal from './components/NotebookModal';
+import StorySceneModal from './components/StorySceneModal';
 import { NewsBoardModal, EventCelebration, GrowthCelebration } from './components/NewsBoardModal';
 import UpdateBanner from './components/UpdateBanner';
 import SaveStatus from './components/SaveStatus';
@@ -511,6 +512,7 @@ export default function App() {
       {modal === 'notebook' && <NotebookModal />}
       <EventCelebration />
       <GrowthCelebration />
+      <StorySceneModal />
       <RotateOverlay />
     </div>
   );

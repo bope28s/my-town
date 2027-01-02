@@ -100,8 +100,133 @@ export interface Village {
   farmerCodex?: FarmerCodexEntry[];
   /** 2차 개편(동물병원): 완치돼 마을에 놀러 오는 동물 친구 목록 (동물별 최신 1건, 최대 4마리) */
   curedVisitors?: CuredVisitor[];
+  /** v2.2(Phase 1): 하루 시간대 상태 — 아침 → 활동 2회 오후 → 활동 4회 저녁. 없으면 활동 수로 계산 */
+  dayPhase?: DayPhase;
+  /** v2.2(Phase 1): 오늘의 활동 횟수 (작품 완성·이야기 완료·손님 맞이). 하루가 바뀌면 0 */
+  dayActions?: number;
+  /** v2.2(Phase 1): 서사형 생활 사건 엔진 — 발단→동기→여운 이야기와 연작 골격. 없으면 빈 상태 */
+  lifeStories?: LifeStoriesState;
+  /** v2.2(Phase 1): 새 마을 첫 오프닝 인사를 봤는지 */
+  openingSeen?: boolean;
   createdAt: number;
   updatedAt: number;
+}
+
+/** v2.2 — 하루 시간대 (조명 연출은 v2.4 Phase 3, 상태 기준은 Phase 1부터) */
+export type DayPhase = 'morning' | 'afternoon' | 'evening';
+
+/** 생활 이야기 단계 — 발단(prologue) → 동기·참여(offer) → 진행(active) → 여운 완료(done) / 접기(dropped) */
+export type LifeStoryStage = 'prologue' | 'offer' | 'active' | 'done' | 'dropped';
+/** 발단의 종류 */
+export type LifeStoryPrologueKind = 'shop-open' | 'work-made' | 'guest-visit' | 'evening' | 'talk' | 'morning' | 'series';
+/** 참여 방식 — 'make' 작품 만들기 · 'gift' 이미 만든 작품 선물 · 'join' 대화로 참여만 */
+export type LifeStoryAcceptKind = 'make' | 'gift' | 'join';
+
+export interface LifeStoryPrologue {
+  kind: LifeStoryPrologueKind;
+  /** 이야기를 꺼낸 가게(크루) — 손님이 꺼낸 이야기면 null */
+  speakerJobId: JobId | null;
+  guestId?: string | null;
+  /** 1~2문장. 먼저 일어난 작은 사건만 말한다(부탁 금지) */
+  line: string;
+  day: number;
+  /** 플레이어가 이 발단 장면을 봤는지 */
+  seen?: boolean;
+}
+
+export interface LifeStoryMotive {
+  /** 부탁하는 가게(크루) */
+  fromJobId: JobId;
+  /** 부탁을 위해 찾아갈 가게 */
+  aboutJobId?: JobId | null;
+  /** 그 인물(크루) — 여운 반응의 주인공 */
+  aboutResidentId?: string | null;
+  /** 왜 이 부탁을 하는지(인물·상황·감정)가 담긴 한 줄 */
+  line: string;
+  acceptKind?: LifeStoryAcceptKind;
+}
+
+export interface LifeStoryAfterglow {
+  /** 해결 순간 반응하는 인물의 한 줄 */
+  reactLine: string;
+  /** 마을 변화 한 줄 */
+  worldLine: string;
+  /** 추억첩에 남는 ‘이야기 한 줄’ */
+  memoryLine: string;
+  /** 다음 날 다시 만나면 그 인물이 건네는 기억 대사 */
+  tomorrowLine?: string;
+  /** 흔적이 바뀌는 직업 (v2.3 Phase 2에서 사용) */
+  trace?: WorkKind | null;
+  /** 한 컷이 만들어지면 (v3.0 Phase 4에서 사용) */
+  tableauId?: string | null;
+  done?: boolean;
+  doneDay?: number;
+}
+
+/** 생활 이야기 한 편 — 발단→동기→여운 3단 미니 서사. steps 가 비면 부탁 없는 사건 */
+export interface LifeStory {
+  id: string;
+  templateId: string;
+  title: string;
+  stage: LifeStoryStage;
+  prologue: LifeStoryPrologue;
+  motive: LifeStoryMotive | null;
+  /** 부탁 단계 — 기존 EventStep 구조 재사용 */
+  steps: EventStep[];
+  step: number;
+  afterglow: LifeStoryAfterglow;
+  /** 어떤 작품에서 이어졌는지(여운·중복 방지) */
+  fromWorkId?: string | null;
+  fromWorkKind?: WorkKind | null;
+  /** 연작에서 파생된 편이면 그 id */
+  seriesId?: string | null;
+  reward: { coins: number; xp: number };
+  createdAt: number;
+  updatedAt: number;
+  day: number;
+}
+
+/** 며칠 이어지는 짧은 연작의 한 편 */
+export interface StorySeriesEpisode {
+  ep: number;
+  day: number;
+  line: string;
+  seen: boolean;
+  playerJoined: boolean;
+  jobId?: JobId | null;
+}
+
+/** 며칠 이어지는 짧은 연작 — 게임 속 날짜(village.day)만 쓴다 */
+export interface StorySeries {
+  id: string;
+  templateId: string;
+  title: string;
+  totalEpisodes: number;
+  startedDay: number;
+  /** 편별 공개 일차: startedDay + offsets */
+  episodeDays: number[];
+  episodes: StorySeriesEpisode[];
+  /** 현재 공개된 마지막 편 */
+  episode: number;
+  /** 광장 사건이 열리는 날 */
+  finaleDay: number;
+  status: 'running' | 'finale' | 'done';
+  contributedJobIds?: WorkKind[];
+  tableauId?: string | null;
+}
+
+export interface LifeStoriesState {
+  /** 최신 LIFE_STORY_KEEP 편 (완료·접힘 포함) */
+  stories: LifeStory[];
+  seq?: number;
+  /** 오늘 새 기본 자동 사건을 시작한 날 (일상 대화·연작 자동 진행은 세지 않는다) */
+  lastSpawnDay?: number;
+  /** 오늘의 아침 손님 1명(어제 만든 작품을 보고 찾아옴) */
+  morningGuest?: { day: number; guestId: string; eventId?: string | null } | null;
+  /** 이미 소비한 트리거 표시(같은 작품으로 두 번 이야기하지 않게) — 최신 40개 */
+  usedTriggers?: string[];
+  /** 며칠 이어지는 연작 — 진행 중 1편 + 지난 기록 (최신 SERIES_KEEP = 5편) */
+  series?: StorySeries[];
 }
 
 /** 마을 추억첩 한 장의 종류 */

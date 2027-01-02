@@ -73,6 +73,7 @@ import {
   validateMemoryBook,
 } from './villageMemory';
 import { clampGrowthLevel, MAX_GROWTH_LEVEL } from './villageGrowth';
+import { crewProfileOf } from '../data/crewProfiles';
 
 /** 주문 기록 보관 상한 — 넘으면 오래된 완료 주문부터 정리하고 누적 수는 village.orderCounts 에 남긴다 */
 export const MAX_STORED_MISSIONS = 150;
@@ -522,6 +523,8 @@ export function buildShopOnPlot(
   const slotId = data.village.slotId;
   const building: Building = { ...makeBuildingFor(slotId, villageId, jobId, shopNameRaw, now), plotId };
   const newPlacements = makeDefaultPlacementsFor(slotId, villageId, building, now);
+  // v2.2 (축 4) — 크루마다 성격·취향·가상 생일을 프로필에서 넣는다(더미값 대신)
+  const crewProfile = crewProfileOf(jobId);
   const resident: Resident = {
     id: `r-s${slotId}-${jobId}`,
     villageId,
@@ -529,9 +532,9 @@ export function buildShopOnPlot(
     jobId,
     appearance: residentInput.appearance,
     outfitRefs: [],
-    personality: '우리 마을 새 친구',
-    preferences: { color: '초록색', food: '딸기 우유', hobby: '마을 산책' },
-    fictionalBirthday: '가을 3일',
+    personality: crewProfile?.personality ?? '우리 마을 새 친구',
+    preferences: crewProfile ? { ...crewProfile.likes } : { color: '초록색', food: '딸기 우유', hobby: '마을 산책' },
+    fictionalBirthday: crewProfile?.birthday ?? '가을 3일',
     petRef: null,
     isGuide: false,
   };
@@ -1813,7 +1816,19 @@ export function deleteWork(data: GameData, workId: string, now = Date.now()): Ga
               })),
             }
           : ev;
-        return { ...v, ...(plaza !== undefined ? { plazaDisplay: plaza } : {}), ...(stamps !== undefined ? { guestStamps: stamps } : {}), ...(villageEvents !== undefined ? { villageEvents } : {}) };
+        const ls = v.lifeStories;
+        // v2.2 — 생활 이야기의 작품 참조도 안전하게 비운다(진행 상태는 유지 — 추억 카드·기억 대사는 토큰으로 남는다)
+        const lifeStories = ls
+          ? {
+              ...ls,
+              stories: (ls.stories ?? []).map((s) => ({
+                ...s,
+                fromWorkId: s.fromWorkId === workId ? null : s.fromWorkId,
+                steps: (s.steps ?? []).map((st) => (st.workId === workId ? { ...st, workId: null } : st)),
+              })),
+            }
+          : ls;
+        return { ...v, ...(plaza !== undefined ? { plazaDisplay: plaza } : {}), ...(stamps !== undefined ? { guestStamps: stamps } : {}), ...(villageEvents !== undefined ? { villageEvents } : {}), ...(lifeStories !== undefined ? { lifeStories } : {}) };
       })()
     : data.village;
   return touch({ ...data, works: cleanedWorks, placements: remainingPlacements, buildings, residents, village }, now);
@@ -1834,6 +1849,10 @@ export function buildBackup(data: GameData, now = Date.now()): BackupFile {
       residents: (e.residents ?? []).map((r) => ({ ...r, appearance: { ...r.appearance } })),
       ...(e.work ? { work: { ...e.work, colors: [...(e.work.colors ?? [])] } } : {}),
     }));
+  }
+  // v2.2 — 생활 이야기·연작은 작은 배열이라 통째로 깊은 복사해 내보낸다
+  if (data.village.lifeStories) {
+    village.lifeStories = JSON.parse(JSON.stringify(data.village.lifeStories));
   }
   return {
     format: 'my-town-backup',
@@ -2305,6 +2324,26 @@ export function validateBackupObject(raw: unknown, opts?: { targetSlotId?: SlotI
       const gl = village.growthLevel;
       if (typeof gl !== 'number' || !Number.isInteger(gl) || gl < 1 || gl > MAX_GROWTH_LEVEL) errors.push('마을 성장 단계가 잘못됐어요.');
     }
+    // v2.2: 하루 시간대·생활 이야기 — 있으면 모양만 확인한다(기존 백업에는 없다)
+    if (village.dayPhase !== undefined && village.dayPhase !== 'morning' && village.dayPhase !== 'afternoon' && village.dayPhase !== 'evening') {
+      errors.push('하루 시간대 정보가 잘못됐어요.');
+    }
+    if (village.dayActions !== undefined && (typeof village.dayActions !== 'number' || !Number.isFinite(village.dayActions) || village.dayActions < 0)) {
+      errors.push('오늘의 활동 정보가 잘못됐어요.');
+    }
+    if (village.lifeStories !== undefined) {
+      const ls = village.lifeStories as unknown;
+      if (!isObj(ls) || !Array.isArray((ls as Record<string, unknown>).stories)) errors.push('생활 이야기 정보가 잘못됐어요.');
+      else {
+        const stories = (ls as { stories: unknown[] }).stories;
+        if (stories.length > 60) errors.push('생활 이야기 정보가 잘못됐어요.');
+        else if (stories.some((s) => !isObj(s) || typeof (s as Record<string, unknown>).id !== 'string' || typeof (s as Record<string, unknown>).stage !== 'string')) {
+          errors.push('생활 이야기 정보가 잘못됐어요.');
+        }
+      }
+      const series = (ls as Record<string, unknown>).series;
+      if (series !== undefined && !Array.isArray(series)) errors.push('연작 정보가 잘못됐어요.');
+    }
   }
   // 빈 마을(무직 주인공 시작)은 아직 가게가 하나도 없을 수 있다
   const emptyStartVillage = isObj(village) && village.startMode === 'empty';
@@ -2671,6 +2710,22 @@ export function importBackupToData(backup: BackupFile, targetSlotId: SlotId, now
       })),
     };
   }
+  // v2.2 — 생활 이야기의 작품 참조도 새 ID로 옮긴다(작품을 지워도 이야기는 토큰으로 남는다)
+  if (village.lifeStories) {
+    const ls = village.lifeStories;
+    village.lifeStories = {
+      ...ls,
+      stories: (Array.isArray(ls.stories) ? ls.stories : []).map((s) => ({
+        ...s,
+        fromWorkId: s.fromWorkId ? workMap.get(s.fromWorkId) ?? null : s.fromWorkId ?? null,
+        steps: (s.steps ?? []).map((st) => (st.workId ? { ...st, workId: workMap.get(st.workId) ?? null } : st)),
+      })),
+      series: Array.isArray(ls.series) ? ls.series : undefined,
+    };
+    if (village.lifeStories.series === undefined) delete village.lifeStories.series;
+  }
+  if (village.dayActions !== undefined && (typeof village.dayActions !== 'number' || !Number.isFinite(village.dayActions))) delete village.dayActions;
+  if (village.dayPhase !== undefined && village.dayPhase !== 'morning' && village.dayPhase !== 'afternoon' && village.dayPhase !== 'evening') delete village.dayPhase;
 
   // 배치 ID를 새로 만들면서 옛 ID → 새 ID 대응표를 만든다 — 탁자 위 소품의 hostPlacementId 도 새 받침 가구 ID로 바꾼다
   const placementIdMap = new Map<string, string>();
@@ -2872,6 +2927,35 @@ export function checkInvariants(data: GameData): string[] {
       const activeSurprise = vev.events.filter((e) => e.status === 'active' && e.scope === 'surprise').length;
       if (activeSurprise > 2) issues.push('활성 깜짝 손님이 너무 많아요');
     }
+  }
+  // v2.2 — 하루 시간대·생활 이야기 선택 필드(있을 때만 검사해 기존 세이브를 막지 않는다)
+  if (data.village.dayActions !== undefined && (!Number.isInteger(data.village.dayActions) || data.village.dayActions < 0)) issues.push('오늘의 활동 횟수가 잘못됐어요');
+  if (data.village.dayPhase !== undefined && data.village.dayPhase !== 'morning' && data.village.dayPhase !== 'afternoon' && data.village.dayPhase !== 'evening') issues.push('하루 시간대가 잘못됐어요');
+  const ls = data.village.lifeStories;
+  if (ls !== undefined) {
+    if (!Array.isArray(ls.stories)) issues.push('생활 이야기 목록이 잘못됐어요');
+    else {
+      if (ls.stories.length > 24) issues.push('생활 이야기가 너무 많아요');
+      const seen = new Set<string>();
+      const validStages = new Set(['prologue', 'offer', 'active', 'done', 'dropped']);
+      for (const s of ls.stories) {
+        if (!s || typeof s.id !== 'string' || !s.id) {
+          issues.push('생활 이야기 ID가 잘못됐어요');
+          continue;
+        }
+        if (seen.has(s.id)) issues.push('생활 이야기 ID 중복');
+        seen.add(s.id);
+        if (!validStages.has(s.stage)) issues.push('생활 이야기 단계가 잘못됐어요');
+        if (!s.afterglow || typeof s.afterglow.memoryLine !== 'string') issues.push('생활 이야기 여운이 잘못됐어요');
+        for (const st of s.steps ?? []) {
+          if (st.workId && !workIds.has(st.workId)) issues.push('생활 이야기가 없는 작품을 가리켜요');
+        }
+        if (s.fromWorkId && !workIds.has(s.fromWorkId)) issues.push('생활 이야기가 없는 작품에서 시작됐어요');
+      }
+      const activeStories = ls.stories.filter((s) => s.stage === 'active').length;
+      if (activeStories > 1) issues.push('진행 중인 생활 부탁이 너무 많아요');
+    }
+    if (ls.series !== undefined && !Array.isArray(ls.series)) issues.push('연작 목록이 잘못됐어요');
   }
   return issues;
 }

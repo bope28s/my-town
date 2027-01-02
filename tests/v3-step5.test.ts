@@ -38,7 +38,7 @@ import {
   advanceEventsForWork,
   completeFinaleEvent,
   currentStepOf,
-  ensureVillageEvents,
+  ensureVillageEventsLegacy,
   eventsStateOf,
   applyGuestStamp,
 } from '../src/domain/villageEvents';
@@ -286,8 +286,8 @@ describe('v3 5단계 ①: 무직 주인공 시작 + 건물별 전담 크루', ()
     const kinds1 = memoryBookOf(data1.village).map((e) => e.kind);
     expect(kinds1).toContain('shop');
     expect(kinds1).toContain('growth');
-    // 이벤트도 첫 가게에 맞춰 만들어졌다
-    expect(activeEventsOf(data1).length).toBeGreaterThan(0);
+    // v2.2(Phase 1, D3-A): 건물을 지어도 자동 ! 부탁은 하나도 생기지 않는다
+    expect(activeEventsOf(data1)).toHaveLength(0);
 
     // ② [직접 꾸미기] — 두 번째 가게(빵집)는 이름·외형을 바꿔 전담 크루를 만든다
     const richData = rich(data1, 500);
@@ -345,7 +345,7 @@ describe('v3 5단계 ②: 마을 추억첩 (경량 스냅샷 · 삭제 보호 ·
 
   it('이벤트 완료·단골 달성도 추억첩에 기록되고, 참여 작품을 지워도 카드가 유지된다', () => {
     let g = addShop(freeVillage(), 'p1', 'baker', '콩이');
-    g = ensureVillageEvents(g, 5000).data;
+    g = ensureVillageEventsLegacy(g, 5000).data;
     let guard = 0;
     let completedGuestId: string | null = null;
     while (guard < 8) {
@@ -672,7 +672,7 @@ describe('v3 5단계 ③: 마을 성장 (광장 분수 · 꽃 화단 · 거리 �
     let g = addShop(freeVillage(), 'p1', 'baker', '콩이');
     expect(g.village.growthLevel).toBe(2);
     g = { ...g, village: { ...g.village, completedEvents: ['a', 'b', 'c'] } }; // 2 + 3 = 5점 (아직 2단계)
-    g = ensureVillageEvents(g, 5000).data;
+    g = ensureVillageEventsLegacy(g, 5000).data;
     let lastCompletion: { growthLevel?: number } | null = null;
     let guard = 0;
     while (guard < 6) {
