@@ -9,6 +9,8 @@
  *  · reducedMotion 이면 반짝임·둥실임 같은 자동 애니메이션을 생략한 정적 연출로 그린다.
  *  · v3.0 후속 — 풍선·가랜드·파티 테이블·선물 상자·무대 배너·랜턴 6종은 마을·우리 집과 같은
  *    3D 클레이 PNG(public/assets/stage/) Sprite 로 그린다. PNG 가 아직 없을 때만 기존 2D 도형으로 폴백한다.
+ *  · v3.0 후속(clay cake) — 생일 파티 테이블 위 2D 초 2개를 3D 클레이 딸기 크림 케이크(촛불 2개,
+ *    public/assets/stage/birthday-cake.png) Sprite 하나로 교체했다. PNG 가 없을 때만 예전 2D 초 2개로 폴백한다.
  */
 import { Container, Graphics, Sprite, canvasSprite, makeLayer, texFromCanvas, texFromImage } from './kit';
 import {
@@ -138,18 +140,36 @@ export interface StageClayPropSpec {
   sortAtFoot?: boolean;
 }
 
-/** 광장 무대에서 2D 도형 대신 3D 클레이 PNG 스프라이트로 그리는 소품 6종(풍선·가랜드·파티 테이블·선물 상자·무대 배너·랜턴) */
-export const STAGE_CLAY_PROPS: Partial<Record<TableauPropKind, StageClayPropSpec>> = {
+/** 광장 무대 전용 3D 클레이 소품 kind — 템플릿 공용 2D kind 에 생일 케이크(birthdayCake)를 더한다 */
+export type StageClayKind = TableauPropKind | 'birthdayCake';
+
+/** 광장 무대에서 2D 도형 대신 3D 클레이 PNG 스프라이트로 그리는 소품 — 풍선·가랜드·파티 테이블·선물 상자·무대 배너·랜턴 6종 + 생일 케이크 */
+export const STAGE_CLAY_PROPS: Partial<Record<StageClayKind, StageClayPropSpec>> = {
   balloon: { asset: 'stage/balloons.png', width: 132, anchorY: 0.5 },
   pennant: { asset: 'stage/garland.png', width: 336, anchorY: 0.36 },
   cakeTable: { asset: 'stage/party-table.png', width: 218, anchorY: 0.36, sortAtFoot: true },
   giftBox: { asset: 'stage/gift-box.png', width: 82, anchorY: 0.97 },
   banner: { asset: 'stage/stage-banner.png', width: 292, anchorY: 0.97 },
   lantern: { asset: 'stage/lantern.png', width: 60, anchorY: 0.98 },
+  // v3.0 후속(clay cake) — 생일 파티 테이블 위 딸기 크림 미니 케이크 + 촛불 2개(예전 2D 초 2개 대체)
+  birthdayCake: { asset: 'stage/birthday-cake.png', width: 104, anchorY: 0.97 },
 };
 
+/** 생일 케이크 촛불의 따뜻한 후광 캔버스(96×96 논리) — 부드러운 원형 그라데이션 */
+function cakeGlowCanvas(): HTMLCanvasElement {
+  const surf = makeSurface(96, 96, 2);
+  const { ctx } = surf;
+  const g = ctx.createRadialGradient(48, 48, 2, 48, 48, 46);
+  g.addColorStop(0, 'rgba(255,226,150,0.9)');
+  g.addColorStop(0.45, 'rgba(255,214,128,0.36)');
+  g.addColorStop(1, 'rgba(255,214,128,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 96, 96);
+  return surf.canvas;
+}
+
 /** 소품 PNG 가 로드돼 있으면 3D 클레이 Sprite 로 그린다 — 로드 전·실패 때만 기존 2D 도형 폴백 */
-function clayTextureOf(kind: TableauPropKind): { img: HTMLImageElement; spec: StageClayPropSpec } | null {
+function clayTextureOf(kind: StageClayKind): { img: HTMLImageElement; spec: StageClayPropSpec } | null {
   const spec = STAGE_CLAY_PROPS[kind];
   if (!spec || !hasImage(spec.asset)) return null;
   const img = getImage(spec.asset) as HTMLImageElement;
@@ -168,7 +188,7 @@ interface PlacedProp {
 
 function addProp(
   root: Container,
-  kind: TableauPropKind,
+  kind: StageClayKind,
   x: number,
   y: number,
   scale: number,
@@ -192,6 +212,19 @@ function addProp(
       spin.push({ sp, base: kind === 'starlight' ? 1 : 0.95, phase: x * 0.013 + y * 0.007, y });
     }
     return { source: 'clay', w, h, anchorY: clay.spec.anchorY, z: sp.zIndex };
+  }
+  // 폴백: 생일 케이크 PNG 가 없을 때만 예전처럼 2D 흰 초 2개를 좌우로 꽂는다
+  if (kind === 'birthdayCake') {
+    for (const dx of [-31, 31]) {
+      const canvas = propCanvas('candle', hostKind, scale * 0.85);
+      const sp = canvasSprite(canvas, 2);
+      sp.anchor.set(0.5, PROP_ANCHOR_Y);
+      sp.position.set(x + dx, y - 7);
+      sp.zIndex = y + zLift;
+      root.addChild(sp);
+      if (spin) spin.push({ sp, base: 0.95, phase: (x + dx) * 0.013 + y * 0.007, y: y - 7 });
+    }
+    return { source: '2d' };
   }
   // 폴백: 소품 PNG 가 없을 때만 기존 2D 도형으로 그린다
   const canvas = propCanvas(kind, hostKind, scale);
@@ -246,7 +279,7 @@ export function buildPlazaStageView(opts: {
   const cy = PLAZA_STAGE_CENTER.y;
 
   // 광장 무대 소품 배치 — addProp + meta.props 기록을 한 곳으로
-  const place = (kind: TableauPropKind, x: number, y: number, scale: number, spinList: typeof spin | null = null, twinkle = false, zLift = 0) => {
+  const place = (kind: StageClayKind, x: number, y: number, scale: number, spinList: typeof spin | null = null, twinkle = false, zLift = 0) => {
     const placed = addProp(root, kind, x, y, scale, hostKind, spinList, twinkle, zLift);
     meta.props.push({ kind, x, y, ...placed });
   };
@@ -276,14 +309,25 @@ export function buildPlazaStageView(opts: {
     place('balloon', 862, 720, 0.95);
     place('balloon', 1262, 730, 0.95);
     place('cakeTable', cx, 807, 1.05);
-    // 초는 식탁보 위에 놓이도록 파티 테이블의 발밑 정렬(z)보다 위에 그린다
+    // 생일 케이크(딸기 크림 + 촛불 2개)는 식탁보 위에 놓이도록 파티 테이블의 발밑 정렬(z)보다 위에 그린다
     const tableSpec = STAGE_CLAY_PROPS.cakeTable!;
     const tableClay = clayTextureOf('cakeTable');
     const tableH = (tableSpec.width * 1.05) / ((tableClay ? tableClay.img.naturalHeight / tableClay.img.naturalWidth : 0) || 1.111);
     const tableFootZ = 807 + (1 - tableSpec.anchorY) * tableH;
-    const candleLift = Math.max(0, tableFootZ - 787 + 6);
-    place('candle', 1046, 787, 0.85, spin, false, candleLift);
-    place('candle', 1108, 787, 0.85, spin, false, candleLift);
+    // v3.0 후속(clay cake) — 2D 초 2개 대신 3D 클레이 케이크 Sprite 하나를 식탁보 한가운데 올린다
+    const cakeY = 796;
+    const cakeLift = Math.max(0, tableFootZ - cakeY + 6);
+    place('birthdayCake', cx, cakeY, 1, null, false, cakeLift);
+    // 촛불의 따뜻한 후광 — 케이크 뒤(z 한 칸 아래)에서 아주 천천히 반짝인다
+    const glowY = cakeY - 91;
+    const glowSp = canvasSprite(cakeGlowCanvas(), 2);
+    glowSp.anchor.set(0.5, 0.5);
+    glowSp.position.set(cx, glowY);
+    glowSp.width = 118;
+    glowSp.height = 118;
+    glowSp.zIndex = cakeY + cakeLift - 1;
+    root.addChild(glowSp);
+    if (!reducedMotion) spin.push({ sp: glowSp, base: 0.62, phase: 1.7, y: glowY });
     // 선물 상자는 테이블 양옆 바닥에 (테이블 뒤로 숨지 않게 바깥으로)
     place('giftBox', 898, 882, 0.8);
     place('giftBox', 1258, 884, 0.8);

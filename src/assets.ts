@@ -104,7 +104,15 @@ export const HOTELIER_ASSET_PATHS: string[] = [
 export const GROWTH_SCENERY_ASSET_IDS = ['fountain', 'flowerbed-1', 'flowerbed-2', 'stall', 'lamp', 'stage', 'banner-1', 'banner-2'] as const;
 // v3.0 후속 — 실제 광장 무대(plazaStage) 소품 6종 3D 클레이 에셋(풍선 묶음·가랜드·파티 테이블·선물 상자·무대 배너·랜턴)
 export const STAGE_CLAY_ASSET_IDS = ['balloons', 'garland', 'party-table', 'gift-box', 'stage-banner', 'lantern'] as const;
-export const STAGE_ASSET_PATHS: string[] = STAGE_CLAY_ASSET_IDS.map((id) => `stage/${id}.png`);
+// v3.0 후속(clay cake) — 생일 파티 테이블 위 3D 클레이 딸기 크림 케이크(촛불 2개 · 2D 초 2개 대체)
+export const STAGE_CLAY_CAKE_ASSET_IDS = ['birthday-cake'] as const;
+// v3.0 후속(clay cake) — 한 컷 추억첩 대체 토큰 3D 클레이 아이콘(빵집 미니 케이크·작곡가 음표, 글자 스티커 대체)
+export const TABLEAU_TOKEN_ASSET_IDS = ['token-baker', 'token-composer'] as const;
+export const STAGE_ASSET_PATHS: string[] = [
+  ...STAGE_CLAY_ASSET_IDS.map((id) => `stage/${id}.png`),
+  ...STAGE_CLAY_CAKE_ASSET_IDS.map((id) => `stage/${id}.png`),
+  ...TABLEAU_TOKEN_ASSET_IDS.map((id) => `stage/${id}.png`),
+];
 // 2차 개편 보정 — 동물병원 3D 클레이 조제 소품(절구 · 영양제 4형태 · 빈 플라스크)
 export const VET2_ASSET_IDS = ['mortar', 'potion-syrup', 'potion-pill', 'potion-powder', 'potion-jelly', 'potion-empty'] as const;
 // 3차 개편 — 꽃집 3D 클레이 봉오리·반개화·활짝 꽃·꽃병

@@ -3,7 +3,7 @@ import { useGame } from '../store/gameStore';
 import { Modal } from './common';
 import { Icon } from './Icon';
 import { tableauById, composeTableau, type ComposedTableau } from '../domain/tableaux';
-import { renderTableauSceneCanvas } from '../render/tableau';
+import { renderTableauSceneCanvas, hasTableauClayToken } from '../render/tableau';
 import { renderWorkTransparentCanvas, workPayloadOf, workPlacedJobIds } from '../render/works';
 import { workJobAssetsReady, residentComboReady } from '../assets';
 import { getResidentSprite } from '../render/resident';
@@ -56,6 +56,8 @@ export default function TableauScene() {
   };
   // 실작품 그림이 없어 대체 토큰 스티커로 그려지는 참여 가게 수(검증용 속성)
   const tokenCount = composed.items.filter((it) => !workCanvasOf(it.participant)).length;
+  // 그중 글자 스티커 대신 3D 클레이 그림(빵집 미니 케이크·작곡가 음표)으로 그려지는 토큰 수
+  const clayTokenCount = composed.items.filter((it) => !workCanvasOf(it.participant) && hasTableauClayToken(it.participant.jobId)).length;
 
   const crewCanvasOf = (p: SavedTableauParticipant): HTMLCanvasElement | null => {
     const r = greeterOfShop(data, p.jobId as never);
@@ -113,6 +115,7 @@ export default function TableauScene() {
           data-participants={composed.participantCount}
           data-empty-slots="0"
           data-token-count={tokenCount}
+          data-clay-token-count={clayTokenCount}
         >
           {dataUrl ? (
             <img className="tableau-canvas" src={dataUrl} alt={`${tableau.title} 한 컷 장면`} data-testid="tableau-canvas" draggable={false} />

@@ -6,6 +6,7 @@
  * · 작품 원본을 지웠거나 에셋이 없으면 저장된 미니 토큰(workToken)으로 작은 카드를 그려 장면이 비지 않게 한다.
  */
 import { makeSurface, rrPath, linGrad, withShadow, dropEllipse } from './canvas';
+import { getImage, hasImage } from '../assets';
 import { JOB_BY_ID } from '../data/jobs';
 import type { TableauBaseProp, TableauPropKind, TableauTemplate } from '../data/tableaus';
 import type { SavedTableauParticipant } from '../domain/types';
@@ -453,21 +454,90 @@ export function drawTableauProp(
   ctx.restore();
 }
 
+/**
+ * v3.0 후속(clay cake) — 한 컷 대체 토큰을 글자 스티커 대신 3D 클레이 그림으로 그리는 직업.
+ * 빵집은 ‘빵’ 글자 대신 딸기 크림 미니 케이크, 작곡가는 ‘♪’ 글자 대신 라벤더 음표 그림을 쓴다.
+ * (실제 작품 그림이 있으면 그대로 실제 작품을 그리고, 이 토큰은 그림이 없을 때만 나온다.)
+ */
+export const TABLEAU_CLAY_TOKEN_ASSETS: Partial<Record<string, string>> = {
+  baker: 'stage/token-baker.png',
+  composer: 'stage/token-composer.png',
+};
+
+export function tableauClayTokenAsset(jobId: string): string | null {
+  return TABLEAU_CLAY_TOKEN_ASSETS[jobId] ?? null;
+}
+
+/** 클레이 토큰 그림이 메모리에 로드돼 있으면 그 이미지를 돌려준다 — 아직 없으면 null(글자 스티커 폴백) */
+function clayTokenImageOf(jobId: string): HTMLImageElement | null {
+  const asset = tableauClayTokenAsset(jobId);
+  if (!asset || !hasImage(asset)) return null;
+  const img = getImage(asset) as HTMLImageElement;
+  if (!img || !img.naturalWidth || !img.naturalHeight) return null;
+  return img;
+}
+
+/** 이 직업의 대체 토큰이 지금 3D 클레이 그림으로 그려지는지 (검증·모달 표시용) */
+export function hasTableauClayToken(jobId: string): boolean {
+  return clayTokenImageOf(jobId) !== null;
+}
+
+/** 3D 클레이 대체 토큰 캔버스(160×160 논리) — 글자·스티커 판 없이 그림과 이름표만 그린다 */
+function makeClayTokenCanvas(p: SavedTableauParticipant, img: HTMLImageElement): HTMLCanvasElement {
+  const surf = makeSurface(160, 160, 2);
+  const { ctx } = surf;
+  const title = (p.workTitle ?? '').trim();
+  const hasTitle = title.length > 0;
+
+  // ① 클레이 그림이 바닥에 살짝 닿은 듯 부드러운 접지 그림자
+  dropEllipse(ctx, 80, hasTitle ? 117 : 138, 46, 10, 0.32, '94, 62, 42');
+
+  // ② 그림 비율을 지키며 박스 안에 꽉 차게 — 이름표가 있으면 그 위로 줄인다
+  const maxW = 124;
+  const maxH = hasTitle ? 96 : 124;
+  const s = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight);
+  const dw = img.naturalWidth * s;
+  const dh = img.naturalHeight * s;
+  const baseY = hasTitle ? 118 : 138;
+  ctx.drawImage(img, 80 - dw / 2, baseY - dh, dw, dh);
+
+  // ③ 작품 이름 — 작은 크림 이름표(있을 때만)
+  if (hasTitle) {
+    const label = title.length > 8 ? `${title.slice(0, 8)}…` : title;
+    ctx.font = '700 13px "Noto Sans KR", sans-serif';
+    const tw = Math.min(136, ctx.measureText(label).width + 20);
+    const lx = 80 - tw / 2;
+    const ly = 124;
+    rrPath(ctx, lx, ly, tw, 24, 12);
+    ctx.fillStyle = '#FFF8EB';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(180,140,96,0.6)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = '#5A463C';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, 80, ly + 12.5);
+  }
+  return surf.canvas;
+}
+
 /** 저장된 미니 토큰으로 작은 작품 스티커를 그린다 — 원본을 지워도 한 컷이 비지 않는다 */
 export function makeTableauTokenCard(p: SavedTableauParticipant): HTMLCanvasElement {
+  // v3.0 후속(clay cake) — 빵집·작곡가는 글자 스티커 대신 3D 클레이 그림 토큰으로 그린다
+  const clayImg = clayTokenImageOf(p.jobId);
+  if (clayImg) return makeClayTokenCanvas(p, clayImg);
   const surf = makeSurface(160, 160, 2);
   const { ctx } = surf;
   const job = JOB_BY_ID[p.jobId as keyof typeof JOB_BY_ID];
   const base = job?.colorSoft ?? '#F3ECDD';
   const accent = job?.color ?? '#C9A876';
   const glyph: Record<string, string> = {
-    baker: '빵',
     florist: '꽃',
     vet: '동',
     fashion: '옷',
     artist: '그',
     farmer: '농',
-    composer: '♪',
     stargazer: '✦',
     teacher: '책',
     hotelier: '호',

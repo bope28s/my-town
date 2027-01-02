@@ -9,6 +9,11 @@
   stage-banner.png  나무 기둥 2개 달린 네이비/골드 무대 배너
   lantern.png       따뜻한 노란 불빛 광장 랜턴
 
+v3.0 후속(clay cake) — 생일 파티 촛불·빵 토큰 2종:
+  birthday-cake.png 생일 파티 테이블 위 딸기 크림 미니 케이크 + 촛불 2개(촛불 2D 도형 대체)
+  token-baker.png   한 컷 추억첩 빵집 대체 토큰 — 딸기 크림 미니 케이크(‘빵’ 글자 스티커 대체)
+  token-composer.png 한 컷 추억첩 작곡가 대체 토큰 — 라벤더 3D 클레이 음표(‘♪’ 글자 스티커 대체)
+
 누끼 규칙(기존 process_assets_stage2.cut_flat_strict 와 같은 계열 — 평평한 흰 배경판 전용):
   · 테두리에서 이어진 '흰색에 가까운 중성 픽셀'(채도 낮음)만 배경으로 본다 → 크림 식탁보·크림 풍선처럼
     색기가 도는 밝은 면은 배경으로 뚫리지 않는다.
@@ -39,6 +44,10 @@ SPECS = {
     "gift-box": dict(d_main=28.0, chroma_max=7.0, d_core=5.0, max_dim=440, holes=True),
     "stage-banner": dict(d_main=28.0, chroma_max=7.0, d_core=5.0, max_dim=620, holes=True),
     "lantern": dict(d_main=28.0, chroma_max=7.0, d_core=5.0, max_dim=380, holes=True),
+    # 크림 프로스팅(밝은 크림색)은 색기가 있어 배경으로 뚫리지 않는다 — d_main 24 로 흰 배경·연한 회백 테두리만 정리
+    "birthday-cake": dict(d_main=24.0, chroma_max=7.0, d_core=5.0, max_dim=480, holes=False),
+    "token-baker": dict(d_main=24.0, chroma_max=7.0, d_core=5.0, max_dim=400, holes=False),
+    "token-composer": dict(d_main=24.0, chroma_max=7.0, d_core=5.0, max_dim=360, holes=False),
 }
 
 
