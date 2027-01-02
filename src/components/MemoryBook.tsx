@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useGame } from '../store/gameStore';
-import { AvatarImg, formatShortDate } from './common';
+import { AvatarImg, KoText, formatShortDate } from './common';
 import { Icon, jobIcon, type IconName } from './Icon';
 import type { MemoryEntry, MemoryKind } from '../domain/types';
 import { JOB_BY_ID } from '../data/jobs';
@@ -182,7 +182,7 @@ export default function MemoryBook() {
         </div>
 
         <p className="memory-card-summary" data-testid="memory-card-summary">
-          {entry.summary}
+          <KoText text={entry.summary} />
         </p>
 
         <div className="memory-card-body">

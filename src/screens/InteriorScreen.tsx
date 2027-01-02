@@ -224,32 +224,97 @@ export default function InteriorScreen() {
       // v2.1 — 부탁 카드가 길어져 오른쪽 [만들기] 패널을 가리면, 패널을 카드 아래로 내린다(좁은 화면은 CSS가 카드를 왼쪽으로 옮겨 겹치지 않는다)
       // v2.1-fix2 — 고정 78px 대신 패널(가게 제목 + 버튼)의 실제 높이를 재서, 제목 윗부분까지 포함한 패널 전체가
       //   카드 하단 + 여백(12px) 아래에서 시작하도록 중심(top)을 계산한다.
+      // v2.2-fix3 — v2.2 이야기 대화 카드(.interior-story-card)도 같은 규칙으로 피한다. 다만 카드가 길어
+      //   패널을 카드 아래로 내려도 화면 밖으로 밀리면(667×320 같은 짧은 가로 화면) 카드를 왼쪽 위로 옮긴다.
       const bannerEl = stage.querySelector<HTMLElement>('[data-testid=interior-event-banner]');
+      const cardEl = stage.querySelector<HTMLElement>('[data-testid=story-talk-card]');
       const panelEl = stage.querySelector<HTMLElement>('[data-testid=interior-play-panel]');
-      if (bannerEl && panelEl) {
-        const br = bannerEl.getBoundingClientRect();
+      // 같은 값을 다시 쓰면 MutationObserver 가 다시 돌므로, 값이 달라질 때만 손댄다
+      const setStageClass = (name: string, on: boolean) => {
+        if (stage.classList.contains(name) !== on) stage.classList.toggle(name, on);
+      };
+      const setStageVar = (name: string, value: string | null) => {
+        if (value === null) {
+          if (stage.style.getPropertyValue(name) !== '') stage.style.removeProperty(name);
+        } else if (stage.style.getPropertyValue(name) !== value) {
+          stage.style.setProperty(name, value);
+        }
+      };
+      let panelBelowAt = 0; // 카드 하단(스테이지 기준 px) — 패널을 이 아래로 내린다
+      let rowCenter = 0; // > 0 이면 패널을 카드 아래 '한 줄' 버튼 배치로 놓는다
+      let cardLeft = false; // 카드를 왼쪽 위로 옮겨야 하는가
+      let rowH = 0;
+      if (panelEl) {
         const pr = panelEl.getBoundingClientRect();
-        // 이동 전(기본 50% 가운데) 패널 윗변과 비교해야 클래스를 켜고 끌 때 값이 흔들리지 않는다
-        const panelDefaultTop = sr.top + sr.height / 2 - pr.height / 2;
-        const xOverlap = br.right > pr.left + 4 && br.left < pr.right - 4;
-        const gap = 12;
-        // translateY(-50%) 이므로 top 에는 패널 '중심'을 넣는다 = 패널 윗변(카드 하단 + gap) + 높이/2
-        const panelCenter = Math.round(br.bottom - sr.top + gap + pr.height / 2);
-        const wouldOverlap = xOverlap && br.bottom + gap > panelDefaultTop;
-        if (wouldOverlap) {
-          stage.style.setProperty('--quest-panel-top', `${panelCenter}px`);
-          stage.style.setProperty('--quest-banner-bottom', `${Math.round(br.bottom - sr.top)}px`);
-          stage.classList.add('has-quest-banner');
+        // 한 줄(row) 배치일 때는 패널 높이가 줄어드니, 세로 패널 높이는 마지막으로 잰 값을 쓴다
+        // (그대로 pr.height 를 쓰면 세로↔한줄 배치를 오가며 진동한다)
+        const inRow = stage.classList.contains('has-story-card-row');
+        let panelH = pr.height;
+        if (inRow) {
+          const cached = Number(stage.dataset.panelVh || 0);
+          if (cached > 0) panelH = cached;
         } else {
-          stage.style.removeProperty('--quest-panel-top');
-          stage.style.removeProperty('--quest-banner-bottom');
-          stage.classList.remove('has-quest-banner');
+          stage.dataset.panelVh = String(Math.round(pr.height));
+        }
+        // 이동 전(기본 50% 가운데) 패널 윗변과 비교해야 클래스를 켜고 끌 때 값이 흔들리지 않는다
+        const panelDefaultTop = sr.top + sr.height / 2 - panelH / 2;
+        const gap = 12;
+        // ① 구 자동 부탁 카드(호환)
+        if (bannerEl) {
+          const br = bannerEl.getBoundingClientRect();
+          const xOverlap = br.right > pr.left + 4 && br.left < pr.right - 4;
+          if (xOverlap && br.bottom + gap > panelDefaultTop) panelBelowAt = Math.max(panelBelowAt, br.bottom - sr.top);
+        }
+        // ② 이야기 대화 카드 — 기본 자리(오른쪽 위 top 6px · right 8px) 기준으로 판정한다.
+        //    왼쪽으로 옮긴 뒤의 실제 위치로 판정하면 클래스가 켜고 꺼지며 진동하므로 기본 자리를 계산한다.
+        if (cardEl) {
+          const cr = cardEl.getBoundingClientRect();
+          const defaultRight = sr.right - 8;
+          const defaultLeft = defaultRight - cr.width;
+          const defaultBottom = sr.top + 6 + cr.height;
+          const xOverlap = defaultRight > pr.left + 4 && defaultLeft < pr.right - 4;
+          if (xOverlap && defaultBottom + gap > panelDefaultTop) {
+            const cardBottomRel = defaultBottom - sr.top;
+            if (cardBottomRel + gap + panelH <= sr.height - 6) {
+              // 세로 패널(가게 제목 + 버튼 두 줄)을 카드 아래에 그대로 내린다
+              panelBelowAt = Math.max(panelBelowAt, cardBottomRel);
+            } else {
+              // 카드 아래에 버튼 두 개를 한 줄로 놓아 본다(667×320 같은 짧은 가로 화면)
+              rowH = Math.max(0, ...Array.from(panelEl.querySelectorAll<HTMLElement>('button')).map((b) => b.getBoundingClientRect().height));
+              const rowTop = cardBottomRel + 8;
+              if (rowH > 0 && rowTop + rowH <= sr.height - 4) {
+                rowCenter = rowTop + rowH / 2;
+              } else {
+                cardLeft = true;
+              }
+            }
+          }
+        }
+        // translateY(-50%) 이므로 top 에는 패널 '중심'을 넣는다 = 패널 윗변(카드 하단 + gap) + 높이/2
+        if (rowCenter > 0) {
+          setStageVar('--quest-panel-top', `${Math.round(rowCenter)}px`);
+          setStageVar('--quest-banner-bottom', `${Math.round(rowCenter - rowH / 2)}px`);
+          setStageClass('has-quest-banner', true);
+          setStageClass('has-story-card-row', true);
+        } else if (panelBelowAt > 0) {
+          const panelCenter = Math.round(panelBelowAt + gap + panelH / 2);
+          setStageVar('--quest-panel-top', `${panelCenter}px`);
+          setStageVar('--quest-banner-bottom', `${Math.round(panelBelowAt)}px`);
+          setStageClass('has-quest-banner', true);
+          setStageClass('has-story-card-row', false);
+        } else {
+          setStageVar('--quest-panel-top', null);
+          setStageVar('--quest-banner-bottom', null);
+          setStageClass('has-quest-banner', false);
+          setStageClass('has-story-card-row', false);
         }
       } else {
-        stage.style.removeProperty('--quest-panel-top');
-        stage.style.removeProperty('--quest-banner-bottom');
-        stage.classList.remove('has-quest-banner');
+        setStageVar('--quest-panel-top', null);
+        setStageVar('--quest-banner-bottom', null);
+        setStageClass('has-quest-banner', false);
+        setStageClass('has-story-card-row', false);
       }
+      setStageClass('has-story-card-left', cardLeft);
     };
     const schedule = () => {
       if (!raf) raf = window.requestAnimationFrame(measure);

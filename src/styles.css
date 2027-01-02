@@ -17464,6 +17464,36 @@ body,
   z-index: 40;
   width: clamp(232px, 44%, 350px);
 }
+/* v2.2-fix3 — 실내 이야기 대화 카드가 오른쪽 [만들기] 패널과 겹치면(InteriorScreen 이 판정):
+   ① 넓은 화면은 패널을 카드 아래로 내리고(has-quest-banner + --quest-panel-top),
+   ② 짧은 가로 화면(667×320 등)은 버튼 두 개를 카드 아래 한 줄로 놓고(has-story-card-row),
+   ③ 그래도 자리가 없으면 카드를 왼쪽 위로 옮긴다(has-story-card-left) */
+.interior-stage.has-story-card-row .interior-play-panel {
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-end;
+  width: auto;
+  max-width: calc(100% - 16px);
+  gap: 6px;
+}
+.interior-stage.has-story-card-row .interior-shop-name {
+  display: none;
+}
+.interior-stage.has-story-card-row .interior-play-panel .interior-make-btn,
+.interior-stage.has-story-card-row .interior-play-panel .interior-order-btn {
+  width: auto;
+  flex: 0 0 auto;
+}
+.interior-stage.has-story-card-left .story-talk-card.interior-story-card {
+  left: 6px;
+  right: auto;
+}
+/* v2.2-fix3 — 본문 글꼴(Gowun Dodum)에 없는 ‘」’가 대체 글꼴의 전각 괄호로 그려져
+   ‘「달콤 베이커리」 에’처럼 조사 앞이 벌어져 보이는 것을 좁힌다(KoText) */
+.ko-br-close {
+  margin-right: -0.48em;
+}
 .story-talk-head {
   display: flex;
   align-items: center;

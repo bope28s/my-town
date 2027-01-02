@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useGame } from '../store/gameStore';
-import { Modal, AvatarImg } from './common';
+import { Modal, AvatarImg, KoText } from './common';
 import { Icon, jobIcon } from './Icon';
 import { TodayModal } from './Modals';
 import { NewsBoardModal } from './NewsBoardModal';
@@ -38,7 +38,7 @@ function StoryCard({ data, story }: { data: GameData; story: LifeStory }) {
             <Icon name={story.stage === 'active' ? 'sparkle' : 'book'} size={11} /> {STAGE_LABEL[story.stage] ?? story.stage}
           </span>
         </div>
-        <div className="story-card-line">{storyProgressLine(data, story)}</div>
+        <div className="story-card-line"><KoText text={storyProgressLine(data, story)} /></div>
         <div className="story-card-shop">
           <Icon name={jobId ? jobIcon(jobId) : 'home'} size={11} /> {shopName}
           {crew ? ` · ${crew.name}` : ''}
@@ -113,7 +113,7 @@ export function StoryList() {
                 <Icon name="check" size={12} /> {s.title}
                 {s.afterglow.doneDay ? <small> · {s.afterglow.doneDay}일차</small> : null}
               </div>
-              <div className="story-done-line">{s.afterglow.memoryLine}</div>
+              <div className="story-done-line"><KoText text={s.afterglow.memoryLine} /></div>
             </div>
           ))}
         </section>

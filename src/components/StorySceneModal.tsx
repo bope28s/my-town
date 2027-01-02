@@ -1,6 +1,6 @@
 import { useGame } from '../store/gameStore';
 import { Icon } from './Icon';
-import { AvatarImg } from './common';
+import { AvatarImg, KoText } from './common';
 import { sound } from '../audio/sound';
 import { crewOfShop } from '../domain/firstJob';
 import { JOB_BY_ID } from '../data/jobs';
@@ -54,13 +54,14 @@ export default function StorySceneModal() {
         {isAfter ? (
           <>
             <p className="story-scene-line" data-testid="story-scene-react">
-              <b>{crewName}</b>: {story.afterglow.reactLine}
+              {/* v2.2-fix3 — 반응 문장은 ‘콩이가 …웃었어요’ 같은 3인칭 서술이라 화자 접두사(콩이:)를 붙이지 않는다 */}
+              <KoText text={story.afterglow.reactLine} />
             </p>
             <p className="story-scene-world" data-testid="story-scene-world">
-              {story.afterglow.worldLine}
+              <KoText text={story.afterglow.worldLine} />
             </p>
             <div className="story-scene-memory" data-testid="story-scene-memory">
-              <Icon name="heart" size={13} /> {story.afterglow.memoryLine}
+              <Icon name="heart" size={13} /> <KoText text={story.afterglow.memoryLine} />
             </div>
             {(story.reward.coins > 0 || story.reward.xp > 0) && (
               <div className="story-scene-rewards">
@@ -80,7 +81,7 @@ export default function StorySceneModal() {
         ) : (
           <>
             <p className="story-scene-line" data-testid="story-scene-prologue">
-              {story.prologue.line}
+              <KoText text={story.prologue.line} />
             </p>
             <p className="story-scene-hint">
               {crewName}

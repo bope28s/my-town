@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, type ReactNode } from 'react';
 import type { AnyWorkPayload, JobProgress, ResidentAppearance } from '../domain/types';
 import {
   RESIDENT_H,
@@ -227,4 +227,25 @@ export function formatShortDate(ts: number): string {
   } catch {
     return '';
   }
+}
+
+/**
+ * v2.2-fix3 — 닫는 괄호 ‘」’ 뒤의 넓은 빈칸을 좁혀 조사와 붙여 읽히게 한다.
+ * 본문 글꼴(Gowun Dodum)에는 「」 글리프가 없어 대체 글꼴의 전각 괄호로 그려지는데,
+ * 그 오른쪽 여백 때문에 ‘「달콤 베이커리」에’가 ‘「달콤 베이커리」 에’처럼 벌어져 보인다.
+ * 글자(문자열)는 그대로 두고 닫는 괄호에만 음수 여백(.ko-br-close)을 준다.
+ */
+export function KoText({ text }: { text: string }) {
+  if (!text.includes('」')) return <span className="ko-text">{text}</span>;
+  const parts = text.split('」');
+  return (
+    <span className="ko-text">
+      {parts.map((part, i) => (
+        <Fragment key={i}>
+          {part}
+          {i < parts.length - 1 && <span className="ko-br-close">」</span>}
+        </Fragment>
+      ))}
+    </span>
+  );
 }

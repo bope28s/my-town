@@ -156,16 +156,18 @@ export interface DailyTalk {
   turn: number;
 }
 
+// v2.2-fix3 — 일상 대화는 크루가 직접 건네는 말이므로 크루 프로필·이야기 동기와 같은 친근한 반말로 통일한다.
+// 한 카드 안에서 해요체·반말이 섞이지 않게 인사말·분위기 대사·기본값을 모두 같은 말투로 둔다.
 const PHASE_GREETING: Record<DayPhase, string[]> = {
-  morning: ['좋은 아침이에요! 오늘도 반가워요.', '아침 공기가 참 맑아요!', '좋은 아침! 오늘은 어떤 하루가 될까요?'],
-  afternoon: ['오후 햇살이 참 좋아요!', '안녕하세요! 오후 마을은 한결 활기차요.', '점심은 맛있게 먹었어요?'],
-  evening: ['해가 지려고 해요. 오늘 하루 어땠어요?', '저녁 바람이 시원해요!', '오늘도 수고 많았어요. 저녁 시간이 참 좋네요.'],
+  morning: ['좋은 아침! 오늘도 반가워.', '아침 공기가 참 맑아!', '좋은 아침! 오늘은 어떤 하루가 될까?'],
+  afternoon: ['오후 햇살이 참 좋아!', '안녕! 오후 마을은 한결 활기차.', '점심은 맛있게 먹었어?'],
+  evening: ['해가 지려고 해. 오늘 하루 어땠어?', '저녁 바람이 시원해!', '오늘도 수고 많았어. 저녁 시간이 참 좋네.'],
 };
 
 const TURN_LINES: Record<DayPhase, string[]> = {
-  morning: ['아침 일찍 마을을 한 바퀴 돌았어요!', '오늘은 어제보다 더 재밌는 일이 생길 것 같아요.'],
-  afternoon: ['오후엔 마을 친구들이 이곳저곳을 다니더라고요.', '따뜻한 오후에는 가만히 앉아 있어도 기분이 좋아요.'],
-  evening: ['오늘 하루 동안 마을이 참 조용하고 평화로웠어요.', '내일은 또 어떤 일이 생길까요? 기대돼요.'],
+  morning: ['아침 일찍 마을을 한 바퀴 돌았어!', '오늘은 어제보다 더 재밌는 일이 생길 것 같아.'],
+  afternoon: ['오후엔 마을 친구들이 이곳저곳을 다니더라고.', '따뜻한 오후에는 가만히 앉아 있어도 기분이 좋아.'],
+  evening: ['오늘 하루 동안 마을이 참 조용하고 평화로웠어.', '내일은 또 어떤 일이 생길까? 기대돼.'],
 };
 
 /**
@@ -175,7 +177,7 @@ const TURN_LINES: Record<DayPhase, string[]> = {
 export function dailyTalkFor(data: GameData, jobId: JobId | null | undefined, turn = 0): DailyTalk {
   if (!isWorkKindJobId(jobId)) {
     const player = data.residents.find((r) => r.id === data.village.protagonistId) ?? data.residents.find((r) => !r.isGuide);
-    return { speaker: player?.name ?? '주인공', jobId: null, phase: dayPhaseOf(data), memory: null, lines: ['마을을 천천히 둘러보고 있어요.'], turn };
+    return { speaker: player?.name ?? '주인공', jobId: null, phase: dayPhaseOf(data), memory: null, lines: ['마을을 천천히 둘러보고 있어.'], turn };
   }
   const profile = crewProfileOf(jobId);
   const crew = crewOf(data, jobId);
@@ -211,10 +213,10 @@ export function dailyTalkFor(data: GameData, jobId: JobId | null | undefined, tu
   for (const l of profile?.dailyLines ?? []) storyPool.push(l);
 
   const greetPool = PHASE_GREETING[phase];
-  const greeting = pickIdx(greetPool, 0) ?? '안녕하세요!';
-  const mid = pickIdx(storyPool, 0) ?? '오늘도 마을이 평화로워요.';
+  const greeting = pickIdx(greetPool, 0) ?? '안녕!';
+  const mid = pickIdx(storyPool, 0) ?? '오늘도 마을이 평화로워.';
   const tailPool = [...(profile?.dailyLines ?? []), ...TURN_LINES[phase]];
-  const tail = pickIdx(tailPool, 3) ?? '천천히 둘러보고 가세요!';
+  const tail = pickIdx(tailPool, 3) ?? '천천히 둘러보고 가!';
   const lines = [greeting, mid];
   if (tail !== mid && tail !== greeting) lines.push(tail);
 

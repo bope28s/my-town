@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useGame } from '../store/gameStore';
 import { Icon, jobIcon } from './Icon';
-import { AvatarImg } from './common';
+import { AvatarImg, KoText } from './common';
 import { sound } from '../audio/sound';
 import { crewOfShop } from '../domain/firstJob';
 import { JOB_BY_ID } from '../data/jobs';
@@ -92,7 +92,7 @@ export default function StoryTalkCard({ jobId, onClose }: { jobId: JobId; onClos
       {phase === 'prologue' && (
         <>
           <p className="story-talk-line" data-testid="story-talk-line">
-            {story.prologue.line}
+            <KoText text={story.prologue.line} />
           </p>
           <div className="story-talk-actions">
             <button type="button" className="btn btn-primary btn-sm" data-testid="story-talk-listen" onClick={() => void doListen()}>
@@ -108,7 +108,7 @@ export default function StoryTalkCard({ jobId, onClose }: { jobId: JobId; onClos
       {phase === 'offer' && story.motive && (
         <>
           <p className="story-talk-line" data-testid="story-talk-line">
-            <b>{crewName}</b>: {story.motive.line}
+            <b>{crewName}</b>: <KoText text={story.motive.line} />
           </p>
           {story.title && story.afterglow.memoryLine && (
             <p className="story-talk-sub">
@@ -163,7 +163,7 @@ export default function StoryTalkCard({ jobId, onClose }: { jobId: JobId; onClos
       {phase === 'active_here' && (
         <>
           <p className="story-talk-line" data-testid="story-talk-line">
-            <b>{crewName}</b>: {step?.instruction ?? story.motive?.line ?? ''}
+            <b>{crewName}</b>: <KoText text={step?.instruction ?? story.motive?.line ?? ''} />
           </p>
           <p className="story-talk-sub">
             <Icon name="sparkle" size={12} /> 작품을 만들면 바로 이어져요 — 보고 버튼 없이 이야기가 마무리돼요.
@@ -195,7 +195,8 @@ export default function StoryTalkCard({ jobId, onClose }: { jobId: JobId; onClos
       {(phase === 'active_elsewhere' || phase === 'active_waiting') && (
         <>
           <p className="story-talk-line" data-testid="story-talk-line">
-            <b>{crewName}</b>: {phase === 'active_waiting' ? `「${story.title}」 이야기를 같이 이어 가요!` : `「${story.title}」 이야기가 진행 중이에요.`}
+            <b>{crewName}</b>:{' '}
+            <KoText text={phase === 'active_waiting' ? `「${story.title}」 이야기를 같이 이어 가요!` : `「${story.title}」 이야기가 진행 중이에요.`} />
           </p>
           <div className="story-talk-actions">
             <button type="button" className="btn btn-ghost btn-sm" data-testid="story-talk-close-2" onClick={onClose}>
