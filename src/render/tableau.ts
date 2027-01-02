@@ -5,7 +5,7 @@
  * · 빈 슬롯·점선 실루엣·안내 문구는 그리지 않는다 — 1개 가게만 참여해도 중심에 크게 놓여 완성된다.
  * · 작품 원본을 지웠거나 에셋이 없으면 저장된 미니 토큰(workToken)으로 작은 카드를 그려 장면이 비지 않게 한다.
  */
-import { makeSurface, rrPath } from './canvas';
+import { makeSurface, rrPath, linGrad, withShadow, dropEllipse } from './canvas';
 import { JOB_BY_ID } from '../data/jobs';
 import type { TableauBaseProp, TableauPropKind, TableauTemplate } from '../data/tableaus';
 import type { SavedTableauParticipant } from '../domain/types';
@@ -453,7 +453,7 @@ export function drawTableauProp(
   ctx.restore();
 }
 
-/** 저장된 미니 토큰으로 작은 작품 카드를 그린다 — 원본을 지워도 한 컷이 비지 않는다 */
+/** 저장된 미니 토큰으로 작은 작품 스티커를 그린다 — 원본을 지워도 한 컷이 비지 않는다 */
 export function makeTableauTokenCard(p: SavedTableauParticipant): HTMLCanvasElement {
   const surf = makeSurface(160, 160, 2);
   const { ctx } = surf;
@@ -472,35 +472,146 @@ export function makeTableauTokenCard(p: SavedTableauParticipant): HTMLCanvasElem
     teacher: '책',
     hotelier: '호',
   };
-  ctx.fillStyle = 'rgba(58,53,40,0.16)';
-  ctx.beginPath();
-  ctx.ellipse(80, 140, 44, 11, 0, 0, Math.PI * 2);
-  ctx.fill();
-  // 살짝 기울인 작품 카드 — 가게 색 바탕에 직업 글자를 크게 새긴다
+  const title = (p.workTitle ?? '').trim();
+  const hasTitle = title.length > 0;
+
+  // ① 부드러운 접지 그림자 — 스티커 아래 바닥에 닿는 자리(배지 바닥에 붙어 떠 보이지 않게)
+  dropEllipse(ctx, 80, hasTitle ? 141 : 135, 52, 11, 0.34, '94, 62, 42');
+
+  // ② 살짝 기울인 스티커 몸체 — 동화책 클레이/우드 스티커 톤
   ctx.save();
-  ctx.translate(80, 82);
-  ctx.rotate(-0.05);
-  ctx.fillStyle = base;
-  rrPath(ctx, -50, -46, 100, 98, 22);
-  ctx.fill();
-  ctx.strokeStyle = accent;
-  ctx.lineWidth = 5;
-  rrPath(ctx, -50, -46, 100, 98, 22);
+  ctx.translate(80, hasTitle ? 64 : 78);
+  ctx.rotate(-0.045);
+  const w = hasTitle ? 108 : 116;
+  const h = hasTitle ? 94 : 104;
+  const x = -w / 2;
+  const y = -h / 2;
+
+  // 따뜻한 크림 외곽(스티커 지지대) + 은은한 드롭 섀도
+  withShadow(ctx, 9, 4, 'rgba(92,58,38,0.30)', () => {
+    rrPath(ctx, x, y, w, h, 30);
+    ctx.fillStyle = linGrad(ctx, 0, y, 0, y + h, [
+      [0, '#FFFDF6'],
+      [0.55, '#FFF6E6'],
+      [1, '#F7E7CC'],
+    ]);
+    ctx.fill();
+  });
+  rrPath(ctx, x + 1, y + 1, w - 2, h - 2, 29);
+  ctx.strokeStyle = 'rgba(205,168,114,0.78)';
+  ctx.lineWidth = 2;
   ctx.stroke();
-  ctx.fillStyle = accent;
-  ctx.font = '800 46px "Noto Sans KR", sans-serif';
+
+  // 안쪽 클레이 판 — 가게 색 파스텔 그라데이션 · 둥근 테두리
+  const ix = x + 8;
+  const iy = y + 8;
+  const iw = w - 16;
+  const ih = h - 17;
+  rrPath(ctx, ix, iy, iw, ih, 22);
+  ctx.fillStyle = linGrad(ctx, 0, iy, 0, iy + ih, [
+    [0, mixHex(base, [255, 255, 255], 0.45)],
+    [0.5, base],
+    [1, mixHex(base, hexRgb(accent), 0.3)],
+  ]);
+  ctx.fill();
+  // 판 아래쪽 은은한 그늘
+  rrPath(ctx, ix, iy, iw, ih, 22);
+  ctx.fillStyle = linGrad(ctx, 0, iy + ih * 0.55, 0, iy + ih, [
+    [0, 'rgba(120,82,52,0)'],
+    [1, 'rgba(120,82,52,0.12)'],
+  ]);
+  ctx.fill();
+  // 둥근 테두리
+  rrPath(ctx, ix + 1.5, iy + 1.5, iw - 3, ih - 3, 20.5);
+  ctx.strokeStyle = mixHex(accent, [92, 62, 42], 0.18);
+  ctx.globalAlpha = 0.9;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+
+  // 은은한 하이라이트 — 윗면 말랑한 광택
+  rrPath(ctx, ix + iw * 0.12, iy + ih * 0.1, iw * 0.5, ih * 0.2, 9);
+  ctx.fillStyle = 'rgba(255,255,255,0.5)';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(ix + iw * 0.78, iy + ih * 0.19, 3.4, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  ctx.fill();
+
+  // 글자 — 도장처럼 살짝 눌러 새긴 듯 부드러운 밝은 테두리 + 진한 잉크
+  const ink = mixHex(accent, [72, 46, 28], 0.58);
+  const g = glyph[p.jobId] ?? '★';
+  const gs = hasTitle ? 38 : g === '♪' ? 52 : 44;
+  ctx.font = `800 ${gs}px "Noto Sans KR", sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(glyph[p.jobId] ?? '★', 0, -4);
+  ctx.save();
+  ctx.shadowColor = 'rgba(255,255,255,0.78)';
+  ctx.shadowBlur = 2.5;
+  ctx.shadowOffsetY = 1.5;
+  ctx.fillStyle = ink;
+  ctx.fillText(g, 0, g === '♪' ? 0 : -0.5);
   ctx.restore();
-  const title = (p.workTitle ?? '').trim();
-  if (title) {
+
+  // 작품 이름 — 작은 크림 이름표
+  if (hasTitle) {
+    const label = title.length > 8 ? `${title.slice(0, 8)}…` : title;
+    ctx.font = '700 13px "Noto Sans KR", sans-serif';
+    const tw = Math.min(126, ctx.measureText(label).width + 20);
+    const lx = -tw / 2;
+    const ly = h / 2 + 3;
+    rrPath(ctx, lx, ly, tw, 22, 11);
+    ctx.fillStyle = '#FFF8EB';
+    ctx.fill();
+    ctx.strokeStyle = mixHex(accent, [120, 86, 54], 0.35);
+    ctx.globalAlpha = 0.7;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
     ctx.fillStyle = '#5A463C';
-    ctx.font = '700 15px "Noto Sans KR", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(title.slice(0, 7), 80, 132);
+    ctx.fillText(label, 0, ly + 11.5);
   }
+  ctx.restore();
   return surf.canvas;
+}
+
+function hexRgb(hex: string): [number, number, number] {
+  const h = hex.replace('#', '');
+  const v = h.length === 3 ? h.split('').map((c) => c + c).join('') : h;
+  const n = parseInt(v, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function mixHex(hex: string, target: [number, number, number], t: number): string {
+  const [r, g, b] = hexRgb(hex);
+  return `rgb(${Math.round(r + (target[0] - r) * t)}, ${Math.round(g + (target[1] - g) * t)}, ${Math.round(b + (target[2] - b) * t)})`;
+}
+
+/**
+ * 대체 토큰 스티커의 배치 — 실작품(168·scale)보다 작게, 크루 발밑(cy + 26·scale)에 살짝만 걸치도록 낮춘다.
+ * 캔버스 없이 계산만 하는 순수 함수라 단위 테스트에서도 확인한다.
+ */
+export const TABLEAU_TOKEN_SCALE = 0.62;
+export const TABLEAU_CREW_FEET_OFFSET = 26;
+export const TABLEAU_TOKEN_FEET_OVERLAP = 8;
+
+export interface TableauTokenBox {
+  cx: number;
+  cy: number;
+  feetY: number;
+  size: number;
+  top: number;
+  bottom: number;
+  x: number;
+}
+
+export function tableauTokenBox(item: { x: number; y: number; scale: number }): TableauTokenBox {
+  const cx = item.x * SCENE_W;
+  const cy = item.y * SCENE_H;
+  const feetY = cy + TABLEAU_CREW_FEET_OFFSET * item.scale;
+  const size = 168 * TABLEAU_TOKEN_SCALE * item.scale;
+  const top = feetY - TABLEAU_TOKEN_FEET_OVERLAP * item.scale;
+  return { cx, cy, feetY, size, top, bottom: top + size, x: cx - size / 2 };
 }
 
 function drawBackdrop(ctx: CanvasRenderingContext2D, tpl: Pick<TableauTemplate, 'bg' | 'hostKind'>): void {
@@ -609,19 +720,24 @@ export function renderTableauSceneCanvas(composed: ComposedTableau, opts: Tablea
         ctx.drawImage(crew, cx + 46 * item.scale - cw / 2, cy + 26 * item.scale - ch, cw, ch);
       }
     }
-    // 작품 발밑 그림자
-    ctx.fillStyle = 'rgba(58,53,40,0.2)';
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + 34 * item.scale, 56 * item.scale, 15 * item.scale, 0, 0, Math.PI * 2);
-    ctx.fill();
+    // 작품 발밑 그림자 — 실작품은 크게, 대체 토큰 스티커는 자기 접지 그림자를 품고 작게 놓는다
     const raw = opts.workCanvasOf ? opts.workCanvasOf(p) : null;
-    const wc = raw ?? makeTableauTokenCard(p);
-    const size = 168 * item.scale;
-    // 워크 캔버스는 정사각(또는 임의 비율) — 비율을 지켜 중앙 정렬
-    const ratio = wc.width / wc.height || 1;
-    const dw = ratio >= 1 ? size : size * ratio;
-    const dh = ratio >= 1 ? size / ratio : size;
-    ctx.drawImage(wc, cx - dw / 2, cy - dh / 2 + 8 * item.scale, dw, dh);
+    if (raw) {
+      ctx.fillStyle = 'rgba(58,53,40,0.2)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 34 * item.scale, 56 * item.scale, 15 * item.scale, 0, 0, Math.PI * 2);
+      ctx.fill();
+      const size = 168 * item.scale;
+      // 워크 캔버스는 정사각(또는 임의 비율) — 비율을 지켜 중앙 정렬
+      const ratio = raw.width / raw.height || 1;
+      const dw = ratio >= 1 ? size : size * ratio;
+      const dh = ratio >= 1 ? size / ratio : size;
+      ctx.drawImage(raw, cx - dw / 2, cy - dh / 2 + 8 * item.scale, dw, dh);
+    } else {
+      // 대체 토큰 스티커 — 크루 발밑·앞쪽 테이블 위에 작게 놓아 얼굴·몸통을 가리지 않는다
+      const box = tableauTokenBox(item);
+      ctx.drawImage(makeTableauTokenCard(p), box.x, box.top, box.size, box.size);
+    }
   }
 
   return surf.canvas;

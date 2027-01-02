@@ -18780,8 +18780,18 @@ body,
 }
 
 /* 수첩 이야기 탭 — 연작 진행 카드 */
+/* 문구와 [그날의 한 컷 다시 보기] 버튼은 넉넉한 간격을 두고 나란히, 좁으면 다음 줄로 내려간다 */
+.story-series-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 8px;
+}
+.story-series-actions > p {
+  margin: 0;
+}
 .story-series-finale {
-  margin: 4px 0 0;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -18790,7 +18800,6 @@ body,
   color: #a35d18;
 }
 .story-series-joined {
-  margin: 4px 0 0;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -18799,10 +18808,16 @@ body,
   font-weight: 700;
 }
 .story-series-tableau-btn {
-  margin-top: 6px;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 5px 13px;
+  border-radius: 11px;
+  font-size: clamp(12.5px, 1.7vh, 14px);
+  line-height: 1.2;
+  white-space: nowrap;
 }
 .story-series-episodes {
   list-style: none;

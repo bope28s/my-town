@@ -36,20 +36,26 @@ export default function TableauScene() {
 
   const composed: ComposedTableau = composeTableau(tableau.templateId, tableau.participants);
 
+  const workCanvases = new Map<string, HTMLCanvasElement | null>();
   const workCanvasOf = (p: SavedTableauParticipant): HTMLCanvasElement | null => {
     if (!p.workId) return null;
+    if (workCanvases.has(p.workId)) return workCanvases.get(p.workId) ?? null;
+    let out: HTMLCanvasElement | null = null;
     const w = data.works.find((x) => x.id === p.workId);
-    if (!w) return null;
-    const payload = workPayloadOf(w);
-    if (!payload) return null;
-    const need = [w.jobId, ...workPlacedJobIds(payload)];
-    if (!need.every((j) => workJobAssetsReady(j))) return null;
-    try {
-      return renderWorkTransparentCanvas(payload, 180);
-    } catch {
-      return null;
+    const payload = w ? workPayloadOf(w) : null;
+    const need = w && payload ? [w.jobId, ...workPlacedJobIds(payload)] : null;
+    if (w && payload && need && need.every((j) => workJobAssetsReady(j))) {
+      try {
+        out = renderWorkTransparentCanvas(payload, 180);
+      } catch {
+        out = null;
+      }
     }
+    workCanvases.set(p.workId, out);
+    return out;
   };
+  // 실작품 그림이 없어 대체 토큰 스티커로 그려지는 참여 가게 수(검증용 속성)
+  const tokenCount = composed.items.filter((it) => !workCanvasOf(it.participant)).length;
 
   const crewCanvasOf = (p: SavedTableauParticipant): HTMLCanvasElement | null => {
     const r = greeterOfShop(data, p.jobId as never);
@@ -106,6 +112,7 @@ export default function TableauScene() {
           data-host={composed.hostKind}
           data-participants={composed.participantCount}
           data-empty-slots="0"
+          data-token-count={tokenCount}
         >
           {dataUrl ? (
             <img className="tableau-canvas" src={dataUrl} alt={`${tableau.title} 한 컷 장면`} data-testid="tableau-canvas" draggable={false} />

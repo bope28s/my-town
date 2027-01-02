@@ -92,29 +92,33 @@ export function StoryList() {
             <b>{series.title}</b>
           </div>
           <p className="story-series-line">{ep?.line ?? seriesEpisodeLine(series) ?? ''}</p>
-          {series.status === 'finale' && !series.tableauId && (
-            <p className="story-series-finale" data-testid="story-series-finale">
-              <Icon name="celebrate" size={12} /> 오늘 저녁, 광장에서 「{series.title}」가 열려요!
-            </p>
-          )}
-          {(series.contributedJobIds ?? []).length > 0 && (
-            <p className="story-series-joined" data-testid="story-series-joined">
-              <Icon name="heart" size={12} /> 내가 보탠 가게 {(series.contributedJobIds ?? []).length}곳
-            </p>
-          )}
-          {series.tableauId && (
-            <button
-              type="button"
-              className="btn btn-sage btn-sm story-series-tableau-btn"
-              data-testid="story-series-tableau"
-              data-tableau-id={series.tableauId}
-              onClick={() => {
-                sound.play('select');
-                openTableau(series.tableauId!);
-              }}
-            >
-              <Icon name="celebrate" size={13} /> 그날의 한 컷 다시 보기
-            </button>
+          {((series.status === 'finale' && !series.tableauId) || (series.contributedJobIds ?? []).length > 0 || !!series.tableauId) && (
+            <div className="story-series-actions" data-testid="story-series-actions">
+              {series.status === 'finale' && !series.tableauId && (
+                <p className="story-series-finale" data-testid="story-series-finale">
+                  <Icon name="celebrate" size={12} /> 오늘 저녁, 광장에서 「{series.title}」가 열려요!
+                </p>
+              )}
+              {(series.contributedJobIds ?? []).length > 0 && (
+                <p className="story-series-joined" data-testid="story-series-joined">
+                  <Icon name="heart" size={12} /> 내가 보탠 가게 {(series.contributedJobIds ?? []).length}곳
+                </p>
+              )}
+              {series.tableauId && (
+                <button
+                  type="button"
+                  className="btn btn-sage btn-sm story-series-tableau-btn"
+                  data-testid="story-series-tableau"
+                  data-tableau-id={series.tableauId}
+                  onClick={() => {
+                    sound.play('select');
+                    openTableau(series.tableauId!);
+                  }}
+                >
+                  <Icon name="celebrate" size={13} /> 그날의 한 컷 다시 보기
+                </button>
+              )}
+            </div>
           )}
           {seriesTpl?.episodes && (
             <ol className="story-series-episodes" data-testid="story-series-episodes">
